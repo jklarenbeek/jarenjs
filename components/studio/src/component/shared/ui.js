@@ -56,7 +56,11 @@ export const UI_RULES = [
     ],
   },
   {
-    match: "$..[?@.kind == 'table']..head[*]", mode: 'ui',
+    // a table's head and a row's cells (strings) are matched by where they
+    // sit, not by an ancestor's kind: a match path reading above the
+    // location it selects keeps the memo from answering every rule that
+    // applies into this mode
+    match: '$..head[*]', mode: 'ui',
     body: ['th', {}, '$'],
   },
   {
@@ -64,7 +68,7 @@ export const UI_RULES = [
     body: ['tr', { class: { $if: ['$.strong', 'strong', ''] } }, [{ $apply: '$.cells[*]' }]],
   },
   {
-    match: "$..[?@.kind == 'row']..cells[*]", mode: 'ui',
+    match: '$..cells[*]', mode: 'ui',
     body: ['td', {}, '$'],
   },
   {
