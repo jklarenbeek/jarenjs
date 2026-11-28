@@ -36,8 +36,12 @@ export { mathPack, financePack, statsPack, allPacks } from './packs/index.js';
  *   PREVIOUS output by reference — the fuel for reference-equality fast
  *   paths downstream (the view package's patcher). Only rules whose output
  *   provably depends on nothing but the matched value are cached (no
- *   $root/$path/user externals, transitively through $apply, and no root
- *   references inside match-path filters); everything else runs normally.
+ *   $root/$path/user externals, transitively through $apply, and no match
+ *   path in a mode they dispatch into that selects by what lies above its
+ *   location: a root reference in a filter; a filter, negative index or
+ *   negative slice bound before the last segment; or one in the last
+ *   segment where a body $applies its own location `$`); everything else
+ *   runs normally.
  *   Memoized outputs MUST be treated as immutable, and the cache retains
  *   the previous transform's outputs (two generations).
  * @property {Record<string, import('../path.js').JSONPathFunction>} [pathFunctions]
@@ -57,8 +61,12 @@ export { mathPack, financePack, statsPack, allPacks } from './packs/index.js';
 /**
  * What a transform may reuse from the previous one: given these, it
  * matches again only where a changed path reaches, keeping the previous
- * transform's matches for every other subtree. The answer is the one a
- * transform without them gives, provided `changedPaths` names every change.
+ * transform's matches for every other subtree. Under the `memo` compile
+ * option it also keeps each dispatch's output on its pre-pass node, and
+ * answers a sibling no changed path reaches with that output by reference,
+ * without dispatching it, in a mode whose reachable rules are memoizable
+ * and whose match paths are its own. The answer is the one a transform
+ * without them gives, provided `changedPaths` names every change.
  * @typedef {Object} JsltEvaluateOptions
  * @property {any} [previous] - The input of the previous transform given
  *   options on this compiled stylesheet. Any other value (`undefined` on
@@ -77,7 +85,8 @@ export { mathPack, financePack, statsPack, allPacks } from './packs/index.js';
  * `undefined`, one JSON item, or an array of result items, and carries the
  * user parameter names it reads (`externals`) and its stylesheet (`doc`).
  * A transform given `options` keeps its input and its match pre-passes
- * until the next one given options, to reuse them when that one names it
+ * (with the outputs kept on them, under `memo`) until the next one given
+ * options, to reuse them when that one names it
  * as `previous` (see {@link JsltEvaluateOptions}). Only match paths the
  * single walk runs are reused: a mode holding a path whose filter calls a
  * host function or reads the root matches every path again.

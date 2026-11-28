@@ -635,7 +635,12 @@ pointer among the changed paths, a value that is not an array of JSON
 Pointers — matches the whole input again, as does a mode holding a match
 path whose filter calls a host function or queries the root. A transform
 given evaluate options keeps its input and its pre-passes until the next
-one given them.
+one given them. Compiled with the `memo` option, it also keeps on each
+pre-pass node the output a dispatch there produced, and answers a sibling
+no changed path reaches with that output, by reference and without
+dispatching it, wherever the dispatch's mode and every mode it reaches
+hold rule bodies that read no `$root`, `$path` or user external and match
+paths of that mode's own pre-pass only.
 
 ## 13. Registered operators (host opt-in, non-normative)
 

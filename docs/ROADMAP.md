@@ -51,16 +51,21 @@ delete it or fix it.
   its path on its own: the walk calls no host code, and the enumeration
   memoizes a root query per filter application, which the walk could do only
   with the filter compiler's reset hooks.
-- [ ] **Per-frame dispatch over a changed list** — a transform told what
-  changed (`{ previous, changedPaths }`, which `@jarenjs/app` passes)
-  re-matches its match paths only where a changed path reaches, but a
-  copy-on-write view loop stays O(n) per frame: the rebuild dispatches every
-  sibling on the changed spines — a located `$apply` resolves each selected
-  item's location string down the pre-pass trie, and each memoized rule looks
-  its output up by location — so a one-item change still costs a dispatch and
-  a memo lookup per item. The pre-pass itself still walks a whole array whose
-  length moved under a match path picking by slice, and a whole mode holding a
-  path whose filter calls a host function or queries the root.
+- [ ] **Per-frame dispatch over a changed list** — a memoizing transform told
+  what changed (`{ previous, changedPaths }`, which `@jarenjs/app` passes)
+  dispatches only what a changed path reaches and answers every other sibling
+  on a changed spine with the output it kept on that sibling's pre-pass node,
+  but a frame still visits every sibling once: the output list is rebuilt and
+  each sibling's node is read, so a list view stays O(n) per frame at a
+  smaller constant. A sibling is still dispatched and looked up in its memo
+  when its mode, or one it `$apply`s into, holds another pre-pass's match
+  paths (two modes over different paths), a body reading `$root`, `$path` or a
+  user external, or an enumerated path; when no match path reaches it (a
+  schema-only mode); and a `$apply` whose selector is not a chain of name,
+  index and wildcard steps still builds and looks up each item's location. The
+  pre-pass itself still walks a whole array whose length moved under a match
+  path picking by slice, and a whole mode holding a path whose filter calls a
+  host function or queries the root.
 
 ## @jarenjs/json — XQuery front-end & QT3
 

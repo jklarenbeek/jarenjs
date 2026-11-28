@@ -181,7 +181,13 @@ function createApplyEntry(ruleBox, tableBox, targetModes) {
         ruleBox.locatedTargets.add(targetMode);
         if (hostCalls)
           ruleBox.readsLoc = true;
+        // a bare `$`: the target mode is dispatched at this rule's own location
+        if (segs.length === 0)
+          ruleBox.selfApplies = true;
       }
+      // the selector as name, index and wildcard steps a reused output
+      // can be found along without a location string (null otherwise)
+      const chain = locatedPath ? childChainOf(selector.segments ?? []) : null;
 
       return (frame) => {
         const tctx = frame[tctxSlot];
@@ -227,6 +233,13 @@ function createApplyEntry(ruleBox, tableBox, targetModes) {
           }
           if (baseLoc !== null) {
             const baseValue = frame[rootSlot];
+            if (tctx.outputs) {
+              const mode = tableBox.outputMode(targetMode);
+              if (mode !== null) {
+                tableBox.applyReusing(mode, chain, segs, baseValue, baseLoc, frame[0], depth, tctx, acc);
+                return seqOf(acc);
+              }
+            }
             const result = runSegmentsP(segs, baseValue, baseLoc, frame[0]);
             const vals = result.vals;
             const paths = result.paths;
@@ -241,6 +254,24 @@ function createApplyEntry(ruleBox, tableBox, targetModes) {
       };
     },
   };
+}
+
+// A $apply selector's segments as steps a walk can follow in step with
+// the pre-pass trie: each segment a child segment of one name, index or
+// wildcard selector. Null for any other selector (a descendant segment,
+// a slice, a filter, several selectors), which runs as a path query.
+function childChainOf(segments) {
+  const chain = [];
+  for (let i = 0; i < segments.length; i++) {
+    const segment = segments[i];
+    if (segment.descendant || segment.selectors.length !== 1)
+      return null;
+    const selector = segment.selectors[0];
+    if (selector.kind !== 'name' && selector.kind !== 'index' && selector.kind !== 'wildcard')
+      return null;
+    chain.push(selector);
+  }
+  return chain;
 }
 
 // Whether a parsed JSONPath part holds a node `found` answers true for,
@@ -279,6 +310,7 @@ function compileBody(rule, compileTypeTest, tableBox, targetModes, pathOptions) 
     // the modes a $apply of a path from the current value dispatches into
     locatedTargets: new Set(),
     readsLoc: false, // a $apply builds on this rule's location regardless
+    selfApplies: false, // a $apply of `$` dispatches this rule's own location
   };
   const applyEntry = createApplyEntry(ruleBox, tableBox, targetModes);
   let normalized;
@@ -338,6 +370,7 @@ function compileBody(rule, compileTypeTest, tableBox, targetModes, pathOptions) 
     targets: ruleBox.targets,
     locatedTargets: ruleBox.locatedTargets,
     readsLoc: ruleBox.readsLoc,
+    selfApplies: ruleBox.selfApplies,
   };
 }
 
@@ -362,6 +395,36 @@ function compileBody(rule, compileTypeTest, tableBox, targetModes, pathOptions) 
 // entries unused for one full transform are dropped, bounding retention
 // to the size of the live output.
 
+// Whether a body's output depends on nothing but the value and location
+// it is dispatched with (and the dispatches it makes): no `$root`, no
+// `$path`, no user external.
+function bodyIsClean(body) {
+  return body.rootSlot < 0 && !body.readsPath && body.userExternals.length === 0;
+}
+
+// Whether a match path selects a location by what lies at or below it
+// alone - the location string and the values there - so a memoized
+// output keyed by (location, value) cannot miss a match that changed:
+// no filter above the last segment (it reads an ancestor of the
+// location), no negative index or slice bound above it (an ancestor's
+// length). A last segment's negative index or slice bound reads its own
+// parent array's length, which lies outside the dispatched value only
+// where a body dispatches its own location (`selfApplies`).
+function selectsByLocation(segments, selfApplies) {
+  const last = segments.length - 1;
+  for (let i = 0; i <= last; i++) {
+    const selectors = segments[i].selectors;
+    for (let j = 0; j < selectors.length; j++) {
+      const selector = selectors[j];
+      if (selector.kind === 'filter' ? i !== last
+        : (i !== last || selfApplies) && (selector.kind === 'index' ? selector.index < 0
+          : selector.kind === 'slice' && ((selector.start ?? 0) < 0 || (selector.end ?? 0) < 0)))
+        return false;
+    }
+  }
+  return true;
+}
+
 function computeMemoEligibility(temporary) {
   const modeRules = new Map();
   for (let i = 0; i < temporary.length; i++) {
@@ -373,14 +436,17 @@ function computeMemoEligibility(temporary) {
       list.push(i);
   }
 
+  let selfApplies = false;
+  for (let i = 0; i < temporary.length; i++)
+    selfApplies = selfApplies || temporary[i].body.selfApplies;
   const bodyClean = new Array(temporary.length);
   const selectionStable = new Array(temporary.length);
   for (let i = 0; i < temporary.length; i++) {
-    const body = temporary[i].body;
-    bodyClean[i] = body.rootSlot < 0 && !body.readsPath && body.userExternals.length === 0;
+    bodyClean[i] = bodyIsClean(temporary[i].body);
     const match = temporary[i].rule.match;
     const path = match === null ? null : match.path;
-    selectionStable[i] = path === null || path.indexOf('$', 1) === -1;
+    selectionStable[i] = path === null || (path.indexOf('$', 1) === -1
+      && selectsByLocation(temporary[i].pathQuery.ast.segments, selfApplies));
   }
 
   // modes with no rules fall to the built-in dispositions, which depend
@@ -434,7 +500,9 @@ function computeMemoEligibility(temporary) {
 }
 
 function memoizeBodyEvaluator(evaluate, memoCaches) {
-  const box = { current: new Map(), previous: new Map() };
+  // `limit`: the entries a transform reusing kept outputs adds before its
+  // generation swap (see evaluate)
+  const box = { current: new Map(), previous: new Map(), limit: 1024 };
   memoCaches.push(box);
   return (value, loc, depth, tctx) => {
     if (loc === null)
@@ -566,6 +634,10 @@ function compileRules(model, compileTypeTest, tableBox, targetModes, memoEnabled
       // binds $path, the memo keys on it, or a $apply builds on it
       readsLoc: item.body.readsPath || item.body.readsLoc || (memoEligible !== null && memoEligible[i]),
       locatedTargets: item.body.locatedTargets,
+      // what a reused output needs (see outputModesOf): the body reads
+      // nothing but its value and location, and the modes it dispatches into
+      clean: bodyIsClean(item.body),
+      targets: Object.freeze([...item.body.targets]),
       bodyEval,
       userSlots: frozenSlots,
       userIndexes: frozenIndexes,
@@ -612,7 +684,18 @@ class PrepassNode {
 // automaton states alive here and the value's shape - its array length, -1
 // for an object, -2 for any other value. A transform without options
 // builds plain PrepassNodes, as it always did. A later transform patches a
-// recorded node in place, resetting its `sole`.
+// recorded node in place, resetting its `sole` and its output.
+//
+// Under the `memo` option a recorded node also keeps the output a
+// dispatch at its location last produced in each output mode (see
+// outputModesOf): the mode, the value and depth it was dispatched with,
+// and what it returned - in its own fields for the first mode, in
+// `others` by mode for any other mode sharing its pre-pass (the TOC and
+// render idiom). A node a later transform keeps by reference -
+// one no changed path reaches, whose automaton states are the recorded
+// ones - has the same matches at and below it in every mode sharing its
+// pre-pass, so the same dispatch returns the same output (see
+// reusedOutput).
 class RecordedNode {
   constructor(match, children, states, length) {
     this.match = match;
@@ -620,6 +703,38 @@ class RecordedNode {
     this.sole = undefined;
     this.states = states;
     this.length = length;
+    this.outMode = null;
+    this.outValue = undefined;
+    this.outDepth = -1;
+    this.output = undefined;
+    this.others = null;
+  }
+}
+
+// The output a recorded node keeps for a dispatch of `value` in `mode` at
+// `depth`, or NO_RULE when it keeps none such.
+function reusedOutput(node, value, mode, depth) {
+  if (node === null)
+    return NO_RULE;
+  if (node.outMode === mode)
+    return node.outValue === value && node.outDepth === depth ? node.output : NO_RULE;
+  const kept = node.others === null || node.others === undefined ? undefined : node.others.get(mode);
+  return kept !== undefined && kept.value === value && kept.depth === depth ? kept.output : NO_RULE;
+}
+
+// Keep a dispatch's output on its location's node (a recorded one: a
+// walk that aborted to enumeration builds plain nodes).
+function keepOutput(node, value, mode, depth, output) {
+  if (!(node instanceof RecordedNode))
+    return;
+  if (node.outMode === null || node.outMode === mode) {
+    node.outMode = mode;
+    node.outValue = value;
+    node.outDepth = depth;
+    node.output = output;
+  }
+  else {
+    (node.others ??= new Map()).set(mode, { value, depth, output });
   }
 }
 
@@ -1257,6 +1372,10 @@ function reuseChildren(value, depth, walk, root, prev, changed, match, matched, 
   prev.children = children;
   prev.length = length;
   prev.sole = undefined;
+  prev.outMode = null;
+  prev.outValue = undefined;
+  prev.output = undefined;
+  prev.others = null;
   return prev;
 }
 
@@ -1490,10 +1609,99 @@ function rebuildArray(value, loc, mode, depth, tctx, dispatchMode, fresh, childr
   return changed ? out : value;
 }
 
+// The rebuilds of an output mode in a transform given evaluate options: a
+// child whose node keeps its output for this dispatch is answered by it,
+// and every other child's output is kept on its node. Twins of the two
+// above, so a call without options runs the rebuild it always ran.
+function rebuildObjectReusing(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune) {
+  const out = {};
+  let changed = fresh;
+  const lazy = mode.lazy && loc !== null;
+  if (lazy)
+    tctx.parents[depth] = loc;
+  for (const key in value) {
+    if (!hasOwn(value, key))
+      continue;
+    const node = children === null ? null : children.get(key) ?? null;
+    if (prune && node === null) {
+      setObjectMember(out, key, value[key]);
+      continue;
+    }
+    let childLoc = null;
+    let child = reusedOutput(node, value[key], mode, depth + 1);
+    // a sequence is refused below with its location: dispatch it again
+    if (child === NO_RULE || child instanceof Seq) {
+      if (lazy) {
+        tctx.keys[depth + 1] = key;
+        childLoc = LAZY;
+      }
+      else if (loc !== null) {
+        childLoc = appendName(loc, key);
+      }
+      child = dispatchMode(value[key], childLoc, mode, depth + 1, tctx, node);
+      keepOutput(node, value[key], mode, depth + 1, child);
+    }
+    if (child === EMPTY) {
+      changed = true;
+      continue;
+    }
+    if (child instanceof Seq) {
+      throw new JsltRuntimeError('JT2002',
+        `member '${key}' at ${describeLocation(childLoc, tctx, depth + 1)} produced ${child.items.length} items`,
+        mode.unmatchedPath);
+    }
+    setObjectMember(out, key, child);
+    if (child !== value[key])
+      changed = true;
+  }
+  return changed ? out : value;
+}
+
+function rebuildArrayReusing(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune) {
+  const out = [];
+  let changed = fresh;
+  const lazy = mode.lazy && loc !== null;
+  if (lazy)
+    tctx.parents[depth] = loc;
+  for (let i = 0; i < value.length; i++) {
+    const node = children === null ? null : children.get(i) ?? null;
+    if (prune && node === null) {
+      out.push(value[i]);
+      continue;
+    }
+    let child = reusedOutput(node, value[i], mode, depth + 1);
+    if (child === NO_RULE) {
+      let childLoc = null;
+      if (lazy) {
+        tctx.keys[depth + 1] = i;
+        childLoc = LAZY;
+      }
+      else if (loc !== null) {
+        childLoc = loc + '[' + i + ']';
+      }
+      child = dispatchMode(value[i], childLoc, mode, depth + 1, tctx, node);
+      keepOutput(node, value[i], mode, depth + 1, child);
+    }
+    if (child === EMPTY) {
+      changed = true;
+    }
+    else if (child instanceof Seq) {
+      appendItem(out, child);
+      changed = true;
+    }
+    else {
+      out.push(child);
+      if (child !== value[i])
+        changed = true;
+    }
+  }
+  return changed ? out : value;
+}
+
 // The share pruning decision lives in dispatchMode (one pre-pass node
 // yields the match and the prune set); by the time the built-in rule
 // rebuilds, descending is already known to be required or harmless.
-function builtIn(value, loc, mode, depth, tctx, dispatchMode, children, prune) {
+function builtIn(value, loc, mode, depth, tctx, dispatchMode, children, prune, reuse) {
   if (mode.unmatched === 'error') {
     throw new JsltRuntimeError('JT2003',
       `no rule in mode ${JSON.stringify(mode.name)} matched ${describeLocation(loc, tctx, depth)}`,
@@ -1504,6 +1712,11 @@ function builtIn(value, loc, mode, depth, tctx, dispatchMode, children, prune) {
     return value;
 
   const fresh = mode.unmatched === 'fresh';
+  if (reuse) {
+    return Array.isArray(value)
+      ? rebuildArrayReusing(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune)
+      : rebuildObjectReusing(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune);
+  }
   return Array.isArray(value)
     ? rebuildArray(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune)
     : rebuildObject(value, loc, mode, depth, tctx, dispatchMode, fresh, children, prune);
@@ -1691,6 +1904,48 @@ function lazyModesOf(model, compiledRules, targetModes) {
   return { modes, entries };
 }
 
+// The modes whose dispatch outputs a recorded node keeps (see
+// RecordedNode), under the `memo` option: a mode built by a walk alone (an
+// enumerated path's nodes are never kept across transforms) whose every
+// reachable mode - itself, and transitively each mode a rule body's $apply
+// dispatches into - holds only clean rule bodies (see bodyIsClean) and
+// either no match path or this mode's own pre-pass. The node a dispatch
+// is handed then answers for every match that dispatch can read.
+function outputModesOf(modes, compiledRules, memoEnabled) {
+  const found = new Set();
+  if (!memoEnabled)
+    return found;
+  for (const mode of modes.values()) {
+    if (mode.walk === null || mode.walk.enumerated.length !== 0)
+      continue;
+    const seen = new Set([mode]);
+    const pending = [mode];
+    let good = true;
+    while (good && pending.length !== 0) {
+      const reached = pending.pop();
+      if (reached.pathQueries.length !== 0 && reached.id !== mode.id) {
+        good = false;
+        break;
+      }
+      const indexes = reached.ruleIndexes;
+      for (let i = 0; i < indexes.length && good; i++) {
+        const rule = compiledRules[indexes[i]];
+        good = rule.clean;
+        for (let j = 0; j < rule.targets.length && good; j++) {
+          const target = modes.get(rule.targets[j]);
+          if (!seen.has(target)) {
+            seen.add(target);
+            pending.push(target);
+          }
+        }
+      }
+    }
+    if (good)
+      found.add(mode);
+  }
+  return found;
+}
+
 function resolveExternalValues(externalNames, compiledRules, ext) {
   const globalValues = new Array(externalNames.length);
   for (let i = 0; i < externalNames.length; i++) {
@@ -1763,6 +2018,10 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
     // latter hands it LAZY (see lazyModesOf)
     lazyModes: null,
     lazyEntries: null,
+    // the output mode named `name` (see outputModesOf), or null
+    outputMode: null,
+    // a located $apply into an output mode (see applyReusing)
+    applyReusing: null,
   };
   const targetModes = new Set();
   const compiled = withDescentCeiling(descentCeiling, () =>
@@ -1774,6 +2033,7 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
   const built = buildModes(model, compiled.rules, targetModes, walkPaths ? descentCeiling : null, tableBox.lazyModes);
   const modes = built.modes;
   const rootMode = modes.get('');
+  const outputModes = outputModesOf(modes, compiled.rules, memoEnabled);
 
   // `node` is the location's pre-pass node when the caller already holds
   // it (a rebuild hands each child its own, null when absent), or
@@ -1812,7 +2072,8 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
       }
       else if (match === undefined || match === 0) {
         // on the spine of a deeper match only: descend without a scan
-        return builtIn(value, loc, mode, depth, tctx, dispatchMode, children, true);
+        return builtIn(value, loc, mode, depth, tctx, dispatchMode, children, true,
+          tctx.outputs && children !== null && outputModes.has(mode));
       }
     }
     const matched = mode.bitMasks
@@ -1820,7 +2081,106 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
       : scanSetRules(mode, value, loc, depth, tctx, match);
     if (matched !== NO_RULE)
       return matched;
-    return builtIn(value, loc, mode, depth, tctx, dispatchMode, children, mode.shareAllPaths);
+    return builtIn(value, loc, mode, depth, tctx, dispatchMode, children, mode.shareAllPaths,
+      tctx.outputs && children !== null && outputModes.has(mode));
+  }
+
+  // Each item a located $apply in an output mode selects, answered by the
+  // output its node keeps where that is the one a dispatch would return
+  // (see RecordedNode), else dispatched, keeping the output on its node. A
+  // selector of name, index and wildcard steps (`chain`) is followed in
+  // step with the pre-pass trie, building the location only of an item it
+  // dispatches; any other is run as the path query a plain call runs, and
+  // each item's node is looked up by its location.
+  function applyReusing(mode, chain, segs, baseValue, baseLoc, current, depth, tctx, acc) {
+    let root = tctx.prepasses[mode.id];
+    if (chain !== null && root !== undefined) {
+      applyChain(mode, chain, 0, baseValue, root === null ? null : resolveLocation(root, baseLoc),
+        [], baseLoc, depth, tctx, acc);
+      return;
+    }
+    const result = runSegmentsP(segs, baseValue, baseLoc, current);
+    const vals = result.vals;
+    const paths = result.paths;
+    if (vals.length !== 0 && root === undefined) {
+      // built where a plain call's first item builds it: past the depth guard
+      if (depth > maxDepth)
+        dispatchMode(vals[0], paths[0], mode, depth, tctx, undefined);
+      root = buildPrepass(mode, tctx);
+    }
+    for (let i = 0; i < vals.length; i++) {
+      const node = root === null ? null : resolveLocation(root, paths[i]);
+      let output = reusedOutput(node, vals[i], mode, depth);
+      if (output === NO_RULE) {
+        output = dispatchMode(vals[i], paths[i], mode, depth, tctx, node);
+        keepOutput(node, vals[i], mode, depth, output);
+      }
+      appendItem(acc, output);
+    }
+  }
+
+  // Dispatch an item of a chain, at the location `keys` (member names and
+  // indexes) lead to from `baseLoc`, keeping its output on its node.
+  function dispatchItem(mode, value, node, keys, baseLoc, depth, tctx) {
+    let loc = baseLoc;
+    for (let i = 0; i < keys.length; i++)
+      loc = typeof keys[i] === 'number' ? loc + '[' + keys[i] + ']' : appendName(loc, keys[i]);
+    const output = dispatchMode(value, loc, mode, depth, tctx, node);
+    keepOutput(node, value, mode, depth, output);
+    return output;
+  }
+
+  // `keys` the member names and indexes from the $apply's base location
+  // to `value`, whose pre-pass node is `node`.
+  function applyChain(mode, chain, step, value, node, keys, baseLoc, depth, tctx, acc) {
+    if (step === chain.length) {
+      const output = reusedOutput(node, value, mode, depth);
+      appendItem(acc, output !== NO_RULE ? output : dispatchItem(mode, value, node, keys, baseLoc, depth, tctx));
+      return;
+    }
+    if (typeof value !== 'object' || value === null)
+      return;
+    const children = node === null ? null : node.children;
+    const selector = chain[step];
+    if (Array.isArray(value)) {
+      if (selector.kind === 'name')
+        return;
+      let from = 0;
+      let to = value.length;
+      if (selector.kind === 'index') {
+        from = selector.index < 0 ? value.length + selector.index : selector.index;
+        if (from < 0 || from >= value.length)
+          return;
+        to = from + 1;
+      }
+      for (let i = from; i < to; i++) {
+        keys.push(i);
+        applyChain(mode, chain, step + 1, value[i], children === null ? null : children.get(i) ?? null,
+          keys, baseLoc, depth, tctx, acc);
+        keys.pop();
+      }
+      return;
+    }
+    if (selector.kind === 'index')
+      return;
+    if (selector.kind === 'name') {
+      const name = selector.name;
+      if (hasOwn(value, name)) {
+        keys.push(name);
+        applyChain(mode, chain, step + 1, value[name], children === null ? null : children.get(name) ?? null,
+          keys, baseLoc, depth, tctx, acc);
+        keys.pop();
+      }
+      return;
+    }
+    for (const key in value) {
+      if (!hasOwn(value, key))
+        continue;
+      keys.push(key);
+      applyChain(mode, chain, step + 1, value[key], children === null ? null : children.get(key) ?? null,
+        keys, baseLoc, depth, tctx, acc);
+      keys.pop();
+    }
   }
 
   function dispatch(value, loc, modeName, depth, tctx) {
@@ -1832,6 +2192,11 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
   }
 
   tableBox.dispatch = dispatch;
+  tableBox.outputMode = (name) => {
+    const mode = modes.get(name);
+    return outputModes.has(mode) ? mode : null;
+  };
+  tableBox.applyReusing = applyReusing;
   Object.freeze(tableBox);
 
   if (rootMode.bodyEvals.length === 0 && rootMode.unmatched === 'share') {
@@ -1865,13 +2230,25 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
         }
         retained = null;
       }
-      // generation swap: entries unused for one full transform retire
+      // a transform reusing the outputs its previous one kept on the
+      // pre-pass looks up no memo entry for them (see RecordedNode)
+      const outputs = incremental && outputModes.size !== 0;
+      const reusing = outputs && reuse !== null;
+      // generation swap: entries unused for one full transform retire. A
+      // reusing transform keeps both generations - the entries its reused
+      // outputs stand for stay for a later transform that walks whole -
+      // until it has added more entries than the last full transform used
+      // (and 1024 more): the cache stays bounded however long it reuses.
       for (let i = 0; i < memoCaches.length; i++) {
         const box = memoCaches[i];
+        if (reusing && box.current.size <= box.limit)
+          continue;
         const retired = box.previous;
         box.previous = box.current;
         retired.clear();
         box.current = retired;
+        if (!reusing)
+          box.limit = box.previous.size + 1024;
       }
       const tctx = {
         root: data,
@@ -1881,6 +2258,8 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
         prepasses: new Array(modeCount),
         // a transform given evaluate options records its walks for the next
         record: incremental,
+        // and, with output modes, keeps their outputs on the recorded nodes
+        outputs,
         reuse,
         queryPaths: sharedQueries ? null : false,
         highestDepth: 0,

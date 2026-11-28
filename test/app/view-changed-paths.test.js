@@ -1,10 +1,12 @@
 //@ts-check
 // The view stylesheet is told what changed since its previous run: the
 // committed transitions' changed paths (coalesced across transitions),
-// so its match pre-pass re-matches only there. A whole-state transition,
-// a viewModel, a run no transition preceded and a backlog past the cap
-// match the whole state again; every frame answers what a transform of
-// the state without changed paths answers.
+// so its match pre-pass re-matches only there and its rule dispatch
+// answers every sibling no changed path reaches with the output it kept
+// for it. A whole-state transition, a viewModel, a run no transition
+// preceded and a backlog past the cap match the whole state again; every
+// frame answers what a transform of the state without changed paths
+// answers.
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 
@@ -84,6 +86,26 @@ describe('the view stylesheet re-matches only what transitions changed', functio
       ['li', {}, 'i4'], ['li', {}, 'five'], ...Array.from({ length: 10 }, (_, k) => ['li', {}, `i${k + 6}`]),
       ['li', {}, 'new'],
     ]);
+  });
+
+  it('dispatches only the item a patch wrote, answering the others with their kept outputs', function () {
+    let dispatches = 0;
+    // a path rule over every item whose schema test never passes counts each item dispatch
+    const compileTypeTest = () => () => {
+      dispatches++;
+      return false;
+    };
+    const view = [{ match: { path: '$.items[*]', schema: { counted: true } }, priority: 10, body: 'never' }, ...PLAIN_VIEW];
+    const { state } = countedState(64);
+    const app = createApp({ state, view, actions: ACTIONS }, { schedule: sync, compileTypeTest });
+    const first = app.getVnode();
+    assert.strictEqual(dispatches, 64);
+    dispatches = 0;
+    app.dispatch('set', { i: 3, on: true });
+    const vnode = app.getVnode();
+    assert.strictEqual(dispatches, 1);
+    assert.deepStrictEqual(vnode[5], ['li', { class: 'on' }, 'i3']);
+    assert.strictEqual(vnode[6], first[6]);
   });
 
   it('matches the whole state after a whole-state transition or setState', function () {

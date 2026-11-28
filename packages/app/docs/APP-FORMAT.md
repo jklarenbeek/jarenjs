@@ -173,9 +173,11 @@ transform options), so its match pre-pass re-matches only where they
 reach. A whole-state transition since that run, a run no transition
 preceded, a `viewModel` (§5.2: the pointers address the state, not the
 derived input) and a backlog of more than 1024 paths each match the
-whole input again. The rule dispatch itself still visits every location
-on the changed spines' siblings once per frame (memoized outputs answer
-them by reference).
+whole input again. The view is compiled with JSLT's `memo` option, so a
+sibling on a changed spine that no changed path reaches answers with the
+output the previous run kept for it, by reference and without a dispatch,
+where its mode's rules qualify (JSLT `evaluateOptions`); the view's
+output is still rebuilt along the changed spines each frame.
 
 ### 3.3 Awaiting actions
 
@@ -1398,8 +1400,8 @@ feedback shape a repair loop needs.
 - ~~Dirty-path-pruned re-rendering~~ — largely **shipped**: the JSLT
   `memo` option makes unchanged subtrees return reference-equal vnodes
   the renderer skips in O(1), and the view stylesheet re-matches only
-  where the committed changed paths reach (§3.2); the rule dispatch over
-  the changed spines' siblings remains per frame (see ROADMAP).
+  where the committed changed paths reach (§3.2), answering the siblings
+  on the changed spines with the outputs it kept for them.
 - ~~Unifying the write path~~ — **shipped**: `@jarenjs/json/write`
   `parents: 'create'` + undefined-deletes is now exactly forms'
   `setValueAtPointer`, on the shared copy-on-write kernel.
