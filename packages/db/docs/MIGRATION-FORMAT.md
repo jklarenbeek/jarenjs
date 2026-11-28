@@ -1597,18 +1597,19 @@ drop the index) on a schema the store accepts.
 `jaren-db` drives the workflow (mirroring `jaren-emit`):
 
 ```
-jaren-db plan     --from <model> --to <model> [--store <db>] [--id x] [--out file]
-jaren-db plan     --model <model> [--snapshot <file>] [--store <db>] [--id x] --out file
-jaren-db plan     --model <model> --store <db> --upgrade-columns [--id x] [--out file]
-jaren-db plan     --model <model> --store <db> --upgrade-programs [--id x] [--out file]
+jaren-db plan     --from <model> --to <model> [--store <db>] [--driver <module>] [--id x] [--out file]
+jaren-db plan     --model <model> [--snapshot <file>] [--store <db>] [--driver <module>] [--id x] --out file
+jaren-db plan     --model <model> --store <db> --upgrade-columns [--driver <module>] [--id x] [--out file]
+jaren-db plan     --model <model> --store <db> --upgrade-programs [--driver <module>] [--id x] [--out file]
 jaren-db snapshot --model <model> [--snapshot <file>] [--types <file>]
-jaren-db status   --model <model> --store <db> [--migrations <dir>] [--snapshot <file>]
-jaren-db apply    --store <db> --baseline <model> --migrations <dir> [--model <m>] [--dry-run] [--yes]
-jaren-db check    --model <model> --store <db> [--migrations <dir>] [--snapshot <file>]
+jaren-db status   --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
+jaren-db apply    --store <db> --baseline <model> --migrations <dir> [--driver <module> [--shadow-driver <module>]]
+                  [--model <m>] [--dry-run] [--yes]
+jaren-db check    --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
 jaren-db shape    --model <model>
-jaren-db history  --store <db> [--out <observation.json>]
-jaren-db introspect --store <db> [--triggers] [--out <model.json>]
-jaren-db adopt-history --store <db> --migrations <applied-prefix-dir> --observed <observation.json>
+jaren-db history  --store <db> [--driver <module>] [--out <observation.json>]
+jaren-db introspect --store <db> [--driver <module>] [--triggers] [--out <model.json>]
+jaren-db adopt-history --store <db> [--driver <module>] --migrations <applied-prefix-dir> --observed <observation.json>
                        --model <model> [--physical-target <json>] [--yes]
 jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place --yes | --check)
                    [--format json|jsonl|collections] [--out-format json|jsonl|collections]
@@ -1627,6 +1628,46 @@ jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place
   use); a flag only another command reads is refused by name (`jaren-db:
   snapshot does not take '--out'`, exit 1; exit 2 for `documents`, `history`,
   `adopt-history` and `introspect`), never taken and ignored.
+- **`--driver <module>` reaches a PostgreSQL store.** Without it every
+  command reads `--store` as a SQLite database with the Node driver. With
+  it, the command imports the module once — a path (relative, absolute, or
+  a file that exists) resolved against the working directory and imported
+  by its file URL, anything else a module specifier, resolved as
+  `@jarenjs/db` resolves its own imports — and opens `--store` with the
+  driver the module exports as `driver`, or else as its default export:
+  what `postgresDriver(pool, { schema })` from `@jarenjs/db/postgres`
+  answers over the host's own client, the driver `openStore` takes
+  ([POSTGRESQL.md](POSTGRESQL.md), "Run jaren-db against a PostgreSQL
+  store"). The module holds the connection (it reads its own configuration
+  or environment), so `--store` names the schema that driver opens, or
+  `:memory:` for the one it names; the driver refuses any other (`JD0003`).
+  `plan` renders for that driver's dialect, with `--store` or without it.
+  Four refusals are `JD0003`, by name: a `--store` that is a `postgres://`
+  or `postgresql://` URL, without `--driver` (the command line holds no
+  PostgreSQL client) and with it (the module's pool holds the connection),
+  neither echoing the URL, which can carry a password (exit 1; exit 2 for
+  `history`, `adopt-history` and `introspect`); a module that cannot be
+  imported, with the import's own message; and a module that exports no
+  PostgreSQL driver (exit 1). The command ends when it is done, though the
+  module's pool still holds idle clients: once standard output and standard
+  error have flushed, the process exits with the command's code.
+- **`--shadow-driver <module>` is where `apply` replays pending work on
+  PostgreSQL.** A real `apply` with pending work replays the chain on a
+  shadow before it touches the store (§4); on SQLite the shadow is the
+  runner's own private database, and on PostgreSQL it is the driver this
+  second module exports, under `--driver`'s rules (the `driver` export, else
+  the default one; the same `JD0003` refusals, naming `--shadow-driver`),
+  handed to the runner as `shadowDriver`. A shadow is a disposable schema
+  the host provisions, owned apart from the store: another schema, or
+  another database, never the store's own, which the runner refuses
+  (`JD0021: shadow replay requires independent database ownership`), as it
+  refuses pending work given no shadow at all. It is empty when the replay
+  begins: the replay leaves the chain behind in it, and a shadow that holds
+  a history is refused (`JD0022`), so the host empties or recreates it
+  before the next `apply` with pending work. Nothing is applied when the
+  shadow is refused. `--shadow-driver` needs `--driver` (`JD0003`, exit 1),
+  and only `apply` takes it; `apply --dry-run`, and `apply` with nothing
+  pending, replay nothing.
 - **A model or a migration is a `.json` file or a MODULE.** `--model`,
   `--from`, `--to` and `--baseline` accept a `.json` file or a module
   (`.js`, `.mjs`, `.cjs` — and `.ts` where the host strips types: Node
@@ -1749,7 +1790,9 @@ jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place
   back empty. `:memory:` is an empty database. A `--store` that is already a
   `file:` URI reaches SQLite as written, so its own `mode` decides: without
   `mode=ro` or `mode=rw` every command opens it with the right to create, and
-  a missing file is created. A real `apply` reads a plain-path store that does
+  a missing file is created. Through `--driver` the store is a schema, which
+  no command creates: one that does not exist is refused as the driver's
+  open refuses it (`JD2005`). A real `apply` reads a plain-path store that does
   not exist yet as the empty database it is about to create, so an apply that
   is only printed or declined creates nothing, and neither does one without
   `--yes` that finds nothing pending (the chain is then empty, and the report

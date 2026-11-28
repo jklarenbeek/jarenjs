@@ -861,6 +861,36 @@ resume, replication duplicates/no echo, live cleanup and a second reopen. These
 are generic managed-data applications, separate from the existing physical SQLite
 adoption journeys and from any downstream product migration.
 
+## Run jaren-db against a PostgreSQL store
+
+The `jaren-db` command line holds no PostgreSQL client either. The host gives it
+the same driver its application opens, in a module of its own:
+
+```js
+// pg-driver.mjs: the host's pg, its own connection settings
+import pg from 'pg';
+import { postgresDriver } from '@jarenjs/db/postgres';
+
+export default postgresDriver(new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 }), { schema: 'app' });
+```
+
+```sh
+jaren-db check --model model.json --store app --driver ./pg-driver.mjs --migrations migrations
+# pg-shadow.mjs exports the same driver over an empty schema, such as 'app_shadow'
+jaren-db apply --store app --baseline baseline.json --migrations migrations --model model.json \
+  --driver ./pg-driver.mjs --shadow-driver ./pg-shadow.mjs --yes
+```
+
+Every command that reads a `--store` takes `--driver`, and `--store` names the
+schema the driver opens. `plan` renders the dialect's DDL; a `postgres://` URL
+as `--store`, a module that cannot be imported and one that exports no
+PostgreSQL driver are refused (`JD0003`). `apply` replays pending work first on
+a shadow: a second module, given as `--shadow-driver`, whose driver opens a
+disposable schema the host provisions empty, apart from the store's (the store's
+own schema is refused, `JD0021`, and so is a shadow that already holds a
+history, `JD0022`). The flags and their exits are
+[MIGRATION-FORMAT §11](MIGRATION-FORMAT.md#11-the-cli).
+
 ## Logical backup and restore
 
 Use an operator-owned complete database backup with compatible PostgreSQL tools.

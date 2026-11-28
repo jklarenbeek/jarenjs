@@ -122,6 +122,6 @@ describe('jaren-db introspect', () => {
     assert.equal(existsSync(file('typo.db')), false);
     const help = run(['introspect', '--help']);
     assert.equal(help.status, 0);
-    assert.match(help.stdout, /^ {2}jaren-db introspect --store <db> \[--triggers\] \[--out <model\.json>\]$/m);
+    assert.match(help.stdout, /^ {2}jaren-db introspect --store <db> \[--driver <module>\] \[--triggers\] \[--out <model\.json>\]$/m);
   }));
 });

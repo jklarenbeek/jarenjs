@@ -349,15 +349,16 @@ delete it or fix it.
   link), so the rows read grow with the square of the chain while a dry run
   stays flat. Wanted: a guard that notices an earlier row's edit without
   reading it, before the next link's steps run.
-- [ ] **jaren-db reaches SQLite alone.** Every `jaren-db` command that reads a
-  `--store` (`plan --store`, `status`, `check`, `history`, `introspect`,
-  `apply`, `adopt-history`) opens it with the Node SQLite driver, and `plan`
-  renders for the SQLite dialect, so a PostgreSQL store's shape — an
-  undeclared CHECK among it, which its open keeps apart from the table and
-  `store.introspect()` reports as `unmapped-constraint` (MODEL-FORMAT §1) — is
-  read only through the API (`migrationStatus`, `store.introspect()`). Wanted:
-  the CLI reaching a PostgreSQL store with the host's client, under the
-  zero-dependency rule.
+- [ ] **jaren-db introspect reads no model.** `jaren-db introspect` derives
+  the model the shape states (`introspectModel` over the connection,
+  MIGRATION-FORMAT §11), on SQLite and through `--driver` on PostgreSQL, so a
+  CHECK added behind a store's back comes back as the enum it states (`kind`
+  `enum ['x','y']`) rather than as the `unmapped-constraint` row
+  `store.introspect()` reports against the store's model (MODEL-FORMAT §1),
+  and `check` stays in sync over it, as `migrationStatus` answers (the open
+  keeps such a CHECK apart). Wanted: the command line reading a store against
+  the model it was opened with, which `introspect` refuses today (`introspect
+  does not take '--model'`).
 - [ ] **Read the store's own rule programs back on PostgreSQL.** On SQLite,
   introspect({ triggers: sqliteTriggers }) reads a store-owned table's
   _jaren_rule_* programs back as the rules that plan them (MODEL-FORMAT

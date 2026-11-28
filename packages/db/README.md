@@ -400,7 +400,11 @@ no continuation to emit.
   row, `jaren-db` loads model and migration MODULES beside JSON, plans
   from the committed `model.snapshot.json`, refuses a module that is
   not pure, and `jaren-db check` fails CI on a model that moved without
-  a plan (MIGRATION-FORMAT §11). `jaren-db plan --model <model> --store <db>
+  a plan (MIGRATION-FORMAT §11). Every command that reads a `--store`
+  reaches a PostgreSQL store through `--driver <module>`, a host module
+  exporting `postgresDriver(pool, { schema })` over its own `pg` pool; `--store`
+  then names the schema, and `apply --shadow-driver <module>` replays pending
+  work first in a disposable schema of the host's. `jaren-db plan --model <model> --store <db>
   --upgrade-columns` prints, or with `--out` writes, the link
   `planColumnUpgrade` plans from the database's catalog for the definitions a
   table an earlier release created still holds (MIGRATION-FORMAT §3), and

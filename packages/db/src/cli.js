@@ -24,6 +24,7 @@ import {
   migrateDocuments, streamDocuments, classifyAssertion,
 } from './index.js';
 import { nodeDriver } from './drivers/node.js';
+import { DbCompileError } from './errors.js';
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { storeTemporals } from './temporals.js';
 import { modelIdentity } from './migration-identity.js';
@@ -43,21 +44,22 @@ const normalizeEntities = (model) => normalizeModelEntities(model, PLANNING);
 /** @param {any} model */
 const explainMapping = (model) => explainModelMapping(model, PLANNING);
 
-const USAGE = `jaren-db — model-driven SQLite migrations
+const USAGE = `jaren-db — model-driven SQLite migrations, and PostgreSQL ones through --driver
 
 Usage:
-  jaren-db plan     --from <model> --to <model> [--store <db>] [--id <name>] [--out <file>]
-  jaren-db plan     --model <model> [--snapshot <file>] [--store <db>] [--id <name>] --out <file>
-  jaren-db plan     --model <model> --store <db> --upgrade-columns [--id <name>] [--out <file>]
-  jaren-db plan     --model <model> --store <db> --upgrade-programs [--id <name>] [--out <file>]
+  jaren-db plan     --from <model> --to <model> [--store <db>] [--driver <module>] [--id <name>] [--out <file>]
+  jaren-db plan     --model <model> [--snapshot <file>] [--store <db>] [--driver <module>] [--id <name>] --out <file>
+  jaren-db plan     --model <model> --store <db> --upgrade-columns [--driver <module>] [--id <name>] [--out <file>]
+  jaren-db plan     --model <model> --store <db> --upgrade-programs [--driver <module>] [--id <name>] [--out <file>]
   jaren-db snapshot --model <model> [--snapshot <file>] [--types <file>]
-  jaren-db status   --model <model> --store <db> [--migrations <dir>] [--snapshot <file>]
-  jaren-db apply    --store <db> --baseline <model> --migrations <dir> [--model <m>] [--dry-run] [--yes]
-  jaren-db check    --model <model> --store <db> [--migrations <dir>] [--snapshot <file>]
+  jaren-db status   --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
+  jaren-db apply    --store <db> --baseline <model> --migrations <dir> [--driver <module> [--shadow-driver <module>]]
+                    [--model <m>] [--dry-run] [--yes]
+  jaren-db check    --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
   jaren-db shape    --model <model>
-  jaren-db history  --store <db> [--out <observation.json>]
-  jaren-db introspect --store <db> [--triggers] [--out <model.json>]
-  jaren-db adopt-history --store <db> --migrations <applied-prefix-dir>
+  jaren-db history  --store <db> [--driver <module>] [--out <observation.json>]
+  jaren-db introspect --store <db> [--driver <module>] [--triggers] [--out <model.json>]
+  jaren-db adopt-history --store <db> [--driver <module>] --migrations <applied-prefix-dir>
                         --observed <observation.json> --model <model> [--physical-target <json>] [--yes]
   jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place --yes | --check)
                      [--format json|jsonl|collections] [--out-format json|jsonl|collections]
@@ -140,6 +142,25 @@ exist is refused (exit 1). An apply that is only printed, or that finds
 nothing pending without --yes, creates nothing either. :memory: is an
 empty database. A file: URI reaches SQLite as written, so its own mode
 decides: without mode=ro or mode=rw, every command creates a missing file.
+
+--driver <module> reaches a PostgreSQL store: the module (a path, resolved
+against the working directory, or else a module specifier) exports, as its
+default or its 'driver' export, the driver postgresDriver(pool, { schema })
+from @jarenjs/db/postgres answers over the host's own client. --store then
+names the schema that driver opens (or :memory: for the one it names), and
+plan renders for its dialect, with or without --store. A --store that is a
+postgres:// URL is refused without --driver, and with it too: the module's
+pool holds the connection. Both refusals are JD0003 (exit 1; 2 where the
+command exits 2 for misuse), as is a module that cannot be imported or
+exports no PostgreSQL driver (exit 1). The command ends when it is done,
+whatever the module's pool still holds open.
+
+--shadow-driver <module> is where apply replays pending work first (the
+shadow, MIGRATION-FORMAT §4): a second module under the same rules, whose
+driver opens a disposable schema the host provisions empty, owned apart
+from the store (another schema or database: the store's own is refused,
+JD0021). It needs --driver (JD0003); without it, pending work on PostgreSQL
+is refused JD0021 with nothing applied.
 `;
 
 function fail(message) {
@@ -162,7 +183,7 @@ function misuse(message) {
 const VALUE_FLAGS = new Set([
   '--from', '--to', '--model', '--store', '--baseline', '--migrations', '--id', '--out', '--snapshot',
   '--types', '--observed', '--physical-target', '--in', '--max-rows', '--max-bytes', '--max-distinct',
-  '--out-format', '--format', '--collection', '--batch-size',
+  '--out-format', '--format', '--collection', '--batch-size', '--driver', '--shadow-driver',
 ]);
 
 /**
@@ -171,24 +192,26 @@ const VALUE_FLAGS = new Set([
  * snapshot beside the model instead, and `apply --check` applied.
  */
 const COMMAND_FLAGS = Object.freeze({
-  plan: ['--from', '--to', '--model', '--store', '--id', '--out', '--snapshot', '--upgrade-columns', '--upgrade-programs'],
+  plan: ['--from', '--to', '--model', '--store', '--driver', '--id', '--out', '--snapshot', '--upgrade-columns', '--upgrade-programs'],
   snapshot: ['--model', '--snapshot', '--types'],
-  status: ['--model', '--store', '--migrations', '--snapshot', '--baseline'],
-  check: ['--model', '--store', '--migrations', '--snapshot', '--baseline'],
-  apply: ['--store', '--baseline', '--migrations', '--model', '--dry-run', '--yes'],
+  status: ['--model', '--store', '--driver', '--migrations', '--snapshot', '--baseline'],
+  check: ['--model', '--store', '--driver', '--migrations', '--snapshot', '--baseline'],
+  apply: ['--store', '--driver', '--shadow-driver', '--baseline', '--migrations', '--model', '--dry-run', '--yes'],
   shape: ['--model'],
-  history: ['--store', '--out'],
-  introspect: ['--store', '--out', '--triggers'],
-  'adopt-history': ['--store', '--migrations', '--observed', '--model', '--physical-target', '--yes'],
+  history: ['--store', '--driver', '--out'],
+  introspect: ['--store', '--driver', '--out', '--triggers'],
+  'adopt-history': ['--store', '--driver', '--migrations', '--observed', '--model', '--physical-target', '--yes'],
   documents: ['--migrations', '--in', '--out', '--in-place', '--check', '--yes', '--format', '--out-format',
     '--collection', '--batch-size', '--max-rows', '--max-bytes', '--max-distinct'],
 });
 /** Every flag some command reads, and the two helps every command takes. */
 const KNOWN_FLAGS = new Set([...Object.values(COMMAND_FLAGS).flat(), '--help', '-h']);
+/** The commands that answer exit 2 for a misuse of their flags. */
+const HISTORY_COMMANDS = new Set(['history', 'adopt-history', 'introspect']);
 
 function parseArgs(argv) {
   const options = {
-    command: argv[2], from: null, to: null, model: null, store: null,
+    command: argv[2], from: null, to: null, model: null, store: null, driver: null, shadowDriver: null,
     baseline: null, migrations: null, id: null, out: null,
     snapshot: null, types: null, observed: null, physicalTarget: null,
     inputs: [], maxRows: undefined, maxBytes: undefined, maxDistinct: undefined,
@@ -196,8 +219,7 @@ function parseArgs(argv) {
     batchSize: null, inPlace: false, check: false, upgradeColumns: false, upgradePrograms: false,
     dryRun: false, yes: false, triggers: false, help: false,
   };
-  // the commands that answer exit 2 for a misuse of their flags
-  const historyCommand = ['history', 'adopt-history', 'introspect'].includes(options.command);
+  const historyCommand = HISTORY_COMMANDS.has(options.command);
   const taken = Object.hasOwn(COMMAND_FLAGS, options.command) ? new Set(COMMAND_FLAGS[options.command]) : null;
   for (let i = 3; i < argv.length; i++) {
     const flag = argv[i];
@@ -223,6 +245,8 @@ function parseArgs(argv) {
       case '--to': options.to = argv[++i]; break;
       case '--model': options.model = argv[++i]; break;
       case '--store': options.store = argv[++i]; break;
+      case '--driver': options.driver = argv[++i]; break;
+      case '--shadow-driver': options.shadowDriver = argv[++i]; break;
       case '--baseline': options.baseline = argv[++i]; break;
       case '--migrations': options.migrations = argv[++i]; break;
       case '--id': options.id = argv[++i]; break;
@@ -336,6 +360,70 @@ const existingStore = (store) => {
   return url.host === '' ? `${url.href}?mode=rw` : store;
 };
 
+/** A --store that names a PostgreSQL server by its connection URL. */
+const POSTGRES_URL = /^postgres(?:ql)?:\/\//i;
+
+/** Whether a --driver module was loaded: its pool may hold the process open. */
+let injected = false;
+
+/** A JD0003 refusal of how --driver or --store reaches a store. @param {string} reason */
+const driverRefusal = (reason) => new DbCompileError('JD0003', reason).message;
+
+/**
+ * The driver a --driver (or --shadow-driver) module exports — its `driver`
+ * export, or its default one — as the host made it: `postgresDriver(pool,
+ * { schema })` over the host's own client, the driver `openStore` takes. A
+ * path (relative, absolute, or a file that exists; resolved against the
+ * working directory) is imported by its file URL, anything else as a module
+ * specifier. A module that cannot be imported, or exports no PostgreSQL
+ * driver, is refused by name: a SQLite file needs no module.
+ * @param {string} specifier @param {string} [flag]
+ */
+async function loadDriver(specifier, flag = '--driver') {
+  const file = path.resolve(specifier);
+  const isPath = /^\.{1,2}[\\/]/.test(specifier) || path.isAbsolute(specifier) || (fs.existsSync(file) && fs.statSync(file).isFile());
+  let module;
+  try {
+    module = await import(isPath ? pathToFileURL(file).href : specifier);
+  }
+  catch (error) {
+    return fail(driverRefusal(`${flag} '${specifier}' cannot be imported: ${error.message}`));
+  }
+  injected = true;
+  const driver = module.driver ?? module.default;
+  if (driver === null || typeof driver !== 'object' || typeof driver.open !== 'function' || driver.dialect?.name !== 'postgres') {
+    fail(driverRefusal(`${flag} '${specifier}' exports no PostgreSQL driver — its default or 'driver' export is what `
+      + 'postgresDriver(pool, { schema }) from @jarenjs/db/postgres answers over the host\'s client'));
+  }
+  return driver;
+}
+
+/**
+ * The `{ driver, path }` a --store command opens: the CLI's own SQLite driver
+ * over a database file that must exist (`requireStore`, `existingStore`), or
+ * the --driver module's driver over the schema --store names. A postgres://
+ * URL is refused either way, without echoing it (it can carry a password):
+ * the CLI holds no PostgreSQL client, and the module's pool holds the
+ * connection.
+ * @param {any} options
+ */
+async function storeTarget(options) {
+  if (options.driver === null) {
+    if (POSTGRES_URL.test(options.store)) {
+      (HISTORY_COMMANDS.has(options.command) ? misuse : fail)(driverRefusal('--store names a PostgreSQL server, which '
+        + 'jaren-db reaches only through --driver <module>, a module exporting postgresDriver(pool, { schema }) over the '
+        + 'host\'s client; --store then names the schema'));
+    }
+    requireStore(options.store);
+    return { driver: nodeDriver(), path: existingStore(options.store) };
+  }
+  if (POSTGRES_URL.test(options.store)) {
+    (HISTORY_COMMANDS.has(options.command) ? misuse : fail)(driverRefusal('with --driver, --store names the schema the module\'s driver opens (or :memory: for the one it '
+      + 'names), not a PostgreSQL server: the module\'s pool holds the connection'));
+  }
+  return { driver: await loadDriver(options.driver), path: options.store };
+}
+
 /** What a migration will destroy, by note — the confirmation names it. */
 const lossesOf = (migration) => migration.steps
   .filter((step) => /DESTRUCTIVE/.test(step.note ?? '') || step.kind === 'rebuild')
@@ -385,14 +473,16 @@ async function commandPlan(options) {
     fromModel = await loadDocument(options.from, 'from-model', 'model');
     toModel = await loadDocument(options.to, 'to-model', 'model');
   }
+  // the plan renders for the dialect of the store it reads, or of the --driver
+  let dialect = sqliteDialect;
   if (options.store !== null) {
     // the from-model is compared with the database's SHAPE directly:
     // asking the history with an empty chain refused every database
     // that had applied a migration (JD0022), which is every database
     // one plans a second migration for
-    requireStore(options.store);
-    const driver = nodeDriver();
-    const connection = await driver.open(existingStore(options.store), {}).catch((error) => fail(error.message));
+    const { driver, path: store } = await storeTarget(options);
+    dialect = driver.dialect;
+    const connection = await driver.open(store, {}).catch((error) => fail(error.message));
     const drift = await Promise.resolve(compareShapeToModel(driver, connection, fromModel, undefined))
       .catch((error) => fail(error.message));
     await connection.close();
@@ -401,8 +491,9 @@ async function commandPlan(options) {
         + 'is this really the previous model?');
     }
   }
+  else if (options.driver !== null) dialect = (await loadDriver(options.driver)).dialect;
   const { migration, report } = planModelMigration(fromModel, toModel, {
-    dialect: sqliteDialect,
+    dialect,
     id: options.id ?? undefined,
   });
   const rendered = JSON.stringify(migration, null, 2);
@@ -455,9 +546,8 @@ async function commandPlanUpgrade(options, upgrade) {
   if (options.model === null || options.store === null)
     fail(`plan ${upgrade.flag} needs --model and --store`);
   const model = await loadDocument(options.model, 'model', 'model');
-  requireStore(options.store);
-  const driver = nodeDriver();
-  const connection = await driver.open(existingStore(options.store), {}).catch((error) => fail(error.message));
+  const { driver, path: store } = await storeTarget(options);
+  const connection = await driver.open(store, {}).catch((error) => fail(error.message));
   let planned;
   try {
     const drift = await Promise.resolve(compareShapeToModel(driver, connection, model, undefined));
@@ -498,7 +588,7 @@ async function commandStatus(options, { asCheck }) {
   // `check` without the model verified nothing and printed "in sync"
   if (asCheck && options.model === null)
     fail('check needs --model — drift is measured against the model the code carries');
-  requireStore(options.store);
+  const target = await storeTarget(options);
   const model = options.model !== null ? await loadDocument(options.model, 'model', 'model') : undefined;
   const migrations = await loadMigrationsDir(options.migrations);
   // the snapshot discipline, when it is in use: a model that moved
@@ -516,8 +606,7 @@ async function commandStatus(options, { asCheck }) {
   }
   let status;
   try {
-    status = await migrationStatus({ driver: nodeDriver(), path: existingStore(options.store) },
-      migrations, unplanned === null ? { model } : {});
+    status = await migrationStatus(target, migrations, unplanned === null ? { model } : {});
   }
   catch (error) {
     return fail(error.message);
@@ -533,7 +622,7 @@ async function commandStatus(options, { asCheck }) {
     && [...normalizeEntities(model, PLANNING).values()].some((entity) => entity.invariants.some((rule) => rule.enforcement === 'database'))) {
     let connection = null;
     try {
-      connection = await nodeDriver().open(existingStore(options.store), {});
+      connection = await target.driver.open(target.path, {});
       const { report } = await Promise.resolve(planProgramUpgrade(connection, model));
       if (report.upgraded.length > 0)
         console.log(`programs: ${report.upgraded.join(', ')} held as an earlier release planned them — plan --upgrade-programs replaces them`);
@@ -569,8 +658,7 @@ const confirm = (question) => new Promise((resolve) => {
 
 async function commandHistory(options) {
   if (options.store === null) misuse('history needs --store');
-  requireStore(options.store);
-  const observed = await migrationHistory({ driver: nodeDriver(), path: existingStore(options.store) });
+  const observed = await migrationHistory(await storeTarget(options));
   const json = `${JSON.stringify(observed, null, 2)}\n`;
   if (options.out === null) process.stdout.write(json);
   else writeIfChanged(options.out, json);
@@ -585,9 +673,9 @@ async function commandHistory(options) {
  */
 async function commandIntrospect(options) {
   if (options.store === null) misuse('introspect needs --store');
-  requireStore(options.store);
+  const { driver, path: store } = await storeTarget(options);
   const triggers = options.triggers ? (await import('./trigger-rules.js')).sqliteTriggers : undefined;
-  const connection = await nodeDriver().open(existingStore(options.store), {}).catch((error) => fail(error.message));
+  const connection = await driver.open(store, {}).catch((error) => fail(error.message));
   let derived;
   try {
     derived = await Promise.resolve(introspectModel(connection,
@@ -611,7 +699,7 @@ async function commandAdoptHistory(options) {
   if ([options.store, options.migrations, options.observed, options.model].some((value) => value === null))
     misuse('adopt-history needs --store, --migrations, --observed and --model');
   // an attestation is of a database that holds the observed history
-  requireStore(options.store);
+  const target = await storeTarget(options);
   const observed = readJson(options.observed, 'history observation');
   const model = await loadDocument(options.model, 'current model', 'model');
   const migrations = await loadMigrationsDir(options.migrations);
@@ -621,7 +709,7 @@ async function commandAdoptHistory(options) {
     const answer = await confirm(`Attest ${migrations.length} reviewed legacy migration(s) without executing steps? [y/N] `);
     if (!answer) fail('aborted — nothing was adopted');
   }
-  const outcome = await adoptMigrationHistory({ driver: nodeDriver(), path: existingStore(options.store) }, migrations,
+  const outcome = await adoptMigrationHistory(target, migrations,
     { observed, model, ...(physicalTarget === undefined ? {} : { physicalTarget }) });
   console.log(JSON.stringify(outcome));
 }
@@ -629,18 +717,29 @@ async function commandAdoptHistory(options) {
 async function commandApply(options) {
   if (options.store === null || options.baseline === null || options.migrations === null)
     fail('apply needs --store, --baseline and --migrations');
+  // a store --driver reaches is its schema, never a file this apply creates
+  const served = options.driver !== null || POSTGRES_URL.test(options.store);
   // a dry run only reads; a real apply may create a new store
-  if (options.dryRun) requireStore(options.store);
+  if (options.dryRun && !served) requireStore(options.store);
+  const injectedTarget = served ? await storeTarget(options) : null;
+  // the shadow replays a PostgreSQL store's chain in a schema apart from it;
+  // a SQLite store's shadow is the runner's own private database
+  if (options.shadowDriver !== null && options.driver === null) {
+    fail(driverRefusal('--shadow-driver needs --driver: it names where a PostgreSQL store\'s pending work replays '
+      + 'first, and a SQLite store\'s shadow is the runner\'s own private database'));
+  }
+  const shadow = options.shadowDriver === null ? {} : { shadowDriver: await loadDriver(options.shadowDriver, '--shadow-driver') };
+  const missing = !served && storeMissing(options.store);
   const baseline = await loadDocument(options.baseline, 'baseline model', 'model');
   const model = options.model !== null ? await loadDocument(options.model, 'model', 'model') : undefined;
   const migrations = await loadMigrationsDir(options.migrations);
-  const target = { driver: nodeDriver(), path: options.store };
+  const target = injectedTarget ?? { driver: nodeDriver(), path: options.store };
 
   // the printout reads the store without creating it: a store that does not
   // exist yet reads as the empty database a confirmed apply creates, so an
   // apply that is only printed, or declined, leaves no file behind
-  const reading = storeMissing(options.store) ? { driver: nodeDriver() }
-    : { driver: nodeDriver(), path: existingStore(options.store) };
+  const reading = injectedTarget ?? (missing ? { driver: nodeDriver() }
+    : { driver: nodeDriver(), path: existingStore(options.store) });
   const status = await migrationStatus(reading, migrations, options.dryRun ? {} : { model })
     .catch((error) => fail(error.message));
   if (status.pending.length === 0) {
@@ -653,8 +752,8 @@ async function commandApply(options) {
     // nothing pending on a store that does not exist is an empty chain, which
     // the runner has nothing to check against: without --yes, nothing
     // confirms creating the store, so the report is all this apply does
-    if (options.yes || !storeMissing(options.store)) {
-      await migrate(target, migrations, { baseline, model })
+    if (options.yes || !missing) {
+      await migrate(target, migrations, { baseline, model, ...shadow })
         .catch((error) => fail(error.message));
     }
     console.log('nothing to apply — up to date');
@@ -688,7 +787,7 @@ async function commandApply(options) {
 
   let outcome;
   try {
-    outcome = await migrate(target, migrations, { baseline, model });
+    outcome = await migrate(target, migrations, { baseline, model, ...shadow });
   }
   catch (error) {
     fail(error.message);
@@ -887,6 +986,13 @@ async function main() {
   }
 }
 
-main().catch((error) => fail(error.message));
+/**
+ * A --driver module's pool can hold idle clients, and with them the process,
+ * long after the command is done: once both streams have flushed what the
+ * command wrote, the process ends with the code the command set.
+ */
+const settle = () => process.stdout.write('', () => process.stderr.write('', () => process.exit(process.exitCode)));
+
+main().then(() => { if (injected) settle(); }, (error) => fail(error.message));
 
 //#endregion
