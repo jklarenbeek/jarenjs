@@ -13,7 +13,7 @@
     "packages/website/src/examples/adoption-model.js": "7e990a688127108a8e7b158c5030f777baef9a2b5bfcabaf156115ff76551577",
     "packages/website/src/examples/adoption-fixture.js": "16479fa5b6fab527767b763780d9cf2dd24143bdca25f7990ac74cc8779ec567",
     "packages/db/src/jobs.js": "bab706f09decba4ac25eccb79690ee7f640f42ab4434b2871e7380488b5c008b",
-    "packages/db/src/store.js": "199539174bb0b12079244785759aec0f734c519e647b7e7b0f935d1a7a40a249"
+    "packages/db/src/store.js": "a6239ed76264cbb5ae6c51337538c1e82267fb225afc58b68ddcf7c0d0ed8a36"
   },
   "report": [
     {
@@ -28,7 +28,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 600.558929,
+          "searchMs": 335.2604309999999,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -59,11 +59,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 1579.565435,
-          "teardownMs": 0.5114399999997659,
+          "elapsedMs": 819.003304,
+          "teardownMs": 0.22299999999995634,
           "runtime": "v24.22.1",
-          "heapBytes": 73367808,
-          "peakRssBytes": 288124928
+          "heapBytes": 73328096,
+          "peakRssBytes": 289378304
         },
         {
           "consumer": "archive-stock",
@@ -74,7 +74,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 4948.575349,
+          "searchMs": 2747.2644090000003,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -110,11 +110,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 7608.066527,
-          "teardownMs": 0.6034190000000308,
+          "elapsedMs": 4236.4722,
+          "teardownMs": 0.24423200000001088,
           "runtime": "v24.22.1",
-          "heapBytes": 576519000,
-          "peakRssBytes": 846127104
+          "heapBytes": 577117816,
+          "peakRssBytes": 845410304
         },
         {
           "consumer": "catalog",
@@ -128,11 +128,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 227.916336,
-          "teardownMs": 1.705428999999981,
+          "elapsedMs": 99.77699999999999,
+          "teardownMs": 0.7750870000000418,
           "runtime": "v24.22.1",
-          "heapBytes": 45878248,
-          "peakRssBytes": 133877760
+          "heapBytes": 46309504,
+          "peakRssBytes": 135270400
         }
       ],
       "crashExit": 73,
@@ -151,7 +151,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 540.6326399999999,
+          "searchMs": 332.78746,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -182,11 +182,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 1280.616951,
-          "teardownMs": 0.39166500000010274,
+          "elapsedMs": 699.360887,
+          "teardownMs": 0.5008939999999029,
           "runtime": "1.4.4",
-          "heapBytes": 85675128,
-          "peakRssBytes": 307830784
+          "heapBytes": 87081128,
+          "peakRssBytes": 313638912
         },
         {
           "consumer": "archive-stock",
@@ -197,7 +197,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 3851.4591259999997,
+          "searchMs": 1790.994372,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -233,11 +233,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 5935.071593,
-          "teardownMs": 0.3038749999996071,
+          "elapsedMs": 2949.355981,
+          "teardownMs": 0.23605999999972482,
           "runtime": "1.4.4",
-          "heapBytes": 337094845,
-          "peakRssBytes": 883146752
+          "heapBytes": 340488672,
+          "peakRssBytes": 895553536
         },
         {
           "consumer": "catalog",
@@ -251,11 +251,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 151.76112600000002,
-          "teardownMs": 1.030352999999991,
+          "elapsedMs": 87.47185300000001,
+          "teardownMs": 1.9628589999999804,
           "runtime": "1.4.4",
-          "heapBytes": 5607712,
-          "peakRssBytes": 83247104
+          "heapBytes": 5612770,
+          "peakRssBytes": 85356544
         }
       ],
       "crashExit": 73,
@@ -274,7 +274,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 527.252434,
+          "searchMs": 277.063637,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -305,11 +305,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 1184.468013,
-          "teardownMs": 0.3072970000000623,
+          "elapsedMs": 626.6561859999999,
+          "teardownMs": 0.2884399999999232,
           "runtime": "1.4.4",
-          "heapBytes": 83638226,
-          "peakRssBytes": 285102080
+          "heapBytes": 88147601,
+          "peakRssBytes": 299343872
         },
         {
           "consumer": "archive-stock",
@@ -320,7 +320,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 3327.859896,
+          "searchMs": 1778.4623149999998,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -356,11 +356,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 5389.38678,
-          "teardownMs": 0.3146310000001904,
+          "elapsedMs": 2890.885692,
+          "teardownMs": 0.4215549999998984,
           "runtime": "1.4.4",
-          "heapBytes": 336042375,
-          "peakRssBytes": 870834176
+          "heapBytes": 336350873,
+          "peakRssBytes": 884297728
         },
         {
           "consumer": "catalog",
@@ -374,17 +374,17 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 131.912526,
-          "teardownMs": 1.1949669999999628,
+          "elapsedMs": 76.14873100000001,
+          "teardownMs": 0.8493269999999882,
           "runtime": "1.4.4",
-          "heapBytes": 7435263,
-          "peakRssBytes": 69128192
+          "heapBytes": 7473343,
+          "peakRssBytes": 69468160
         }
       ],
       "crashExit": 73,
       "remoteSends": 2,
       "recoverySends": 0,
-      "binaryBytes": 112314544
+      "binaryBytes": 112318640
     },
     {
       "label": "node-executable",
@@ -398,7 +398,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 758.6795,
+          "searchMs": 400.39054400000003,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -429,11 +429,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 1590.0725519999999,
-          "teardownMs": 0.37804499999992913,
+          "elapsedMs": 878.975158,
+          "teardownMs": 0.23780599999997776,
           "runtime": "v24.22.1",
-          "heapBytes": 63325424,
-          "peakRssBytes": 291860480
+          "heapBytes": 64502528,
+          "peakRssBytes": 301445120
         },
         {
           "consumer": "archive-stock",
@@ -444,7 +444,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 4671.153657,
+          "searchMs": 2563.194891,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -480,11 +480,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 7407.088414999999,
-          "teardownMs": 0.6729099999993196,
+          "elapsedMs": 4055.4321400000003,
+          "teardownMs": 0.23452300000008108,
           "runtime": "v24.22.1",
-          "heapBytes": 583036008,
-          "peakRssBytes": 825061376
+          "heapBytes": 584731704,
+          "peakRssBytes": 823439360
         },
         {
           "consumer": "catalog",
@@ -498,11 +498,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 193.564849,
-          "teardownMs": 1.2750740000000178,
+          "elapsedMs": 100.66997599999999,
+          "teardownMs": 0.7283630000000016,
           "runtime": "v24.22.1",
-          "heapBytes": 22342088,
-          "peakRssBytes": 93294592
+          "heapBytes": 22330784,
+          "peakRssBytes": 93700096
         }
       ],
       "crashExit": 73,
@@ -526,33 +526,33 @@
         "host": "worker",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 707.8089770000001,
+        "longReadMs": 295.1755760000001,
         "eventLoopDelayMs": {
-          "p50": 0.076415,
-          "p99": 2.256895,
-          "max": 3.051643
+          "p50": 0.050271,
+          "p99": 1.284095,
+          "max": 2.074645
         }
       },
       {
         "host": "pool",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 765.0710710000003,
+        "longReadMs": 366.9815040000003,
         "eventLoopDelayMs": {
-          "p50": 0.075903,
-          "p99": 2.572287,
-          "max": 3.872754
+          "p50": 0.054591,
+          "p99": 2.396159,
+          "max": 6.313597
         }
       },
       {
         "host": "in-thread",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 178.8129800000006,
+        "longReadMs": 84.88169000000016,
         "eventLoopDelayMs": {
-          "p50": 0.072575,
-          "p99": 178.782207,
-          "max": 178.711545
+          "p50": 0.070463,
+          "p99": 84.738047,
+          "max": 84.733881
         }
       }
     ],

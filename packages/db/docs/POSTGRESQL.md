@@ -824,16 +824,16 @@ column is what being one Store costs (below 1×) or gains (above):
 
 <!--fact:postgres.sessions-->
 
-Measured 2026-11-28T18:29:41.551Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (fsync=on, synchronous_commit=on, full_page_writes=on), Node 24.22.1, pg 8.23.0; 8 clients at once, each 40 one-document write transactions on keys of its own; the median of 5 rounds, each measuring every shape once.
+Measured 2026-11-28T23:12:03.040Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (fsync=on, synchronous_commit=on, full_page_writes=on), Node 24.22.1, pg 8.23.0; 8 clients at once, each 40 one-document write transactions on keys of its own; the median of 5 rounds, each measuring every shape once.
 
 | N | One store on N sessions, tx/s | N stores of one session, tx/s | One store over N stores |
 |---:|---:|---:|---:|
-| 1 | 1189 | 1175 | 1.01× |
-| 2 | 2353 | 2382 | 0.99× |
-| 4 | 3721 | 3691 | 1.01× |
-| 8 | 5672 | 5651 | 1.00× |
+| 1 | 1230 | 1221 | 1.01× |
+| 2 | 2557 | 2714 | 0.94× |
+| 4 | 3922 | 3994 | 0.98× |
+| 8 | 6635 | 6852 | 0.97× |
 
-One transaction with nothing beside it: 0.891 ms on a store of one session, 0.883 ms through the router of a store on two (-0.9%). A store on one session has no router.
+One transaction with nothing beside it: 0.801 ms on a store of one session, 0.862 ms through the router of a store on two (7.6%). A store on one session has no router.
 
 One host, client and server on one machine; each client a run of one-document transactions on keys of its own (no conflicts), every commit durable, so it waits on a disk the host shares with whatever else runs there. A store on one session runs them in turn; several sessions and separate stores let the server work on them together. No production throughput claim.
 
@@ -995,11 +995,11 @@ records matching tool versions and each recovery assertion:
 
 | Logical backup / restore server | Tables / rows | Archive bytes | Omitted metadata cases detected | Elapsed ms |
 |---|---:|---:|---:|---:|
-| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27486 | 10 | 1263.88 |
-| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 28024 | 10 | 1275.38 |
-| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27846 | 10 | 1440.76 |
+| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27484 | 10 | 1222.85 |
+| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 28025 | 10 | 1181.57 |
+| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27847 | 10 | 1200.44 |
 
-Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 5991.39 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
+Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 5935.17 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
 
 <!--/fact-->
 
@@ -1014,10 +1014,10 @@ retains earlier Bun memory-budget losses even when a later sample passes.
 
 | Existing SQLite adoption executable | Workload | RSS bytes | Frozen reference bytes | RSS disposition |
 |---|---|---:|---:|---|
-| bun-executable | catalog | 285102080 | 536870912 | within reference |
-| bun-executable | archive-stock | 870834176 | 1073741824 | within reference |
-| node-executable | catalog | 291860480 | 536870912 | within reference |
-| node-executable | archive-stock | 825061376 | 1073741824 | within reference |
+| bun-executable | catalog | 299343872 | 536870912 | within reference |
+| bun-executable | archive-stock | 884297728 | 1073741824 | within reference |
+| node-executable | catalog | 301445120 | 536870912 | within reference |
+| node-executable | archive-stock | 823439360 | 1073741824 | within reference |
 
 These larger physical SQLite workloads are separate from the small build-selected managed application. Functional recovery success does not imply memory-budget success. Earlier samples remain in the resource history.
 
