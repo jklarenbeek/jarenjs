@@ -8,9 +8,9 @@
 Accessors visit only the credited viewport and pins. The engine imports core/view
 only and has no DOM, app, database or worker import.
 
-Geometry options include `rowSize` (44), `columnSize` (160), `columnCount` (1),
-`overscan` (2), `columnOverscan` (1), `maxRows` (128), `maxColumns` (32) and
-`maxCells` (840). Row and column windows are independent. `rowPins`, `columnPins`,
+Geometry options include `rowSize` (44), `columnSize` (160, or one width per column),
+`columnCount` (1), `overscan` (2), `columnOverscan` (1), `maxRows` (128), `maxColumns` (32)
+and `maxCells` (840). Row and column windows are independent. `rowPins`, `columnPins`,
 `rowPinBudget` (2) and `columnPinBudget` (2) include focus pins in the same limits.
 Pinned rows/columns remain at the leading viewport edge. With base windows R/C,
 row/column mounts are at most R+rowPins and C+columnPins; all cells must also fit
@@ -119,6 +119,107 @@ uses the host's current key lookup; exports resolve endpoints over the full orde
 snapshot. Key selection survives eviction and query changes; scoped all/range
 selection cannot be exported against another identity. Authoritative writes must
 still recheck membership/revision.
+
+## Tables: column sizes, header, sort and filters
+
+`columnSize` is one estimate for every column, or an array with one positive width per
+column (its length is `columnCount`). `fillColumn` names one column that takes the width
+the others leave in the viewport, never less than its own size. Either one declares the
+column axis: positions are the sums of the declared widths, and a column `measure`
+answers `{ state: 'error', reason: 'declared-size' }`. A scalar `columnSize` without a
+fill column stays the measured estimate described above.
+
+`columns: [{ label, sortable, filterable, filterLabel }]`, one entry per column, adds a
+`columnheader` row to a grid (a listbox refuses it). The header is ARIA row 1 and stays at
+the top of the viewport; data rows then carry `aria-rowindex` from 2, `aria-rowcount`
+counts the header, and the rows share the viewport below `headerSize` (default `rowSize`,
+twice that when a column is filterable). Header cells are virtualized with the data
+columns, and a focused header control keeps its column mounted. A sortable label is a
+native button, so a click, Enter and Space are one activation; a filterable column
+carries a search input named by its label, or by `filterLabel` when given. Header
+controls keep their native keys: the grid's keyboard model does not see them.
+
+Sort and filters are always the host's. `sort` is `{ column, direction }` (`'ascending'`,
+`'descending'` or `'none'`) and `filters` is `[{ column, value }]`, one entry per column.
+The grid renders exactly what the host passed: `aria-sort` on the sorted header, the
+filter text in its input. Activating a header requests `onSortChange({ column, direction })`
+with the next direction (ascending, then descending, then none); typing requests
+`onFilterChange({ column, value })` once a composition ends, and not for the value the
+host already holds. Nothing changes until the host passes the next state through
+`update({ sort, filters })`; a filter input shows the host's value on the next render,
+so a host answers from the request (it may debounce the data, not the value). The grid
+never reorders or filters rows: the host or its provider does, and `count` comes from
+there. Pass a new `query` with the rearranged rows to start at the top; keeping it
+re-resolves the anchor key. One sorted column is the state shape: a multi-key order is
+the provider's, and ARIA marks one sorted header at a time. A malformed `columnSize`,
+`fillColumn`, `columns`, `headerSize`, `sort` or `filters` is a `RangeError` at creation
+and on `update`, before anything changes.
+
+`createArrayRangeProvider(rows).arrange({ sort: [{ field, direction }], filters: [{ field, value }] })`
+from `@jarenjs/core/range` (re-exported by `@jarenjs/app`) serves local rows in that
+order and membership under a new query identity, which it returns for the coordinator's
+`reset`. A filter keeps rows whose field is a string containing the text, case-sensitive;
+sort keys compare numbers numerically and strings by code point, a missing or `null`
+value first ascending and last descending, ties in source order. `arrangementSpec`
+spells the same arrangement as a `createDbRangeProvider` spec (`where` with `$contains`,
+`orderBy`). End the sort with the key field for one order on both sides: ties otherwise
+keep source order in the array and the store-backed provider's own order (its key, on
+SQLite). With that, a SQLite store answers the same keys in the same order for rows its
+schema types; PostgreSQL's text collation has not been compared. Values it cannot order
+(numbers beside strings, booleans) and a filter over a field that is not a string are a
+`RangeError`, as the store refuses them.
+
+```js
+import { createCollection } from '@jarenjs/collection';
+import { createArrayRangeProvider, arrangementSpec } from '@jarenjs/core/range';
+
+const rows = [{ id: 'a', name: 'pear', city: 'Delft' }, { id: 'b', name: 'fig', city: 'Amstelveen' },
+  { id: 'c', name: 'apple', city: 'Amsterdam' }];
+const fields = ['name', 'city'];
+const sort = { column: 0, direction: 'ascending' }, filters = [{ column: 1, value: 'Ams' }];
+const arrangement = { sort: [{ field: fields[sort.column], direction: sort.direction }],
+  filters: filters.map((filter) => ({ field: fields[filter.column], value: filter.value })) };
+
+const provider = createArrayRangeProvider(rows, { source: 'fruit' });
+provider.arrange(arrangement);
+const page = await provider.request({ generation: 1, requestId: 'first', query: provider.query,
+  snapshot: provider.snapshot, range: { start: 0, end: 10 }, credits: { pages: 1, rows: 10, bytes: 4096, work: 10 } });
+page.keys; // ['c', 'b']
+
+const table = createCollection({ count: page.rows.length, keyAt: (i) => page.keys[i], getItem: (i) => page.rows[i],
+  renderCell: (row, column) => row[fields[column]], columnCount: 2, columnSize: [120, 160], fillColumn: 1,
+  columns: [{ label: 'Name', sortable: true }, { label: 'City', filterable: true }], sort, filters });
+const layout = table.viewport({ width: 400, height: 200 });
+layout.columns.map((column) => column.size); // [120, 280]
+layout.rows.map((row) => row.key); // ['c', 'b']
+arrangementSpec(arrangement); // { where: { $contains: ['$it.city', { $const: 'Ams' }] }, orderBy: [{ $key: '$it.name', $dir: 'asc' }] }
+table.dispose();
+```
+
+Mounted over a coordinator, the host answers each request by arranging the provider,
+resetting the coordinator with the identity `arrange` returns, and passing the state back:
+
+```js
+import { mountProviderCollection } from '@jarenjs/collection/component';
+import { createArrayRangeProvider, createCollectionCoordinator } from '@jarenjs/app';
+
+const provider = createArrayRangeProvider(rows, { source: 'fruit' });
+const coordinator = createCollectionCoordinator(provider, { pageRows: 32 });
+let state = { sort: null, filters: [] };
+const rearrange = (next) => {
+  state = next;
+  coordinator.reset(provider.arrange({
+    sort: state.sort ? [{ field: fields[state.sort.column], direction: state.sort.direction }] : [],
+    filters: state.filters.map((filter) => ({ field: fields[filter.column], value: filter.value })) }));
+  table.mounted.update(state);
+};
+const table = mountProviderCollection(host, coordinator, {
+  columnCount: 2, columnSize: [120, 160], fillColumn: 1, renderCell: (row, column) => row[fields[column]],
+  columns: [{ label: 'Name', sortable: true }, { label: 'City', filterable: true, filterLabel: 'Filter city' }],
+  onSortChange: (sort) => rearrange({ ...state, sort }),
+  onFilterChange: ({ column, value }) => rearrange({ ...state,
+    filters: [...state.filters.filter((filter) => filter.column !== column), ...(value ? [{ column, value }] : [])] }) });
+```
 
 ## Data and complete output
 

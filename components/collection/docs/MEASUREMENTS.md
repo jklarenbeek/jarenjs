@@ -26,7 +26,9 @@ UTF-8 keys and numeric payloads; runtime heap separately includes Map/array over
 
 The browser matrix covers keyed anchor preservation, both axes, RTL, pinned rows,
 resize, CSS zoom, synthetic touch events, keyboard selection, pending realization,
-editing/composition events, extent limits, source examples and disposal. The
+editing/composition events, extent limits, source examples and disposal, and the
+table header: its ARIA row and column indices, sticky placement and fill column, one
+sort request per click, Enter or Space, and filter typing that keeps its input and caret. The
 near-ceiling fixture uses lazy row access. It never allocates the entire logical
 source in the browser. Browser script timings cover synchronous DOM reconciliation;
 paint scheduling is separate. Physical touch devices, actual assistive technology,

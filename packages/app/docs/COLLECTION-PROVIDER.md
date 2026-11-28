@@ -117,6 +117,16 @@ relevant profile/schema versions. `replace(rows,newSnapshot)` requires a new sou
 identity, increments event revision and resets cursors. Return values are copied
 so consumers cannot mutate the source snapshot. `indexOf(key)` uses the resident
 index. `seekIndex:false` and `exactTotal:false` exercise restricted capabilities.
+`arrange({ sort, filters })` serves the resident rows sorted and filtered (sort entries
+`{ field, direction }` in priority order, filters `{ field, value }` by case-sensitive
+containment) under a query identity derived from the arrangement; requests, continuations
+and exports of the previous identity are invalidated, `indexOf`, totals and exports read
+the arranged rows, and `stats()` still reports the whole resident source. It returns
+`{ query, snapshot }` for the coordinator's `reset`, emits no event, and `replace` keeps
+the arrangement. `arrangementSpec` from `@jarenjs/core/range` spells the same arrangement
+as this adapter's load spec; the collection contract's
+[table section](../../../components/collection/docs/COLLECTION.md#tables-column-sizes-header-sort-and-filters)
+states the order both answer and the key field that settles their ties.
 
 `createCollectionCoordinator(provider, options)` privately owns cancellation,
 generation/request fencing and caches. Defaults: 64 rows/page, 4 cached pages,

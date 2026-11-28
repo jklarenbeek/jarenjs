@@ -95,6 +95,7 @@
   ],
   "components/collection/src/collection.js": [
     ["jc-cell jc-pin", "not-prose"],
+    ["jc-header-cell jc-pin", "not-prose"],
     ["jc-row jc-pin", "not-prose"]
   ],
   "components/collection/src/component/drag.js": [

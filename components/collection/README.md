@@ -19,6 +19,11 @@ collection.dispose();
 
 See [architecture](ARCHITECTURE.md) and [the collection contract](docs/COLLECTION.md).
 
+A grid becomes a table with per-column widths, one fill column and a `columnheader`
+row whose sort buttons and filter inputs request changes the host owns; the array
+range provider answers that sort and those filters, and spells them for a store. See
+[tables](docs/COLLECTION.md#tables-column-sizes-header-sort-and-filters).
+
 `createDragInteraction` supplies stable-key move/copy intent and async authority
 fencing. `mountCollectionDrag` and `createDraggableCollectionWidget` in
 `@jarenjs/collection/component` add pointer, dedicated touch handles, keyboard,

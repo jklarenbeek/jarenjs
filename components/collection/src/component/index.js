@@ -1,7 +1,7 @@
 //@ts-check
 import { createDomRenderer } from '@jarenjs/view';
 import { logicalScrollOffset } from '@jarenjs/core/virtual';
-import { createCollection, collectionItemId } from '../collection.js';
+import { createCollection, collectionItemId, checkTableOptions, headerHeight } from '../collection.js';
 import { createCollectionInteraction } from '../interaction.js';
 import { collectionText } from '../messages.js';
 let nextId = 0;
@@ -13,12 +13,24 @@ function assertPointerActivation(value) {
   if (value !== undefined && value !== 'toggle' && value !== 'activate') throw new RangeError('Invalid pointerActivation');
 }
 
+/** The direction a sort request asks for when its header is activated: ascending, then descending, then none.
+ * @param {any} sort @param {number} column */
+function nextDirection(sort, column) {
+  if (sort?.column !== column || sort.direction === 'none') return 'ascending';
+  return sort.direction === 'ascending' ? 'descending' : 'none';
+}
+
+/** Whether a header defines a filter, so the mount listens for its input. @param {any} config */
+const filterable = (config) => !!config.columns?.some((column) => column.filterable);
+
 /**
  * Mount a collection with injected source access, optional frame and resize ownership.
  * CSS extents above the qualified ceiling refuse before they reach layout.
  * `pointerActivation` chooses what a click or tap does (`'toggle'` or `'activate'`);
  * `selection` with `onSelectionChange` makes the selection host-owned
- * (see `createCollectionInteraction`).
+ * (see `createCollectionInteraction`). With `columns`, a header activation requests
+ * `onSortChange({ column, direction })` and a filter input `onFilterChange({ column, value })`;
+ * the host's `sort` and `filters`, passed back through `update`, are what the header shows.
  * @param {HTMLElement} host @param {any} options
  */
 export function mountCollection(host, options) {
@@ -67,7 +79,7 @@ export function mountCollection(host, options) {
     element.setAttribute('aria-multiselectable', 'true');
     element.setAttribute('dir', config.direction ?? 'ltr');
     if (config.role !== 'listbox') {
-      element.setAttribute('aria-rowcount', String(config.totalKnown === false ? -1 : config.count));
+      element.setAttribute('aria-rowcount', String(config.totalKnown === false ? -1 : config.count + (config.columns ? 1 : 0)));
       element.setAttribute('aria-colcount', String(config.columnCount ?? 1));
     }
     else { element.removeAttribute('aria-rowcount'); element.removeAttribute('aria-colcount'); }
@@ -76,12 +88,19 @@ export function mountCollection(host, options) {
     controller.viewport({ top: element.scrollTop, left, width: element.clientWidth, height: element.clientHeight });
     if (measurePending) { measurePending = false; measureVisible(); }
     // A host-owned selection enters through `update` only: the options kept here may hold one a request has since replaced.
-    interaction.update({ ...controller.options(), selection: undefined, pageRows: Math.max(1, Math.floor(element.clientHeight / controller.options().rowSize)) });
+    const options = controller.options();
+    interaction.update({ ...options, selection: undefined, pageRows: Math.max(1, Math.floor((element.clientHeight - headerHeight(options)) / options.rowSize)) });
     const focus = interaction.state().focus;
     const pins = [...retainers].map((read) => read());
     const focused = focus && config.keyAt(focus.index) === focus.key;
-    const result = controller.pin([...(focused ? [focus.index] : []), ...pins.flatMap((pin) => pin.rows)],
-      [...(focused ? [focus.column] : []), ...pins.flatMap((pin) => pin.columns)]);
+    // A focused header control (a sort button, a filter input) keeps its column mounted, as a focused
+    // cell does, while the column pin credits allow; it never costs the grid a refusal.
+    const header = config.columns ? document.activeElement?.closest?.('[data-header]') : null;
+    const headerColumn = header && element.contains(header) ? [Number(header.getAttribute('data-header'))] : [];
+    const rowPins = [...(focused ? [focus.index] : []), ...pins.flatMap((pin) => pin.rows)];
+    const columnPins = [...(focused ? [focus.column] : []), ...pins.flatMap((pin) => pin.columns)];
+    let result = controller.pin(rowPins, [...columnPins, ...headerColumn]);
+    if (headerColumn.length && result.reason === 'pin-credits') result = controller.pin(rowPins, columnPins);
     // Remove the old ID before keyed removal; expose a new descendant only after realization.
     element.removeAttribute('aria-activedescendant');
     render(controller.view(interaction, id));
@@ -128,7 +147,10 @@ export function mountCollection(host, options) {
     return result;
   }
   function editing(target) { return target !== element && !!target?.closest?.('input,textarea,select,[contenteditable="true"]'); }
+  /** Whether an event comes from the header row, whose controls keep their native keys. @param {any} target */
+  const inHeader = (target) => !!config.columns && !!target?.closest?.('.jc-header');
   function keydown(event) {
+    if (inHeader(event.target)) return;
     const result = interaction.key({ key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey,
       altKey: event.altKey, metaKey: event.metaKey, isComposing: composing || event.isComposing, editing: editing(event.target) });
     if (result.state === 'ignored') return;
@@ -141,6 +163,7 @@ export function mountCollection(host, options) {
     config.onIntent?.(interaction.state().selection);
   }
   function focusin(event) {
+    if (inHeader(event.target)) return;
     const row = event.target.closest?.('.jc-row');
     if (row) {
       const column = event.target.closest?.('.jc-cell');
@@ -150,6 +173,12 @@ export function mountCollection(host, options) {
     else if (!interaction.state().focus) { interaction.focusIndex(controller.rowAxis.indexAt(element.scrollTop)); refresh(); }
   }
   function click(event) {
+    const sort = config.columns ? event.target.closest?.('[data-jc-sort]') : null;
+    if (sort && element.contains(sort)) {
+      const column = Number(sort.getAttribute('data-jc-sort'));
+      config.onSortChange?.({ column, direction: nextDirection(config.sort, column) });
+      return;
+    }
     if (editing(event.target)) return;
     const row = event.target.closest?.('.jc-row');
     if (!row) return;
@@ -161,12 +190,30 @@ export function mountCollection(host, options) {
     if (result.state === 'ready' && activate) config.onActivate?.({ state: 'activate', key: result.key, column: result.column });
     config.onIntent?.(interaction.state().selection);
   }
+  /** Report a filter input's text, unless it is mid-composition or already the host's value. @param {any} event */
+  function filterInput(event) {
+    const input = event.target.closest?.('[data-jc-filter]');
+    if (!input || !element.contains(input) || composing || event.isComposing) return;
+    const column = Number(input.getAttribute('data-jc-filter')), value = String(input.value ?? '');
+    if (((config.filters ?? []).find((entry) => entry.column === column)?.value ?? '') === value) return;
+    config.onFilterChange?.({ column, value });
+  }
   const listeners = { scroll: schedule, keydown, focusin, click,
-    compositionstart: () => { composing = true; }, compositionend: () => { composing = false; } };
+    compositionstart: () => { composing = true; },
+    compositionend: (event) => { composing = false; if (filterListening) filterInput(event); } };
+  // The filter input listener exists only while a header defines a filter.
+  let filterListening = false;
+  function listenFilters() {
+    const want = !disposed && filterable(config);
+    if (want === filterListening) return;
+    filterListening = want;
+    if (want) element.addEventListener('input', filterInput); else element.removeEventListener('input', filterInput);
+  }
   function dispose() {
     if (disposed) return;
     disposed = true;
     for (const [name, listener] of Object.entries(listeners)) element.removeEventListener(name, listener);
+    listenFilters();
     if (frame !== null) cancelFrame(frame);
     frame = null;
     let failure, failed = false;
@@ -181,6 +228,7 @@ export function mountCollection(host, options) {
   try {
     host.appendChild(element);
     for (const [name, listener] of Object.entries(listeners)) element.addEventListener(name, listener, { passive: name === 'scroll' });
+    listenFilters();
     unobserve = observe(element, schedule); refresh();
   }
   catch (error) { dispose(); throw error; }
@@ -203,8 +251,9 @@ export function mountCollection(host, options) {
       const reset = next.query !== undefined && next.query !== config.query
         || next.snapshot !== undefined && next.snapshot !== config.snapshot;
       assertPointerActivation(next.pointerActivation);
+      checkTableOptions({ ...controller.options(), ...next });
       // The interaction first: a host-owned selection it refuses leaves nothing changed.
-      interaction.update(next); config = { ...config, ...next }; controller.update(next);
+      interaction.update(next); config = { ...config, ...next }; controller.update(next); listenFilters();
       if (reset) for (const fn of [...subscribers]) fn({ kind: 'reset' });
       element.scrollTop = controller.position().top; refresh();
     },
@@ -217,7 +266,7 @@ export function mountCollection(host, options) {
       return applyScroll(controller.restore(intent?.anchor));
     },
     snapshot() { return { anchor: controller.snapshot(), selection: interaction.state().selection }; },
-    stats() { return { ...controller.stats(), listeners: disposed ? 0 : Object.keys(listeners).length,
+    stats() { return { ...controller.stats(), listeners: disposed ? 0 : Object.keys(listeners).length + (filterListening ? 1 : 0),
       observers: disposed ? 0 : 1 + observed.size, frames: frame === null ? 0 : 1,
       subscribers: subscribers.size, retainers: retainers.size }; },
     dispose,

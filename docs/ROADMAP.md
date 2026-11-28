@@ -201,11 +201,20 @@ delete it or fix it.
   too.
 - [ ] **Segmented logical scrolling past the CSS extent ceiling.** The [reusable collection](../components/collection/docs/COLLECTION.md) and [injected provider coordinator](../packages/app/docs/COLLECTION-PROVIDER.md) cover fixed/measured axes, keyed interaction and bounded page caches up to the conservative CSS extent ceiling; a source longer than that needs segmented logical scrolling. Complete sequential database snapshots and index seeks behind the provider also need an independently qualified source contract.
 
-- [ ] **Collection table semantics beyond activation and selection.** A host serving a record table still lacks per-column
-  sizes (`columnSize` is one estimate; an array is refused `Invalid size`), a `columnheader` row with its own ARIA row index, one
-  fill column, and a content-height mode (the widget owns a fixed-height scroller, default 440px). Waits on the owner's choice:
-  grow table semantics in the collection, or keep small bounded tables as semantic `<table>`s; for height, a non-virtual mode
-  bounded by `maxRows` or virtualization against the page scroller. Pointer activation and host-owned selection shipped.
+- [ ] **Collection table semantics: content height, header navigation and
+  richer filters.** A table's widget still owns a fixed-height scroller
+  (`height`, default 440px): a content-height mode waits on the owner's choice
+  between a non-virtual mode bounded by `maxRows` and virtualization against
+  the page scroller. The header's sort buttons and filter inputs are their own
+  Tab stops; arrow navigation into the header row (one tab stop for the whole
+  grid) is not built. Filters are case-sensitive containment over string
+  fields: case-insensitive or collation-aware matching waits on a store
+  spelling verified to agree with the array provider. The array/store
+  agreement is compared on SQLite only; PostgreSQL's text collation is not
+  compared. Per-column widths, one fill column, the `columnheader` row,
+  host-owned sort and filters, and their array-provider and store spellings
+  shipped
+  ([tables](../components/collection/docs/COLLECTION.md#tables-column-sizes-header-sort-and-filters)).
 - [ ] **Collection qualification on real devices, assistive technology and downstream.** Waits on a physical touch device, a screen reader and native OS input methods driving the collection, and on a downstream consumer's acceptance; the retained virtualizer oracle stays until that acceptance permits its retirement. Qualified on this host: the collection matrix in Chromium, Firefox and WebKit with synthetic input, and installed synthetic consumers, which alone do not authorize an external cutover.
 
 - [ ] **Real-browser accessibility audit.** Waits on a screen-reader session
