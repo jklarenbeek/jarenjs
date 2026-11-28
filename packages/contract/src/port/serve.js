@@ -26,7 +26,7 @@ import { utf8ByteLength } from '@jarenjs/core/string';
 
 import { ContractHostError, ContractFailure } from '../errors.js';
 import { validateOperationInput, settleOperation, safeTrace, PORT_LOCAL_ERRORS, classifyDeclared } from '../pipeline.js';
-import { resolveLifecycle, identify as identifyHost, acquire as acquireHost, once, releaseLeases, RollbackCarrier } from '../host.js';
+import { resolveLifecycle, identify as identifyHost, acquire as acquireHost, once, releaseLeases, RollbackCarrier, createFlight } from '../host.js';
 import { resolveHostRuntime } from '../runtime.js';
 import { admitHandlers, admitServeOptions } from '../options.js';
 import { isSubscriptionLike, runSubscription, resolveStreamLimits, streamErrorCode, STREAM_ERRORS } from '../stream/server.js';
@@ -103,6 +103,15 @@ export { PORT_LOCAL_ERRORS };
  * @property {() => any} describe
  * @property {() => void} close - ends every live stream with `end`
  *   (`server-shutdown`), detaches the listener and aborts every in-flight request
+ * @property {() => Promise<void>} drain - resolves once no request or
+ *   subscription is in flight: every handler has settled — one `close()`
+ *   or a client's cancel aborted included, since an abort reaches the
+ *   handler as `ctx.signal` and one that does not honour it runs on — and
+ *   every lease has been released. A request that arrives before then is
+ *   waited for too, and a live subscription holds it until it ends, so a
+ *   host calls `close()` (which also stops new frames) and then awaits
+ *   `drain()` before it closes what the handlers use. Resolves at once when
+ *   idle; never rejects
  */
 
 /** The frozen empty header table every port handler context carries. */
@@ -197,6 +206,8 @@ export function servePort(contract, handlers, options) {
   /** @type {Map<string, AbortController>} */
   const active = new Map();
   let closed = false;
+  /** Every request and subscription from its frame until its leases were released. */
+  const flight = createFlight();
 
   /**
    * The frozen context of one request or subscription on this carrier:
@@ -329,6 +340,7 @@ export function servePort(contract, handlers, options) {
     const value = route.validateInput === null ? null : input === undefined ? null : input;
     const controller = new AbortController();
     active.set(id, controller);
+    const free = flight.hold();
     const pushCtx = { op: opId, trace };
     /** @param {import('../pipeline.js').OperationResult} result */
     const answer = (result) => {
@@ -366,7 +378,8 @@ export function servePort(contract, handlers, options) {
         // anyway; not answering just keeps the channel quiet
         if (run.entered && !controller.signal.aborted && !closed) answer(/** @type {any} */ (run.value));
         return run.release();
-      });
+      })
+      .finally(free);
   }
 
   /**
@@ -416,6 +429,7 @@ export function servePort(contract, handlers, options) {
     const entry = { stopped: false, stop: /** @type {(reason: string | null) => void} */ (() => { entry.stopped = true; }) };
     streams.set(id, entry);
     const controller = new AbortController();
+    const free = flight.hold();
     const pushCtx = { op: opId, trace };
     /** @param {import('../pipeline.js').OperationResult} result */
     const preStream = (result) => {
@@ -439,7 +453,9 @@ export function servePort(contract, handlers, options) {
       preStream,
       (hctx) => settleOperation(route, value, hctx, false))
       .then((run) => {
-        if (!run.entered) return run.release();
+        // the subscription is in flight until its leases were released
+        const settle = () => run.release().finally(free);
+        if (!run.entered) return settle();
         const result = /** @type {import('../pipeline.js').OperationResult} */ (run.value);
         if (closed || entry.stopped) {
           streams.delete(id);
@@ -452,20 +468,20 @@ export function servePort(contract, handlers, options) {
               // a throwing close changes nothing for a gone client
             }
           }
-          return run.release();
+          return settle();
         }
         if (result.kind !== 'value') {
           preStream(result);
-          return run.release();
+          return settle();
         }
         const sub = result.value;
         if (!isSubscriptionLike(sub)) {
           streams.delete(id);
           observe(new TypeError(`the handler of subscribe operation '${opId}' did not answer a subscription ({ result | snapshot(), subscribe, close })`), pushCtx);
           post(pushFrame(id, 'error', 0, wireError('JC2070', renderMessage(catalog, PORT_LOCAL_ERRORS.JC2070.msgid, { op: opId }), trace, undefined, false)), pushCtx);
-          return run.release();
+          return settle();
         }
-        return streamSubscription(id, route, sub, lastSeq, trace, pushCtx, entry, run.release);
+        return streamSubscription(id, route, sub, lastSeq, trace, pushCtx, entry, settle);
       });
   }
 
@@ -571,5 +587,6 @@ export function servePort(contract, handlers, options) {
       for (const controller of active.values()) controller.abort();
       active.clear();
     },
+    drain: () => flight.drained(),
   });
 }

@@ -173,6 +173,9 @@ import {
  * @property {{ text: string | null }} described - the memoized well-known body
  * @property {Set<(reason: string | null) => void>} streams - the live SSE
  *   streams' stoppers; the dispatcher's `close()` ends them all
+ * @property {import('../host.js').Flight} flight - the holds of the
+ *   requests in flight (a dispatch until it settles, a lease lifetime until
+ *   its releases ran) and the drains waiting for none
  * @property {import('../stream/server.js').StreamLimits} streamLimits - the bounds of every SSE stream
  * @property {import('../host.js').Lifecycle} lifecycle - the host lifecycle hooks (§7.7)
  * @property {boolean} identifyBody - the body is read before `identify` and handed to it as `meta.body`
@@ -183,8 +186,10 @@ import {
  * acquired lease's release once entered, and whether the releases were
  * handed to a body or a stream (`deferred`) rather than run before the
  * response is exposed. Each release runs at most once, acquired before
- * identity.
- * @typedef {{ op: string, trace: string, identity: () => Promise<boolean>, acquired: (() => Promise<boolean>) | null, deferred: boolean }} Life
+ * identity; `free` lets go of the lifetime's hold on the server's flight
+ * once both ran, and `releasing` counts the release passes still running
+ * (a refused answer's discarded body and its exposure may both release).
+ * @typedef {{ op: string, trace: string, identity: () => Promise<boolean>, acquired: (() => Promise<boolean>) | null, deferred: boolean, free: () => void, releasing: number }} Life
  */
 
 /** The strict decoder of a JSON body given as bytes. */
@@ -223,17 +228,21 @@ const REQUEST_SHAPE = 'a request is { method: string, url: string, headers: obje
 export function dispatch(server, request) {
   const shapeError = requestShapeError(request);
   if (shapeError !== null) return Promise.reject(shapeError);
+  // the request is in flight until its answer settles, whether or not
+  // anyone still waits for it (a client that left keeps its handler running)
+  const free = server.flight.hold();
   let result;
   try {
     result = run(server, request);
   }
   catch (err) {
+    free();
     return Promise.resolve(lastResort(server, err));
   }
   // every request-caused failure has already become a response; what
   // reaches this catch is a defect of the binding itself, and even that
   // must not surface as a rejection on a server
-  return toPromise(result).then(undefined, (err) => lastResort(server, err));
+  return toPromise(result).then(undefined, (err) => lastResort(server, err)).finally(free);
 }
 
 /**
@@ -597,7 +606,8 @@ function identifyThen(server, request, route, trace, hit, isHead, method, path, 
     }
     if (answer.kind === 'failure') return hookFailure(server, route, null, answer.failure, trace, freshArmed());
     /** @type {Life} */
-    const life = { op: op.id, trace, identity: once(answer.lease.release, (err) => observe(server, err, null)), acquired: null, deferred: false };
+    const life = { op: op.id, trace, identity: once(answer.lease.release, (err) => observe(server, err, null)), acquired: null, deferred: false,
+      free: server.flight.hold(), releasing: 0 };
     return exposeWith(server, life, () => afterIdentity(server, request, route, trace, hit, isHead, method, path, query, headers, body, life, answer.lease.host));
   };
   return isThenable(identified) ? /** @type {Promise<any>} */ (identified).then(identifiedAs) : identifiedAs(/** @type {any} */ (identified));
@@ -637,13 +647,21 @@ function exposeWith(server, life, produce) {
 
 /**
  * Release a request's leases in order — acquired, then identity — each
- * at most once; answers whether every release was clean.
+ * at most once; answers whether every release was clean. The lifetime's
+ * hold on the server's flight goes when no release pass is still running:
+ * a second pass answers at once for a release already begun, so it alone
+ * must not let the hold go while the first still runs.
  * @param {Life} life
  * @returns {Promise<boolean>}
  */
 function releaseLife(life) {
+  life.releasing++;
   const acquired = life.acquired === null ? Promise.resolve(true) : life.acquired();
-  return acquired.then((a) => life.identity().then((b) => a && b));
+  return acquired.then((a) => life.identity().then((b) => {
+    life.releasing--;
+    if (life.releasing === 0) life.free();
+    return a && b;
+  }));
 }
 
 /**

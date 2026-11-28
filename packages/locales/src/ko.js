@@ -191,6 +191,8 @@ export const ko = {
   'contract/not-a-contract': '서버가 well-known 경로에서 계약 {id}을(를) 기술하지 않습니다',
   'contract/incompatible': '서버는 계약 {id}의 버전 {server}을(를) 사용하고 이 클라이언트는 {client}을(를) 사용하며, 어느 쪽도 상대를 호환으로 선언하지 않습니다',
   'contract/host-failed': '작업 {op}이(가) 결과가 생성되기 전에 호스트에서 실패했습니다',
+  'contract/refused': '작업 {op}의 요청이 거부되었습니다 (상태 {status})',
+  'contract/negotiation-refused': '서버가 well-known 경로에서 계약 {id}을(를) 기술하는 것을 거부했습니다 (상태 {status})',
   'contract/local-handler-failed': '작업 {op}이(가) 제공 호스트에서 실패했습니다',
   'contract/unknown-operation': '요청이 이 채널에서 제공되는 작업을 지명하지 않습니다',
   'contract/port-timeout': '작업 {op}이(가) {ms}ms 안에 채널에서 응답을 받지 못했습니다',

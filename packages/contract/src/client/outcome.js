@@ -92,7 +92,9 @@ export const OUTCOME_META_MEMBERS = Object.freeze(/** @type {const} */ (['op', '
  * normative table is docs/CONTRACT-FORMAT.md §10; a test holds the two
  * equal, and equal to `CONTRACT_CODES` and the English catalog.
  * `retryable` of `JC2055` is decided per response (5xx and 429 are
- * retryable); the row carries the default.
+ * retryable); the row carries the default. `JC2059` is the same answer
+ * under a status that refuses the request for its credentials, and
+ * `JC2060` that refusal at the well-known path `negotiate` reads.
  */
 export const CLIENT_ERRORS = Object.freeze({
   JC2050: Object.freeze({ msgid: 'contract/client-invalid-input', retryable: false }),
@@ -104,6 +106,8 @@ export const CLIENT_ERRORS = Object.freeze({
   JC2056: Object.freeze({ msgid: 'contract/not-a-contract', retryable: false }),
   JC2057: Object.freeze({ msgid: 'contract/incompatible', retryable: false }),
   JC2058: Object.freeze({ msgid: 'contract/host-failed', retryable: false }),
+  JC2059: Object.freeze({ msgid: 'contract/refused', retryable: false }),
+  JC2060: Object.freeze({ msgid: 'contract/negotiation-refused', retryable: false }),
 });
 
 /**
@@ -241,6 +245,25 @@ function retryableStatus(status) {
 }
 
 /**
+ * The statuses that refuse a request for its credentials — 401 (RFC 9110
+ * §15.5.2), 403 (§15.5.4) and a proxy's 407 (§15.5.8). Answered without a
+ * declared or taxonomy code they are `JC2059`, a refusal, not `JC2055`: a
+ * host or proxy in front of the contract says no in its own words. None is
+ * retryable as it stands; 429 (the pace, not the caller) stays `JC2055`.
+ */
+const REFUSED = new Set([401, 403, 407]);
+
+/**
+ * Whether a status refuses the request for its credentials (401, 403 or
+ * 407) — what `negotiate` reads as `refused` at the well-known path.
+ * @param {number} status
+ * @returns {boolean}
+ */
+export function refusedStatus(status) {
+  return REFUSED.has(status);
+}
+
+/**
  * What a wire answered, as the assembler reads it. Exactly one of `text`,
  * `value` or `error` carries the body: `text` is the raw body of an HTTP
  * response (parsed here; `''`/`null` is an empty body), `value` a
@@ -275,7 +298,7 @@ function retryableStatus(status) {
  *   the body's boolean, else whether `policy.retry.on` names the code;
  *   anything else (a non-JSON body, no string code, an unknown code) is
  *   `kind: "contract"` `JC2055` with the status kept and `retryable`
- *   for 5xx/429.
+ *   for 5xx/429 — `JC2059` under 401, 403 or 407, a refusal.
  *
  * @param {OutcomeRoute} route
  * @param {WireMessage} message
@@ -332,14 +355,15 @@ export function assembleOutcome(route, message, meta, catalog) {
   }
   else body = message.error;
   const retryByStatus = status !== null && retryableStatus(status);
+  const undeclared = status !== null && refusedStatus(status) ? 'JC2059' : 'JC2055';
   if (body === null || typeof body !== 'object' || Array.isArray(body) || typeof body.code !== 'string') {
-    return failedOutcome('contract', clientError(catalog, 'JC2055', { op: route.id, status }, status, undefined, retryByStatus), meta);
+    return failedOutcome('contract', clientError(catalog, undeclared, { op: route.id, status }, status, undefined, retryByStatus), meta);
   }
   const code = body.code;
   const declared = Object.hasOwn(route.errors, code);
   const taxonomy = !declared && Object.hasOwn(HTTP_ERRORS, code);
   if (!declared && !taxonomy) {
-    return failedOutcome('contract', clientError(catalog, 'JC2055', { op: route.id, status }, status, undefined, retryByStatus), meta);
+    return failedOutcome('contract', clientError(catalog, undeclared, { op: route.id, status }, status, undefined, retryByStatus), meta);
   }
   const message_ = typeof body.message === 'string'
     ? body.message

@@ -191,6 +191,8 @@ export const zhTW = {
   'contract/not-a-contract': '伺服器未在其 well-known 路徑描述契約 {id}',
   'contract/incompatible': '伺服器使用契約 {id} 的版本 {server},此用戶端使用 {client},且雙方都未宣告對方相容',
   'contract/host-failed': '操作 {op} 在產生結果之前於主機中失敗',
+  'contract/refused': '操作 {op} 的請求遭到拒絕(狀態 {status})',
+  'contract/negotiation-refused': '伺服器拒絕在其 well-known 路徑描述契約 {id}(狀態 {status})',
   'contract/local-handler-failed': '操作 {op} 在提供服務的主機中失敗',
   'contract/unknown-operation': '請求未指名此通道上提供的任何操作',
   'contract/port-timeout': '操作 {op} 在 {ms} 毫秒內未在通道上獲得回應',

@@ -256,6 +256,14 @@ export const CATALOGS = deepFreeze({
     "contract/host-failed": [
       "op"
     ],
+    "contract/refused": [
+      "op",
+      "status"
+    ],
+    "contract/negotiation-refused": [
+      "id",
+      "status"
+    ],
     "contract/local-handler-failed": [
       "op"
     ],

@@ -98,6 +98,22 @@ describe('negotiate — the compatibility matrix', () => {
     assert.deepStrictEqual([anon.compatible, anon.reason], [true, 'same-version']);
   });
 
+  it('refused: a 401, 403 or 407 at the well-known path — JC2060 with the status, never not-a-contract', async () => {
+    // a host or proxy in front of the contract refusing the read, in its own words
+    for (const [status, body] of [[401, '{"error":"not signed in"}'], [403, 'forbidden'], [407, ''], [401, '{"$contract":"0.1","operations":[]}']]) {
+      const c = openHttpClient(contractOf({ id: 'shop' }), { fetch: async () => new Response(body === '' ? null : body, { status: /** @type {number} */ (status) }) });
+      const n = await c.negotiate();
+      assert.deepStrictEqual(n, { compatible: false, reason: 'refused', server: null,
+        error: { code: 'JC2060', message: `the server refused to describe contract shop at its well-known path (status ${status})` } }, `${status} ${body}`);
+    }
+    // the statuses around them are still not a contract
+    for (const status of [400, 404, 429, 500]) {
+      const c = openHttpClient(contractOf({ id: 'shop' }), { fetch: async () => new Response('no', { status }) });
+      const n = await c.negotiate();
+      assert.deepStrictEqual([n.compatible, n.reason, n.error?.code], [false, 'not-a-contract', 'JC2056'], String(status));
+    }
+  });
+
   it('unreachable: the transport rejected — JC2051 with the error name only; an abort is unreachable too', async () => {
     const down = openHttpClient(contractOf({ id: 'shop' }), { fetch: async () => { throw new TypeError('fetch failed https://user:pw@host'); } });
     const n = await down.negotiate();

@@ -190,6 +190,8 @@ export const tr = {
   'contract/not-a-contract': 'sunucu, well-known yolunda {id} sözleşmesini tanımlamıyor',
   'contract/incompatible': 'sunucu {id} sözleşmesinin {server} sürümünü, bu istemci {client} sürümünü konuşuyor ve iki taraf da diğerini uyumlu ilan etmiyor',
   'contract/host-failed': '{op} işlemi bir sonuç üretilmeden önce ana bilgisayarda başarısız oldu',
+  'contract/refused': '{op} işleminin isteği reddedildi (durum {status})',
+  'contract/negotiation-refused': 'sunucu, well-known yolunda {id} sözleşmesini tanımlamayı reddetti (durum {status})',
   'contract/local-handler-failed': '{op} işlemi sunan ana bilgisayarda başarısız oldu',
   'contract/unknown-operation': 'istek bu kanalda sunulan hiçbir işlemi adlandırmıyor',
   'contract/port-timeout': '{op} işlemi kanalda {ms} ms içinde yanıt alamadı',

@@ -251,6 +251,8 @@ export const ar = {
   'contract/not-a-contract': 'لا يصف الخادم العقد ⁨{id}⁩ في مساره المعروف (well-known)',
   'contract/incompatible': 'يتحدث الخادم الإصدار ⁨{server}⁩ من العقد ⁨{id}⁩؛ ويتحدث هذا العميل ⁨{client}⁩، ولا يعلن أي طرف توافق الآخر',
   'contract/host-failed': 'فشلت العملية ⁨{op}⁩ في المضيف قبل إنتاج أي نتيجة',
+  'contract/refused': 'رُفض طلب العملية ⁨{op}⁩ (الحالة {status})',
+  'contract/negotiation-refused': 'رفض الخادم وصف العقد ⁨{id}⁩ في مساره المعروف (well-known) (الحالة {status})',
   'contract/local-handler-failed': 'فشلت العملية ⁨{op}⁩ في المضيف المقدّم للخدمة',
   'contract/unknown-operation': 'لا يسمّي الطلب أي عملية مقدّمة على هذه القناة',
   'contract/port-timeout': 'لم تتلقَّ العملية ⁨{op}⁩ أي إجابة على القناة خلال {ms} مللي ثانية',

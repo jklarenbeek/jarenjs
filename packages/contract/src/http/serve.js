@@ -22,7 +22,7 @@ import { compileMessageCatalog } from '@jarenjs/core/message';
 import { ContractHostError } from '../errors.js';
 import { resolveHostRuntime } from '../runtime.js';
 import { resolveStreamLimits } from '../stream/server.js';
-import { resolveLifecycle } from '../host.js';
+import { resolveLifecycle, createFlight } from '../host.js';
 import { admitHandlers, admitServeOptions } from '../options.js';
 import { dispatch } from './dispatch.js';
 import { HTTP_ERRORS, WELL_KNOWN_PATH } from './wire.js';
@@ -142,6 +142,14 @@ export { HTTP_ERRORS, WELL_KNOWN_PATH, BodyLimitError, BodyEncodingError, readBo
  * @property {() => void} close - ends every live SSE stream with an `end`
  *   event (`server-shutdown`) and releases its subscription; requests in
  *   flight are unaffected
+ * @property {() => Promise<void>} drain - resolves once no request is in
+ *   flight: every dispatch has answered — one whose client went away
+ *   included, its handler having settled — and every lease handed to a
+ *   streamed body or an SSE stream has been released. A request that
+ *   starts before then is waited for too, and a live SSE stream holds it
+ *   until it ends, so a host shutting down stops accepting requests,
+ *   calls `close()`, then awaits `drain()` before it closes what the
+ *   handlers use. Resolves at once when idle; never rejects
  */
 
 /** Every option `serveHttp` reads — a CLOSED set (`JC1001`, nearest name). */
@@ -364,6 +372,7 @@ export function serveHttp(contract, handlers, options = {}) {
     streamLimits,
     lifecycle,
     identifyBody: options.identifyBody === true,
+    flight: createFlight(),
   };
 
   /** @type {HttpCapabilities} */
@@ -389,5 +398,6 @@ export function serveHttp(contract, handlers, options = {}) {
       // each stopper removes itself from the set as it ends
       for (const stop of [...server.streams]) stop('server-shutdown');
     },
+    drain: () => server.flight.drained(),
   });
 }

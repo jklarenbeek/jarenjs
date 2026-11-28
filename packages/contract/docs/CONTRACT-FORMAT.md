@@ -648,7 +648,8 @@ mistake.
 ```
 
 The dispatcher is `{ dispatch, capabilities, contract, describe(),
-close() }` — `close()` ends every live SSE stream (§18.1);
+close(), drain() }` — `close()` ends every live SSE stream (§18.1),
+`drain()` resolves once nothing is in flight (§7.7, Shutting down);
 `capabilities` is `{ name: "http", status: true, headers: true, media: true,
 head, etag: true, idempotency: <ledger present>, validatedOutput:
 <validateOutput === "always">, stream: true, cancel: "signal" }` — a
@@ -1415,6 +1416,27 @@ commits, and nothing here makes an external effect — a mail, a payment
 — exactly-once. The receipt says the command's response was recorded,
 not that the world outside the store agrees.
 
+**Shutting down.** A request whose client went away keeps running: the
+abort reaches the handler as `ctx.signal`, and a handler that does not
+honour it finishes its work, which the binding still settles and
+releases. The dispatcher is where that work is counted, whatever adapter
+or framework route called `dispatch`: `drain()` answers a promise that
+resolves once no request is in flight — every `dispatch` has answered
+(`identify`'s own work included) and every lease handed to a streamed
+body or an SSE stream has been released. A request that starts before
+then is waited for too, and a live SSE stream holds it until the stream
+ends, so a host stops accepting requests, calls `close()` (which ends
+the streams), and awaits `drain()` before it closes what its handlers
+use. It resolves at once when nothing is in flight and never rejects;
+a host that will not wait without bound races it with its own timer.
+
+```js
+await new Promise((resolve) => listener.close(resolve)); // no new connections
+server.close();                                          // end the live SSE streams
+await server.drain();                                    // the handlers settled, the leases released
+await db.close();
+```
+
 ## §8 Idempotency and the ledger
 
 An operation with `policy.idempotency` of `optional` or `required` runs
@@ -1779,7 +1801,9 @@ the platform:
   reach the dispatcher as received (its strict UTF-8 decode decides
   `JC2005`); repeated header lines arrive as arrays (`headersDistinct`);
   `ctx.signal` aborts when the client goes away before the response
-  finished; `content-length` is set on every text or byte body, and a
+  finished (a handler that does not honour it runs on, and the
+  dispatcher's `drain()`, §7.7, is what a host awaits before it closes
+  what that work uses); `content-length` is set on every text or byte body, and a
   streamed body is written chunk by chunk behind the socket's `drain`,
   its source cancelled once when the peer goes away.
   `toNodeHandler(dispatcher, { request: (req) => unknown })` seeds each
@@ -1922,7 +1946,9 @@ outcome is **JSON** (no `Error`, `Response`, `Headers` or
 - `network` — the transport rejected or timed out (`JC2051`, retryable);
 - `contract` — the peer (or, pre-send, the input) violated the contract:
   invalid input (`JC2050`), an invalid success body (`JC2053`), a key
-  store that threw (`JC2054`), an undeclared response (`JC2055`);
+  store that threw (`JC2054`), an undeclared response (`JC2055`), and a
+  refusal in words the contract does not declare (`JC2059`: 401, 403 or
+  407, what a host or proxy in front of the contract answers);
 - `cancelled` — `ctx.signal` aborted or `close()` was called (`JC2052`).
 
 **The fixed shapes — every binding.** An outcome never carries an
@@ -2030,6 +2056,7 @@ table as code; the test column names the test case that pins the row
 | 304 | — | ok, `value: null`, `meta.notModified`, `meta.etag` | — | — | `304 is ok null with notModified and the etag` |
 | other | JSON `{ code }` the operation declares | failure | the declared code; `status`, `details`, `message` from the body (else rendered), `retryable` from the body (else `policy.retry.on`) | body | `an error body with a declared code is a failure` |
 | other | JSON `{ code }` a `JC2xxx` taxonomy code | failure | the taxonomy code; `status`, `retryable` from the body | body | `an error body with a taxonomy code is a failure` |
+| 401, 403, 407 | anything the two rows above do not take: no JSON, no string `code`, an unknown code | contract | `JC2059` (`status` kept) | no | `a refusal under 401, 403 or 407 is JC2059` |
 | other | JSON with an unknown/undeclared `code` | contract | `JC2055` (`status` kept) | 5xx/429 | `an undeclared code is JC2055` |
 | other | JSON without a string `code` | contract | `JC2055` | 5xx/429 | `an error body without a code is JC2055` |
 | other | not JSON, or empty | contract | `JC2055` | 5xx/429 | `a non-JSON error body is JC2055` |
@@ -2041,6 +2068,13 @@ table as code; the test column names the test case that pins the row
 "other" is every status that is neither 2xx nor 304 — 1xx, a redirect
 the platform did not follow, 4xx, 5xx. A status outside 100–599 on the
 response object is `JC2053` (the transport is broken, not the server).
+The three refusal statuses take the declared and taxonomy rows first: an
+operation that declares `unauthorized: { status: 401 }` and answers it
+(from a handler or `identify`'s `meta.fail`) is a `failure` as before.
+Only an answer the contract does not describe is `JC2059` rather than
+`JC2055`: 401 and 407 ask for credentials (407 a proxy's), 403 refuses
+the ones presented, and none is retried as it stands. 429 is about the
+pace, not the caller, and stays `JC2055`, retryable.
 
 ### §10.3 The client codes and the durable keys
 
@@ -2059,8 +2093,10 @@ has exactly these msgids beside §7's; a test holds them equal:
 | `JC2056` | — | `contract/not-a-contract` | no | `negotiate`: no description at the well-known path, not a `$contract: "0.1"` description, or another contract `id` |
 | `JC2057` | — | `contract/incompatible` | no | `negotiate`: a version neither end declares compatible |
 | `JC2058` | contract | `contract/host-failed` | no | the contract effect (§11) projected a thrown host value into an outcome |
+| `JC2059` | contract | `contract/refused` | no | a 401, 403 or 407 whose body is not a declared or taxonomy code — a refusal by a host or proxy in front of the contract; `error.status` is kept |
+| `JC2060` | — | `contract/negotiation-refused` | no | `negotiate`: the well-known path answered 401, 403 or 407 — refused, so whether a contract is there is not known |
 
-`JC2059–JC2069` are reserved for later client-side codes.
+`JC2061–JC2069` are reserved for later client-side codes.
 
 **The idempotency key**, client half. For an operation whose
 `policy.idempotency` is `optional` or `required` the client **always**
@@ -2134,13 +2170,15 @@ one of:
 | `server-accepts` | `server.compat` names `contract.version`, or ranges over it | yes | — |
 | `client-accepts` | `contract.compat` names `server.version`, or ranges over it | yes | — |
 | `version-mismatch` | none of the above | no | `JC2057` |
-| `not-a-contract` | no 200, not JSON, not a `$contract: "0.1"` description with an `operations` array, or the server's `id` differs from the client's (both non-null) | no | `JC2056` |
+| `refused` | the well-known path answered 401, 403 or 407 — a host or proxy in front of the contract refused the read (§10.2's three refusal statuses), whatever the body | no | `JC2060` |
+| `not-a-contract` | another status than 200 (the three above aside), not JSON, not a `$contract: "0.1"` description with an `operations` array, or the server's `id` differs from the client's (both non-null) | no | `JC2056` |
 | `unreachable` | the transport rejected | no | `JC2051` |
 
 `server` is `{ id, version, compat, revision }` as the server described
 itself (`null` when unreachable or not a contract). **Nothing else is
-inferred**: an unrelated service on the port is exactly `not-a-contract`;
-two unversioned contracts are `same-version`.
+inferred**: an unrelated service on the port is exactly `not-a-contract`,
+a refused read says nothing about what is behind it (`refused`, `server:
+null`), and two unversioned contracts are `same-version`.
 
 **Compat ranges.** A `compat` entry is an exact version string, or a range:
 `^M[.m[.p]]`, `~M.m[.p]` or `>=M[.m[.p]]`. A range is honoured only against
@@ -2191,7 +2229,8 @@ the **caller** reads; the client never calls `text()` or
 `arrayBuffer()` on a success. A `304` is `ok: true` with `body: null`,
 `media: null` and `meta.notModified`. Every other status is classified
 exactly as §10.1 classifies an `invoke` answer — a declared or taxonomy
-code is a `failure`, anything else `contract` `JC2055` — from the error
+code is a `failure`, anything else `contract` `JC2055` (`JC2059` under
+401, 403 or 407) — from the error
 body's text. A transport rejection before the headers is `network`
 (`JC2051`), an abort `cancelled` (`JC2052`). **`bytes` never retries**,
 whatever `policy.retry` declares: an upload stream cannot be replayed
@@ -3564,7 +3603,17 @@ classification with `JC2070` in place of §7's 500s (a declared failure
 keeps its code, message, details and retryability; every host fault is
 `JC2070` with the cause to `onError`). A response for an id whose
 controller was aborted is not posted. `close()` detaches the listener
-and aborts every in-flight request.
+and aborts every in-flight request. An abort reaches the handler as
+`ctx.signal`; a handler that does not honour it runs on, and its leases
+are still released when it settles. `drain()` answers a promise that
+resolves once no request or subscription is in flight: every handler has
+settled — one aborted by `close()` or by a client's `cancel` frame
+included — and every lease has been released, a live subscription's
+once it ended. A request that arrives before then is waited for too, so
+a host calls `close()` (which also stops reading new frames and ends the
+streams) and then awaits `drain()` before it closes what its handlers
+use, as over HTTP (§7.7). It resolves at once when nothing is in flight
+and never rejects.
 
 ### §16.3 The client, per outcome
 

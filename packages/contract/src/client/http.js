@@ -47,6 +47,7 @@ import { STREAM_MEDIA } from '../stream/sse.js';
 import { timerMs } from '../timer.js';
 import {
   CLIENT_ERRORS, prepareOutcomeRoute, assembleOutcome, makeMeta, okOutcome, failedOutcome, clientError, outcomeError,
+  refusedStatus,
 } from './outcome.js';
 
 export { CLIENT_ERRORS };
@@ -132,7 +133,7 @@ export { CLIENT_ERRORS };
  * The negotiation result.
  * @typedef {Object} Negotiation
  * @property {boolean} compatible
- * @property {'same-version' | 'server-accepts' | 'client-accepts' | 'version-mismatch' | 'unreachable' | 'not-a-contract'} reason
+ * @property {'same-version' | 'server-accepts' | 'client-accepts' | 'version-mismatch' | 'unreachable' | 'not-a-contract' | 'refused'} reason
  * @property {{ id: string | null, version: string | null, compat: string[], revision: string | null } | null} server
  * @property {{ code: string, message: string } | null} error - `null` when compatible
  */
@@ -1588,6 +1589,11 @@ export function openHttpClient(contract, options = {}) {
     }
     catch (err) {
       return result('unreachable', null, 'JC2051', { op: 'the negotiation', name: safeName(err) ?? typeof err });
+    }
+    // a host or proxy in front of the well-known path refused the read:
+    // whether a contract is there is not known
+    if (refusedStatus(response.status)) {
+      return result('refused', null, 'JC2060', { id: contractId, status: response.status });
     }
     let doc;
     try {

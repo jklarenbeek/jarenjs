@@ -211,6 +211,8 @@ export const ru = {
   'contract/not-a-contract': 'сервер не описывает контракт {id} по своему well-known-пути',
   'contract/incompatible': 'сервер использует версию {server} контракта {id}; этот клиент использует {client}, и ни одна сторона не объявляет другую совместимой',
   'contract/host-failed': 'операция {op} завершилась с ошибкой в хосте до получения результата',
+  'contract/refused': 'запрос операции {op} был отклонён (статус {status})',
+  'contract/negotiation-refused': 'сервер отказался описать контракт {id} по своему well-known-пути (статус {status})',
   'contract/local-handler-failed': 'операция {op} завершилась с ошибкой в обслуживающем хосте',
   'contract/unknown-operation': 'запрос не называет ни одной операции, обслуживаемой на этом канале',
   'contract/port-timeout': 'операция {op} не получила ответа на канале за {ms} мс',

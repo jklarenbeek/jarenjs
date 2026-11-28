@@ -103,6 +103,8 @@ export const CONTRACT_CODES = Object.freeze({
   JC2056: 'negotiation: the server does not answer a jaren-contract description at the well-known path, or describes another contract id',
   JC2057: 'negotiation: the server speaks a version neither end declares compatible',
   JC2058: 'the host threw while invoking an operation through the contract effect — projected into an outcome, never a string',
+  JC2059: 'the server refused the request — status 401, 403 or 407 — with a body that is neither a declared error nor a taxonomy error (kind contract; not retryable)',
+  JC2060: 'negotiation: the well-known path answered 401, 403 or 407 — a host or proxy in front refused the read, so whether the server describes the contract is not known',
   // ——— port/local bindings (outcomes of invoke or wire error frames; never thrown) ———
   JC2070: 'the handler failed on a local or port serving host: it threw a non-declared error, rejected, answered an undeclared code, or broke its output or error-details schema (kind contract; onError sees the cause)',
   JC2071: 'a request frame names no operation this channel serves (unknown, or opaque — a port carries JSON only)',

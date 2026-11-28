@@ -188,6 +188,8 @@ export const ja = {
   'contract/not-a-contract': 'サーバーは well-known パスで契約 {id} を記述していません',
   'contract/incompatible': 'サーバーは契約 {id} のバージョン {server} を話し、このクライアントは {client} を話しますが、どちらの側も相手を互換と宣言していません',
   'contract/host-failed': '操作 {op} は結果が生成される前にホスト内で失敗しました',
+  'contract/refused': '操作 {op} のリクエストは拒否されました (ステータス {status})',
+  'contract/negotiation-refused': 'サーバーは well-known パスで契約 {id} を記述することを拒否しました (ステータス {status})',
   'contract/local-handler-failed': '操作 {op} は提供側ホスト内で失敗しました',
   'contract/unknown-operation': 'リクエストはこのチャネルで提供されている操作を指名していません',
   'contract/port-timeout': '操作 {op} は {ms} ミリ秒以内にチャネル上で応答を得られませんでした',

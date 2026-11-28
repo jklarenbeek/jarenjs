@@ -53,6 +53,8 @@ export const contractMessagesEn = Object.freeze({
   'contract/not-a-contract': 'the server does not describe contract {id} at its well-known path',
   'contract/incompatible': 'the server speaks version {server} of contract {id}; this client speaks {client} and neither end declares the other compatible',
   'contract/host-failed': 'operation {op} failed in the host before an outcome was produced',
+  'contract/refused': 'the request of operation {op} was refused (status {status})',
+  'contract/negotiation-refused': 'the server refused to describe contract {id} at its well-known path (status {status})',
   'contract/local-handler-failed': 'operation {op} failed in the serving host',
   'contract/unknown-operation': 'the request names no operation served on this channel',
   'contract/port-timeout': 'operation {op} got no answer on the channel within {ms}ms',

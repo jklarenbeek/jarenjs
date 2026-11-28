@@ -193,6 +193,8 @@ export const fr = {
   'contract/not-a-contract': 'le serveur ne décrit pas le contrat {id} à son chemin well-known',
   'contract/incompatible': "le serveur parle la version {server} du contrat {id} ; ce client parle {client} et aucune des deux extrémités ne déclare l'autre compatible",
   'contract/host-failed': "l'opération {op} a échoué dans l'hôte avant qu'un résultat ne soit produit",
+  'contract/refused': "la requête de l'opération {op} a été refusée (statut {status})",
+  'contract/negotiation-refused': 'le serveur a refusé de décrire le contrat {id} à son chemin well-known (statut {status})',
   'contract/local-handler-failed': "l'opération {op} a échoué dans l'hôte qui la sert",
   'contract/unknown-operation': 'la requête ne nomme aucune opération servie sur ce canal',
   'contract/port-timeout': "l'opération {op} n'a reçu aucune réponse sur le canal en {ms} ms",

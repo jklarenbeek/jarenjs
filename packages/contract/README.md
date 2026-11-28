@@ -269,6 +269,17 @@ const server = serveHttp(contract, handlers, {
 });
 ```
 
+**Shutting down.** A client that goes away aborts `ctx.signal`, and a
+handler that does not honour it runs on. `server.drain()` resolves once
+no request is in flight: every dispatch answered and every lease
+released, a streamed body's and an SSE stream's included, whichever
+adapter or framework route called `dispatch`. So a host stops accepting
+requests, calls `server.close()` (which ends the live SSE streams),
+awaits `server.drain()`, and only then closes its store
+([§7.7](docs/CONTRACT-FORMAT.md#77-the-host-lifecycle-identify-acquire-release-settle)).
+`servePort(...)` answers the same `drain()`: its `close()` aborts the
+requests in flight, and `drain()` waits for the handlers that run on.
+
 **Signed requests and bearer tokens.** A server-to-server signature
 covers the body as it was sent, so `identifyBody: true` reads the body
 before `identify` — once, under the operation's `maxBodyBytes` (413
@@ -562,14 +573,17 @@ if (!saved.ok) {
   saved.error;           // { code: 'conflict', message, status: 409, details: { current }, retryable: false } — JSON, never an Error
 }
 client.url('image.bytes', { id: 7 });         // 'https://shop.example/api/images/7' — an opaque operation is a URL, not an invoke
-await client.negotiate();                     // { compatible, reason: 'same-version' | 'server-accepts' | 'client-accepts' | 'version-mismatch' | 'unreachable' | 'not-a-contract', server, error }
+await client.negotiate();                     // { compatible, reason: 'same-version' | 'server-accepts' | 'client-accepts' | 'version-mismatch' | 'unreachable' | 'not-a-contract' | 'refused', server, error }
 ```
 
 `invoke` **never rejects** for anything a server or a network can do —
 invalid input is refused before anything is sent (`JC2050`), a transport
 failure is `network` (`JC2051`, the error's name only — never its text),
 an abort is `cancelled` (`JC2052`), an invalid or undeclared response is
-`contract` (`JC2053`/`JC2055`); it throws only for the host's own
+`contract` (`JC2053`/`JC2055`), and a 401, 403 or 407 the contract does
+not declare — a host or proxy in front of it refusing the request — is
+`contract` `JC2059` with the status kept, so a refusal reads apart from a
+broken server without matching on the status; it throws only for the host's own
 mistake (`JC1005`: an unknown or opaque operation). The three identities
 stay apart by construction: `meta.attempt` is the caller's and is never
 read from a response, `meta.trace` is the server's `x-jaren-trace`, and
@@ -948,7 +962,7 @@ Here: the document and its grammar, `compileContract`, `contract.match`,
 the exact request bytes for `identify` under `identifyBody`, a closed
 query under `closedQuery`, `fetch` and `node` adapters, the ledger
 interface with `createMemoryLedger` and the `idempotencyLedgerModel`/`commandLifecycleFsm` documents); the HTTP
-client (`openHttpClient`, the outcomes with the `JC2050–JC2058` client
+client (`openHttpClient`, the outcomes with the `JC2050–JC2060` client
 codes, the client half of idempotency, retry, `negotiate`, and `bytes`
 for the opaque operations — a live response stream and a streamed
 upload, typed as `HttpClient`/`ByteOperations` by the projection and

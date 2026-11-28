@@ -150,6 +150,35 @@ describe('client outcomes — the §10.2 assembly table, row by row', () => {
     if (!rate.ok) assert.strictEqual(rate.error.retryable, true);
   });
 
+  it('a refusal under 401, 403 or 407 is JC2059', () => {
+    // what a host or proxy in front of the contract answers in its own words
+    const shapes = [[401, JSON.stringify({ error: 'not signed in' })], [403, 'forbidden'], [407, ''], [401, JSON.stringify({ code: 'unauthenticated' })], [403, null]];
+    for (const [status, text] of shapes) {
+      const r = from(save, /** @type {number} */ (status), /** @type {string | null} */ (text));
+      assert.strictEqual(r.ok, false);
+      if (r.ok) return;
+      assert.deepStrictEqual([r.kind, r.error.code, r.error.status, r.error.retryable, r.error.message, r.error.details],
+        ['contract', 'JC2059', status, false, `the request of operation product.save was refused (status ${status})`, null], `${status} ${text}`);
+    }
+    // what answered right before still does: a declared 401 (a handler's or
+    // identify's meta.fail) and a taxonomy code are failures under the same statuses
+    const guarded = compileContract({ $contract: '0.1', operations: { 'secret.read': {
+      kind: 'read', output: true, errors: { unauthorized: { status: 401 } }, http: { method: 'GET', path: '/secret' } } } });
+    const secret = prepareOutcomeRoute(guarded.operations['secret.read']);
+    const declared = from(secret, 401, JSON.stringify({ code: 'unauthorized' }));
+    assert.deepStrictEqual(declared.ok ? null : [declared.kind, declared.error.code, declared.error.status], ['failure', 'unauthorized', 401]);
+    const taxonomy = from(save, 403, JSON.stringify({ code: 'JC2006', retryable: false }));
+    assert.deepStrictEqual(taxonomy.ok ? null : [taxonomy.kind, taxonomy.error.code, taxonomy.error.status], ['failure', 'JC2006', 403]);
+    // the neighbours of the refusal statuses stay undeclared answers
+    for (const [status, retryable] of [[400, false], [402, false], [404, false], [408, false], [429, true], [500, true]]) {
+      const r = from(save, /** @type {number} */ (status), 'nope');
+      assert.deepStrictEqual(r.ok ? null : [r.kind, r.error.code, r.error.retryable], ['contract', 'JC2055', retryable], String(status));
+    }
+    // a status-less wire (port, local) carries no refusal status
+    const portShaped = assembleOutcome(save, { status: null, headers: null, error: { code: 'unauthenticated' } }, makeMeta('product.save', null, null), null);
+    assert.deepStrictEqual(portShaped.ok ? null : [portShaped.kind, portShaped.error.code], ['contract', 'JC2055']);
+  });
+
   it('an error body without a code is JC2055', () => {
     const r = from(save, 400, JSON.stringify({ error: 'legacy shape' }));
     assert.strictEqual(r.ok, false);
@@ -252,7 +281,7 @@ function docAssemblyTests() {
   const md = readFileSync(FORMAT_DOC, 'utf8');
   const section = md.slice(md.indexOf('### §10.2'), md.indexOf('### §10.3'));
   const names = [];
-  for (const m of section.matchAll(/^\|\s*(?:2xx|304|other|none)\s*\|(?:[^|]*\|){4}\s*`([^`]+)`\s*\|/gm)) names.push(m[1]);
+  for (const m of section.matchAll(/^\|\s*(?:2xx|304|other|none|\d{3}(?:, \d{3})*)\s*\|(?:[^|]*\|){4}\s*`([^`]+)`\s*\|/gm)) names.push(m[1]);
   return names;
 }
 
@@ -264,7 +293,7 @@ function docClientCodes() {
   const md = readFileSync(FORMAT_DOC, 'utf8');
   /** @type {Record<string, { kind: string, msgid: string, retryable: string }>} */
   const rows = {};
-  for (const m of md.matchAll(/^\|\s*`(JC205\d)`\s*\|\s*([^|]+?)\s*\|\s*`(contract\/[a-z-]+)`\s*\|\s*([^|]+?)\s*\|/gm)) {
+  for (const m of md.matchAll(/^\|\s*`(JC20[56]\d)`\s*\|\s*([^|]+?)\s*\|\s*`(contract\/[a-z-]+)`\s*\|\s*([^|]+?)\s*\|/gm)) {
     rows[m[1]] = { kind: m[2], msgid: m[3], retryable: m[4] };
   }
   return rows;
@@ -298,10 +327,33 @@ describe('client outcomes — the tables and the tests agree', () => {
   });
 });
 
+describe('client outcomes — a refusal is JC2059 on every HTTP call', () => {
+  it('invoke, bytes and subscribe read a 403 from in front of the contract as a refusal, the status kept', async () => {
+    const refusing = async () => new Response('forbidden', { status: 403, headers: { 'content-type': 'text/plain' } });
+    const client = openHttpClient(shop, { fetch: refusing });
+    const invoked = await client.invoke('catalog.load', {});
+    assert.deepStrictEqual(invoked.ok ? null : [invoked.kind, invoked.error.code, invoked.error.status, invoked.error.retryable], ['contract', 'JC2059', 403, false]);
+    const bytes = await client.bytes('image.bytes', { id: 1 });
+    assert.deepStrictEqual(bytes.ok ? null : [bytes.kind, bytes.error.code, bytes.error.status], ['contract', 'JC2059', 403]);
+    const live = compileContract({ $contract: '0.1', operations: { feed: { kind: 'subscribe', output: { type: 'object', required: ['rows'], properties: { rows: { type: 'array' } } } } } });
+    /** @type {any[]} */
+    const errors = [];
+    const ended = new Promise((resolve) => {
+      openHttpClient(live, { fetch: refusing }).subscribe('feed', undefined, {
+        onSnapshot: () => {},
+        onError: (/** @type {any} */ o) => { errors.push([o.kind, o.error.code, o.error.status]); resolve(undefined); },
+        reconnect: { max: 0 },
+      });
+    });
+    await ended;
+    assert.deepStrictEqual(errors, [['contract', 'JC2059', 403]]);
+  });
+});
+
 describe('client outcomes — invoke never rejects for a response', () => {
   it('every status × body shape resolves; only JC1005 throws', async () => {
     const responses = [];
-    for (const status of [100, 200, 201, 204, 301, 304, 400, 404, 409, 418, 429, 500, 503]) {
+    for (const status of [100, 200, 201, 204, 301, 304, 400, 401, 403, 404, 407, 409, 418, 429, 500, 503]) {
       for (const text of ['', 'null', '{}', '[1]', '<html>', JSON.stringify(PRODUCT), JSON.stringify({ code: 'conflict' }), JSON.stringify({ code: 'JC2006' }), JSON.stringify({ code: 'zzz' }), JSON.stringify({ code: 5 })]) {
         responses.push([status, text]);
       }

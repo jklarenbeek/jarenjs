@@ -22,7 +22,7 @@ const range = (/** @type {number} */ from, /** @type {number} */ to) => Array.fr
 describe('contract errors — the code table', () => {
   it('lists the compile, projection, host, http, client and port/local codes with one-line meanings, frozen', () => {
     const codes = Object.keys(CONTRACT_CODES);
-    assert.deepStrictEqual(codes, [...range(1, 22), ...range(60, 61), ...range(1001, 1016), ...range(2001, 2016), ...range(2050, 2058), ...range(2070, 2074), ...range(2090, 2098), 'JC2110', ...range(2120, 2124), ...range(2140, 2146)]);
+    assert.deepStrictEqual(codes, [...range(1, 22), ...range(60, 61), ...range(1001, 1016), ...range(2001, 2016), ...range(2050, 2060), ...range(2070, 2074), ...range(2090, 2098), 'JC2110', ...range(2120, 2124), ...range(2140, 2146)]);
     for (const code of codes) {
       const meaning = CONTRACT_CODES[/** @type {keyof typeof CONTRACT_CODES} */ (code)];
       assert.strictEqual(typeof meaning, 'string', code);

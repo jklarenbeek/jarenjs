@@ -197,6 +197,8 @@ const SAMPLE_PARAMS = {
   'contract/not-a-contract': { id: 'shop' },
   'contract/incompatible': { id: 'shop', server: '5', client: '3' },
   'contract/host-failed': { op: 'catalog.load' },
+  'contract/refused': { op: 'catalog.load', status: 403 },
+  'contract/negotiation-refused': { id: 'shop', status: 401 },
   'contract/local-handler-failed': { op: 'catalog.load' },
   'contract/unknown-operation': {},
   'contract/port-timeout': { op: 'data.rows', ms: 15000 },

@@ -193,6 +193,8 @@ export const de = {
   'contract/not-a-contract': 'der Server beschreibt den Vertrag {id} an seinem Well-known-Pfad nicht',
   'contract/incompatible': 'der Server spricht Version {server} des Vertrags {id}; dieser Client spricht {client}, und keine Seite erklärt die andere für kompatibel',
   'contract/host-failed': 'die Operation {op} ist im Host fehlgeschlagen, bevor ein Ergebnis erzeugt wurde',
+  'contract/refused': 'die Anfrage der Operation {op} wurde abgewiesen (Status {status})',
+  'contract/negotiation-refused': 'der Server hat es abgelehnt, den Vertrag {id} an seinem Well-known-Pfad zu beschreiben (Status {status})',
   'contract/local-handler-failed': 'die Operation {op} ist im bedienenden Host fehlgeschlagen',
   'contract/unknown-operation': 'die Anfrage nennt keine auf diesem Kanal bediente Operation',
   'contract/port-timeout': 'die Operation {op} erhielt innerhalb von {ms} ms keine Antwort auf dem Kanal',

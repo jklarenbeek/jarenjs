@@ -192,6 +192,8 @@ export const nl = {
   'contract/not-a-contract': 'de server beschrijft contract {id} niet op zijn well-known-pad',
   'contract/incompatible': 'de server spreekt versie {server} van contract {id}; deze client spreekt {client} en geen van beide einden verklaart de ander compatibel',
   'contract/host-failed': 'operatie {op} is mislukt in de host voordat een uitkomst werd geproduceerd',
+  'contract/refused': 'het verzoek van operatie {op} is geweigerd (status {status})',
+  'contract/negotiation-refused': 'de server weigerde contract {id} op zijn well-known-pad te beschrijven (status {status})',
   'contract/local-handler-failed': 'operatie {op} is mislukt in de bedienende host',
   'contract/unknown-operation': 'het verzoek noemt geen operatie die op dit kanaal wordt bediend',
   'contract/port-timeout': 'operatie {op} kreeg binnen {ms} ms geen antwoord op het kanaal',

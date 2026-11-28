@@ -146,6 +146,47 @@ export function leaseOf(value, hook) {
 }
 
 /**
+ * The work a server binding has in flight, counted so a host can await
+ * none of it before it closes what the handlers use.
+ * @typedef {Object} Flight
+ * @property {() => () => void} hold - count one piece of work in flight;
+ *   the answer lets it go (once — a second call does nothing)
+ * @property {() => Promise<void>} drained - resolves once nothing is held,
+ *   work that began meanwhile included; at once when idle; never rejects
+ */
+
+/**
+ * A fresh flight counter: the last hold let go wakes every waiting drain.
+ * @returns {Flight}
+ */
+export function createFlight() {
+  let count = 0;
+  /** @type {Array<() => void>} */
+  let idle = [];
+  return {
+    hold() {
+      count++;
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        count--;
+        if (count !== 0) return;
+        const waiting = idle;
+        idle = [];
+        for (let i = 0; i < waiting.length; i++) waiting[i]();
+      };
+    },
+    drained() {
+      if (count === 0) return Promise.resolve();
+      return new Promise((resolve) => {
+        idle.push(resolve);
+      });
+    },
+  };
+}
+
+/**
  * A release that runs at most once, whatever the number of exits that
  * reach it; its own failure is handed to `observed` and swallowed, and
  * the answer says whether the release was clean (`true`) — a later

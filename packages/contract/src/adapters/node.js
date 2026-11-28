@@ -26,7 +26,10 @@
  * response body is written chunk by chunk behind the socket's `drain`.
  * Repeated header lines reach the dispatcher as arrays (`headersDistinct`), which
  * is how a repeated scalar header member becomes `JC2015`. `ctx.signal`
- * aborts when the client goes away before the response finished. A
+ * aborts when the client goes away before the response finished; the
+ * listener answers nothing to await, since the platform ignores it — the
+ * work still running is counted by the dispatcher, whose `drain()` a
+ * host awaits before it closes what that work uses. A
  * streaming (SSE) response writes each event only after the previous
  * one drained: a `res.write()` that answers `false` parks the pump
  * until `drain`, so a slow reader never grows the process's buffers.
@@ -227,7 +230,10 @@ function requestSource(req) {
  * Write a streamed response body: chunk by chunk through the
  * drain-aware sink, then end; the peer going away — or a sink failure —
  * cancels the source exactly once, and a source that throws destroys
- * the response (its status is already on the wire; the body is cut).
+ * the response (its status is already on the wire; the body is cut). A
+ * peer gone before the pump began (it left while the handler ran) closed
+ * the response already, and that close never fires again: the source is
+ * cancelled at once, never pulled.
  * @param {NodeResponseLike} res
  * @param {AsyncIterable<Uint8Array>} body
  * @param {(() => void) | undefined} done
@@ -252,6 +258,10 @@ function pumpBody(res, body, done) {
     if (res.writableFinished !== true) void cancel();
   };
   res.on('close', onClose);
+  if (res.destroyed === true && res.writableFinished !== true) {
+    void cancel();
+    return;
+  }
   (async () => {
     try {
       for (;;) {
