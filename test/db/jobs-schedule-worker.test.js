@@ -229,17 +229,27 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
     it('starts ticking when its own store writes the first schedule; another store\'s first schedule reaches it within 16 polls', async () => {
       await withDatabase(engine, async (open) => {
         const { clock, options } = scenarioClock();
+        /** `other`'s polls when the table was there to find, and when it first read the table after that. */
+        let created = -1;
+        let found = -1;
+        // sampled at the statement `other` sends, so the polls that pass while this test waits are not counted
+        const reads = /** @type {string[]} */ ([]);
+        reads.push = (...sqls) => {
+          if (created >= 0 && found < 0 && sqls.some((sql) => /_jaren_job_schedules/.test(sql))) found = otherWorker.stats().polls;
+          return 0;
+        };
         const own = await open(options());
-        const other = await open(options());
+        const other = await open(options(), reads);
         const mine = recorder();
         const theirs = recorder();
         const ownWorker = own.jobs.createWorker({ handlers: mine.handlers, pollInterval: 3, tick: true }).start();
         const otherWorker = other.jobs.createWorker({ handlers: theirs.handlers, pollInterval: 3, tick: true }).start();
         try {
           await until(() => ownWorker.stats().polls >= 2 && otherWorker.stats().polls >= 2, 'both probes');
-          // the first schedule is written through `own`: its worker ticks at once
-          const from = otherWorker.stats().polls;
+          // the first schedule is written through `own`: its worker ticks at once. The table is committed
+          // when the call resolves, so any probe of `other`'s from here on finds it
           await own.jobs.schedule({ id: 'daily', kind: 'digest', series: daily, zone: ZONE, missed: 'skip' });
+          created = otherWorker.stats().polls;
           clock.at = nineOn(21) + HOUR;
           await until(async () => (await own.jobs.counts()).done === 1, 'the first occurrence');
           assert.deepEqual([...mine.ran, ...theirs.ran], ['daily@2026-03-21T09:00:00']);
@@ -248,7 +258,8 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
           // `other` started before the table existed: a probe within 16 of its polls finds it, and it ticks
           clock.at = nineOn(22) + HOUR;
           await until(() => otherWorker.stats().ticks > 0, 'the other worker\'s first tick');
-          assert.ok(otherWorker.stats().polls - from <= 17, `found after ${otherWorker.stats().polls - from} polls`);
+          assert.ok(found >= created, `read the table at poll ${found}, created at ${created}`);
+          assert.ok(found - created <= 16, `found after ${found - created} polls`);
           await until(async () => (await other.jobs.counts()).done === 2, 'the second occurrence');
           // either worker may claim what a tick fired: the queue is one
           assert.deepEqual([...mine.ran, ...theirs.ran].sort(), ['daily@2026-03-21T09:00:00', 'daily@2026-03-22T09:00:00']);

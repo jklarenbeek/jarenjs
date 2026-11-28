@@ -76,8 +76,13 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
         ...(file === null ? {} : { path: file.dbPath }), ...options() });
       /** @type {string[]} */
       const ran = [];
+      /** The worker's polls when it ran the occurrence: the pass whose probe found the table fires and claims it. */
+      let ranAt = -1;
       const worker = store.jobs.createWorker({ pollInterval: 5, tick: true,
-        handlers: { digest: (/** @type {unknown} */ _payload, /** @type {any} */ context) => { ran.push(context.job.id); } } }).start();
+        handlers: { digest: (/** @type {unknown} */ _payload, /** @type {any} */ context) => {
+          if (ranAt < 0) ranAt = worker.stats().polls;
+          ran.push(context.job.id);
+        } } }).start();
       try {
         await until(() => worker.stats().polls >= 2, 'the worker\'s first probes');
         assert.equal(worker.stats().ticks, 0, 'no schedule table yet: nothing ticked');
@@ -91,8 +96,9 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
         // the first occurrence after the schedule's creation: 09:00 in Amsterdam on 21 March
         clock.at = Date.UTC(2026, 2, 21, 8) + HOUR;
         await until(() => ran.length === 1, 'the first occurrence run');
-        const polls = worker.stats().polls - from;
-        assert.ok(polls <= 17, `found after ${polls} polls`);
+        // read where the occurrence ran, so the polls that pass while this test waits are not counted
+        const polls = ranAt - from;
+        assert.ok(polls >= 0 && polls <= 16, `found after ${polls} polls`);
         assert.deepEqual(ran, ['daily@2026-03-21T09:00:00']);
         assert.ok(worker.stats().ticks > 0);
         assert.equal(worker.stats().tickErrors, 0);
