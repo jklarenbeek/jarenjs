@@ -34,13 +34,15 @@ delete it or fix it.
 
 ## @jarenjs/json — JSLT
 
-- [ ] **A bare formula reference renders its id by default.**
-  `renderQueryMessageId('query/formula/detail', { formulaId, detail })` with
-  no `reason` answers the id unless `formulaMessagesEn` is passed: every
-  formula error and diagnostic carries its English as `params.reason`, but a
-  reference a host builds itself does not, and covering it in the query
-  engine's English catalog costs about 3,300 bytes in every pen that carries
-  the query messages.
+- [ ] **A hand-built formula sentence renders its id by default.**
+  `renderQueryMessage({ messageId, params })` for one of the 39
+  `query/formula/*` messages that hold words of their own
+  (`query/formula/profile-json`, say) with no `reason` answers the id unless
+  `formulaMessagesEn` is passed: every formula error and diagnostic carries
+  its English as `params.reason`, and the two wordless wrappers
+  (`query/formula/detail`, `query/formula/query`) render from the query
+  engine's compiled English default, but covering the rest there costs about
+  3,200 bytes in every bundle that carries the query messages.
 - [ ] **JSLT matcher: schema-aware pruning** — a mode's match paths (names, indexes,
   wildcards, slices and filters, child or descendant segments) run as one walk
   of the input, and a mode whose rules read no location builds none (an error

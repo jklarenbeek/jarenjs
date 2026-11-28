@@ -153,7 +153,8 @@ describe('the catalog is the only source of a query message', () => {
     const db = readFileSync(new URL('../../packages/db/src/query.js', import.meta.url), 'utf8');
     const named = new Set();
     for (const text of [...Object.values(source), db]) for (const m of text.matchAll(/['"](query\/[a-z/-]*[a-z])['"]/g)) named.add(m[1]);
-    for (const id of named) assert.ok(Object.hasOwn(queryMessagesEn, id), `${id} is in the catalog`);
+    // the compiled default also holds the two wordless formula messages
+    for (const id of named) assert.ok(Object.hasOwn(queryCatalogEn, id), `${id} is in the catalog`);
     // the four scalar item kinds come from `query/item/${typeof v}`
     const derived = ['query/item/object', 'query/item/string', 'query/item/number', 'query/item/boolean'];
     for (const id of Object.keys(queryMessagesEn)) {

@@ -400,7 +400,8 @@ if (chainEdgeLeak.length > 0)
 // Raised to 261,600 (measured 261591): semanticKey joining a frozen tree remembered inside a per-call wrapper (object 655).
 // Raised to 261,800 (measured 261742): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError (string 151).
 // Raised to 263,000 (measured 262913): XQuery's fn:replace template read by the query's $replace, capture groups by F&O's rules and a refused template raising its named JQ2001 (operators 1171).
-if (chainBytes > 263000)
+// Raised to 263,100 (measured 263012): the query engine's compiled English default spelling a bare formula reference and its query, which a host builds with no reason (messages 99).
+if (chainBytes > 263100)
   throw new Error(`The chain bundle grew to ${chainBytes} bytes.`);
 
 console.log(`Tree-shaking smoke test passed (${chainBytes} byte chain bundle; no schema-pen module, no client module, no store/validator/formats bytes).`);
@@ -896,7 +897,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,212,300 (measured 1212244): introspect naming each enum or interval CHECK the store's model does not declare as an unmapped constraint (introspect, store 924).
 // Raised to 1,212,500 (measured 1212429): an object walk probing a required name `properties` declares once, where its member is read, and walking the members beside additionalProperties without listing them (object 185).
 // Raised to 1,212,800 (measured 1212720): a pure two-position tuple tested without the loop, by the loop's own comparisons, open and closed apart (array 291).
-if (clientBytes > 1212800)
+// Raised to 1,212,900 (measured 1212819): the query engine's compiled English default spelling a bare formula reference and its query (messages 99).
+if (clientBytes > 1212900)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

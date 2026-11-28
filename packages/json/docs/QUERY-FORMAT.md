@@ -2262,6 +2262,11 @@ that reason. A formula error (`@jarenjs/json/formula`) names a message of the
 formula catalog (`formulaMessagesEn`, keys `query/formula/*`) the same way, and
 a query error raised inside a formula keeps its own message, a reference in
 `query/formula/query` ([FORMULA-FORMAT](FORMULA-FORMAT.md#profile-and-capabilities)).
+The compiled English default, `queryCatalogEn`, also holds the two formula
+messages that hold no words of their own, `query/formula/query` and
+`query/formula/detail` (`{formulaId}: {detail}`), so a reference to either
+renders in English with no catalog passed; `queryMessagesEn` keeps the query
+engine's key space alone.
 
 ### 10.2 Compile errors (`JQ0xxx`)
 

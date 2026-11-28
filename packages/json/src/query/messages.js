@@ -254,8 +254,21 @@ export const queryMessagesEn = Object.freeze({
   'query/raised-message': '{code}: {message}',
 });
 
-/** The compiled English catalog (module-level singleton). */
-export const queryCatalogEn = compileMessageCatalog(queryMessagesEn);
+/**
+ * The compiled English catalog (module-level singleton): `queryMessagesEn`
+ * and the two formula messages (`formulaMessagesEn` of
+ * `@jarenjs/json/formula`) that hold no words of their own — the formula's
+ * id before a query error raised inside it, or before another component's
+ * text — so a reference to either renders in English with no catalog
+ * passed. They stay out of `queryMessagesEn`, the key space a locale pack
+ * and the messages pen's `query` scope mirror: a pack spells them as
+ * formula messages.
+ */
+export const queryCatalogEn = compileMessageCatalog({
+  ...queryMessagesEn,
+  'query/formula/query': '{formulaId}: {message}',
+  'query/formula/detail': '{formulaId}: {detail}',
+});
 
 export { messageRef };
 
@@ -280,8 +293,12 @@ export function renderQueryMessageId(messageId, params, catalog = queryCatalogEn
  * or in English. The error's own `reason` is the English rendering. A
  * formula error or diagnostic (`query/formula/*`, `@jarenjs/json/formula`)
  * carries its English as `params.reason`, which the English default
- * renders, so this module carries no formula catalog; a bare formula
- * reference without it renders through `formulaMessagesEn` passed here.
+ * renders, so this module carries no formula catalog. Its English holds
+ * only the two formula messages with no words of their own,
+ * `query/formula/query` and `query/formula/detail` (`queryCatalogEn`), so a
+ * reference to either without `reason` renders in English; any other
+ * formula reference without it renders through `formulaMessagesEn` passed
+ * here.
  * @param {{ messageId?: string, params?: Record<string, any>, reason?: string }} error
  * @param {Record<string, any>} [catalog] - a locale pack, plain or compiled
  * @returns {string}

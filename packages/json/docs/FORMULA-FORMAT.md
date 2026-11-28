@@ -129,7 +129,16 @@ formula's id among them, so `renderQueryMessage(error, pack)` renders it in a
 its own message, a reference in `query/formula/query` (`{formulaId}: {message}`),
 and text another component wrote (a JSON boundary's) rides as
 `query/formula/detail`. `params.reason` is the English, which a catalog without
-the formula's messages renders.
+the formula's messages renders. Those two messages hold no words of their own,
+and the query engine's compiled English default (`queryCatalogEn`, which
+`renderQueryMessage` falls back to) holds them too, though `queryMessagesEn`,
+the key space a locale pack mirrors, does not: a reference to either that a
+host builds itself, with no `reason`, renders in English through
+`renderQueryMessage` with no catalog passed
+(`{ messageId: 'query/formula/detail', params: { formulaId: 'price', detail:
+'out of stock' } }` renders `price: out of stock`). Any other `query/formula/*`
+reference without `reason` renders its id unless `formulaMessagesEn` is passed
+as the catalog.
 
 ## Values, outcomes and arithmetic
 

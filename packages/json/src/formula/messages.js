@@ -10,7 +10,11 @@
  * in `query/formula/query`; text another component wrote (a JSON boundary's,
  * a schema compiler's) is a `{detail}` and stays as it came. Every formula
  * error also carries its English as `params.reason`, which a catalog without
- * these keys renders. A reviewed rule plan's refusals and its conflict
+ * these keys renders. The two messages that wrap words written elsewhere,
+ * `query/formula/query` and `query/formula/detail`, hold none of their own,
+ * and the query engine's compiled English default (`queryCatalogEn`) holds
+ * them too, so a reference to either a host builds renders in English with
+ * no catalog passed. A reviewed rule plan's refusals and its conflict
  * diagnostic name these messages too, the rule's id as `{formulaId}`.
  */
 
