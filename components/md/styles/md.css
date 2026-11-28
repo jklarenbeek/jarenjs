@@ -165,14 +165,16 @@
 .md input[type='checkbox'] { margin-inline-end: 0.4em; }
 
 /* --- highlight plugin token colors (PLUGINS.md §6.2) --------------- */
+/* Each fallback reads at least 4.5:1 (WCAG AA) on the code background
+   in its scheme: #f2f4f8 here, #1d232c in the dark blocks below. */
 
 .md .tok-kw  { color: var(--md-tok-kw, #0550ae); }
-.md .tok-str { color: var(--md-tok-str, #50a14f); }
-.md .tok-num { color: var(--md-tok-num, #b76b01); }
-.md .tok-com { color: var(--md-tok-com, #8b919c); font-style: italic; }
+.md .tok-str { color: var(--md-tok-str, #3a7a39); }
+.md .tok-num { color: var(--md-tok-num, #9a5b00); }
+.md .tok-com { color: var(--md-tok-com, #646b78); font-style: italic; }
 .md .tok-pun { color: var(--md-tok-pun, #526069); }
-.md .tok-op  { color: var(--md-tok-op, #0184bc); }
-.md .tok-lit { color: var(--md-tok-lit, #b76b01); }
+.md .tok-op  { color: var(--md-tok-op, #0a6b9a); }
+.md .tok-lit { color: var(--md-tok-lit, #9a5b00); }
 
 /* --- mermaid placeholder / upgrade (PLUGINS.md §6.1) --------------- */
 
@@ -251,7 +253,7 @@
   --md-tok-kw: #79b8ff;
   --md-tok-str: #98c379;
   --md-tok-num: #d19a66;
-  --md-tok-com: #7f848e;
+  --md-tok-com: #9198a3;
   --md-tok-pun: #9aa4b2;
   --md-tok-op: #56b6c2;
   --md-tok-lit: #d19a66;
@@ -268,7 +270,7 @@
     --md-tok-kw: #79b8ff;
     --md-tok-str: #98c379;
     --md-tok-num: #d19a66;
-    --md-tok-com: #7f848e;
+    --md-tok-com: #9198a3;
     --md-tok-pun: #9aa4b2;
     --md-tok-op: #56b6c2;
     --md-tok-lit: #d19a66;
