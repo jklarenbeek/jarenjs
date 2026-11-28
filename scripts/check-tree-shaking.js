@@ -292,7 +292,8 @@ if (engineLeak.length > 0)
 // Raised to 47,700 (measured 47615): the builder's date format taking a zone operand, which every pen shares (expression 38).
 // Raised to 47,800 (measured 47750): the captured expression's instantOf and wallClock for the query language's $instant and $wall, which every pen shares (expression 107).
 // Raised to 48,100 (measured 48091): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (schemaBytes > 48100)
+// Raised to 48,400 (measured 48393): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (schemaBytes > 48400)
   throw new Error(`The schema pen bundle grew to ${schemaBytes} bytes.`);
 
 console.log(`Tree-shaking smoke test passed (${schemaBytes} byte schema-pen bundle; no chain module, no engine).`);
@@ -401,7 +402,8 @@ if (chainEdgeLeak.length > 0)
 // Raised to 261,800 (measured 261742): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError (string 151).
 // Raised to 263,000 (measured 262913): XQuery's fn:replace template read by the query's $replace, capture groups by F&O's rules and a refused template raising its named JQ2001 (operators 1171).
 // Raised to 263,100 (measured 263012): the query engine's compiled English default spelling a bare formula reference and its query, which a host builds with no reason (messages 99).
-if (chainBytes > 263100)
+// Raised to 263,400 (measured 263315): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (chainBytes > 263400)
   throw new Error(`The chain bundle grew to ${chainBytes} bytes.`);
 
 console.log(`Tree-shaking smoke test passed (${chainBytes} byte chain bundle; no schema-pen module, no client module, no store/validator/formats bytes).`);
@@ -494,7 +496,8 @@ if (modelEngineLeak.length > 0)
 // Raised to 60,100 (measured 60086): a collection's declared calendar members and an entity member's calendar kind (collection 128, entity 11), and the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 60,200 (measured 60122): an index's doubleOrder option, a boolean the builder checks and carries (collection 36).
 // Raised to 60,500 (measured 60463): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (modelBytes > 60500)
+// Raised to 60,800 (measured 60765): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (modelBytes > 60800)
   throw new Error(`The model pen bundle grew to ${modelBytes} bytes.`);
 const schemaModelLeak = Object.entries(schemaInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/model/') && info.bytesInOutput > 0);
@@ -558,7 +561,8 @@ if (jsltEngineLeak.length > 0)
 // Raised to 28,800 (measured 28784): the captured expression's coded refusal of a member read off a method read without its call, which every pen shares (expression 392) add 392.
 // Raised to 29,000 (measured 28913): a method read's own function members refused as a member read off it is, with call, apply and bind still calling it, which every pen shares (expression 129).
 // Raised to 29,100 (measured 29086): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
-if (jsltBytes > 29100)
+// Raised to 29,400 (measured 29388): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (jsltBytes > 29400)
   throw new Error(`The JSLT pen bundle grew to ${jsltBytes} bytes.`);
 const chainJsltLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/jslt/') && info.bytesInOutput > 0);
@@ -639,7 +643,8 @@ if (migrationEngineLeak.length > 0)
 // Raised to 36,200 (measured 36098): a method read's own function members refused as a member read off it is, with call, apply and bind still calling it, which every pen shares (expression 129).
 // Raised to 36,300 (measured 36271): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 36,700 (measured 36643): the string helpers' named refusal of a non-string, which every pen shares (string 372).
-if (migrationBytes > 36700)
+// Raised to 37,000 (measured 36945): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (migrationBytes > 37000)
   throw new Error(`The migration pen bundle grew to ${migrationBytes} bytes.`);
 const chainMigrationLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/migration/') && info.bytesInOutput > 0);
@@ -898,7 +903,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,212,500 (measured 1212429): an object walk probing a required name `properties` declares once, where its member is read, and walking the members beside additionalProperties without listing them (object 185).
 // Raised to 1,212,800 (measured 1212720): a pure two-position tuple tested without the loop, by the loop's own comparisons, open and closed apart (array 291).
 // Raised to 1,212,900 (measured 1212819): the query engine's compiled English default spelling a bare formula reference and its query (messages 99).
-if (clientBytes > 1212900)
+// Raised to 1,213,200 (measured 1213124): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (clientBytes > 1213200)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
@@ -963,7 +969,8 @@ if (contractPenLeak.length > 0)
 // Raised to 61,300 (measured 61216): the builder's date format passing a zone operand verbatim, which every pen shares (expression 66).
 // Raised to 61,400 (measured 61323): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 61,700 (measured 61664): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (contractPenBytes > 61700)
+// Raised to 62,000 (measured 61966): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (contractPenBytes > 62000)
   throw new Error(`The contract pen bundle grew to ${contractPenBytes} bytes.`);
 const chainContractLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/contract/') && info.bytesInOutput > 0);
@@ -1036,7 +1043,8 @@ if (flowPenLeak.length > 0)
 // Raised to 30,400 (measured 30308): a method read's own function members refused as a member read off it is, with call, apply and bind still calling it, which every pen shares (expression 129).
 // Raised to 30,500 (measured 30481): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 30,900 (measured 30822): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (flowPenBytes > 30900)
+// Raised to 31,200 (measured 31124): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (flowPenBytes > 31200)
   throw new Error(`The flow pen bundle grew to ${flowPenBytes} bytes.`);
 const chainFlowLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/flow/') && info.bytesInOutput > 0);
@@ -1105,7 +1113,8 @@ if (appPenLeak.length > 0)
 // Raised to 62,700 (measured 62634): a method read's own function members refused as a member read off it is, with call, apply and bind still calling it, which every pen shares (expression 129).
 // Raised to 62,900 (measured 62807): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 63,200 (measured 63148): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (appPenBytes > 63200)
+// Raised to 64,500 (measured 64469): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301, patch 932, conditional 83): a builder patch path given as an expression.
+if (appPenBytes > 64500)
   throw new Error(`The app pen bundle grew to ${appPenBytes} bytes.`);
 const chainAppLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/app/') && info.bytesInOutput > 0);
@@ -1173,7 +1182,8 @@ if (formsPenLeak.length > 0)
 // Raised to 52,000 (measured 51913): the builder's date format passing a zone operand verbatim, which every pen shares (expression 66).
 // Raised to 52,100 (measured 52020): the captured expression's instantOf and wallClock, which every pen shares (expression 107).
 // Raised to 52,400 (measured 52361): core's escapePointerToken, isStringWhiteSpace, compareCodePoints, kebabCase and the case predicates refusing a non-string with a named TypeError, which every pen reaches through escapePointerToken (string 341).
-if (formsPenBytes > 52400)
+// Raised to 52,700 (measured 52663): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
+if (formsPenBytes > 52700)
   throw new Error(`The forms pen bundle grew to ${formsPenBytes} bytes.`);
 const chainFormsLeak = Object.entries(chainInputs)
   .filter(([file, info]) => file.includes('packages/linq/src/forms/') && info.bytesInOutput > 0);

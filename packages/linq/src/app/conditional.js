@@ -41,26 +41,37 @@ const CONDITIONAL_IS = ' — a when() is a transition: an action returns it, or 
  * The pointer of the first `when()` inside a value — the value itself, or
  * a member or element of the plain objects and arrays it is built of — or
  * `null`. An expression is not entered: what it holds is the capture's.
+ * Nor is a container already on the descent: a value that holds itself is
+ * the capture's to refuse (`JL0005`), once, wherever it is embedded.
  * @param {any} value
  * @param {string} at - the pointer of `value`
+ * @param {Set<object>} descent - the containers entered above `value`
  * @returns {string | null}
  */
-function conditionalAt(value, at) {
+function conditionalAt(value, at, descent) {
   if (value === null || typeof value !== 'object') return null;
   if (isExpression(value)) return CONDITIONALS.has(value) ? at : null;
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) {
-      const found = conditionalAt(value[i], `${at}/${i}`);
+  if (descent.has(value)) return null;
+  const array = Array.isArray(value);
+  if (!array && !isJsonObject(value)) return null;
+  descent.add(value);
+  try {
+    if (array) {
+      for (let i = 0; i < value.length; i++) {
+        const found = conditionalAt(value[i], `${at}/${i}`, descent);
+        if (found !== null) return found;
+      }
+      return null;
+    }
+    for (const key of Object.keys(value)) {
+      const found = conditionalAt(value[key], `${at}/${escapePointerToken(key)}`, descent);
       if (found !== null) return found;
     }
     return null;
   }
-  if (!isJsonObject(value)) return null;
-  for (const key of Object.keys(value)) {
-    const found = conditionalAt(value[key], `${at}/${escapePointerToken(key)}`);
-    if (found !== null) return found;
+  finally {
+    descent.delete(value);
   }
-  return null;
 }
 
 /**
@@ -72,7 +83,7 @@ function conditionalAt(value, at) {
  * @param {string} at - the pointer of `value`
  */
 export function refuseConditional(value, subject, at) {
-  const found = conditionalAt(value, at);
+  const found = conditionalAt(value, at, new Set());
   if (found !== null) throw new LinqBuildError('JL0101', `${subject}, got a when()${CONDITIONAL_IS}`, found);
 }
 

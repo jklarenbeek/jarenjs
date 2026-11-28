@@ -213,7 +213,11 @@ const actions = {
 A `path` is a captured lambda over the state — `(st) => st.todos` is
 `/todos` — so a pointer is DERIVED from the state shape and a typo is a
 capture error rather than a silent `JA2004` at dispatch. A pointer
-string is accepted verbatim for the locations a shape cannot spell.
+string is accepted verbatim for the locations a shape cannot spell, and
+an expression of the action's scope — `op('$concat', ['/ui/',
+x.payload.key])`, a payload member — is the pointer it evaluates to at
+dispatch, written into the operation as the expression it is
+([§3.9](#39-a-pointer-the-payload-computes)).
 
 | Method | Emits | Type reading | Status |
 |---|---|---|---|
@@ -227,6 +231,7 @@ string is accepted verbatim for the locations a shape cannot spell.
 | a path lambda `(st, x) => …` | the JSON Pointer the state shape describes: `st.todos` → `/todos`, `st.todos.at(2).done` → `/todos/2/done`, `st.get('a/b')` → `/a~1b` (RFC 6901 escaping) | `PatchPath<State, Payload>` — annotate to type it | native |
 | a path lambda with a COMPUTED index | the pointer as a string EXPRESSION, `{ "$concat": ["/todos/", <index>, "/done"] }` — APP-FORMAT §3.2's "op members like `value` and `path` are themselves query expressions" | the same | native; anything that is not a chain of member reads and subscripts `JL0102` |
 | a path as a string | the pointer verbatim, `+ '/-'` under `append()` | `string` | native; a string that does not start with `/` `JL0102` |
+| a path as an expression | the expression verbatim — `{ "$concat": ["/ui/", "$payload.key"] }`, `"$payload.pointer"` — and under `append()` the `/-` joined on as one more `$concat` operand | `ExprBase<string>` or `UnknownExpr` (what `op()` answers) | native; an expression read off the state (`st.todos`), which is the value held there and not its location, `JL0101`; a `when()` `JL0101` |
 
 **`add()` REPLACES an array; `append()` adds to it.** This is the pen's
 single most misread pair and the distinction is RFC 6902's, not the
@@ -793,6 +798,53 @@ continuation committed (APP-FORMAT §8.1). `x.result` read in `catch`, or
 `x.error` in `then`, is `JL0104` here, where the app would have refused
 the document with `JA0004` when it compiled.
 
+### 3.9 A pointer the payload computes
+
+**A settings panel writing one key it learns at dispatch.** The pointer
+is not in the state's shape at all — the payload names it — so the path
+is the EXPRESSION that builds it:
+
+```js
+import { action, append, add, remove, transition } from '@jarenjs/linq/app';
+import { op } from '@jarenjs/linq/jslt';
+import * as s from '@jarenjs/linq/schema';
+
+export const setting = action((_st, x) => transition({
+  patch: [
+    add(op('$concat', ['/ui/', x.payload.key]), x.payload.value),
+    append(op('$concat', ['/history/', x.payload.key]), x.payload.value),
+    remove(x.payload.clear),
+  ],
+}), { payload: s.object({ key: s.string(), value: s.string(), clear: s.string() }) }).document;
+```
+```json
+{
+  "patch": [
+    { "op": "add", "path": { "$concat": ["/ui/", "$payload.key"] }, "value": "$payload.value" },
+    { "op": "add", "path": { "$concat": ["/history/", "$payload.key", "/-"] }, "value": "$payload.value" },
+    { "op": "remove", "path": "$payload.clear" }
+  ]
+}
+```
+
+What to read off it:
+
+- **The expression IS the path member.** It is written as it was
+  captured, which is the document a hand-written action carries, and the
+  runtime evaluates it at dispatch against the pre-transition state with
+  `$payload` bound, like every other expression in the action.
+- **`append()` joins `/-` onto the expression's own `$concat`**, the
+  same way it joins onto a lambda's computed pointer; over an expression
+  that is no `$concat` (`x.payload.list`) it writes
+  `{ "$concat": ["$payload.list", "/-"] }`.
+- **A payload member is a pointer by itself.** `remove(x.payload.clear)`
+  removes whatever location the dispatch names.
+- **A read off the STATE is refused** (`JL0101`, §4.2): `replace(st.ui,
+  v)` would be the value held at `/ui` used as a pointer, which is never
+  what the line means — the lambda `(c) => c.ui` names that location. A
+  pointer the state does hold is passed through an operator,
+  `op('$concat', [st.focus])`.
+
 ## 4. Refusals
 
 The app pen raises these `LinqBuildError` codes and no others —
@@ -806,7 +858,7 @@ code states across every pen is the binder's,
 | `JL0101` | a value this pen cannot spell, or a name → value map it cannot read |
 | `JL0102` | a construct the format cannot carry |
 | `JL0104` | a pen-owned keyword written through `meta()`, or an external a captured rule did not declare |
-| `JL0005` | a `when()` transition outside an action's capture |
+| `JL0005` | a `when()` transition outside an action's capture; from the capture itself, a value that holds itself (`a captured expression cannot embed a cyclic value — …`) in a patch value, a state, an effect's props or an `op()` operand |
 
 Every message below is the one the pen raised when the spelling beside
 it was run, with the code prefix removed. `docPath`, where the refusal
@@ -861,7 +913,8 @@ Raised at the door, before anything is captured.
 | `bind('a', { preventDefault: 'yes' })` | `bind() preventDefault is a boolean — it is allowed only on the object binding form and defaults to false (APP-FORMAT §4), got a string` | `preventDefault: true` |
 | `sub('a', { nope: 1 })` | `sub() does not take 'nope' — it takes with, when, withQuery, key, for (APP-FORMAT §5.3)` | one of the five |
 | `sub('a', { with: (st) => st.ms })` | `sub() 'with' is VERBATIM data handed to the handler, never evaluated — for props derived from the state write 'withQuery' instead (APP-FORMAT §5.3)` | `withQuery: (st) => …` |
-| `replace(7, 1)` | `a patch path is a lambda over the state — (st) => st.todos — or a JSON Pointer string, got 7` | a lambda, or a pointer |
+| `replace(7, 1)` | `a patch path is a lambda over the state — (st) => st.todos —, a JSON Pointer string, or an expression that evaluates to a pointer — op('$concat', ['/ui/', x.payload.key]) — got 7 at /path` | a lambda, a pointer, or an expression |
+| `action((st) => transition({ patch: [replace(st.todos, 1)] }))` | `a patch path read off the state is the VALUE held there, not its location: "$.todos" — write the lambda (st) => st.todos to patch the location it names; a pointer the state HOLDS is an operator's result, op('$concat', [st.focus]) at /path` | `replace((c) => c.todos, 1)` |
 
 **The `__proto__` case.** `actions` and the state's `properties` are both
 name → value maps, so the binder's §1.1 rule 5 applies to them:
@@ -905,7 +958,7 @@ afternoon.
 | The spelling that trips it | The message | The spelling that works |
 |---|---|---|
 | `defineApp({ state: s.object({ id: s.string() }), view: [] })` | `the initial state cannot be derived: '/id' is required and declares no default — give the member a default(), or pass the whole initial state as defineApp()'s 'initial'` | `s.string().default('')`, or `initial: { id: '' }` |
-| `replace((st) => st.todos.all().count(), 1)` | `a patch path is a JSON Pointer, and this one cannot be written as one: {"$count":"$.todos[*]"} — a path lambda reads members and subscripts off the state (st.todos.at(2).done, st.todos.at(x.payload.i)); anything else, pass the pointer as a string` | `st.todos.at(i)`, or a pointer string |
+| `replace((st) => st.todos.all().count(), 1)` | `a patch path is a JSON Pointer, and this one cannot be written as one: {"$count":"$.todos[*]"} — a path lambda reads members and subscripts off the state (st.todos.at(2).done, st.todos.at(x.payload.i)); a pointer computed some other way, pass the expression itself (add(op('$concat', ['/ui/', x.payload.key]), v)) or the pointer as a string` | `st.todos.at(i)`, or a pointer string |
 | `replace('a/b', 1)` | `a patch path given as a string is an RFC 6901 JSON Pointer — 'a/b' does not start with '/'; write a lambda over the state instead, (st) => st.todos` | `'/a/b'` |
 | `bind('a', { event: ['target'] })`, `action(fn, { event: ['files'] })` | `an event binding cannot request 'target' — APP-FORMAT §3.1 excludes target, files, touch lists and every other host-object-valued field by construction, because $event MUST survive JSON.stringify, the same invariant as state. Register an extractor under a name of its own (§5.4's worked example maps event.target.files to opaque string tokens under 'fileTokens') and request that.` | register an extractor, request its name |
 | a view binding an action `actions` does not declare | `the view binds the action 'nope', which "actions" does not declare — the runtime drops such a dispatch and reports JA2001 (APP-FORMAT §4), so the user's click does nothing; the declared actions are 'real'` | declare it, or fix the spelling |
@@ -929,7 +982,11 @@ replace((c) => c.todos.all().count(), 1)                // JL0102 — no pointer
 
 Where a location genuinely cannot be reached from the state shape, pass
 the pointer as a string; that door is always open, and the only check on
-it is that it starts with `/`.
+it is that it starts with `/`. A pointer only the dispatch knows — one
+the payload carries, or one built from it — is passed as the expression
+that computes it, OUTSIDE a lambda
+([§3.9](#39-a-pointer-the-payload-computes)): a lambda's result is a
+location in the state, an expression's is the pointer itself.
 
 **An `$event` field APP-FORMAT §3.1 excludes by construction.** A reader
 will reach for `event.target` on their first afternoon, and the reason
@@ -1109,8 +1166,9 @@ awkward about this pen's types follows from those two:
   (`rule('$', (v: Expr<State>) => …)`), exactly as the JSLT pen's body
   is ([JSLT-PEN.md §5](JSLT-PEN.md#5-the-types)).
 
-`PatchPath<State, Payload>` is the union of the lambda and the pointer
-string, and its lambda sees the same scope the action does — so a
+`PatchPath<State, Payload>` is the union of the lambda, the pointer
+string and a string-valued expression (`ExprBase<string>`, or the
+`UnknownExpr` `op()` answers; a number member does not compile), and its lambda sees the same scope the action does — so a
 computed index may read `$payload`, annotated the same way
 (`(c: Expr<State>, y: ActionScope<P>) => …`). `FanScope<Item>` is the
 one-member scope a subscription's `withQuery`/`key` gets under a `for`.

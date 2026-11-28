@@ -478,8 +478,11 @@ so is `-0`, which shares its JSON text with `0` while dividing to the
 opposite infinity. So is a sparse array (`[1, , 3]`): JSON has no holes,
 and a hole used to become `null` inside a `$const` and reach the engine
 as `undefined` from a constructor or an `in()` list — a refusal at run
-time instead of at capture. Convert first — a `Date` to its ISO string
-or epoch number, a hole to `null`. The boundary is the same for a
+time instead of at capture. So is a value that holds itself (`o.self =
+o`): no JSON tree spells it, so it is refused rather than walked until
+the stack overflows; a subtree two members merely SHARE is no cycle and
+embeds once per place. Convert first
+— a `Date` to its ISO string or epoch number, a hole to `null`. The boundary is the same for a
 `concat` array and for a `params()` binding (`JL0004`): a parameter
 becomes an external and, on a provider, a bound SQL parameter, so a
 `Date` there would compare against nothing and answer `[]` with no error
@@ -1573,6 +1576,7 @@ They group into four families.
 | `select(() => new Map())` | the same message, naming `Map` | a plain object |
 | `select(() => MyArray.from([1]))` | `a captured expression cannot embed an Array subclass instance — its behaviour is not expressible as query data` | a plain array |
 | `select(() => [1, , 3])`, `where((u) => u.a.in([1, , 3]))` | `a captured expression cannot embed a sparse array — index 1 is a hole, which JSON cannot carry; write null there` | `[1, null, 3]` |
+| `select(() => { const o = {}; o.self = o; return o; })` | `a captured expression cannot embed a cyclic value — it holds itself, and a query document is a JSON tree; embed the part the query reads` | the part of it the query reads |
 | `select(() => undefined)` | `a captured expression cannot embed an undefined value` | `null`, which IS a value (§5) — a callback that forgot its `return` is the usual cause |
 
 `-0` is the one nobody guesses, and it is worth the sentence. It is

@@ -32,7 +32,7 @@
  * normative mapping table.
  */
 
-import type { BoolExpr, Expr, MemberExpr, UnknownExpr } from './index.js';
+import type { BoolExpr, Expr, ExprBase, MemberExpr, UnknownExpr } from './index.js';
 import type { AnyBuilder, BuilderLike, Infer, Json, JsonSchema } from './schema.js';
 
 
@@ -62,13 +62,19 @@ export interface ActionScope<Payload = unknown, Fields extends string = never> {
   readonly event: Expr<EventSlice<Fields>>;
 }
 
-/** A patch path: a lambda over the state, or an RFC 6901 pointer. The
- * lambda sees the SAME scope the action does, so a computed index may
+/** A patch path: a lambda over the state, an RFC 6901 pointer, or an
+ * expression of the action's scope that evaluates to a pointer
+ * (`op('$concat', ['/ui/', x.payload.key])`, a string payload member).
+ * The lambda sees the SAME scope the action does, so a computed index may
  * read `$payload` — annotate it (`(c: Expr<State>, y: ActionScope<P>)`)
- * exactly as an action's own callback is annotated. */
+ * exactly as an action's own callback is annotated. An expression read
+ * off the state is the value held there, not its location, and is
+ * refused at capture (`JL0101`). */
 export type PatchPath<State = unknown, Payload = unknown> =
   | ((state: ValueExpr<State>, externals: ActionScope<Payload>) => unknown)
-  | string;
+  | string
+  | ExprBase<string>
+  | UnknownExpr;
 
 /** One RFC 6902 operation of a transition's `patch` (§3.2). */
 export interface PatchOp {

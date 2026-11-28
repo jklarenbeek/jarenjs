@@ -234,6 +234,33 @@ function embedString(s) {
 const cannotEmbed = (what) => new LinqBuildError('JL0005', `a captured expression cannot embed ${what}`);
 
 /**
+ * The containers on the current descent of {@link isPlainJson} and of
+ * {@link toExpression}, one set each: a container met again on its OWN
+ * descent holds itself, which no JSON tree spells, and walking it would
+ * run until the stack does. A subtree two members share is met on two
+ * descents, and is fine.
+ */
+const PLAIN_DESCENT = new Set();
+const EMBEDDING = new Set();
+
+/**
+ * `embed()`, with `container` on the {@link toExpression} descent.
+ * @template T
+ * @param {object} container
+ * @param {() => T} embed
+ * @returns {T}
+ */
+function descending(container, embed) {
+  EMBEDDING.add(container);
+  try {
+    return embed();
+  }
+  finally {
+    EMBEDDING.delete(container);
+  }
+}
+
+/**
  * True when `value` is a plain JSON tree (no proxies) that can embed
  * verbatim.
  *
@@ -248,7 +275,8 @@ const cannotEmbed = (what) => new LinqBuildError('JL0005', `a captured expressio
  * required to be plain and the numeric domain is required to be finite,
  * and a captured constant outside that boundary is refused at capture —
  * where the caller can see which value it was. An array must be dense:
- * `every` skips a hole, and JSON has none to carry.
+ * `every` skips a hole, and JSON has none to carry. A value that holds
+ * itself is no tree, and not plain either.
  * @param {any} value
  */
 export function isPlainJson(value) {
@@ -258,15 +286,23 @@ export function isPlainJson(value) {
   if (type === 'number') return Number.isFinite(value) && !Object.is(value, -0);
   if (type !== 'object') return false; // undefined, function, symbol, bigint
   if (value[NODE] !== undefined || value[PARAMETERS] !== undefined) return false;
+  if (PLAIN_DESCENT.has(value)) return false;
   const proto = Object.getPrototypeOf(value);
-  if (Array.isArray(value)) {
-    return proto === Array.prototype && holeIn(value) < 0 && value.every(isPlainJson);
+  const array = Array.isArray(value);
+  if (array ? proto !== Array.prototype || holeIn(value) >= 0 : proto !== Object.prototype && proto !== null) {
+    return false;
   }
-  if (proto !== Object.prototype && proto !== null) return false;
-  for (const key of Object.keys(value)) {
-    if (!isPlainJson(value[key])) return false;
+  PLAIN_DESCENT.add(value);
+  try {
+    if (array) return value.every(isPlainJson);
+    for (const key of Object.keys(value)) {
+      if (!isPlainJson(value[key])) return false;
+    }
+    return true;
   }
-  return true;
+  finally {
+    PLAIN_DESCENT.delete(value);
+  }
 }
 
 /**
@@ -389,6 +425,10 @@ export function toExpression(value, fold = true) {
   if (t === 'object') {
     // a parameters argument names values and is not one: its own refusal
     value[PARAMETERS]?.();
+    if (EMBEDDING.has(value)) {
+      throw cannotEmbed('a cyclic value — it holds itself, and a query document is a JSON tree; '
+        + 'embed the part the query reads');
+    }
     if (fold && isPlainJson(value)) {
       // verbatim data: cheaper and clearer than a constructor tree. A copy,
       // because the document owns its constants: a caller who writes into
@@ -403,7 +443,7 @@ export function toExpression(value, fold = true) {
       if (proto !== Array.prototype) {
         throw cannotEmbed('an Array subclass instance — its behaviour is not expressible as query data');
       }
-      return requireDense(value).map((v) => toExpression(v, fold));
+      return descending(value, () => requireDense(value).map((v) => toExpression(v, fold)));
     }
     if (proto !== Object.prototype && proto !== null) {
       // a Date, Map, Set, RegExp or class instance: `Object.keys` reports
@@ -416,20 +456,22 @@ export function toExpression(value, fold = true) {
     }
     const keys = Object.keys(value);
     if (keys.some((k) => k.charCodeAt(0) === 0x24)) {
-      return { $map: keys.map((k) => [embedString(k), toExpression(value[k], fold)]) };
+      return descending(value, () => ({ $map: keys.map((k) => [embedString(k), toExpression(value[k], fold)]) }));
     }
-    const out = {};
-    // an own `__proto__` member is DATA here; plain assignment would set
-    // the builder's prototype and drop the member
-    for (const key of keys) {
-      Object.defineProperty(out, key, {
-        value: toExpression(value[key], fold),
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-    return out;
+    return descending(value, () => {
+      const out = {};
+      // an own `__proto__` member is DATA here; plain assignment would set
+      // the builder's prototype and drop the member
+      for (const key of keys) {
+        Object.defineProperty(out, key, {
+          value: toExpression(value[key], fold),
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
+      }
+      return out;
+    });
   }
   // `typeof undefined` IS 'undefined', so the two arms of the article
   // are what differ here — not the noun
