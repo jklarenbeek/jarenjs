@@ -70,7 +70,7 @@ describe('PostgreSQL status over a physical layout', () => {
     assert.equal(await opened(layout, target), `JD0002: ${drift}`);
   }));
 
-  it('reads the namespace\'s catalog and its rule programs once: 8 times the layouts send no more statements', { skip }, async () => {
+  it('reads the namespace\'s catalog and its rule programs once: 8 times the layouts send no more queries', { skip }, async () => {
     const { default: pg } = await import('pg');
     const { postgresDriver } = await import('@jarenjs/db/postgres');
     /** Layouts each holding a database rule. @param {number} n @param {string} schema */
@@ -79,12 +79,17 @@ describe('PostgreSQL status over a physical layout', () => {
       physical: { schema, table: `p${i}`, columns: { id: column('id'), ref: column('ref') } },
       invariants: [{ name: 'positive', on: ['insert'], enforcement: 'database', assert: { $gt: ['$.new.ref', -1] } }] }])) });
     const pool = new pg.Pool({ connectionString: PG_URL, max: 2 });
+    // A query counts; a cursor page does not: the catalog is read once, a
+    // page of rows at a time, and its rows grow with the layouts (and with
+    // the server: PostgreSQL 18 records NOT NULL constraints in pg_constraint).
     let statements = 0;
-    const counting = { on: () => {}, options: pool.options, query: (/** @type {any[]} */ ...args) => { statements++; return pool.query(...args); },
+    /** @param {any} sql */
+    const counted = (sql) => { if (!/^\s*FETCH\b/i.test(String(sql?.text ?? sql))) statements++; };
+    const counting = { on: () => {}, options: pool.options, query: (/** @type {any[]} */ ...args) => { counted(args[0]); return pool.query(...args); },
       connect: async () => {
         const client = await pool.connect();
         return new Proxy(client, { get: (target, key) => (key === 'query'
-          ? (/** @type {any[]} */ ...args) => { statements++; return target.query(...args); }
+          ? (/** @type {any[]} */ ...args) => { counted(args[0]); return target.query(...args); }
           : typeof target[key] === 'function' ? target[key].bind(target) : target[key]) });
       } };
     /** @type {number[]} */
@@ -105,7 +110,7 @@ describe('PostgreSQL status over a physical layout', () => {
       }
     }
     finally { await pool.end(); }
-    assert.ok(counts[1] - counts[0] <= 4, `status sent ${counts[0]} statements over 4 layouts and ${counts[1]} over 32`);
+    assert.equal(counts[1], counts[0], `status sent ${counts[0]} queries over 4 layouts and ${counts[1]} over 32`);
   });
 });
 
