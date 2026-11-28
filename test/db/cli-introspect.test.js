@@ -109,7 +109,7 @@ describe('jaren-db introspect', () => {
     const cases = [
       [['introspect'], 2, 'introspect needs --store'],
       [['introspect', '--store'], 2, '--store needs a value'],
-      [['introspect', '--store', 'app.db', '--model', 'model.json'], 2, 'introspect does not take \'--model\''],
+      [['introspect', '--store', 'app.db', '--model'], 2, '--model needs a value'],
       [['introspect', '--store', 'app.db', '--yes'], 2, 'introspect does not take \'--yes\''],
       [['history', '--store', 'app.db', '--triggers'], 2, 'history does not take \'--triggers\''],
       [['status', '--store', 'app.db', '--triggers'], 1, 'status does not take \'--triggers\''],
@@ -122,6 +122,6 @@ describe('jaren-db introspect', () => {
     assert.equal(existsSync(file('typo.db')), false);
     const help = run(['introspect', '--help']);
     assert.equal(help.status, 0);
-    assert.match(help.stdout, /^ {2}jaren-db introspect --store <db> \[--driver <module>\] \[--triggers\] \[--out <model\.json>\]$/m);
+    assert.match(help.stdout, /^ {2}jaren-db introspect --store <db> \[--driver <module>\] \[--model <model>\] \[--triggers\] \[--out <model\.json>\]$/m);
   }));
 });

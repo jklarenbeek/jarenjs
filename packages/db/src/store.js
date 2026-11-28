@@ -1282,7 +1282,7 @@ export function verifyModelTables(connection, { collections, plans, entities, en
  * @param {any} mapping - the entity mapping, or `null` for a model without entities
  * @returns {{ collections: Map<string, Set<string>>, entities: Map<string, Map<string, readonly unknown[]>> }}
  */
-function declaredChecksOf(plans, entityPlans, mapping) {
+export function declaredChecksOf(plans, entityPlans, mapping) {
   /** @type {Map<string, Set<string>>} */
   const collections = new Map();
   for (const plan of plans.values())

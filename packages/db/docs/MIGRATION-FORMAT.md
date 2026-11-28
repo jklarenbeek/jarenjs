@@ -1608,7 +1608,7 @@ jaren-db apply    --store <db> --baseline <model> --migrations <dir> [--driver <
 jaren-db check    --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
 jaren-db shape    --model <model>
 jaren-db history  --store <db> [--driver <module>] [--out <observation.json>]
-jaren-db introspect --store <db> [--driver <module>] [--triggers] [--out <model.json>]
+jaren-db introspect --store <db> [--driver <module>] [--model <model>] [--triggers] [--out <model.json>]
 jaren-db adopt-history --store <db> [--driver <module>] --migrations <applied-prefix-dir> --observed <observation.json>
                        --model <model> [--physical-target <json>] [--yes]
 jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place --yes | --check)
@@ -1710,13 +1710,23 @@ jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place
   declaration; `--triggers` passes the SQLite trigger reader (`triggers:
   sqliteTriggers` from `@jarenjs/db/trigger-rules`, MODEL-FORMAT §13.6),
   loaded only then, so an application trigger it reads comes back as the
-  database rule it equals (a `trigger-rule` line). The command line passes
+  database rule it equals (a `trigger-rule` line). With `--model`, the
+  tables that model's store owns — each collection's, each entity's, each
+  join table, planned as `status` plans them — are read against the CHECKs
+  the model declares there, as a store's own `introspect()` reads them
+  (MODEL-FORMAT §1): an interval or enum CHECK the model does not declare is
+  an `unmapped-constraint` line, not a declaration in the printed model,
+  where without `--model` it comes back as the declaration it spells. It
+  reads the tables as they stand, also where the open refuses them for that
+  CHECK, and a model it cannot read or plan is refused as `status` refuses
+  it. The command line passes
   no index functions: an index over a declared expression comes back as its
   `expression` entry only where `expressions` reads its key back by the
   declarations, through the API (`store.introspect(options)` or
-  `introspectModel`), which also takes `keys`, `tables` and `strict`. A report row exits nothing: the command
+  `introspectModel`), which also takes `keys`, `tables` and `strict`, and a
+  `--model` declaring one is refused `JD0004`. A report row exits nothing: the command
   exits 0 with the model derived, 2 for a misuse of its flags, 1 for a
-  database that cannot be read.
+  database or a model that cannot be read.
 - `plan --upgrade-columns` plans the link `planColumnUpgrade` plans from the
   catalog (§3, "Upgrading the definitions a table holds"): `--model` is the
   model the database holds, which `--store` is first compared with as
@@ -1870,12 +1880,16 @@ shape the open opens is no drift on PostgreSQL: a join table an earlier
 release created without the index over its second key column, a rule
 program an earlier release planned, a number column without the CHECK the
 store creates over it. A table whose plan calls the host's
-index functions is read only with `expressions`. PostgreSQL's status reads
-each catalog once for every table, as the open does, so its statements do
-not grow with the tables the model owns; it does not read a physical layout
-(MODEL-FORMAT §12), which the application owns. On SQLite a physical layout
-is compared by its shape, as its open verifies it, not by its CREATE text: a
-table the application spelled its own way is no drift. With neither a target nor a model it reports history only.
+index functions is read with `expressions`; without them the status is
+refused `JD0004` on both engines, as the open refuses such a model. A
+physical layout (MODEL-FORMAT §12), the application's table, is read first
+on both engines, by its shape as its open verifies it, not by its CREATE
+text: a table the application spelled its own way is no drift, and a column
+retyped or dropped, the table absent or a rule program no release planned is
+drift in the open's words (`physical 'child': column 'ref' does not exist`).
+PostgreSQL's status reads each catalog once for every table, and the
+physical layouts' catalog and rule programs once for every layout, as the
+open does, so its statements do not grow with the tables the model owns. With neither a target nor a model it reports history only.
 An already-applied `migrate` call also checks a supplied complete target.
 
 `comparableDeclaredSql` is the single conservative declaration comparator;

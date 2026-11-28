@@ -2093,8 +2093,10 @@ export interface MigrationStatusOptions {
 }
 /** Read and verify exact migration authority without creating metadata.
  * Unadopted legacy history or newly pending 0.1 work refuses JD0028.
- * `model` enables drift comparison once the chain is fully applied: on
- * PostgreSQL every table the store owns is read as the open verifies it.
+ * `model` enables drift comparison once the chain is fully applied: every
+ * physical layout and, on PostgreSQL, every table the store owns is read as
+ * the open verifies it; a model whose index calls a function `expressions`
+ * does not declare is refused JD0004, as its open refuses it.
  * A borrowed PostgreSQL transaction retains its own read view. */
 export declare function migrationStatus(
   target: MigrationTarget,
@@ -2177,10 +2179,12 @@ export declare function schemaShapeOf(connection: unknown, options?: DeclaredSql
   Promise<Array<{ type: string; name: string; owner: string; sql: string }>>
   | Array<{ type: string; name: string; owner: string; sql: string }>;
 /** Null when the database's shape equals a fresh build of the model, or a
- * one-line difference: on SQLite the stored CREATE texts compared, on
- * PostgreSQL every table the store owns verified as the open verifies it
- * (the driver is then not used). `expressions` are the host's declared
- * index-expression functions, which the model's shape is planned with. */
+ * one-line difference: each physical layout verified as its open verifies
+ * it, then on SQLite the stored CREATE texts compared, on PostgreSQL every
+ * table the store owns verified as the open verifies it (the driver is then
+ * not used). `expressions` are the host's declared index-expression
+ * functions, which the model's shape is planned with; without one the model
+ * calls, it is refused JD0004. */
 export declare function compareShapeToModel(
   driver: Driver | undefined, connection: unknown, model: unknown,
   registerFunctions?: (connection: unknown) => unknown,

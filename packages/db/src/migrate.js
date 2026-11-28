@@ -35,7 +35,7 @@ import { chain, inOrder, attempt, useStatementOnce } from './driver.js';
 import { isThenable } from '@jarenjs/core/function';
 import { relationalEngine } from './relational.js';
 import { createCursor, createSyncCursor } from './cursor.js';
-import { normalizeModel as normalizeStoreModel, verifyModelTables } from './store.js';
+import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredChecksOf } from './store.js';
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
@@ -57,9 +57,9 @@ import { comparableDeclaredSql } from './schema-sql.js';
 import { applyTableMigration } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { withMigrationConnection, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
-import { readSchema, namespaceSchema } from './introspect.js';
+import { namespaceSchema } from './introspect.js';
 import { withNamespaceCatalog } from './namespace-catalog.js';
-import { nonCodePointEncoding, verifyPhysical, heldPrograms, earlierSpellings, sameTriggerText } from './physical.js';
+import { nonCodePointEncoding, verifyPhysical, namespacePrograms, heldPrograms, earlierSpellings, sameTriggerText } from './physical.js';
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './dialects/program-spellings.js';
 import { STORED_ROW } from './dialects/invariant-sql.js';
 import { walkPhysicalRows, transformPhysicalRows } from './physical-transform.js';
@@ -4161,8 +4161,11 @@ export function schemaShapeOf(connection, options = undefined) {
  * Compare a migrated database's schema against the shape a fresh
  * `createModelShape(model)` produces, via a throwaway reference
  * database. Returns `null` when equal, or a one-line difference. Where
- * the engine keeps no CREATE text (PostgreSQL) every table the store owns
- * is verified as the open verifies it instead ({@link ownedTableDrift}).
+ * the engine keeps no CREATE text (PostgreSQL) every physical layout and
+ * then every table the store owns is verified as the open verifies it
+ * instead ({@link physicalLayoutDrift}, {@link ownedTableDrift}). A table
+ * whose plan calls the host's index functions is refused `JD0004` without
+ * them (`expressions`), on both engines, as its open refuses it.
  * @param {any} driver
  * @param {any} connection - the migrated database
  * @param {any} model - the target model
@@ -4177,8 +4180,12 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
   // verifies every table the store owns as the next open verifies it —
   // columns, indexes, interval and temporal CHECKs, foreign-key tuples,
   // rule programs and undeclared triggers — instead of reading an undefined statement, and
-  // `declaredSqlText` is what tells a reader which half they got.
-  if (connection.dialect.capabilities.declaredSqlText !== true) return ownedTableDrift(connection, model, expressions);
+  // `declaredSqlText` is what tells a reader which half they got. A physical
+  // layout is read first, as the text comparison reads it first.
+  if (connection.dialect.capabilities.declaredSqlText !== true) {
+    return chain(physicalLayoutDrift(connection, model, expressions), ({ difference }) =>
+      difference ?? ownedTableDrift(connection, model, expressions));
+  }
   return withMigrationConnection({ driver, path: ':memory:' }, (reference) =>
     chain(chain(registerDeriveFunctions(reference),
       () => (registerFunctions !== undefined ? registerFunctions(reference) : null)), () =>
@@ -4212,9 +4219,12 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
 
 /**
  * The physical layouts of a model (MODEL-FORMAT §12) verified as their open
- * verifies them ({@link verifyPhysical}): their tables, which a text
- * comparison leaves out, and the first refusal's reason, or `null`. The model
- * may be history (a from-model), read as history.
+ * verifies them ({@link verifyPhysical}), on either engine: their tables,
+ * which a text comparison leaves out, and the first refusal's reason, or
+ * `null`. As at the open, one read of the namespace's catalog and of its rule
+ * programs serves every layout, and a layout that departs there is read once
+ * more on its own before its departure is the difference. The model may be
+ * history (a from-model), read as history.
  * @param {any} connection @param {any} model @param {Record<string, any> | undefined} expressions
  * @returns {any} value-or-promise of `{ tables: Set<string>, difference: string | null }`
  */
@@ -4231,20 +4241,32 @@ function physicalLayoutDrift(connection, model, expressions) {
     if (error?.code !== 'JD0002') throw error;
     return String(error.reason ?? error.message);
   };
-  return chain(readSchema(connection), (schema) => {
-    // the first layout refused is the difference: the walk reads no further one
-    /** @type {string | null} */
-    let difference = null;
-    /** @param {any} error */
-    const settle = (error) => { difference = refused(error); };
-    return chain(inOrder(plans.length, (i) => {
-      if (difference !== null) return null;
-      let verified;
-      try { verified = verifyPhysical(connection, plans[i], schema); }
-      catch (error) { return settle(error); }
-      return isThenable(verified) ? verified.then(undefined, settle) : null;
-    }), () => ({ tables, difference }));
-  });
+  const catalog = namespaceSchema(withNamespaceCatalog(connection, tables));
+  const programs = namespacePrograms(connection);
+  /** A layout verified against the shared read, or against a read of its own once it departs there. @param {any} plan */
+  const verified = (plan) => {
+    const against = (/** @type {any} */ schema) => verifyPhysical(connection, plan, schema, programs);
+    const again = (/** @type {any} */ error) => {
+      if (!(error instanceof DbCompileError)) throw error;
+      return chain(namespaceSchema(connection)(plan.table), against);
+    };
+    let out;
+    try { out = chain(catalog(plan.table), against); }
+    catch (error) { return again(error); }
+    return isThenable(out) ? out.then(undefined, again) : out;
+  };
+  // the first layout refused is the difference: the walk reads no further one
+  /** @type {string | null} */
+  let difference = null;
+  /** @param {any} error */
+  const settle = (error) => { difference = refused(error); };
+  return chain(inOrder(plans.length, (i) => {
+    if (difference !== null) return null;
+    let out;
+    try { out = verified(plans[i]); }
+    catch (error) { return settle(error); }
+    return isThenable(out) ? out.then(undefined, settle) : null;
+  }), () => ({ tables, difference }));
 }
 
 /**
@@ -4860,56 +4882,65 @@ function acceptTables(connection, model, expressions) {
 }
 
 /**
+ * The tables a model's store owns — its collections', its entities' and its
+ * join tables' — planned as the open plans them, on `connection`'s dialect and
+ * mapping: a physical layout is the application's table and has no plan here.
+ * A table whose plan calls the host's index functions is planned with them
+ * (`expressions`), as its open is; without them it is refused `JD0004`, as its
+ * open refuses it. The model may be history (a from-model, an adopted one),
+ * planned as history.
+ * @param {any} connection @param {any} model @param {Record<string, any> | undefined} expressions
+ * @returns {{ collections: Map<string, any>, plans: Map<string, any>, entities: Map<string, any>,
+ *   entityPlans: Map<string, any>, mapping: any }} `mapping` is the entity mapping, `null` for a model without owned entities
+ */
+function ownedTablesOf(connection, model, expressions) {
+  const dialect = connection.dialect;
+  const mapping = mappingFor(connection, expressions);
+  return asHistory(() => {
+    const collections = normalizeModel(model, expressions);
+    const plans = new Map([...collections].map(([name, collection]) => [name, planCollection(name, collection, dialect, mapping)]));
+    const entities = new Map([...normalizeEntities(model)].filter(([, entity]) => entity.physical === null));
+    /** @type {Map<string, any>} */
+    const entityPlans = new Map();
+    const entityMapping = entities.size > 0 ? explainMapping(model) : null;
+    if (entityMapping !== null) {
+      for (const name of entities.keys())
+        entityPlans.set(name, planEntity(name, entityMapping.entities[name], entityMapping, dialect, { deferCycles: true, expressions }));
+      for (const name of Object.keys(entityMapping.joinTables))
+        entityPlans.set(name, planJoinTable(name, entityMapping.joinTables[name], entityMapping, dialect));
+    }
+    return { collections, plans, entities, entityPlans, mapping: entityMapping };
+  });
+}
+
+/**
+ * The CHECKs a model declares on the tables its store owns, planned on
+ * `connection` as {@link ownedTablesOf} plans them, in the form a store's own
+ * introspection compares them (`introspect.js` `introspectDeclared`): what
+ * `jaren-db introspect --model` reads a database against.
+ * @param {any} connection @param {any} model
+ * @returns {{ collections: Map<string, Set<string>>, entities: Map<string, Map<string, readonly unknown[]>> }}
+ */
+export function declaredChecksOfModel(connection, model) {
+  const { plans, entityPlans, mapping } = ownedTablesOf(connection, model, undefined);
+  return declaredChecksOf(plans, entityPlans, mapping);
+}
+
+/**
  * On an engine that keeps no CREATE text to compare (PostgreSQL), the first
  * way a table the model's store owns — a collection's, an entity's, a join
  * table — departs from what the next open verifies ({@link verifyModelTables},
  * planned as the open plans it): `<kind> '<table>': <why>`, a table the
  * database does not hold too unless `absentIsOpen` leaves it to the next
  * open, or `null`. A physical layout is the
- * application's table, read by the open only. A table whose plan calls the
- * host's index functions is read with them (`expressions`), as its open is;
- * without them it is not read. The model may be history (a from-model, an
- * adopted one), read as history.
+ * application's table, read by {@link physicalLayoutDrift}. The tables are
+ * planned as {@link ownedTablesOf} plans them.
  * @param {any} connection @param {any} model @param {Record<string, any> | undefined} expressions
  * @param {boolean} [absentIsOpen]
  * @returns {any} value-or-promise of `string | null`
  */
 function ownedTableDrift(connection, model, expressions, absentIsOpen = false) {
-  const dialect = connection.dialect;
-  const mapping = mappingFor(connection, expressions);
-  /** Whether a refusal is of an index expression read without the host's functions. @param {any} error @param {RegExp} at */
-  const unread = (error, at) => expressions === undefined && error?.code === 'JD0004' && at.test(String(error.docPath ?? ''));
-  /** The model's collections, less each whose index expression calls a function not given. @param {any} document @returns {Map<string, any>} */
-  const collectionsOf = (document) => {
-    try { return normalizeModel(document, expressions); }
-    catch (error) {
-      const name = unread(error, /^\/collections\/[^/]+\/indexes\/\d+\/expression/)
-        ? String(/** @type {any} */ (error).docPath).split('/')[2].replaceAll('~1', '/').replaceAll('~0', '~') : undefined;
-      if (name === undefined) throw error;
-      const { [name]: _, ...rest } = document.collections;
-      return Object.keys(rest).length === 0 ? new Map() : collectionsOf({ ...document, collections: rest });
-    }
-  };
-  const tables = asHistory(() => {
-    const collections = collectionsOf(model);
-    const plans = new Map([...collections].map(([name, collection]) => [name, planCollection(name, collection, dialect, mapping)]));
-    const entities = new Map([...normalizeEntities(model)].filter(([, entity]) => entity.physical === null));
-    /** @type {Map<string, any>} */
-    const entityPlans = new Map();
-    if (entities.size > 0) {
-      const entityMapping = explainMapping(model);
-      for (const name of [...entities.keys()]) {
-        try { entityPlans.set(name, planEntity(name, entityMapping.entities[name], entityMapping, dialect, { deferCycles: true, expressions })); }
-        catch (error) {
-          if (!unread(error, /\/indexes\/\d+\/expression/)) throw error;
-          entities.delete(name);
-        }
-      }
-      for (const name of Object.keys(entityMapping.joinTables))
-        entityPlans.set(name, planJoinTable(name, entityMapping.joinTables[name], entityMapping, dialect));
-    }
-    return { collections, plans, entities, entityPlans };
-  });
+  const tables = ownedTablesOf(connection, model, expressions);
   const departures = new WeakSet();
   /** @param {string} difference @returns {never} */
   const departed = (difference) => {

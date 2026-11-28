@@ -168,7 +168,7 @@ describe('a drifted store-owned program under an ordinary link', () => {
         + `(function.source); ${REPAIR_ROUTE('Child', '_jaren_rule_5_Child_insert')}`]);
     })));
 
-  it('on PostgreSQL reads a model as history, and a table whose plan calls the host\'s index functions with them', { skip }, () =>
+  it('on PostgreSQL reads a model as history, its physical layout too, and refuses a table whose plan calls the host\'s index functions without them', { skip }, () =>
     withPostgres(async ({ pool, schema, driver }) => {
       // a from-model whose physical layout a declaration would refuse (a string property over an integer codec) is still compared
       const history = /** @type {any} */ ({ ...ownedModel(), entities: { ...ownedModel().entities, Other: { schema: { type: 'object', properties: {
@@ -177,6 +177,9 @@ describe('a drifted store-owned program under an ordinary link', () => {
       await (await openStore(ownedModel(), { driver: driver() })).close();
       const connection = await driver().open();
       try {
+        // the layout's table is the application's: absent, it is the drift the open refuses
+        assert.equal(await compareShapeToModel(undefined, connection, history, undefined), "physical 'other': declared table does not exist");
+        await pool.query(`CREATE TABLE "${schema}".other(id integer PRIMARY KEY, v integer)`);
         assert.equal(await compareShapeToModel(undefined, connection, history, undefined), null);
         await driftPostgres(pool, schema);
         assert.match(String(await compareShapeToModel(undefined, connection, history, undefined)), /^entity 'Child': invariant trigger '_jaren_rule_5_Child_insert'/);
@@ -189,9 +192,10 @@ describe('a drifted store-owned program under an ordinary link', () => {
       const expressions = { lower: { arity: 1, deterministic: true, apply: (/** @type {any} */ v) => (v === null ? null : String(v).toLowerCase()), sql: 'lower' } };
       await (await openStore(expressed, { driver: driver(), expressions })).close();
       await driftPostgres(pool, schema);
-      // without the functions the table is not read, as before; with them its drift is named
+      // without the functions the model is refused as its open refuses it; with them the table's drift is named
       const target = { driver: driver() };
-      assert.equal((await migrationStatus(target, [], { model: expressed })).drift, null);
+      const refusal = await openStore(expressed, { driver: driver() }).then(() => assert.fail('the store opened'), (/** @type {any} */ error) => error);
+      await assert.rejects(migrationStatus(target, [], { model: expressed }), { code: 'JD0004', message: refusal.message });
       assert.match(String((await migrationStatus(target, [], { model: expressed, expressions })).drift), /_jaren_rule_5_Child_insert' is missing or changed/);
     })));
 });

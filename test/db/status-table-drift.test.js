@@ -7,7 +7,9 @@
  * refuses is drift, named in the open's words, and so is a table the
  * database does not hold; a shape the open opens (a join table without the
  * index over its second key column, which an earlier release created) is
- * no drift. The status reads the catalog once per pass, not once per table.
+ * no drift. A model whose index calls the host's functions is refused
+ * `JD0004` without them, as its open refuses it. The status reads the
+ * catalog once per pass, not once per table.
  * On SQLite every stored CREATE text is compared, and the same alterations
  * read as drift there. PostgreSQL runs on a live server (`JAREN_PG_URL`;
  * skipped without it).
@@ -105,7 +107,7 @@ describe('PostgreSQL status over a store altered behind its back', () => {
       assert.equal(await drift(), "collection 'evc': the model declares the date member 'd' with CHECK 'd_temporal', which the database does not have");
     }));
 
-  it('reads a table whose index calls the host\'s functions only with them, and every other table, a collection\'s or one that references it, without', { skip }, () =>
+  it('refuses a model whose index calls the host\'s functions without them, as its open does, and reads every table with them', { skip }, () =>
     withPostgres(async ({ pool, schema, driver }) => {
       const ID = { type: 'integer', 'x-entity': { key: true } };
       const LOWER = { call: 'lower', args: [{ member: '$.tag' }] };
@@ -123,17 +125,18 @@ describe('PostgreSQL status over a store altered behind its back', () => {
       await (await openStore(model, { driver: driver(), expressions })).close();
       /** @param {any} [options] */
       const drift = async (options = {}) => (await migrationStatus({ driver: driver() }, [], { model, ...options })).drift;
-      assert.deepEqual([await drift(), await drift({ expressions })], [null, null]);
-      // the tables read only with the functions depart; the one that references a skipped table is read without them
+      const refusal = await openStore(model, { driver: driver() }).then(() => assert.fail('the store opened'), (/** @type {any} */ error) => error);
+      assert.equal(refusal.code, 'JD0004');
+      const refused = { code: 'JD0004', message: refusal.message };
+      await assert.rejects(drift(), refused);
+      assert.equal(await drift({ expressions }), null);
+      // with the functions every table is read, the ones whose plan calls them too; without them the answer stays the refusal
       await pool.query(`SET search_path TO "${schema}"; DROP INDEX "c_by_tag"; DROP INDEX "Ex_by_tag"; ALTER TABLE "Kid" ADD COLUMN extra integer`);
-      const kid = "entity 'Kid': 5 columns exist, the model declares 4; undeclared: 'extra'";
-      assert.deepEqual([await drift(), await drift({ expressions })],
-        [kid, "collection 'c': 0 declared indexes exist, the model declares 1 — the model declares c_by_tag, which the database does not have"]);
+      await assert.rejects(drift(), refused);
+      assert.equal(await drift({ expressions }),
+        "collection 'c': 0 declared indexes exist, the model declares 1 — the model declares c_by_tag, which the database does not have");
       await pool.query(`SET search_path TO "${schema}"; DROP TABLE c`);
-      assert.deepEqual([await drift(), await drift({ expressions })], [kid, "collection 'c': the table does not exist"]);
-      // a collection beside the skipped one is read without them
-      await pool.query(`SET search_path TO "${schema}"; DROP INDEX d_by_v`);
-      assert.equal(await drift(), "collection 'd': 0 declared indexes exist, the model declares 1 — the model declares d_by_v, which the database does not have");
+      assert.equal(await drift({ expressions }), "collection 'c': the table does not exist");
     }));
 
   it('reads the catalog once per pass: 8 times the tables send no more statements', { skip }, async () => {

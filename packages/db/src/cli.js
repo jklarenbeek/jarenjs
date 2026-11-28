@@ -24,6 +24,8 @@ import {
   migrateDocuments, streamDocuments, classifyAssertion,
 } from './index.js';
 import { nodeDriver } from './drivers/node.js';
+import { introspectDeclared } from './introspect.js';
+import { declaredChecksOfModel } from './migrate.js';
 import { DbCompileError } from './errors.js';
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { storeTemporals } from './temporals.js';
@@ -58,7 +60,7 @@ Usage:
   jaren-db check    --model <model> --store <db> [--driver <module>] [--migrations <dir>] [--snapshot <file>]
   jaren-db shape    --model <model>
   jaren-db history  --store <db> [--driver <module>] [--out <observation.json>]
-  jaren-db introspect --store <db> [--driver <module>] [--triggers] [--out <model.json>]
+  jaren-db introspect --store <db> [--driver <module>] [--model <model>] [--triggers] [--out <model.json>]
   jaren-db adopt-history --store <db> [--driver <module>] --migrations <applied-prefix-dir>
                         --observed <observation.json> --model <model> [--physical-target <json>] [--yes]
   jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place --yes | --check)
@@ -114,9 +116,12 @@ introspect
           Read back the model the database's shape says it is, as JSON on
           standard output (--out writes it to a file), and name on standard
           error, one line each, what the shape does not carry (code,
-          object, detail). --triggers reads SQLite triggers back as the
-          database rules they equal (@jarenjs/db/trigger-rules). Reads
-          only. Exit: 2 command misuse, 1 a database that cannot be read.
+          object, detail). With --model, the tables that model's store
+          owns are read against it, as the store's own introspect() reads
+          them: a CHECK the model does not declare there is an
+          unmapped-constraint line, not a declaration. --triggers reads
+          SQLite triggers back as the database rules they equal
+          (@jarenjs/db/trigger-rules). Reads only. Exit: 2 command misuse, 1 a database that cannot be read.
 adopt-history
           Attest the complete reviewed applied 0.1 prefix and current
           model against --observed; record only exact side metadata.
@@ -199,7 +204,7 @@ const COMMAND_FLAGS = Object.freeze({
   apply: ['--store', '--driver', '--shadow-driver', '--baseline', '--migrations', '--model', '--dry-run', '--yes'],
   shape: ['--model'],
   history: ['--store', '--driver', '--out'],
-  introspect: ['--store', '--driver', '--out', '--triggers'],
+  introspect: ['--store', '--driver', '--model', '--out', '--triggers'],
   'adopt-history': ['--store', '--driver', '--migrations', '--observed', '--model', '--physical-target', '--yes'],
   documents: ['--migrations', '--in', '--out', '--in-place', '--check', '--yes', '--format', '--out-format',
     '--collection', '--batch-size', '--max-rows', '--max-bytes', '--max-distinct'],
@@ -668,18 +673,23 @@ async function commandHistory(options) {
  * `introspect`: the model `introspectModel` derives from --store, read with
  * the CLI's temporal seam (a declared temporal member's CHECK comes back as
  * its declaration) and, with --triggers, the SQLite trigger reader, which is
- * loaded only then. The model is JSON on standard output, or written with
- * --out; each report row is a line on standard error.
+ * loaded only then. With --model, the tables that model's store owns are
+ * read against the CHECKs it declares there, as a store's own introspect()
+ * reads them (`introspectDeclared`): one it does not declare is an
+ * `unmapped-constraint` row. The model is JSON on standard output, or written
+ * with --out; each report row is a line on standard error.
  */
 async function commandIntrospect(options) {
   if (options.store === null) misuse('introspect needs --store');
   const { driver, path: store } = await storeTarget(options);
+  const model = options.model === null ? undefined : await loadDocument(options.model, 'model', 'model');
   const triggers = options.triggers ? (await import('./trigger-rules.js')).sqliteTriggers : undefined;
   const connection = await driver.open(store, {}).catch((error) => fail(error.message));
   let derived;
   try {
-    derived = await Promise.resolve(introspectModel(connection,
-      { temporals: PLANNING.temporals, ...(triggers === undefined ? {} : { triggers }) }));
+    const introspectOptions = { temporals: PLANNING.temporals, ...(triggers === undefined ? {} : { triggers }) };
+    derived = await Promise.resolve(model === undefined ? introspectModel(connection, introspectOptions)
+      : introspectDeclared(connection, introspectOptions, declaredChecksOfModel(connection, model)));
   }
   catch (error) {
     fail(error.message);

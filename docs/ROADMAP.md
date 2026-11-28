@@ -354,16 +354,6 @@ delete it or fix it.
   link), so the rows read grow with the square of the chain while a dry run
   stays flat. Wanted: a guard that notices an earlier row's edit without
   reading it, before the next link's steps run.
-- [ ] **jaren-db introspect reads no model.** `jaren-db introspect` derives
-  the model the shape states (`introspectModel` over the connection,
-  MIGRATION-FORMAT §11), on SQLite and through `--driver` on PostgreSQL, so a
-  CHECK added behind a store's back comes back as the enum it states (`kind`
-  `enum ['x','y']`) rather than as the `unmapped-constraint` row
-  `store.introspect()` reports against the store's model (MODEL-FORMAT §1),
-  and `check` stays in sync over it, as `migrationStatus` answers (the open
-  keeps such a CHECK apart). Wanted: the command line reading a store against
-  the model it was opened with, which `introspect` refuses today (`introspect
-  does not take '--model'`).
 - [ ] **Read the store's own rule programs back on PostgreSQL.** On SQLite,
   introspect({ triggers: sqliteTriggers }) reads a store-owned table's
   _jaren_rule_* programs back as the rules that plan them (MODEL-FORMAT
@@ -641,17 +631,6 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **PostgreSQL migrationStatus reads no physical layout.** On PostgreSQL,
-  migrationStatus(…, { model }) verifies every table the store owns as the
-  open verifies it (MIGRATION-FORMAT §12): columns, indexes, the CHECK of a
-  declared interval or temporal member, foreign keys, rule programs,
-  undeclared triggers, a missing table. It does not read a physical layout
-  (MODEL-FORMAT §12), which SQLite's status verifies by its shape, so an
-  application table the open refuses is called current there; and without
-  `expressions` it reads no table whose plan calls the host's index functions,
-  where SQLite refuses `JD0004`. Wanted: physical layouts read as their open
-  reads them (a history model's layout whose table is absent is pinned `null`
-  today), and one answer for the unread expression tables on both engines.
 
 ## Lexical search (cross-package)
 
