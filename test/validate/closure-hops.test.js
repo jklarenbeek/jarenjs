@@ -95,6 +95,19 @@ describe('closures between the entry and the check', function () {
     assert.strictEqual(framesToCompare({ uniqueItems: true }), 3);
   });
 
+  it('a validator a format compiler returns is entered with its location and root', function () {
+    const calls = [];
+    const validate = new JarenValidator({ formatAssertion: true })
+      .addFormats({
+        rest: () => (...args) => { calls.push([args.length, args[1], args[2] === args[0]]); return true; },
+        path: () => (data, dataPath = 'x') => dataPath === '',
+      });
+    const data = ['x'];
+    assert.strictEqual(validate.compile({ format: 'rest' })(data), true);
+    assert.deepStrictEqual(calls, [[3, '', true]]);
+    assert.strictEqual(validate.compile({ format: 'path' })(data), true);
+  });
+
   it('properties with additionalProperties are walked by one closure', function () {
     assert.strictEqual(framesToCheck({ properties: { a: { format: 'probe' } }, additionalProperties: false }, { a: 'x' }), 2);
     assert.strictEqual(framesToCheck({ type: 'object', properties: { a: { format: 'probe' } }, required: ['a'], additionalProperties: false }, { a: 'x' }), 2);
@@ -219,6 +232,26 @@ describe('the shortcuts answer as the compositions they replace', function () {
       for (const value of arrays) {
         assert.strictEqual(verdict(schema, value), verdict(schema, value, { skipErrors: false, collectErrors: true }),
           `${JSON.stringify(schema)} ${show(value)}`);
+      }
+    }
+  });
+
+  it('a tuple of two such positions answers as one of three whose last asserts nothing', function () {
+    // An array claiming a length it does not hold, read alike by both walks.
+    const claiming = (length) => new Proxy([true, false, 'x'], { get: (target, key) => (key === 'length' ? length : target[key]) });
+    const arrays = [[], [true], [false, true], [true, 1], [1, true], [true, false, 'x', 'x'], [1.5, 2.5], [null, null],
+      Object.assign(new Array(2), { 1: true }), [true, undefined], ...[-1, NaN, 1.5, 2, 3, Infinity, '2', { valueOf: () => 1 }].map(claiming), ...VALUES];
+    const kinds = [true, false, {}, { type: 'string' }, { type: 'number' }, { type: 'integer' }, { type: 'boolean' },
+      { type: 'array' }, { type: 'object' }, { type: 'null' }];
+    for (const first of kinds) {
+      for (const second of kinds) {
+        for (const extra of [{}, { uniqueItems: false }, { items: true }]) {
+          const pair = { prefixItems: [first, second], ...extra };
+          const three = { prefixItems: [first, second, {}], ...extra };
+          for (const value of arrays) {
+            assert.strictEqual(verdict(pair, value), verdict(three, value), `${JSON.stringify(pair)} ${show(value)}`);
+          }
+        }
       }
     }
   });
@@ -432,5 +465,21 @@ describe('a tuple of boolean and single-type positions', function () {
     const past = counted([true, false, 'x']);
     assert.strictEqual(closed(past.data), false);
     assert.strictEqual(past.reads.count, 0);
+  });
+
+  it('reads a length it is told as a number, closed as open', function () {
+    // An array claiming a length it does not hold.
+    const claiming = (values, length) => new Proxy(values, { get: (target, key) => (key === 'length' ? length : target[key]) });
+    const positions = [{ type: 'boolean' }, { type: 'boolean' }];
+    const open = new JarenValidator().compile({ prefixItems: positions });
+    const closed = new JarenValidator().compile({ prefixItems: positions, items: false });
+    const answers = (validate) => [-1, NaN, 1, 1.5, 2, 3, '2', { valueOf: () => 2 }]
+      .map((length) => [validate(claiming([true, 'x', 'y'], length)), validate(claiming([true, false, 'y'], length))]);
+    // Past the length nothing is read; a fraction reads the position it
+    // reaches into; a closed tuple refuses a length past its positions.
+    assert.deepStrictEqual(answers(open), [[true, true], [true, true], [true, true], [false, true], [false, true],
+      [false, true], [false, true], [false, true]]);
+    assert.deepStrictEqual(answers(closed), [[true, true], [true, true], [true, true], [false, true], [false, true],
+      [false, false], [false, true], [false, true]]);
   });
 });

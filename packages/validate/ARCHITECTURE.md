@@ -1203,7 +1203,9 @@ calls a tuple position directly; a tuple whose every position compiles to a
 constant answer or a type-only test (a boolean schema, one asserting
 nothing, a lone single-name `type`), with a boolean or absent keyword past
 them and no annotation kept, is tested by code (`isPurePosition`) with no
-call per element, and reads no element past its positions; homogeneous
+call per element, two positions without the loop (by the loop's own
+comparisons, open and closed each a closure of its own), and reads no
+element past its positions; homogeneous
 `items` of one such test, where no annotation is kept and no item location
 is read, are tested by the same code, every element read;
 a type-only schema compiles to one test per type name that every such

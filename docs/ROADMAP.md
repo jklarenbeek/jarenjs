@@ -119,21 +119,26 @@ delete it or fix it.
   still extends them even when nothing it can reach reads one. Following those
   needs every `$dynamicAnchor` the compilation can enter by that name, and the
   embedded resource's base.
-- [ ] **A two-position tuple validates at about half of Ajv's speed.** The
-  validator benchmark's 'uniqueItems=false with an array of items' rows (a
-  two-position `prefixItems`/`items` tuple of `type: boolean`; `uniqueItems:
-  false` compiles to nothing) take 1.5–2.0× Ajv's time and the '…and
-  additionalItems=false' rows 1.3–1.7×, and two runs of the same code part by
-  up to a third on them. Such a tuple is one closure tested by code with no
-  call per element (`isPurePosition` in packages/validate/src/array.js). What
-  is left is the call into it: every compiled validator enters its schema
-  through one shared function (`validateRoot`, `createValidateFn` in
-  packages/validate/src/index.js), so that call sees every schema's closure,
-  and a schema compiling to nothing still reads 1.1–1.3× Ajv's time; then the
-  array test (`Array.isArray`; the instance's `constructor` member is no
-  longer read). Testing the two positions without the loop measured a fifth
-  faster per row in one process but does not stand out of the published rows'
-  spread. Wanted: such a tuple at Ajv's speed, every answer unchanged.
+- [ ] **A two-position tuple validates at about two thirds of Ajv's speed.**
+  Called warm after the whole suite, through the one call site that met every
+  schema, the validator benchmark's 'uniqueItems=false with an array of items'
+  tuple (a two-position `prefixItems`/`items` tuple of `type: boolean`;
+  `uniqueItems: false` compiles to nothing) takes about 17-19 ns a call where
+  Ajv takes 10.5-11, and the '…and additionalItems=false' one about 15-17.5 to
+  13-13.5; compiled alone, 4.1 ns to 3.3 and 3.7 to 7.1. Two positions are
+  tested without the loop. What is left is that the pair's test is one
+  function every such tuple of every schema shares, so its `length` and
+  element reads meet every kind of array those tuples meet, where Ajv's
+  generated function per schema meets its own; the validator generates no code
+  by design. And every compiled validator enters its root through one shared
+  function (`validateRoot`, `createValidateFn` in
+  packages/validate/src/index.js), which supplies the root its location and
+  the instance again as the root: returning a root that reads its instance
+  alone bound per compile saved a schema compiling to nothing 0.3-2 ns but
+  cost object schemas about 5 % (they still take the shared entry, which then
+  meets fewer roots), and binding every root through a shared trampoline cost
+  them 8-19 %, so neither shipped. Wanted: such a tuple at Ajv's speed, every
+  answer unchanged.
 - [ ] **An object schema without `additionalProperties` validates at a quarter
   to a tenth of Ajv's speed.** Compiled alone and called warm (best of five
   rounds of two million calls on one pinned core), `{ type: 'object',

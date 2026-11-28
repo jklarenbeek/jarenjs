@@ -534,9 +534,32 @@ function compileArrayChildren(schemaObj, jsonSchema, alone, typed) {
 
     // A tuple of pure positions with a constant past them, where a fault
     // records nothing and no annotation is kept: the positions are tested
-    // by code, and the elements past them by their count alone.
+    // by code, and the elements past them by their count alone. Two
+    // positions are tested without the loop, by the loop's own comparisons.
     if (codes !== null && !track && root.options.skipErrors && (rest === trueThat || rest === falseThat)) {
       const closed = rest === falseThat;
+      if (count === 2) {
+        const first = codes[0];
+        const second = codes[1];
+        // Closed and open from literals of their own: each is one function
+        // every such tuple of every schema shares, which meets fewer kinds
+        // of array alone.
+        if (closed) return function validatePureClosedPair(data) {
+          if (alone && !Array.isArray(data)) return true;
+          const len = data.length;
+          if (len > 2) return false;
+          const end = 2 < len ? 2 : len;
+          if (0 < end && !isPurePosition(first, data[0])) return false;
+          return !(1 < end) || isPurePosition(second, data[1]);
+        };
+        return function validatePurePair(data) {
+          if (alone && !Array.isArray(data)) return true;
+          const len = data.length;
+          const end = 2 < len ? 2 : len;
+          if (0 < end && !isPurePosition(first, data[0])) return false;
+          return !(1 < end) || isPurePosition(second, data[1]);
+        };
+      }
       return function validatePureTuple(data) {
         if (alone && !Array.isArray(data)) return true;
         const len = data.length;

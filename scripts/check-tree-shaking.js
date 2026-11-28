@@ -895,7 +895,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,211,400 (measured 1211320): PostgreSQL's status and acceptance verifying every table the store owns as the open does (store 196).
 // Raised to 1,212,300 (measured 1212244): introspect naming each enum or interval CHECK the store's model does not declare as an unmapped constraint (introspect, store 924).
 // Raised to 1,212,500 (measured 1212429): an object walk probing a required name `properties` declares once, where its member is read, and walking the members beside additionalProperties without listing them (object 185).
-if (clientBytes > 1212500)
+// Raised to 1,212,800 (measured 1212720): a pure two-position tuple tested without the loop, by the loop's own comparisons, open and closed apart (array 291).
+if (clientBytes > 1212800)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
