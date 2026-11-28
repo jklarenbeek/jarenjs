@@ -91,7 +91,7 @@ Measured on a synthetic OpenStreetMap-shaped extract of 20 000 features (`node
 --expose-gc benchmark/jsonx-stream.js`): the default read peaks at 185.4 MB of
 live heap and ends holding all 20 000, while the `detach`ed read stays under
 0.1 MB and holds none — and that figure does not move at 80 000 features,
-because the peak is the 64 kB feed buffer plus one feature at a time, not the
+because the peak is the 64 KiB feed buffer plus one feature at a time, not the
 document.
 
 **Try it.** [Play's JOSL engine](#/play?engine=josl) parses as you type and

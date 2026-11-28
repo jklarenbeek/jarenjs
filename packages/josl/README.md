@@ -208,7 +208,7 @@ benchmark/jsonx-stream.js`), reading 20 000 features of 40 vertices each:
 | `detach: ['features','*']` | < 0.1 MB | 0 |
 
 and the detached figure does not move at 80 000 features — the peak is
-the 64 kB feed buffer plus one feature at a time, not the document.
+the 64 KiB feed buffer plus one feature at a time, not the document.
 "Peak live set" means the heap after a forced collection: sampling
 `heapUsed` without collecting first measures how lazily V8 sweeps, which
 grows with the heap and would make even a detached read look like it
