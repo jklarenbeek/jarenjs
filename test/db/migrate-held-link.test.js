@@ -164,19 +164,23 @@ for (const engine of ENGINES) {
       assert.deepEqual(await db.indexes('k'), indexes);
     }));
 
-    it('runs a link whose index beside a declared one the table goes without, though the table verifies as its target', { skip: skipFor('postgres') || engine === 'sqlite' }, () => onEngine(engine, async (db) => {
-      const kinds = (/** @type {any[]} */ indexes) => ({ $model: '0.1', collections: { k: { key: '/id', schema: { type: 'object', required: ['id'],
-        properties: { id: { type: 'string' }, q: { type: ['string', 'number', 'boolean'] } } }, indexes } } });
-      const before = kinds([]), after = kinds([{ name: 'by_q', path: '$.q' }]);
-      await opened(db, before);
-      const link = planModelMigration(before, after, { dialect: dialect(), id: 'k1' }).migration;
-      await opened(db, after);
-      // a table may go without the index beside and still verify; the link would create it, so it is not recorded unrun
-      await db.run('DROP INDEX "k_by_q$number"');
-      assert.equal((await migrationStatus(db.target(), [], { model: after })).drift, null);
-      await assert.rejects(migrate(db.target(), [link], { baseline: before, model: after, ...await db.shadow() }), { code: 'JD0023' });
-      assert.deepEqual(await db.indexes('k'), ['k_by_q', 'k_by_q$boolean']);
-    }));
+    // PostgreSQL alone indexes a member of several kinds by kind: a case
+    // registered only where it exists, since a qualification run refuses a skip
+    if (engine === 'postgres') {
+      it('runs a link whose index beside a declared one the table goes without, though the table verifies as its target', { skip }, () => onEngine(engine, async (db) => {
+        const kinds = (/** @type {any[]} */ indexes) => ({ $model: '0.1', collections: { k: { key: '/id', schema: { type: 'object', required: ['id'],
+          properties: { id: { type: 'string' }, q: { type: ['string', 'number', 'boolean'] } } }, indexes } } });
+        const before = kinds([]), after = kinds([{ name: 'by_q', path: '$.q' }]);
+        await opened(db, before);
+        const link = planModelMigration(before, after, { dialect: dialect(), id: 'k1' }).migration;
+        await opened(db, after);
+        // a table may go without the index beside and still verify; the link would create it, so it is not recorded unrun
+        await db.run('DROP INDEX "k_by_q$number"');
+        assert.equal((await migrationStatus(db.target(), [], { model: after })).drift, null);
+        await assert.rejects(migrate(db.target(), [link], { baseline: before, model: after, ...await db.shadow() }), { code: 'JD0023' });
+        assert.deepEqual(await db.indexes('k'), ['k_by_q', 'k_by_q$boolean']);
+      }));
+    }
 
     it('runs a link with a sql step, whose failure says what the open added; dropped, the link applies', { skip }, () => onEngine(engine, async (db) => {
       await opened(db, A, row);
