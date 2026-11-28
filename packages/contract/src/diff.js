@@ -4,9 +4,10 @@
  * `b`, classified by the published rule table (docs/CONTRACT-FORMAT.md
  * §13, rows R1–R16) into `breaking`, `additive`, `neutral` and `unknown`
  * — where `unknown` is the honest fourth class: a schema construct the
- * checker does not model (an `if` beside a `then` and an `else` unlike
- * each other, a union whose variants overlap where its change does, a
- * changed `pattern`, an external `$ref` it cannot read) is REPORTED,
+ * checker does not model (an `if` beside a `then` and an `else` that
+ * judge a value it moves apart, a union whose other variants judge some
+ * of the values its change moves, a changed `pattern`, an external `$ref`
+ * it cannot read) is REPORTED,
  * never silently classed.
  *
  * The schema comparison walks the two sides in parallel over the resolved
@@ -23,20 +24,27 @@
  * walks the branches of the applicators whose direction is decidable —
  * an `allOf`, a `then`/`else` under the same `if`, an `if` beside only a
  * `then` (its direction flipped) or only an `else`, a `then` and an
- * `else` alike on each side (one schema applied whatever the `if`), a `dependentSchemas`
+ * `else` alike on each side (one schema applied whatever the `if`), an
+ * `if` beside a `then` and an `else` one of which lies within the other
+ * (or that moves only values both accept), a `dependentSchemas`
  * member, a `prefixItems` entry, a `contains` (flipped under a
- * `maxContains` with `minContains: 0`), a `not` (flipped), an
+ * `maxContains` with `minContains: 0`, both ways between two counts), a
+ * `not` (flipped), an
  * `anyOf`/`oneOf` whose variants a type, a discriminator or the two
  * together tell apart (paired by that key, wherever they sit), or whose
- * one change sits in a variant apart from every other — branch
+ * one change sits in a variant apart from every other or in one whose
+ * moved values the others accept all of or none of — branch
  * against branch with the same rules; a `not` or a `contains` on one
  * side only narrows or widens by its own values. A schema it proves
  * accepts nothing (`not: {}`, an empty `enum`, types that do not meet,
  * bounds that hold no number or no multiple of `multipleOf`, counts out
- * of order, a `pattern` no string within its length bounds matches, …)
+ * of order, a `pattern` no string within its length bounds matches — a
+ * length counted as the side's validator counts it —, an item schema
+ * some item must meet, read with the node's `allOf` conjuncts, …)
  * compares as `false` does; a `pattern` member a witness string shows
- * holding a value is any member, and one neither settles is R15 where its
- * class would rest on it (added to an open input).
+ * holding a value is any member, and one neither a witness, a proof nor
+ * the pattern's language read exactly settles is R15 where its class
+ * would rest on it (added to an open input).
  * Each schema object is read as the validator reads its place: a keyword
  * the draft governing it does not know yet (`prefixItems` before
  * 2020-12; `dependentSchemas`, `dependentRequired`, `minContains`,
@@ -327,9 +335,8 @@ function readPlaces(contract, anchors, scope) {
  * the draft it is read under as the target of a `$ref`, as bits — the one
  * the nearest `$schema` on the way to it names (its own, or one an object
  * above it declares, schema or not: a keyword no draft defines, a
- * resource with its own `$id`) or, with none on the way, every keyword's;
- * and whether a dynamic reference (`$dynamicRef`, `$recursiveRef`) sits
- * anywhere in it. Read once per document.
+ * resource with its own `$id`) or, with none on the way, every keyword's.
+ * Read once per document.
  * @param {unknown} doc
  * @returns {DocumentIndex}
  */
@@ -338,7 +345,6 @@ function documentIndex(doc) {
   if (index !== undefined) return index;
   /** @type {Map<object, { draft: number, tokens: string[] }>} */
   const places = new Map();
-  let dynamic = false;
   /** @type {[unknown, number, string[]][]} */
   const stack = [[doc, FROM_2020, []]];
   while (stack.length > 0) {
@@ -350,15 +356,14 @@ function documentIndex(doc) {
     if (!isObject(value) || places.has(value)) continue;
     const draft = typeof value.$schema === 'string' ? declaredDrafts(value) : inherited;
     places.set(value, { draft, tokens });
-    if (value.$dynamicRef !== undefined || value.$recursiveRef !== undefined) dynamic = true;
     for (const [key, inner] of Object.entries(value)) stack.push([inner, draft, [...tokens, key]]);
   }
-  index = { places, dynamic };
+  index = { places };
   indexes.set(/** @type {object} */ (doc), index);
   return index;
 }
 
-/** @typedef {{ places: Map<object, { draft: number, tokens: string[] }>, dynamic: boolean }} DocumentIndex */
+/** @typedef {{ places: Map<object, { draft: number, tokens: string[] }> }} DocumentIndex */
 
 /** {@link documentIndex}'s answers, by document. @type {WeakMap<object, DocumentIndex>} */
 const indexes = new WeakMap();
@@ -882,14 +887,18 @@ function acceptsEverything(schema, side) {
  * — or no value the validator takes for a multiple of `multipleOf`
  * ({@link holdsNoMultiple}); under only strings, `minLength` over
  * `maxLength`, or a `pattern` no string matches, or none within the
- * length bounds beside it ({@link stringsHeld}); under only arrays, `minItems` over
- * `maxItems`; under only `object`, `minProperties` over `maxProperties`,
+ * length bounds beside it, counted as the side's validator counts a
+ * length ({@link patternsHold}); under only arrays, `minItems` over
+ * `maxItems`, or an item schema or a `contains` that accepts nothing
+ * where an item must meet it ({@link itemsRefused}); under only
+ * `object`, `minProperties` over `maxProperties`,
  * fewer `maxProperties` than the distinct members it requires, or a
  * required member the object refuses every value of ({@link
  * refusesMember}: its own schema or a matching pattern's accepts
  * nothing, a closed object does not admit it, or `propertyNames` refuses
  * its name); an `allOf` conjunct that accepts nothing, or an
- * `anyOf`/`oneOf` whose every variant does.
+ * `anyOf`/`oneOf` whose every variant does — the node's keywords read
+ * together with those of its `allOf` conjuncts ({@link emptyNode}).
  * Read through bare
  * same-document `$ref` hops; any other schema answers `false` and is
  * compared as before. Each node is read once per side (a diamond of
@@ -947,7 +956,15 @@ function emptiness(schema, side, within) {
 const nothingKnown = new WeakMap();
 
 /**
- * {@link emptiness} for one object schema, its own keywords read.
+ * {@link emptiness} for one object schema. The node and the object
+ * conjuncts of its `allOf` (read through bare `$ref` hops) each judge
+ * every value the node accepts, so the keywords each reads on its own —
+ * a `type`, a value set, the numeric bounds and `multipleOf`, the
+ * lengths and `pattern`, the item and member counts, `required` — read
+ * together, the tightest bound of each kind holding; the keywords read
+ * beside their siblings (`properties` with `additionalProperties`,
+ * `prefixItems` with `items`, the counts with `contains`) are read on
+ * each schema object where they sit, under the draft its place reads.
  * @param {Record<string, any>} node
  * @param {Side} side
  * @param {Set<object>} within
@@ -956,32 +973,49 @@ const nothingKnown = new WeakMap();
 function emptyNode(node, side, within) {
   const { proves, unsure } = partReadings();
   if (node.not !== undefined && acceptsEverything(node.not, side)) return true;
-  if (Array.isArray(node.enum) && node.enum.length === 0) return true;
-  if (node.const !== undefined && Array.isArray(node.enum) && !node.enum.some((v) => canon(v) === canon(node.const))) return true;
-  /** @type {string[] | null} */
-  let types = typeSet(node.type);
   const conjuncts = Array.isArray(node.allOf) ? node.allOf : [];
+  /** @type {Record<string, any>[]} */
+  const views = [node];
   for (const conjunct of conjuncts) {
     const own = resolveHops(conjunct, side);
-    const set = typeSet('node' in own && isObject(own.node) ? own.node.type : undefined);
-    if (set !== null) types = types === null ? set : typesBoth(types, set);
+    if ('node' in own && isObject(own.node)) views.push(own.node);
   }
+  /** @type {unknown[] | null} */
+  let values = null;
+  /** @type {string[] | null} */
+  let types = null;
+  for (const view of views) {
+    const set = typeSet(view.type);
+    if (set !== null) types = types === null ? set : typesBoth(types, set);
+    for (const own of [view.const === undefined ? null : [view.const], Array.isArray(view.enum) ? view.enum : null]) {
+      if (own !== null) values = values === null ? own : values.filter((v) => own.some((/** @type {unknown} */ w) => canon(w) === canon(v)));
+    }
+  }
+  if (values !== null && values.length === 0) return true;
   if (types !== null) {
     if (types.length === 0) return true;
     const admitted = new Set(types);
-    const values = node.const !== undefined ? [node.const] : Array.isArray(node.enum) ? node.enum : null;
     if (values !== null && !values.some((v) => typeCovered(typeOfValue(v), admitted))) return true;
     const only = (/** @type {string[]} */ kinds) => types !== null && types.every((t) => kinds.includes(t));
-    const outOfOrder = (/** @type {string} */ low, /** @type {string} */ high) =>
-      typeof node[low] === 'number' && typeof node[high] === 'number' && node[low] > node[high];
-    if (only([NUMBER, INTEGER]) && (rangeHoldsNothing(node, only([INTEGER])) || holdsNoMultiple(node, only([INTEGER])))) return true;
+    /** The tightest of a count or length bound the views spell as a number, `undefined` for none. @param {string} key @param {boolean} upper */
+    const tightest = (key, upper) => {
+      const spelled = views.map((view) => view[key]).filter((v) => typeof v === 'number');
+      return spelled.length === 0 ? undefined : upper ? Math.min(...spelled) : Math.max(...spelled);
+    };
+    const outOfOrder = (/** @type {string} */ low, /** @type {string} */ high) => {
+      const [x, y] = [tightest(low, false), tightest(high, true)];
+      return x !== undefined && y !== undefined && x > y;
+    };
+    if (only([NUMBER, INTEGER]) && numbersHoldNothing(views, only([INTEGER]))) return true;
     if (only([STRING]) && outOfOrder('minLength', 'maxLength')) return true;
-    if (only([STRING]) && typeof node.pattern === 'string' && proves(patternHolds(node))) return true;
+    if (only([STRING]) && views.some((view) => typeof view.pattern === 'string') && proves(patternsHold(views, side))) return true;
     if (only([ARRAY]) && outOfOrder('minItems', 'maxItems')) return true;
-    const required = Array.isArray(node.required) ? node.required.filter((/** @type {unknown} */ m) => typeof m === 'string') : [];
-    if (only([OBJECT]) && (outOfOrder('minProperties', 'maxProperties')
-      || (typeof node.maxProperties === 'number' && new Set(required).size > node.maxProperties))) return true;
-    if (only([OBJECT]) && required.some((/** @type {string} */ m) => proves(refusesMember(node, m, side, within)))) return true;
+    if (only([ARRAY]) && views.some((view) => proves(itemsRefused(view, tightest('minItems', false) ?? 0, side, within)))) return true;
+    const required = [...new Set(views.flatMap((view) => (Array.isArray(view.required) ? view.required : [])
+      .filter((/** @type {unknown} */ m) => typeof m === 'string')))];
+    const fewest = tightest('maxProperties', true);
+    if (only([OBJECT]) && (outOfOrder('minProperties', 'maxProperties') || (fewest !== undefined && required.length > fewest))) return true;
+    if (only([OBJECT]) && required.some((m) => views.some((view) => proves(refusesMember(view, m, side, within))))) return true;
   }
   if (conjuncts.some((conjunct) => proves(emptiness(conjunct, side, within)))) return true;
   for (const key of ['anyOf', 'oneOf']) {
@@ -1013,20 +1047,116 @@ function partReadings() {
 }
 
 /**
- * What a string-only schema's `pattern` holds within the length bounds
- * beside it ({@link stringsHeld}): `true` where no string, `'pattern'`
- * where the reading cannot tell — a bound that is no length among them —
- * and `false` where a string passes.
- * @param {Record<string, any>} node
+ * Whether the numeric bounds of a node and its conjuncts ({@link
+ * emptyNode}'s views) hold no number — with `integers`, no integer —
+ * or no value the validator takes for a multiple of one of their
+ * `multipleOf` steps: each end the tightest the views spell ({@link
+ * numericEnd}; an end that is no number is not read).
+ * @param {Record<string, any>[]} views
+ * @param {boolean} integers
+ */
+function numbersHoldNothing(views, integers) {
+  /** @type {Record<string, number>} */
+  const bounds = {};
+  for (const upper of [false, true]) {
+    /** @type {{ value: number, open: boolean } | null} */
+    let held = null;
+    for (const view of views) {
+      const end = numericEnd(view, upper);
+      if (end === null || end === undefined) continue;
+      const tighter = held === null || (upper ? end.value < held.value : end.value > held.value) || (end.value === held.value && end.open);
+      if (tighter) held = end;
+    }
+    if (held !== null) bounds[(held.open ? 'exclusive' : '') + (upper ? (held.open ? 'Maximum' : 'maximum') : (held.open ? 'Minimum' : 'minimum'))] = held.value;
+  }
+  if (rangeHoldsNothing(bounds, integers)) return true;
+  return views.some((view) => view.multipleOf !== undefined && holdsNoMultiple({ ...bounds, multipleOf: view.multipleOf }, integers));
+}
+
+/**
+ * Whether the items of an array schema object refuse every array of at
+ * least `fewest` items, as its place reads it: an item schema that
+ * accepts nothing where some item must meet it — `items` past the
+ * `prefixItems` entries, a `prefixItems` entry within `fewest` — or a
+ * `contains` that accepts nothing where at least one item must match it.
+ * The tuple form of `items` (an array) is not read. The keyword an
+ * undecided item schema rests on where the walk cannot tell.
+ * @param {Record<string, any>} view
+ * @param {number} fewest
+ * @param {Side} side
+ * @param {Set<object>} within
  * @returns {boolean | string}
  */
-function patternHolds(node) {
+function itemsRefused(view, fewest, side, within) {
+  const { proves, unsure } = partReadings();
+  const read = placed(view, side);
+  if (!('node' in read) || Array.isArray(read.node.items)) return false;
+  const node = read.node;
+  const tuple = Array.isArray(node.prefixItems) ? node.prefixItems : [];
+  if (node.items !== undefined && fewest > tuple.length && proves(emptiness(node.items, side, within))) return true;
+  if (tuple.some((/** @type {unknown} */ entry, /** @type {number} */ i) => fewest > i && proves(emptiness(entry, side, within)))) return true;
+  const needed = node.minContains === undefined || (typeof node.minContains === 'number' && node.minContains >= 1);
+  if (node.contains !== undefined && needed && proves(emptiness(node.contains, side, within))) return true;
+  return unsure();
+}
+
+/**
+ * What the `pattern`s of a string-only node and its conjuncts ({@link
+ * emptyNode}'s views) hold within the length bounds they spell, as the
+ * side's validator counts a length ({@link lengthUnit}; {@link
+ * stringsHeld}): `true` where no string, `'pattern'` where the reading
+ * cannot tell — a bound that is no length among them leaves only a
+ * pattern no string matches decided — and `false` where a string passes.
+ * @param {Record<string, any>[]} views
+ * @param {Side} side
+ * @returns {boolean | string}
+ */
+function patternsHold(views, side) {
+  const patterns = views.map((view) => view.pattern).filter((p) => typeof p === 'string');
   const bound = (/** @type {unknown} */ value, /** @type {number} */ absent) =>
     (value === undefined ? absent : Number.isSafeInteger(value) && /** @type {number} */ (value) >= 0 ? /** @type {number} */ (value) : null);
-  const min = bound(node.minLength, 0);
-  const max = bound(node.maxLength, Infinity);
-  const held = min === null || max === null ? (patternMatchesNothing(node.pattern) ? 'none' : 'unsure') : stringsHeld(node.pattern, min, max);
+  const mins = views.map((view) => bound(view.minLength, 0));
+  const maxes = views.map((view) => bound(view.maxLength, Infinity));
+  if (mins.includes(null) || maxes.includes(null)) return patterns.some(patternMatchesNothing) ? true : 'pattern';
+  const held = stringsHeld(patterns, Math.max(.../** @type {number[]} */ (mins)), Math.min(.../** @type {number[]} */ (maxes)), lengthUnit(side));
   return held === 'none' ? true : held === 'unsure' ? 'pattern' : false;
+}
+
+/** {@link lengthUnit}'s answers, by validator. @type {WeakMap<object, import('./pattern.js').LengthUnit>} */
+const unitsKnown = new WeakMap();
+
+/**
+ * The unit the validator a side compiled with counts `minLength` and
+ * `maxLength` in, read from what it answers — `maxLength: 1` takes
+ * `'😀'` (two UTF-16 units, one code point) in code points and clusters,
+ * and `'e\u0301'` (two code points, one cluster) in clusters alone — or
+ * `null` where the side carries no validator (a contract another copy of
+ * the package compiled) or its answers name no unit.
+ * @param {Side} side
+ * @returns {import('./pattern.js').LengthUnit}
+ */
+function lengthUnit(side) {
+  const validator = side.scope?.validator;
+  if (validator === undefined) return null;
+  let unit = unitsKnown.get(validator);
+  if (unit !== undefined) return unit;
+  unit = null;
+  try {
+    const validate = validator.compile({ type: 'string', maxLength: 1 });
+    const takes = (/** @type {string} */ s) => {
+      const result = validate(s);
+      return result === true || (isObject(result) && result.valid === true);
+    };
+    if (takes('a') && !takes('ab')) {
+      const [astral, marked] = [takes('\u{1F600}'), takes('e\u0301')];
+      unit = marked ? (astral ? 'grapheme' : null) : astral ? 'codepoint' : 'utf16';
+    }
+  }
+  catch {
+    // a validator that will not compile the probe names no unit
+  }
+  unitsKnown.set(validator, unit);
+  return unit;
 }
 
 /**
@@ -1225,9 +1355,13 @@ function namesRefuse(schema, name, side, within) {
         : key === 'allOf' || key === 'anyOf' || key === 'oneOf' ? Array.isArray(inner) && inner.every(spelledAlone) : true)));
     takes = null;
     if (spelledAlone(schema)) {
+      // a length counts in the unit the side's validator counts it in;
+      // where that is not known, only a name every unit counts alike is read
+      const unit = lengthUnit(side);
+      const counts = /"m(?:ax|in)Length"/.test(canon(schema));
       try {
-        const validate = new JarenValidator().compile(schema);
-        takes = (/** @type {string} */ m) => validate(m) === true;
+        const validate = new JarenValidator(unit === null ? {} : { lengthUnit: unit }).compile(schema);
+        takes = (/** @type {string} */ m) => (unit !== null || !counts || countedAlike(m) ? validate(m) === true : null);
       }
       catch {
         // a value this validator will not compile is read by the one the contract compiled with
@@ -1241,6 +1375,20 @@ function namesRefuse(schema, name, side, within) {
 }
 
 /**
+ * Whether a string's length is the same in UTF-16 units, code points and
+ * grapheme clusters.
+ * @param {string} s
+ */
+function countedAlike(s) {
+  const points = [...s].length;
+  let clusters = 0;
+  for (const _ of CLUSTERS.segment(s)) clusters++;
+  return s.length === points && points === clusters;
+}
+
+const CLUSTERS = new Intl.Segmenter();
+
+/**
  * {@link namesRefuse}'s readings of a `propertyNames` schema on a literal
  * name, per side (a schema another document holds may be read under two
  * contracts), `null` where it is not read.
@@ -1252,28 +1400,44 @@ const nameTesters = new WeakMap();
  * Whether the validator the contract compiled with takes a name for the
  * `propertyNames` schema `schema`, compiled at its place in its document
  * — under the draft the place reads, its references resolved there —
- * or `null` where it cannot say: the side carries no compile scope (a
- * contract another copy of the package compiled), the schema sits where
- * no pointer reaches, a dynamic reference in the document (or, for a
- * schema another document holds, in any document the validator holds for
- * the contract) could resolve apart from the place, or the compile or the
- * validation throws.
+ * or `null` where it cannot say: the schema reaches a dynamic reference
+ * (through itself or a `$ref` target, which may resolve apart from the
+ * place: {@link staticClosure}) or a `$ref` the side cannot follow, sits
+ * where no pointer reaches, or the compile or the validation throws. A
+ * contract another copy of the package compiled carries no validator: its
+ * document is read by this package's own, where every keyword the schema
+ * reaches reads alike under any validator option ({@link OPTION_FREE})
+ * and a name counted by a length is as long in every unit.
  * @param {Record<string, any>} schema
  * @param {Side} side
  * @returns {((name: string) => boolean | null) | null}
  */
 function nameReadAtPlace(schema, side) {
   const scope = side.scope;
-  if (scope === undefined || scope.uri === '') return null;
-  const index = documentIndex(side.doc);
-  const place = index.places.get(schema);
-  const uri = place === undefined ? heldUri(schema, scope) : scope.uri + fragment(place.tokens);
-  // the other documents the validator holds may carry the dynamic reference too
-  const dynamic = index.dynamic || (place === undefined && [...scope.documents.values()].some((held) => documentIndex(held).dynamic));
-  if (uri === undefined || dynamic) return null;
+  const place = documentIndex(side.doc).places.get(schema);
+  // a dynamic reference the schema may reach could resolve apart from the place
+  const closure = staticClosure(schema, side);
+  if (closure === null) return null;
+  /** @type {(value: unknown) => unknown} */
   let validate;
   try {
-    validate = scope.validator.compile({ $ref: uri });
+    if (scope !== undefined && scope.uri !== '') {
+      const uri = place === undefined ? heldUri(schema, scope) : scope.uri + fragment(place.tokens);
+      if (uri === undefined) return null;
+      validate = scope.validator.compile({ $ref: uri });
+    }
+    else {
+      // a contract another copy of the package compiled: its document read
+      // by this one's validator, where every keyword the schema reaches
+      // reads alike under any validator's options
+      if (scope !== undefined || place === undefined || !closure.every((node) => Object.keys(node).every((key) => OPTION_FREE.has(key)))) return null;
+      const reader = new JarenValidator();
+      const id = `urn:jaren-diff:${++foreignReads}`;
+      reader.addSchema({ ...side.doc, $id: id });
+      const counts = closure.some((node) => node.minLength !== undefined || node.maxLength !== undefined);
+      const read = reader.compile({ $ref: id + fragment(place.tokens) });
+      validate = (value) => (!counts || countedAlike(/** @type {string} */ (value)) ? read(value) : null);
+    }
   }
   catch {
     return null;
@@ -1281,12 +1445,58 @@ function nameReadAtPlace(schema, side) {
   return (name) => {
     try {
       const result = validate(name);
+      if (result === null) return null;
       return result === true || (isObject(result) && result.valid === true);
     }
     catch {
       return null;
     }
   };
+}
+
+/** Synthetic ids for the documents of contracts another copy of the package compiled. */
+let foreignReads = 0;
+
+/**
+ * The keywords a schema reads alike under every validator option — no
+ * `format`, no `content*`, no normalizer, no keyword a validator may add
+ * — so a document another copy of the package compiled is read there as
+ * its own validator read it (a length aside: {@link countedAlike}).
+ */
+const OPTION_FREE = new Set(['$ref', '$defs', 'definitions', '$anchor', '$comment', 'type', 'enum', 'const', 'minLength', 'maxLength', 'pattern',
+  'not', 'allOf', 'anyOf', 'oneOf', 'if', 'then', 'else', ...ANNOTATIONS]);
+
+/**
+ * The schema objects a schema reaches — its own and every same-document
+ * or held `$ref` target, transitively — or `null` where one carries a
+ * dynamic reference (it may resolve apart from the place) or a `$ref`
+ * the side cannot follow.
+ * @param {unknown} schema
+ * @param {Side} side
+ * @returns {Record<string, any>[] | null}
+ */
+function staticClosure(schema, side) {
+  /** @type {Set<Record<string, any>>} */
+  const seen = new Set();
+  const stack = [schema];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      stack.push(...value);
+      continue;
+    }
+    if (!isObject(value) || seen.has(value)) continue;
+    seen.add(value);
+    if (value.$dynamicRef !== undefined || value.$recursiveRef !== undefined) return null;
+    if (typeof value.$ref === 'string') {
+      const target = refTarget(value, side);
+      if (target === undefined) return null;
+      stack.push(target);
+    }
+    // definitions are reached through the `$ref`s that name them; values and annotations hold no schema
+    for (const [key, inner] of Object.entries(value)) if (key !== 'enum' && key !== 'const' && !INERT.has(key)) stack.push(inner);
+  }
+  return [...seen];
 }
 
 /**
@@ -1451,8 +1661,8 @@ function decidedApplicators(A, B, a, b) {
     if (B.allOf.filter((/** @type {unknown} */ y, /** @type {number} */ i) => canon(y) !== xs[i]).length <= 1) decided.add('allOf');
   }
   for (const key of ['anyOf', 'oneOf']) {
-    if (Array.isArray(A[key]) && Array.isArray(B[key])
-      && (pairVariants(A[key], B[key], a, b) !== null || variantApart(A[key], B[key], a, b) !== null)) decided.add(key);
+    if (Array.isArray(A[key]) && Array.isArray(B[key]) && (pairVariants(A[key], B[key], a, b) !== null
+      || variantApart(A[key], B[key], a, b) !== null || variantCovered(A[key], B[key], a, b, key) !== null)) decided.add(key);
   }
   if (A.not !== undefined && B.not !== undefined) decided.add('not');
   // a tuple form (it judges the items `contains` reads) keeps a changed
@@ -1461,7 +1671,7 @@ function decidedApplicators(A, B, a, b) {
   const tuple = (/** @type {Record<string, any>} */ node) => node.prefixItems !== undefined || Array.isArray(node.items);
   if (A.contains !== undefined && B.contains !== undefined && !tuple(A) && !tuple(B)
     && canon(A.minContains) === canon(B.minContains) && canon(A.maxContains) === canon(B.maxContains)
-    && containsReading(A) !== null) decided.add('contains');
+    && (containsReading(A) !== null || countedBothEnds(A, B, a, b))) decided.add('contains');
   // on one side only, either is a constraint added or dropped — unless it
   // may have moved there from a branch of the other side's applicators
   for (const key of ['not', 'contains']) {
@@ -1523,6 +1733,9 @@ function conditionalReading(A, B, a, b) {
   if (A.if === undefined || B.if === undefined) return branches.length === 0 ? ['if'] : [];
   if (!schemasDiffer(A.if, B.if, a, b)) return branches;
   if (branches.length === 0) return ['if'];
+  // beside a `then` and an `else` unlike each other, each alike on both sides ({@link crossing})
+  if (branches.length === 2 && branches.every((k) => A[k] !== undefined && B[k] !== undefined && !schemasDiffer(A[k], B[k], a, b))
+    && schemasDiffer(A.then, A.else, a, a) && crossing(A, B, a, b) !== undefined) return ['if'];
   const [key] = branches;
   return branches.length === 1 && A[key] !== undefined && B[key] !== undefined && !schemasDiffer(A[key], B[key], a, b) ? ['if'] : [];
 }
@@ -1614,6 +1827,241 @@ function variantsApart(x, y, side) {
     const vy = discriminatorValues(y, name, side);
     return vx !== null && vy !== null && !valuesMeet(vx, vy);
   });
+}
+
+/**
+ * The one variant of two unions of the same length that changed, the
+ * rest alike in order — whether or not it overlaps them ({@link
+ * coveredSink}) — or `null`.
+ * @param {unknown[]} xs
+ * @param {unknown[]} ys
+ * @param {Side} a
+ * @param {Side} b
+ * @returns {number | null}
+ */
+function variantInPlace(xs, ys, a, b) {
+  if (xs.length === 0 || xs.length !== ys.length) return null;
+  const differing = xs.map((_, k) => k).filter((k) => schemasDiffer(xs[k], ys[k], a, b));
+  return differing.length === 1 ? differing[0] : null;
+}
+
+/**
+ * The one variant of two unions changed in place ({@link variantInPlace})
+ * where the other variants decide every change inside it ({@link
+ * coveredSink}: each moves the union as the variant moves, not at all, or
+ * the other way), or `null`.
+ * @param {unknown[]} xs
+ * @param {unknown[]} ys
+ * @param {Side} a
+ * @param {Side} b
+ * @param {string} key - `anyOf` or `oneOf`
+ * @returns {number | null}
+ */
+function variantCovered(xs, ys, a, b, key) {
+  const k = variantInPlace(xs, ys, a, b);
+  if (k === null) return null;
+  let undecided = false;
+  /** @type {Sink} */
+  const seen = {
+    constraint: () => {},
+    member: () => {},
+    unknown: () => { undecided = true; },
+    respelled: () => {},
+  };
+  const others = (/** @type {unknown[]} */ list, /** @type {Side} */ side) => list.filter((_, j) => j !== k).map((schema) => ({ schema, side }));
+  compareSchema(xs[k], ys[k], '', a, b, coveredSink(seen, '', [others(xs, a), others(ys, b)], key, '', xs, ys), new Map());
+  return undecided ? null : k;
+}
+
+/**
+ * How the other variants of a union judge the values of one JSON type
+ * (a canonical text) a change inside a variant moves: `'pass'` where
+ * none may accept one (the union accepts what the variant does), `'drop'`
+ * where another accepts every one — or, under a `oneOf`, two others do
+ * (the union then accepts, or refuses, each whatever the variant says) —,
+ * `'flip'` under a `oneOf` where exactly one other may accept one and it
+ * accepts every one (the union accepts what the variant refuses), and
+ * `'unknown'` otherwise (another variant judges some of them only).
+ * @param {string} type
+ * @param {{ schema: unknown, side: Side }[]} others
+ * @param {boolean} exclusive - a `oneOf`
+ * @returns {'pass' | 'drop' | 'flip' | 'unknown'}
+ */
+function coverage(type, others, exclusive) {
+  let every = 0;
+  let some = 0;
+  for (const { schema, side } of others) {
+    const accepted = acceptedTypes(schema, side);
+    if (acceptsNothing(schema, side) || (accepted !== null && !typesMeet(accepted, [type]))) continue;
+    some++;
+    const refusable = refusableTypes(schema, side);
+    if (refusable !== null && !typesMeet(refusable, [type])) every++;
+  }
+  if (some === 0) return 'pass';
+  if (!exclusive) return every > 0 ? 'drop' : 'unknown';
+  return every >= 2 ? 'drop' : every === 1 && some === 1 ? 'flip' : 'unknown';
+}
+
+/**
+ * The sink of a union variant changed in place beside variants that may
+ * overlap it ({@link variantInPlace}): each change moves the values of
+ * the types it touches ({@link movedTypes}), and the other variants —
+ * alike on both sides, read on each — decide what the union does with
+ * them ({@link coverage}): it moves as the variant does, not at all, or
+ * the other way; any other change is the union's R15, reported once.
+ * @param {Sink} sink
+ * @param {string} branchPath - pointer to the variant
+ * @param {[{ schema: unknown, side: Side }[], { schema: unknown, side: Side }[]]} others - the other variants of `a`, then of `b`
+ * @param {string} key - `anyOf` or `oneOf`
+ * @param {string} unionPath
+ * @param {unknown} from @param {unknown} to - the two unions
+ * @returns {Sink}
+ */
+function coveredSink(sink, branchPath, others, key, unionPath, from, to) {
+  let reported = false;
+  const undecided = () => {
+    if (!reported) sink.unknown(key, unionPath, from, to);
+    reported = true;
+  };
+  /** @param {string} location @param {'narrowed' | 'widened' | null} direction @param {string} keyword @param {unknown} x @param {unknown} y */
+  const reading = (location, direction, keyword, x, y) => {
+    const moved = movedTypes(tokensBelow(location, branchPath), direction, keyword, x, y);
+    if (moved === null) return 'unknown';
+    const kinds = new Set(moved.flatMap((type) => others.map((list) => coverage(type, list, key === 'oneOf'))));
+    return kinds.size === 1 ? [...kinds][0] : 'unknown';
+  };
+  const flipped = flippedSink(sink);
+  return {
+    constraint(direction, keyword, path, x, y) {
+      const kind = reading(keyword === 'schema' ? path : path.slice(0, path.lastIndexOf('/')), direction, keyword, x, y);
+      if (kind === 'pass') sink.constraint(direction, keyword, path, x, y);
+      else if (kind === 'flip') flipped.constraint(direction, keyword, path, x, y);
+      else if (kind === 'unknown') undecided();
+    },
+    member(event, direction, path, member, closedBefore, catchAll) {
+      const container = path.slice(0, path.lastIndexOf(path.endsWith('/required') ? '/required' : '/properties/'));
+      const kind = reading(container, null, 'required', member, member);
+      if (kind === 'pass') sink.member(event, direction, path, member, closedBefore, catchAll);
+      else if (kind === 'flip') flipped.member(event, direction, path, member, closedBefore, catchAll);
+      else if (kind === 'unknown' && direction !== null) undecided();
+    },
+    unknown: sink.unknown,
+    respelled: sink.respelled,
+  };
+}
+
+/**
+ * Whether a `contains` sits between two counts on both sides alike — a
+ * `minContains` of at least 1 and a `maxContains` no lower — on a node
+ * that bounds its arrays no other way (no other keyword but `type`) and
+ * beside schemas not read as accepting nothing: a change to what matches
+ * then moves arrays both ways ({@link bothWaysSink}). Matching more, an
+ * array of `maxContains` matches and one newly matching item is refused,
+ * one of `minContains - 1` and that item newly accepted; matching less,
+ * the reverse.
+ * @param {Record<string, any>} A
+ * @param {Record<string, any>} B
+ * @param {Side} a
+ * @param {Side} b
+ */
+function countedBothEnds(A, B, a, b) {
+  const counted = (/** @type {Record<string, any>} */ node) => Number.isSafeInteger(node.minContains) && node.minContains >= 1
+    && Number.isSafeInteger(node.maxContains) && node.maxContains >= node.minContains
+    && Object.keys(node).every((key) => key === 'type' || key === 'contains' || key === 'minContains' || key === 'maxContains' || INERT.has(key));
+  return counted(A) && counted(B) && emptiness(A.contains, a, new Set()) === false && emptiness(B.contains, b, new Set()) === false;
+}
+
+/**
+ * The sink of a change that moves values both ways ({@link
+ * countedBothEnds}): each change reported as a narrowing and a widening.
+ * @param {Sink} sink
+ * @returns {Sink}
+ */
+function bothWaysSink(sink) {
+  const flipped = flippedSink(sink);
+  return {
+    constraint(direction, keyword, path, from, to) {
+      sink.constraint(direction, keyword, path, from, to);
+      flipped.constraint(direction, keyword, path, from, to);
+    },
+    member(event, direction, path, member, closedBefore, catchAll) {
+      if (direction === 'unknown') sink.unknown(catchAll ?? 'additionalProperties', path, member, member);
+      else if (direction !== null) {
+        sink.constraint(direction, event, path, member, member);
+        flipped.constraint(direction, event, path, member, member);
+      }
+    },
+    unknown: sink.unknown,
+    respelled: sink.respelled,
+  };
+}
+
+/**
+ * Whether a schema provably accepts no value another does not: the other
+ * accepts everything, the schema nothing, or, read through bare `$ref`
+ * hops, the schema spells every keyword of the other alike (a `type` set
+ * within the other's), and beside them only keywords that each judge a
+ * value alone ({@link CONSTRAINTS} but the `contains` counts, and
+ * `required`) — conjuncts the other lacks.
+ * @param {unknown} x
+ * @param {unknown} y
+ * @param {Side} side
+ */
+function provablyWithin(x, y, side) {
+  if (acceptsEverything(y, side) || acceptsNothing(x, side)) return true;
+  const rx = resolveHops(x, side);
+  const ry = resolveHops(y, side);
+  if (!('node' in rx) || !('node' in ry) || !isObject(rx.node) || !isObject(ry.node)) return false;
+  const [X, Y] = [rx.node, ry.node];
+  const tx = typeSet(X.type);
+  const ty = typeSet(Y.type);
+  const typed = ty === null || (tx !== null && tx.every((t) => typeCovered(t, new Set(ty))));
+  return typed && Object.keys(Y).every((key) => key === 'type' || INERT.has(key) || (X[key] !== undefined && canon(X[key]) === canon(Y[key])))
+    && Object.keys(X).every((key) => Y[key] !== undefined || INERT.has(key) || key === 'required'
+      || (CONSTRAINT_SET.has(key) && key !== 'minContains' && key !== 'maxContains'));
+}
+
+/**
+ * How a changed `if` beside a `then` and an `else` unlike each other —
+ * each alike on both sides — moves what its node accepts: a value that
+ * crosses it leaves one branch for the other, which matters only where
+ * the two judge it apart.
+ * - Where the `then` provably accepts nothing the `else` does not
+ *   ({@link provablyWithin}), the node accepts what the `else` accepts
+ *   and, passing the `if`, the `then` too: an `if` that widens narrows
+ *   it, read with its direction flipped (`flipped`), for the values the
+ *   `then` may refuse (`types`).
+ * - Where the `else` lies within the `then`, the node accepts what the
+ *   `then` accepts and, failing the `if`, the `else` too: read as it is,
+ *   for the values the `else` may refuse.
+ * - Otherwise, where every change of the `if` moves only values of types
+ *   both branches accept every value of, it moves nothing: `null`.
+ * `undefined` for any other pair (R15).
+ * @param {Record<string, any>} A
+ * @param {Record<string, any>} B
+ * @param {Side} a
+ * @param {Side} b
+ * @returns {{ flipped: boolean, types: string[] | null } | null | undefined}
+ */
+function crossing(A, B, a, b) {
+  /** The union of two type sets, `null` (every type) where either is. @param {(string[] | null)[]} sets */
+  const union = (sets) => (sets.includes(null) ? null : /** @type {string[][]} */ (sets).flat());
+  const refusable = (/** @type {string} */ key) => union([refusableTypes(A[key], a), refusableTypes(B[key], b)]);
+  const within = (/** @type {string} */ x, /** @type {string} */ y) => provablyWithin(A[x], A[y], a) && provablyWithin(B[x], B[y], b);
+  if (within('then', 'else')) return { flipped: true, types: refusable('then') };
+  if (within('else', 'then')) return { flipped: false, types: refusable('else') };
+  const apart = union([refusable('then'), refusable('else')]);
+  if (apart === null) return undefined;
+  let moved = false;
+  /** @type {Sink} */
+  const seen = {
+    constraint: () => { moved = true; },
+    member: (_event, direction) => { moved ||= direction !== null; },
+    unknown: () => { moved = true; },
+    respelled: () => {},
+  };
+  compareSchema(A.if, B.if, '', a, b, typedSink(seen, '', apart), new Map());
+  return moved ? undefined : null;
 }
 
 /**
@@ -1959,6 +2407,16 @@ function compareBranches(key, A, B, path, a, b, sink, visited) {
     // it is judged by the branch, which may also constrain the location
     // the `if` changed at (unless it accepts nothing) and refuses values
     // of some types only
+    if (A.then !== undefined && B.then !== undefined && A.else !== undefined && B.else !== undefined) {
+      // a value that crosses the `if` leaves one branch for the other
+      const judging = /** @type {[unknown, Side][]} */ ([[A.then, a], [B.then, b], [A.else, a], [B.else, b]])
+        .filter(([schema, side]) => !acceptsNothing(schema, side)).map(([schema, side]) => ({ schema, side, prefix: /** @type {string[]} */ ([]) }));
+      const reading = crossing(A, B, a, b);
+      // where it moves nothing, only a respelling inside it is reported
+      const quiet = { ...sink, constraint: () => {}, member: () => {} };
+      walk(A.if, B.if, path, [...node, ...judging], reading ? (reading.flipped ? flippedSink(sink) : sink) : quiet, reading ? reading.types : null);
+      return;
+    }
     const branch = A.then !== undefined || B.then !== undefined ? 'then' : A.else !== undefined || B.else !== undefined ? 'else' : null;
     if (branch === null) return;
     const branches = /** @type {[unknown, Side][]} */ ([[A[branch], a], [B[branch], b]]);
@@ -1983,7 +2441,9 @@ function compareBranches(key, A, B, path, a, b, sink, visited) {
   else if (key === 'contains') {
     if (A.contains !== undefined && B.contains !== undefined) {
       const reading = containsReading(A);
-      if (reading !== 'vacuous') walk(A.contains, B.contains, path, node.map((n) => ({ ...n, prefix: ['items'] })), reading === 'flipped' ? flippedSink(sink) : sink);
+      // between two counts, a change moves arrays both ways ({@link countedBothEnds})
+      const into = reading === null ? bothWaysSink(sink) : reading === 'flipped' ? flippedSink(sink) : sink;
+      if (reading !== 'vacuous') walk(A.contains, B.contains, path, node.map((n) => ({ ...n, prefix: ['items'] })), into);
     }
     else {
       // added, it refuses the arrays none of whose items it matches —
@@ -1999,8 +2459,15 @@ function compareBranches(key, A, B, path, a, b, sink, visited) {
   else if ((key === 'anyOf' || key === 'oneOf') && pairVariants(A[key], B[key], a, b) === null) {
     // one variant apart from the rest changed, added or removed: the
     // union moves by what that variant moves
-    const apart = /** @type {NonNullable<ReturnType<typeof variantApart>>} */ (variantApart(A[key], B[key], a, b));
-    if ('changed' in apart) walk(A[key][apart.changed[0]], B[key][apart.changed[1]], `${path}/${apart.changed[1]}`, node);
+    const apart = variantApart(A[key], B[key], a, b);
+    if (apart === null) {
+      // one variant changed in place beside variants that may overlap it:
+      // a value of a type another variant judges moves as that variant says
+      const k = /** @type {number} */ (variantCovered(A[key], B[key], a, b, key));
+      const others = (/** @type {unknown[]} */ list, /** @type {Side} */ side) => list.filter((_, j) => j !== k).map((schema) => ({ schema, side }));
+      walk(A[key][k], B[key][k], `${path}/${k}`, node, coveredSink(sink, `${path}/${k}`, [others(A[key], a), others(B[key], b)], key, path, A[key], B[key]));
+    }
+    else if ('changed' in apart) walk(A[key][apart.changed[0]], B[key][apart.changed[1]], `${path}/${apart.changed[1]}`, node);
     else if ('added' in apart) besideSink(sink, key, `${path}/${apart.added}`, node).constraint('widened', 'schema', `${path}/${apart.added}`, undefined, B[key][apart.added]);
     else besideSink(sink, key, `${path}/${apart.removed}`, node).constraint('narrowed', 'schema', `${path}/${apart.removed}`, A[key][apart.removed], undefined);
   }

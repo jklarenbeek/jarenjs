@@ -662,7 +662,7 @@ describe('diffContracts — validation behind a same-document $ref is compared a
       ] },
       at: '/oneOf/0/properties/value', note: 'oneOf', decided: true,
     },
-    'an anyOf branch another branch overlaps': { wrap: { anyOf: [ref, { type: 'object' }] }, at: '/anyOf/0', note: 'anyOf' },
+    'an anyOf branch another branch overlaps': { wrap: { anyOf: [ref, { type: 'object', minProperties: 1 }] }, at: '/anyOf/0', note: 'anyOf' },
     'an anyOf branch a type tells apart': { wrap: { anyOf: [ref, { type: 'string' }] }, at: '/anyOf/0', note: 'anyOf', decided: true },
     'an allOf conjunct': { wrap: { allOf: [ref] }, at: '/allOf/0', note: 'allOf', decided: true },
     'a not': { wrap: { type: 'object', not: ref }, at: '/not', note: 'not', decided: true, flipped: true },
@@ -830,7 +830,7 @@ describe('diffContracts — validation behind a same-document $ref is compared a
     const tree = (leaf) => ({
       $contract: '0.1',
       $defs: { node: { type: 'object', properties: { name: { type: leaf }, kids: { type: 'array', items: { $ref: '#/$defs/node' } } } } },
-      operations: { 'a.do': { kind: 'read', output: { anyOf: [{ $ref: '#/$defs/node' }, { type: 'object' }] }, http: { method: 'GET', path: '/a' } } },
+      operations: { 'a.do': { kind: 'read', output: { anyOf: [{ $ref: '#/$defs/node' }, { type: 'object', minProperties: 1 }] }, http: { method: 'GET', path: '/a' } } },
     });
     onlyClasses(diffContracts(tree('string'), tree('string')), []);
     const d = diffContracts(tree('string'), tree('integer'));
@@ -1035,9 +1035,10 @@ describe('diffContracts — a change inside an applicator whose direction is dec
         { anyOf: [{ ...variant('a', { maxLength: 5 }), properties: { k: { enum: ['a'] }, v: { maxLength: 5 } } }, variant('b', {})] },
         { anyOf: [{ ...variant('a', { maxLength: 3 }), properties: { k: { enum: ['a', 'b'] }, v: { maxLength: 3 } } }, variant('c', {})] }],
       ['branches whose types overlap (an integer is a number)', ['anyOf /anyOf'], { anyOf: [{ type: 'number', maximum: 5 }, { type: 'integer' }] }, { anyOf: [{ type: 'number', maximum: 3 }, { type: 'integer' }] }],
-      ['a branch without a type beside a typed one', ['anyOf /anyOf'], { anyOf: [{ maxLength: 5 }, { type: 'integer' }] }, { anyOf: [{ maxLength: 3 }, { type: 'integer' }] }],
-      ['a branch whose own union has an untyped variant', ['anyOf /anyOf'],
-        { anyOf: [{ anyOf: [{ type: 'string', maxLength: 5 }, { minimum: 1 }] }, { type: 'null' }] }, { anyOf: [{ anyOf: [{ type: 'string', maxLength: 3 }, { minimum: 1 }] }, { type: 'null' }] }],
+      ['a branch without a type beside a typed one that judges some of its values', ['anyOf /anyOf'],
+        { anyOf: [{ maxLength: 5 }, { type: 'string', minLength: 2 }] }, { anyOf: [{ maxLength: 3 }, { type: 'string', minLength: 2 }] }],
+      ['a branch whose own union has an untyped variant that judges some of its values', ['anyOf /anyOf'],
+        { anyOf: [{ anyOf: [{ type: 'string', maxLength: 5 }, { pattern: '^a' }] }, { type: 'null' }] }, { anyOf: [{ anyOf: [{ type: 'string', maxLength: 3 }, { pattern: '^a' }] }, { type: 'null' }] }],
       ['an empty union', ['anyOf /anyOf'], { anyOf: [] }, { anyOf: [{ type: 'string' }] }],
       ['a variant added beside a node that constrains it', ['oneOf /oneOf/2'],
         { type: 'object', oneOf: [variant('a', {}), variant('b', {})] }, { type: 'object', oneOf: [variant('a', {}), variant('b', {}), variant('c', {})] }],

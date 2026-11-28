@@ -297,39 +297,40 @@ delete it or fix it.
 
 ## @jarenjs/contract
 
-- [ ] **`diffContracts` cannot tell whether some member schemas accept
-  nothing.** A string-only member whose `pattern` holds no string only by
-  a lookaround, a back-reference, a word boundary or a modifier group
-  (`^(?=b)a`, `^a\bb`), or only under one way of counting a length
-  (`^.{3}$` beside `maxLength: 2` admits `e\u0301e` counted in grapheme
-  clusters, nothing counted in UTF-16 units), and a required member whose
-  `propertyNames` cannot be asked at its place (a dynamic reference in the
-  document, a contract another copy of the package compiled), answer R15
-  when added to an open input, so a `--fail-on breaking` gate alone
-  passes them; a member that accepts nothing through a shape the
-  procedure does not model at all (`type: 'string', allOf: [{ pattern:
-  '[]' }]`, `type: 'array', items: false, minItems: 1`) still answers
-  additive R7. Deciding the first would need the pattern's language
-  computed with its lookarounds and back-references, the second the
-  validator's own `lengthUnit` read from the compiled contract, the
-  third every conjunct and item schema read against the node's own
-  keywords.
-- [ ] **`diffContracts` reports an `if` changed beside a `then` and an
-  `else` unlike each other, a `contains` changed under both counts, or a
-  union whose change touches a variant that overlaps another as R15
-  `unknown`,** so a `--fail-on breaking` gate alone passes a required
-  member dropped there. A value that crosses such an `if` moves from one
-  branch to the other, and a value one overlapping variant drops another
-  may still accept: deciding either would need two schemas compared value
-  by value; with a `minContains` above 0 beside a `maxContains`, the
-  count is not monotone in what matches. An `if` that changed while its
-  branch changed or appeared, one added or dropped beside a branch, an
-  `if` change at a keyword its branch also bounds, a changed `contains`
-  beside a tuple form or beside counts that changed, a union changed in
-  two variants, two `allOf` conjuncts respelled together, and a change at
-  a location another conjunct or the node itself also constrains (it
-  would need the two intersected; a variant added beside the node's own
-  `type` among them) stay R15 too.
+- [ ] **`diffContracts` cannot tell whether some pattern members accept
+  nothing.** A string-only member whose `pattern` holds no string only through
+  a back-reference beside a lookaround (`(?=(a))(?!\1)`), a modifier group
+  (`(?i:a)(?<![aA])`), or a length counted in grapheme clusters that bites
+  beside a pattern read through character cells (`a(?=b)` beside `maxLength:
+  1`), and a required member whose `propertyNames` reaches a dynamic
+  reference, answer R15 when added to an open input, so a `--fail-on breaking`
+  gate alone passes them. A lookaround keeps the first match its body finds,
+  so a copy compared equal only once characters are mapped onto their cells
+  can change which; an `i` folds characters across cells; a cluster count is
+  not kept by that mapping (packages/contract/docs/CONTRACT-FORMAT.md §13, "A
+  member that accepts nothing is no member"). Deciding them would need an
+  automaton over the pattern's constructs that keeps lookaround atomicity and
+  case folding, and grapheme-break properties per cell. A member that accepts
+  nothing through a keyword the procedure does not model at all
+  (`if`/`then`/`else`, `dependentSchemas`, `minContains` over `maxContains`,
+  the tuple form of `items`) still answers additive R7.
+- [ ] **`diffContracts` reports an `if` changed beside a `then` and an `else`
+  that judge a value it moves apart, neither within the other, a `contains`
+  changed beside counts that changed, or a union whose change moves values
+  another variant judges only some of, as R15 `unknown`,** so a `--fail-on
+  breaking` gate alone passes a required member dropped there. Deciding them
+  needs the two schemas compared value by value; with a count and a `contains`
+  both changed, the two must push the same way. An `if` that changed while its
+  branch changed or appeared, one added or dropped beside a branch, an `if`
+  change at a keyword its branch also bounds, a changed `contains` beside a
+  tuple form or another bound on its arrays, a union changed in two variants,
+  two `allOf` conjuncts respelled together, and a change at a location another
+  conjunct or the node itself also constrains stay R15 too. The decided cases
+  are classed keyword by keyword, as every row is: an `if` that drops one
+  keyword and adds another may report a breaking change where the values it
+  moves pass the branch beside it anyway
+  (packages/contract/docs/CONTRACT-FORMAT.md §13, "Applicators read by
+  direction").
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 

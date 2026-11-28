@@ -211,7 +211,7 @@ describe('jaren-contract diff — the compatibility gate', () => {
           { type: 'object', properties: { ok: { const: true }, value: { $ref: '#/$defs/proj' } }, required: ['ok', 'value'] },
           { type: 'object', properties: { ok: { const: false } }, required: ['ok'] },
         ] },
-        either: { anyOf: [{ $ref: '#/$defs/proj' }, { type: 'object' }] },
+        either: { anyOf: [{ $ref: '#/$defs/proj' }, { type: 'object', minProperties: 1 }] },
         nullable: { anyOf: [{ $ref: '#/$defs/proj' }, { type: 'null' }] },
         map: { type: 'object', additionalProperties: { $ref: '#/$defs/proj' } },
       },

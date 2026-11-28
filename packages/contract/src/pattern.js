@@ -2,13 +2,18 @@
 /**
  * @file What strings a schema's `pattern` lets through, read for the
  * contract diff's empty-schema decision: a pattern parsed once into the
- * constructs it is made of, then read three ways — the set of match
+ * constructs it is made of, then read four ways — the set of match
  * signatures (whether the pattern matches no string at all), the length
- * of a match (whether length bounds beside it leave room for one) and a
+ * of a match (whether length bounds beside it leave room for one), a
  * search for a witness, a string the validator's own pattern tester and
- * the length bounds accept. A witness proves a string-only schema holds
- * a value; a signature set or a length reading that leaves none proves
- * it holds nothing; neither is an honest "cannot tell".
+ * the length bounds accept, and the pattern's language read exactly
+ * where its constructs allow it (every string of one character per cell
+ * of the code points its sets tell apart, up to a length past which
+ * none is missing). Lengths count in the unit the validator counts in,
+ * or in every unit where that is not known. A witness proves a
+ * string-only schema holds a value; a signature set, a length reading or
+ * an exact search that leaves none proves it holds nothing; none of them
+ * is an honest "cannot tell".
  */
 
 import { createSchemaPatternTester } from '@jarenjs/validate/references';
@@ -625,76 +630,581 @@ const SEGMENTER = new Intl.Segmenter();
 
 //#endregion
 
-/** {@link stringsHeld}'s answers, by pattern and bounds. @type {Map<string, 'none' | 'some' | 'unsure'>} */
+/** {@link stringsHeld}'s answers, by unit, bounds and patterns. @type {Map<string, 'none' | 'some' | 'unsure'>} */
 const heldKnown = new Map();
 
 /**
- * Whether any string matches the pattern `source` within the length
- * bounds beside it, however the validator counts a length: `'none'` where
- * none can — the pattern matches no string ({@link patternMatchesNothing}),
- * a match holds more characters, each its own grapheme cluster, than
- * `maxLength` lets through (none but the empty string under
- * `maxLength: 0`), or the pattern spans the whole string and
- * its longest match is shorter than `minLength` —, `'some'` where a
- * witness built from the pattern's own parts passes the validator's
- * pattern tester and the bounds, and `'unsure'` otherwise.
- * @param {string} source
+ * The unit a validator counts `minLength` and `maxLength` in, or `null`
+ * where it is not known (every unit is then read).
+ * @typedef {'grapheme' | 'codepoint' | 'utf16' | null} LengthUnit
+ */
+
+/**
+ * Whether any string matches every pattern of `sources` within the
+ * length bounds beside them, as a validator counting a length in `unit`
+ * reads them (`null`: however it counts one): `'none'` where none can —
+ * a pattern matches no string ({@link patternMatchesNothing}), a match
+ * holds more characters than `maxLength` lets through (each counted as
+ * the unit counts it: a code point in UTF-16 units and code points, a
+ * character that is a grapheme cluster of its own otherwise; none but
+ * the empty string under `maxLength: 0`), a pattern spans the whole
+ * string and its longest match is shorter than `minLength`, or the
+ * patterns' language read exactly ({@link exactlyHeld}) holds no string
+ * the bounds admit —, `'some'` where a witness passes the validator's
+ * pattern tester for every pattern and the bounds, and `'unsure'`
+ * otherwise.
+ * @param {string | string[]} sources
  * @param {number} minLength - 0 where none is given
  * @param {number} maxLength - `Infinity` where none is given
+ * @param {LengthUnit} [unit]
  * @returns {'none' | 'some' | 'unsure'}
  */
-export function stringsHeld(source, minLength, maxLength) {
-  const key = `${minLength} ${maxLength} ${source}`;
+export function stringsHeld(sources, minLength, maxLength, unit = null) {
+  const list = typeof sources === 'string' ? [sources] : sources;
+  const key = `${unit} ${minLength} ${maxLength} ${JSON.stringify(list)}`;
   let answer = heldKnown.get(key);
   if (answer === undefined) {
-    answer = readHeld(source, minLength, maxLength);
+    answer = readHeld(list, minLength, maxLength, unit);
     if (heldKnown.size >= 4096) heldKnown.clear();
     heldKnown.set(key, answer);
   }
   return answer;
 }
 
-/** {@link stringsHeld}, uncached. @param {string} source @param {number} minLength @param {number} maxLength @returns {'none' | 'some' | 'unsure'} */
-function readHeld(source, minLength, maxLength) {
-  /** @type {(value: string) => boolean} */
-  let tests;
+/**
+ * Whether a string's length, counted in `unit` (every unit where it is
+ * `null`), lies within the bounds.
+ * @param {string} s @param {number} minLength @param {number} maxLength @param {LengthUnit} unit
+ */
+function fitsIn(s, minLength, maxLength, unit) {
+  const [units, points, clusters] = lengthsOf(s);
+  const counted = unit === 'utf16' ? [units] : unit === 'codepoint' ? [points] : unit === 'grapheme' ? [clusters] : [units, points, clusters];
+  return counted.every((length) => length >= minLength && length <= maxLength);
+}
+
+/**
+ * Whether the bounds alone prove a pattern holds no string: a match holds
+ * more characters than `maxLength` admits, or the pattern spans the whole
+ * string and its longest match is shorter than `minLength`.
+ * @param {Construct} root @param {number} minLength @param {number} maxLength @param {LengthUnit} unit
+ */
+function boundsRefuse(root, minLength, maxLength, unit) {
+  const lengths = matchLengths(root);
+  // every code point is at least one UTF-16 unit and one code point; a
+  // grapheme cluster may hold several, so only the characters that are
+  // each a cluster of their own count there
+  const fewest = unit === 'utf16' || unit === 'codepoint' ? lengths.min : lengths.safe;
+  if (fewest > maxLength) return true;
+  // the most a match holds: UTF-16 units bound every unit, code points
+  // bound code points and clusters
+  const most = unit === 'codepoint' || unit === 'grapheme' ? longest(root, groupsOf(root), false) : lengths.max;
+  return wholeString(root) && most !== null && most < minLength;
+}
+
+/**
+ * Whether every match of a construct passes a `^` before it consumes
+ * anything and a `$` after it: the match is the whole string.
+ * @param {Construct} root
+ */
+function wholeString(root) {
+  return (signatures(root) & ~(1 << (CARET | DOLLAR | CONSUMES)) & ~(1 << (CARET | DOLLAR))) === 0;
+}
+
+/** {@link stringsHeld}, uncached. @param {string[]} sources @param {number} minLength @param {number} maxLength @param {LengthUnit} unit @returns {'none' | 'some' | 'unsure'} */
+function readHeld(sources, minLength, maxLength, unit) {
+  /** @type {((value: string) => boolean)[]} */
+  const testers = [];
   try {
-    tests = createSchemaPatternTester(source);
+    for (const source of sources) testers.push(createSchemaPatternTester(source));
   }
   catch {
     return 'unsure';
   }
+  const passes = (/** @type {string} */ s) => testers.every((tests) => tests(s));
   // the one string no longer than nothing
-  if (maxLength === 0) return minLength === 0 && tests('') ? 'some' : 'none';
-  const parsed = compiledParse(source);
-  if (parsed === null || !parsed.read) return 'unsure';
-  const { root } = parsed;
-  if (signatures(root) === 0) return 'none';
-  const lengths = matchLengths(root);
-  if (lengths.safe > maxLength) return 'none';
-  // a match that passes a `^` before it consumes anything and a `$`
-  // after it is the whole string
-  const whole = (signatures(root) & ~(1 << (CARET | DOLLAR | CONSUMES)) & ~(1 << (CARET | DOLLAR))) === 0;
-  if (whole && lengths.max !== null && lengths.max < minLength) return 'none';
-  // long enough for the shortest match and the shortest string allowed, and a little room past both
-  const cap = Math.min(maxLength, Math.max(minLength, Number.isFinite(lengths.min) ? lengths.min : 0) + 16, 512);
-  /** @type {Partial[]} */
-  let found;
-  try {
-    found = built(root, { cap, named: [...new Set(namedIn(root))], built: new Map(), left: SEARCH_BUDGET });
+  if (maxLength === 0) return minLength === 0 && passes('') ? 'some' : 'none';
+  const parsed = sources.map(compiledParse);
+  for (const p of parsed) {
+    if (p !== null && p.read && (signatures(p.root) === 0 || boundsRefuse(p.root, minLength, maxLength, unit))) return 'none';
   }
-  catch (error) {
-    if (error === SPENT) return 'unsure';
-    throw error;
-  }
-  const fits = (/** @type {string} */ s) => lengthsOf(s).every((length) => length >= minLength && length <= maxLength);
-  for (const p of found.filter((q) => q.n >= minLength).slice(0, 200)) if (fits(p.s) && tests(p.s)) return 'some';
-  // a match inside a longer string: the longest ones padded to the shortest length allowed
-  for (const p of found.filter((q) => q.n < minLength).sort((x, y) => y.n - x.n).slice(0, 12)) {
-    for (const filler of ['a', ' ', '0']) {
-      const pad = filler.repeat(minLength - p.n);
-      for (const padded of [p.s + pad, pad + p.s]) if (fits(padded) && tests(padded)) return 'some';
+  if (parsed.some((p) => p === null || !p.read)) return 'unsure';
+  const roots = parsed.map((p) => /** @type {{ root: Construct }} */ (p).root);
+  const fits = (/** @type {string} */ s) => fitsIn(s, minLength, maxLength, unit);
+  /** @type {Partial[][]} */
+  const found = [];
+  for (const root of roots) {
+    const lengths = matchLengths(root);
+    // long enough for the shortest match and the shortest string allowed, and a little room past both
+    // (a string of more code points than `maxLength` may still hold that few clusters)
+    const room = Math.max(minLength, Number.isFinite(lengths.min) ? lengths.min : 0) + 16;
+    const cap = Math.min(unit === 'grapheme' ? Infinity : maxLength, room, 512);
+    try {
+      found.push(built(root, { cap, named: [...new Set(namedIn(root))], built: new Map(), left: SEARCH_BUDGET }));
+    }
+    catch (error) {
+      if (error === SPENT) return 'unsure';
+      throw error;
     }
   }
-  return 'unsure';
+  for (const partials of found) {
+    for (const p of partials.filter((q) => q.n >= minLength).slice(0, 200)) {
+      if (passes(p.s) && (fits(p.s) || clustered(p.s, fits, passes))) return 'some';
+    }
+    // a match inside a longer string: the longest ones padded to the shortest length allowed
+    for (const p of partials.filter((q) => q.n < minLength).sort((x, y) => y.n - x.n).slice(0, 12)) {
+      for (const filler of ['a', ' ', '0']) {
+        const pad = filler.repeat(minLength - p.n);
+        for (const padded of [p.s + pad, pad + p.s]) if (fits(padded) && passes(padded)) return 'some';
+      }
+    }
+  }
+  // several patterns: a match of each, side by side
+  if (found.length > 1) {
+    const heads = found.map((partials) => partials.slice(0, 8).map((p) => p.s));
+    for (const x of heads[0]) for (const y of heads.slice(1).flat()) for (const s of [x + y, y + x]) if (fits(s) && passes(s)) return 'some';
+  }
+  if (unit !== null) return exactlyHeld(roots, passes, fits, minLength, maxLength, unit);
+  // however a length is counted: none only where none is under each unit, some only by a string every unit admits
+  const each = UNITS.map((u) => exactlyHeld(roots, passes, (s) => fitsIn(s, minLength, maxLength, u), minLength, maxLength, u));
+  return each.every((answer) => answer === 'none') ? 'none' : exactlyHeld(roots, passes, fits, minLength, maxLength, null) === 'some' ? 'some' : 'unsure';
 }
+
+/** The units a validator may count a length in. @type {LengthUnit[]} */
+const UNITS = ['grapheme', 'codepoint', 'utf16'];
+
+/**
+ * A witness counted in grapheme clusters: a string the patterns take
+ * whose characters after the first are combining marks (U+0301), one
+ * cluster where the string was too long counted otherwise — kept only
+ * where the testers and the bounds take it.
+ * @param {string} s @param {(s: string) => boolean} fits @param {(s: string) => boolean} passes
+ */
+function clustered(s, fits, passes) {
+  const [first, ...rest] = [...s];
+  if (first === undefined || rest.length === 0) return false;
+  const marked = first + '\u0301'.repeat(rest.length);
+  return fits(marked) && passes(marked);
+}
+
+//#endregion
+
+//#region the language read exactly
+
+// Where neither a witness nor a reading of the bounds settles it, the
+// patterns' language may still be read exactly, by searching every
+// string up to a length past which no string the bounds admit is
+// missing.
+// - The code points the patterns' sets name (a word boundary's `\w`
+//   among them) fall into cells no set tells apart, and a string mapped
+//   cell by cell onto one character of each cell matches where it did: a
+//   set admits a whole cell or none of it, and a back-reference compares
+//   copies of one mapped text. So one character per cell spells every
+//   string that needs searching. Two constructs break the mapping: a
+//   modifier group (its `i` folds characters across cells) and a
+//   back-reference beside a lookaround (a lookaround keeps the first
+//   match its body finds, and copies equal only once mapped can change
+//   which).
+// - A pattern whose every consumed character is one of a few named code
+//   points needs no mapping: its whole-string matches are spelled from
+//   those code points alone, so they are searched as they are, and their
+//   lengths are exact in every unit, grapheme clusters included.
+// The length searched to: `maxLength` where a length counts code points
+// or UTF-16 units (a string the bounds admit holds no more code points);
+// the longest match of a pattern spanning the whole string; or, where
+// every construct consumes a bounded number of characters (lookaround
+// bodies included, which read at most that far from where they stand),
+// the window around a match that holds everything its matching reads
+// plus one character each side (a longer string matches only where that
+// window, cut out, does). The last two settle a string only where the
+// bounds admit every string that short (`minLength` at most 1, a
+// `maxLength` at least that long however a length is counted), since a
+// mapped character may count apart in clusters.
+
+/** Code point intervals (`[low, high]`, inclusive), sorted and apart. @typedef {[number, number][]} Intervals */
+
+/** The last code point. */
+const LAST = 0x10FFFF;
+/** `\d`, `\w` and `\s` in Unicode mode without `i`. @type {Record<string, Intervals>} */
+const CLASS_ESCAPES = {
+  d: [[0x30, 0x39]],
+  w: [[0x30, 0x39], [0x41, 0x5A], [0x5F, 0x5F], [0x61, 0x7A]],
+  s: [[0x09, 0x0D], [0x20, 0x20], [0xA0, 0xA0], [0x1680, 0x1680], [0x2000, 0x200A], [0x2028, 0x2029], [0x202F, 0x202F],
+    [0x205F, 0x205F], [0x3000, 0x3000], [0xFEFF, 0xFEFF]],
+};
+/** What `.` refuses without the `s` flag. @type {Intervals} */
+const LINE_ENDS = [[0x0A, 0x0A], [0x0D, 0x0D], [0x2028, 0x2029]];
+/** The most strings an exact reading searches. */
+const EXACT_BUDGET = 20000;
+/** How long the strings searched for a witness alone run, where no length settles the language. */
+const WITNESS_LENGTH = 6;
+
+/** @param {[number, number][]} list @returns {Intervals} */
+function normalized(list) {
+  const sorted = [...list].sort((x, y) => x[0] - y[0]);
+  /** @type {Intervals} */
+  const out = [];
+  for (const [low, high] of sorted) {
+    const last = out[out.length - 1];
+    if (last !== undefined && low <= last[1] + 1) last[1] = Math.max(last[1], high);
+    else out.push([low, high]);
+  }
+  return out;
+}
+
+/** @param {[number, number][]} list @returns {Intervals} */
+function complement(list) {
+  /** @type {Intervals} */
+  const out = [];
+  let next = 0;
+  for (const [low, high] of normalized(list)) {
+    if (low > next) out.push([next, low - 1]);
+    next = high + 1;
+  }
+  if (next <= LAST) out.push([next, LAST]);
+  return out;
+}
+
+/** {@link propertyIntervals}' answers, by spelling. @type {Map<string, Intervals | null>} */
+const properties = new Map();
+
+/**
+ * The code points a `\p{…}` or `\P{…}` escape admits, read by asking the
+ * engine of each one.
+ * @param {string} spelling
+ * @returns {Intervals | null}
+ */
+function propertyIntervals(spelling) {
+  let found = properties.get(spelling);
+  if (found !== undefined) return found;
+  found = null;
+  try {
+    const one = new RegExp(`^${spelling}$`, 'u');
+    /** @type {Intervals} */
+    const out = [];
+    let open = -1;
+    for (let c = 0; c <= LAST + 1; c++) {
+      const holds = c <= LAST && one.test(String.fromCodePoint(c));
+      if (holds && open < 0) open = c;
+      else if (!holds && open >= 0) {
+        out.push([open, c - 1]);
+        open = -1;
+      }
+    }
+    found = out;
+  }
+  catch {
+    // a spelling the engine refuses alone is not read
+  }
+  properties.set(spelling, found);
+  return found;
+}
+
+/**
+ * One escape at `i` of a set's spelling, in a class or out of one: the
+ * code point it names, or the code points a class escape admits; `null`
+ * for one not read here.
+ * @param {string} src @param {number} i @param {boolean} inClass
+ * @returns {{ end: number, cp: number } | { end: number, set: Intervals } | null}
+ */
+function escapeAt(src, i, inClass) {
+  const letter = src[i + 1] ?? '';
+  const hex = (/** @type {number} */ from, /** @type {number} */ to) => {
+    const digits = src.slice(from, to);
+    return /^[0-9a-fA-F]+$/.test(digits) ? Number.parseInt(digits, 16) : -1;
+  };
+  if (/^[dDwWsS]$/.test(letter)) {
+    const set = CLASS_ESCAPES[letter.toLowerCase()];
+    return { end: i + 2, set: letter === letter.toLowerCase() ? set : complement(set) };
+  }
+  if (letter === 'p' || letter === 'P') {
+    const close = src.indexOf('}', i);
+    const set = close < 0 ? null : propertyIntervals(src.slice(i, close + 1));
+    return set === null ? null : { end: close + 1, set };
+  }
+  if (letter === 'u' && src[i + 2] === '{') {
+    const close = src.indexOf('}', i);
+    const cp = close < 0 ? -1 : hex(i + 3, close);
+    return cp < 0 || cp > LAST ? null : { end: close + 1, cp };
+  }
+  if (letter === 'u') {
+    const lead = hex(i + 2, i + 6);
+    if (lead < 0) return null;
+    const trail = src[i + 6] === '\\' && src[i + 7] === 'u' ? hex(i + 8, i + 12) : -1;
+    // an escaped surrogate pair is one code point in Unicode mode
+    if (lead >= 0xD800 && lead <= 0xDBFF && trail >= 0xDC00 && trail <= 0xDFFF) {
+      return { end: i + 12, cp: 0x10000 + ((lead - 0xD800) << 10) + (trail - 0xDC00) };
+    }
+    return { end: i + 6, cp: lead };
+  }
+  if (letter === 'x') {
+    const cp = hex(i + 2, i + 4);
+    return cp < 0 ? null : { end: i + 4, cp };
+  }
+  if (letter === 'c') return /^[A-Za-z]$/.test(src[i + 2] ?? '') ? { end: i + 3, cp: src.charCodeAt(i + 2) % 32 } : null;
+  const named = /** @type {Record<string, number>} */ ({ t: 9, n: 10, v: 11, f: 12, r: 13 })[letter];
+  if (named !== undefined) return { end: i + 2, cp: named };
+  if (letter === '0' && !/[0-9]/.test(src[i + 2] ?? '')) return { end: i + 2, cp: 0 };
+  if (inClass && (letter === 'b' || letter === '-')) return { end: i + 2, cp: letter === 'b' ? 8 : 0x2D };
+  if (/^[\^$\\.*+?()[\]{}|/]$/.test(letter)) return { end: i + 2, cp: letter.charCodeAt(0) };
+  return null;
+}
+
+/**
+ * The code points a `set` construct admits, from its spelling; `null`
+ * for a spelling not read here.
+ * @param {string} src
+ * @returns {Intervals | null}
+ */
+function setIntervals(src) {
+  if (src === '.') return complement(LINE_ENDS);
+  if (src[0] === '\\') {
+    const e = escapeAt(src, 0, false);
+    return e === null || e.end !== src.length ? null : 'set' in e ? e.set : [[e.cp, e.cp]];
+  }
+  if (src[0] !== '[') {
+    const cp = /** @type {number} */ (src.codePointAt(0));
+    return String.fromCodePoint(cp) === src ? [[cp, cp]] : null;
+  }
+  let i = src[1] === '^' ? 2 : 1;
+  const end = src.length - 1;
+  /** @type {[number, number][]} */
+  const out = [];
+  const atom = () => {
+    if (src[i] === '\\') {
+      const e = escapeAt(src, i, true);
+      if (e !== null) i = e.end;
+      return e;
+    }
+    const cp = /** @type {number} */ (src.codePointAt(i));
+    i += cp > 0xFFFF ? 2 : 1;
+    return { end: i, cp };
+  };
+  while (i < end) {
+    const first = atom();
+    if (first === null) return null;
+    if (src[i] === '-' && i + 1 < end) {
+      i++;
+      const second = atom();
+      if (second === null || !('cp' in first) || !('cp' in second) || first.cp > second.cp) return null;
+      out.push([first.cp, second.cp]);
+    }
+    else if ('set' in first) out.push(...first.set);
+    else out.push([first.cp, first.cp]);
+  }
+  if (i !== end) return null;
+  return src[1] === '^' ? complement(out) : normalized(out);
+}
+
+/** @param {Intervals} set @param {number} cp */
+function holds(set, cp) {
+  let low = 0;
+  let high = set.length - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if (cp < set[mid][0]) high = mid - 1;
+    else if (cp > set[mid][1]) low = mid + 1;
+    else return true;
+  }
+  return false;
+}
+
+/**
+ * What a construct is made of, for the exact reading: the spellings of
+ * its sets — those a match consumes (`consumed`) and those inside a
+ * lookaround —, and whether it holds a lookaround, a back-reference, a
+ * word boundary or a modifier group.
+ * @param {Construct} x
+ */
+function partsOf(x) {
+  const parts = { sets: /** @type {string[]} */ ([]), consumed: /** @type {string[]} */ ([]), look: false, ref: false, zero: false, modifier: false };
+  /** @param {Construct} y @param {boolean} looking */
+  const visit = (y, looking) => {
+    switch (y.k) {
+      case 'set':
+        parts.sets.push(y.src);
+        if (!looking) parts.consumed.push(y.src);
+        break;
+      case 'look': parts.look = true; visit(y.body, true); break;
+      case 'ref': parts.ref = true; break;
+      case 'zero': parts.zero = true; break;
+      case 'modifier': parts.modifier = true; visit(y.body, looking); break;
+      case 'group': case 'repeat': visit(y.body, looking); break;
+      case 'seq': for (const item of y.items) visit(item, looking); break;
+      case 'alt': for (const option of y.options) visit(option, looking); break;
+      default: break;
+    }
+  };
+  visit(x, false);
+  return parts;
+}
+
+/**
+ * The capturing groups of a construct, by index (`#1`) and name (`<w>`).
+ * @param {Construct} root
+ * @returns {Map<string, Construct>}
+ */
+function groupsOf(root) {
+  /** @type {Map<string, Construct>} */
+  const groups = new Map();
+  /** @param {Construct} y */
+  const visit = (y) => {
+    if (y.k === 'group') {
+      if (y.index !== null) groups.set(`#${y.index}`, y);
+      if (y.name !== null) groups.set(`<${y.name}>`, y);
+    }
+    if (y.k === 'look' || y.k === 'modifier' || y.k === 'group' || y.k === 'repeat') visit(y.body);
+    else if (y.k === 'seq') y.items.forEach(visit);
+    else if (y.k === 'alt') y.options.forEach(visit);
+  };
+  visit(root);
+  return groups;
+}
+
+/**
+ * The most code points a match of a construct consumes — with `looks`,
+ * counting what its lookaround bodies read as consumed, so a match reads
+ * no further than that from where it starts —, a back-reference as long
+ * as the group it copies; `Infinity` where unbounded or a group copies
+ * itself.
+ * @param {Construct} x @param {Map<string, Construct>} groups @param {boolean} looks
+ * @param {Set<Construct>} [copying] - the groups a back-reference is being read through
+ * @returns {number}
+ */
+function longest(x, groups, looks, copying = new Set()) {
+  switch (x.k) {
+    case 'set': return x.none ? 0 : 1;
+    case 'look': return looks ? longest(x.body, groups, looks, copying) : 0;
+    case 'ref': {
+      const group = groups.get(x.name === null ? `#${x.index}` : `<${x.name}>`);
+      if (group === undefined) return 0;
+      if (copying.has(group)) return Infinity;
+      copying.add(group);
+      const n = longest(group, groups, looks, copying);
+      copying.delete(group);
+      return n;
+    }
+    case 'modifier': case 'group': return longest(x.body, groups, looks, copying);
+    case 'seq': return x.items.reduce((sum, item) => sum + longest(item, groups, looks, copying), 0);
+    case 'alt': return Math.max(0, ...x.options.map((option) => longest(option, groups, looks, copying)));
+    case 'repeat': {
+      const body = longest(x.body, groups, looks, copying);
+      return body === 0 || x.max === 0 ? 0 : x.max * body;
+    }
+    default: return 0;
+  }
+}
+
+/**
+ * One character of each cell the sets cut the code points into (a cell:
+ * the code points every set admits alike, and, where `wide`, alike in
+ * UTF-16 width), a character outside the surrogates where its cell holds
+ * one; `null` where a set is not read or a character disagrees with the
+ * engine on a set.
+ * @param {string[]} spellings @param {boolean} wide
+ * @returns {string[] | null}
+ */
+function cellCharacters(spellings, wide) {
+  const sets = spellings.map(setIntervals);
+  if (sets.some((set) => set === null)) return null;
+  const read = /** @type {Intervals[]} */ (sets);
+  const cuts = new Set([0, 0xD800, 0xE000, LAST + 1]);
+  if (wide) cuts.add(0x10000);
+  for (const set of read) for (const [low, high] of set) cuts.add(low).add(high + 1);
+  const points = [...cuts].sort((x, y) => x - y);
+  /** @type {Map<string, number>} */
+  const chosen = new Map();
+  for (let k = 0; k < points.length - 1; k++) {
+    const cp = points[k];
+    const cell = read.map((set) => (holds(set, cp) ? '1' : '0')).join('') + (wide && cp > 0xFFFF ? 'w' : '');
+    const held = chosen.get(cell);
+    const surrogate = (/** @type {number} */ c) => c >= 0xD800 && c < 0xE000;
+    if (held === undefined || (surrogate(held) && !surrogate(cp))) chosen.set(cell, cp);
+  }
+  const characters = [...chosen.values()].map((cp) => String.fromCodePoint(cp));
+  // the engine has the last word on each set
+  const engines = spellings.map((src) => new RegExp(`^(?:${src})$`, 'u'));
+  for (const c of characters) {
+    const cp = /** @type {number} */ (c.codePointAt(0));
+    if (engines.some((engine, k) => engine.test(c) !== holds(read[k], cp))) return null;
+  }
+  return characters;
+}
+
+/**
+ * The patterns' language read exactly (see the region's comment):
+ * `'some'` where a string searched passes every pattern and the bounds,
+ * `'none'` where none does and the search reached a length past which
+ * none is missing, `'unsure'` otherwise — a construct that breaks the
+ * mapping, a set not read, or more strings than {@link EXACT_BUDGET}.
+ * @param {Construct[]} roots
+ * @param {(s: string) => boolean} passes - every pattern's tester
+ * @param {(s: string) => boolean} fits - the bounds, counted in the unit
+ * @param {number} minLength @param {number} maxLength @param {LengthUnit} unit
+ * @returns {'none' | 'some' | 'unsure'}
+ */
+function exactlyHeld(roots, passes, fits, minLength, maxLength, unit) {
+  const parts = roots.map(partsOf);
+  const groups = roots.map(groupsOf);
+  // a whole-string pattern consuming a few named code points: its matches spelled from them alone
+  for (let k = 0; k < roots.length; k++) {
+    const most = longest(roots[k], groups[k], false);
+    if (!wholeString(roots[k]) || !Number.isFinite(most) || parts[k].modifier) continue;
+    const named = parts[k].consumed.map(setIntervals);
+    if (named.some((set) => set === null)) continue;
+    const alphabet = [...new Set(/** @type {Intervals[]} */ (named).flatMap((set) => set.flatMap(([low, high]) =>
+      (high - low < 64 ? Array.from({ length: high - low + 1 }, (_, j) => low + j) : [-1]))))];
+    if (alphabet.includes(-1) || alphabet.length > 64) continue;
+    const answer = searched(alphabet.map((cp) => String.fromCodePoint(cp)), most, passes, fits);
+    if (answer.found) return 'some';
+    if (answer.complete) return 'none';
+  }
+  if (parts.some((p) => p.modifier || (p.ref && p.look))) return 'unsure';
+  const spellings = [...new Set(parts.flatMap((p) => p.sets))];
+  if (parts.some((p) => p.zero)) spellings.push('\\w');
+  const characters = cellCharacters(spellings, unit === 'utf16');
+  if (characters === null) return 'unsure';
+  const counted = unit === 'utf16' || unit === 'codepoint';
+  // every string this short the bounds admit, however a mapped character counts
+  const loose = (/** @type {number} */ n) => minLength <= 1 && maxLength >= (unit === 'codepoint' || unit === 'grapheme' ? n : 2 * n);
+  /** @type {number[]} */
+  const settled = [];
+  if (counted && Number.isFinite(maxLength)) settled.push(maxLength);
+  roots.forEach((root, k) => {
+    const most = longest(root, groups[k], false);
+    if (wholeString(root) && Number.isFinite(most) && (counted || loose(most))) settled.push(most);
+  });
+  const window = roots.reduce((sum, root, k) => sum + 2 * longest(root, groups[k], true) + 2, 0);
+  if (Number.isFinite(window) && loose(window)) settled.push(window);
+  const exact = settled.length > 0;
+  const answer = searched(characters, exact ? Math.min(...settled) : WITNESS_LENGTH, passes, fits);
+  if (answer.found) return 'some';
+  if (exact) return answer.complete ? 'none' : 'unsure';
+  // a language that holds no string at all holds none the bounds admit
+  const free = Math.min(window, ...roots.map((root, k) => (wholeString(root) ? longest(root, groups[k], false) : Infinity)));
+  if (!Number.isFinite(free)) return 'unsure';
+  const unbounded = searched(characters, free, passes, () => true);
+  return unbounded.complete && !unbounded.found ? 'none' : 'unsure';
+}
+
+/**
+ * Search every string of up to `most` characters of `alphabet` — or, past
+ * {@link EXACT_BUDGET} strings, of the most characters within it — for
+ * one the patterns and the bounds take: `found` where one is, `complete`
+ * where every string up to `most` was searched.
+ * @param {string[]} alphabet @param {number} most
+ * @param {(s: string) => boolean} passes @param {(s: string) => boolean} fits
+ * @returns {{ found: boolean, complete: boolean }}
+ */
+function searched(alphabet, most, passes, fits) {
+  let reach = -1;
+  for (let n = 0, count = 1, total = 1; n <= most && total <= EXACT_BUDGET; n++, count *= alphabet.length, total += count) reach = n;
+  /** @type {string[]} */
+  let current = [''];
+  for (let n = 0; n <= reach; n++) {
+    for (const s of current) if (fits(s) && passes(s)) return { found: true, complete: true };
+    if (n < reach) current = current.flatMap((s) => alphabet.map((c) => s + c));
+  }
+  return { found: false, complete: reach === most };
+}
+
+//#endregion

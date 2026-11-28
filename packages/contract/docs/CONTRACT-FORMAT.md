@@ -2726,7 +2726,7 @@ definitions, is classed by the rules.
 | R12 | `policy.idempotency` `none/optional → required` (a client must now send a key), or `required/optional → none` (a key an old client still sends, and retries under, is no longer read) | breaking (`idempotency-required`, `idempotency-dropped`); `required → optional` and `none → optional` additive (`idempotency-relaxed`) |
 | R13 | `policy.task`, `policy.retry`, `policy.cache`, `policy.revision`, `policy.stream` (a resume policy, heartbeat or patch bound) or `doc` changed | neutral; a `policy.stream.heartbeatMs` that rises is breaking (`heartbeat-slowed`) — an older client arms its watchdog from its own contract and reports the stream lost (`JC2094`) after twice the interval it expects |
 | R14 | `policy.audience` `public → server` | breaking; the reverse additive |
-| R15 | a schema construct the checker does not model differs between the two (an `if` beside a `then` and an `else` unlike each other, one that changed beside a branch that changed or appeared too, or one added or dropped beside a branch; a `not` or a `contains` on one side only that a branch of the other side's applicators may hold; a changed `contains` beside a tuple form, beside counts that changed, or beside a `maxContains` with a `minContains` other than 0, and a count beside a `contains` that changed; a `multipleOf` neither step of which divides the other; a keyword some draft does not know yet at a place whose draft the walk cannot tell (see the riders); an `anyOf`/`oneOf` whose variants neither a type, a discriminator nor the two together tell apart, unless its one change sits in a variant apart from every other, an applicator the walk does not read by direction — see the riders —, `$dynamicRef`, a `format`, a *changed* `pattern`, a sibling-carrying `$ref`, an external `$ref` the walk cannot read (a contract another copy of the package compiled), a changed error `details` schema, …), including one whose text is unchanged while a same-document `$ref` inside it resolves to a schema that changed — reported at the first resolved pointer where the two differ; a constraint present on one side only while the other carries such an applicator, or a member or requirement present on one side only while the other carries one a branch of which may hold it — names or requires it, closes the object, or carries a catch-all or an applicator of its own (it may have moved inside); a member added or removed beside a catch-all that constrains it (`additionalProperties` or `unevaluatedProperties` as a schema, `patternProperties`, `propertyNames`), or one a closed object's `patternProperties` admits where the two sides' matching patterns differ; a member added to an open input whose schema may accept nothing through a `pattern` or a `propertyNames` the walk cannot settle (see the riders) | **unknown** — reported, never silently classed |
+| R15 | a schema construct the checker does not model differs between the two (an `if` that changed beside a `then` and an `else` unlike each other, neither of which lies within the other, where the two may judge a value it moves apart; one that changed beside a branch that changed or appeared too, or one added or dropped beside a branch; a `not` or a `contains` on one side only that a branch of the other side's applicators may hold; a changed `contains` beside a tuple form, beside counts that changed, or beside a `maxContains` with a `minContains` other than 0 where something else bounds the arrays or the `contains` may accept nothing, and a count beside a `contains` that changed; a `multipleOf` neither step of which divides the other; a keyword some draft does not know yet at a place whose draft the walk cannot tell (see the riders); an `anyOf`/`oneOf` whose variants neither a type, a discriminator nor the two together tell apart, unless its one change sits in a variant apart from every other or the other variants decide every value it moves (see the riders), an applicator the walk does not read by direction — see the riders —, `$dynamicRef`, a `format`, a *changed* `pattern`, a sibling-carrying `$ref`, an external `$ref` the walk cannot read (a contract another copy of the package compiled), a changed error `details` schema, …), including one whose text is unchanged while a same-document `$ref` inside it resolves to a schema that changed — reported at the first resolved pointer where the two differ; a constraint present on one side only while the other carries such an applicator, or a member or requirement present on one side only while the other carries one a branch of which may hold it — names or requires it, closes the object, or carries a catch-all or an applicator of its own (it may have moved inside); a member added or removed beside a catch-all that constrains it (`additionalProperties` or `unevaluatedProperties` as a schema, `patternProperties`, `propertyNames`), or one a closed object's `patternProperties` admits where the two sides' matching patterns differ; a member added to an open input whose schema may accept nothing through a `pattern` or a `propertyNames` the walk cannot settle (a back-reference beside a lookaround, a modifier group, a length counted in grapheme clusters beside a lookaround, a `propertyNames` that reaches a dynamic reference: see the riders) | **unknown** — reported, never silently classed |
 | R16 | a nullable node respelled between `type: [T, 'null']` and a two-branch `anyOf`/`oneOf` with a null-only branch, where both spellings accept exactly the same values | neutral (`schema-respelled`) — the bytes and the revision move, the accepted values do not; a reorder inside one spelling (a type array's items, a union's branches) is no respelling and is silent |
 
 Riders the rows carry:
@@ -2875,7 +2875,16 @@ Riders the rows carry:
   R15; one level down, a member or requirement beside an applicator that
   cannot hold it, once R15, classifies by the member rows.
 - **A member that accepts nothing is no member.** A schema the walk
-  proves accepts no value compares as `false` wherever it sits: `false`
+  proves accepts no value compares as `false` wherever it sits. A node and
+  the object conjuncts of its `allOf` (through bare `$ref`s) are read
+  together, since a value meets every one: their type sets meet, their
+  value sets intersect, and of their numeric bounds, `multipleOf` steps,
+  lengths, `pattern`s, item and member counts and `required` members each
+  holds beside the others (`type: 'string', allOf: [{ pattern: '[]' }]`,
+  `allOf: [{ type: 'number', minimum: 5 }, { maximum: 3 }]`); a keyword
+  read beside its siblings — `properties` beside `additionalProperties`,
+  `items` beside `prefixItems`, the counts beside `contains` — is read on
+  the schema object it sits in. The proofs: `false`
   itself (directly or through same-document `$ref`s), a `not` of a schema
   that accepts everything (`not: {}`), an empty `enum`, a `const` outside
   the `enum`, a `const` or every `enum` value outside the type set (the
@@ -2896,12 +2905,26 @@ Riders the rows carry:
   its one multiple there, 7.5, is no integer); under
   only strings, `minLength` over `maxLength`, a `pattern` no string
   matches, or one no string the length bounds beside it admit matches,
-  however the validator counts a length (`maxLength: 0` leaves the empty
-  string alone to ask about; a match holds more characters, each a
-  grapheme cluster of its own — ASCII but the line feed —, than
-  `maxLength` admits: `^a{5}$` beside `maxLength: 3`; or the pattern
-  spans the whole string and its longest match, in UTF-16 units, is
-  shorter than `minLength`: `^a{2}$` beside `minLength: 3`); under only arrays, `minItems` over `maxItems`; under only
+  as the validator the contract compiled with counts a length — read
+  from what it answers (`maxLength: 1` takes `'😀'` in code points and
+  grapheme clusters, `'e\u0301'` in clusters alone), and in every unit
+  at once for a contract another copy of the package compiled, which
+  carries no validator — (`maxLength: 0` leaves the empty string alone
+  to ask about; a match holds more characters than `maxLength` admits —
+  each code point in UTF-16 units or code points, in grapheme clusters
+  only a character that is a cluster of its own, ASCII but the line feed:
+  `^a{5}$` beside `maxLength: 3`, `^.{3}$` beside `maxLength: 2` in
+  UTF-16 units; or the pattern spans the whole string and its longest
+  match — in UTF-16 units, in code points where a length counts code
+  points or clusters — is shorter than `minLength`: `^a{2}$` beside
+  `minLength: 3`, `^.$` beside `minLength: 2` in clusters); under only
+  arrays, `minItems` over `maxItems`, an item schema that accepts nothing
+  where some item must meet it — `items` past the `prefixItems` entries
+  where `minItems` reaches beyond them, a `prefixItems` entry within
+  `minItems` (`type: 'array', items: false, minItems: 1`) —, or a
+  `contains` that accepts nothing beside no `minContains` or one of at
+  least 1 (`type: 'array', contains: false`), each read under the draft
+  its place reads and the tuple form of `items` not read; under only
   `object`, `minProperties` over `maxProperties`, a `maxProperties` below
   the number of distinct members it requires, or a required member the
   object refuses every value of — its own schema or a matching
@@ -2911,10 +2934,17 @@ Riders the rows carry:
   false` with no applicator beside it), or `propertyNames` refuses its
   name (a `propertyNames` that accepts nothing, or one spelled with
   `type`, `const`, `enum`, the lengths, `pattern`, `not`, `allOf`, `anyOf`
-  and `oneOf` alone, for which the validator is asked about the name; one
+  and `oneOf` alone, for which the validator is asked about the name, a
+  length counted as the contract's validator counts it; one
   spelled with any other keyword — a `$ref`, an `if`, a `format` — is
   compiled at its place in its document by the validator the contract was
-  compiled with, under the draft that place reads, and asked there);
+  compiled with, under the draft that place reads, and asked there,
+  unless it reaches a dynamic reference through itself or a `$ref` target
+  (which may resolve apart from the place); in a contract another copy of
+  the package compiled, its document is compiled by this package's
+  validator where every keyword the schema reaches reads alike under any
+  validator option — no `format`, no `content*`, no keyword a validator
+  adds — and a name a length judges is as long in every unit);
   an `allOf` conjunct that accepts nothing, or an `anyOf`/`oneOf` whose
   every variant does. A `pattern` is read as the
   validator compiles it — Unicode mode, `^` and `$` only at the ends of
@@ -2924,20 +2954,38 @@ Riders the rows carry:
   any other string-only `pattern` member holds a value where a witness
   shows it: strings built from the pattern's own parts (a back-reference
   copying what its group captured, a lookaround and a word boundary
-  passed over, the characters the pattern names tried first), each kept
-  only where the validator's own pattern tester takes it and its length
-  fits the bounds counted in UTF-16 units, code points and grapheme
-  clusters alike. Where neither a proof nor a witness settles it — an
-  emptiness that rests on a lookaround, a back-reference, a word
-  boundary or a modifier group (`(?=a)b`, `^a\bb`), or a length the
-  validator counts apart by its `useGrapheme` option (`^.{3}$` beside
-  `maxLength: 2` admits `e\u0301e` counted in grapheme clusters and no
-  string counted in UTF-16 units) — the walk cannot tell, and so for a
-  `propertyNames` it cannot ask at its place (a contract another copy of
-  the package compiled, a dynamic reference anywhere in the document): a
-  member so read and added to an open input, the one row whose class
-  rests on its emptiness, is R15 `unknown` (`note: "pattern"` or
-  `"propertyNames"`); every other row classifies it as before.
+  passed over, the characters the pattern names tried first, characters
+  after the first spelled as combining marks where a length counts
+  grapheme clusters), each kept only where the validator's own pattern
+  tester takes it and its length fits the bounds as the validator counts
+  them. Where neither settles it, the pattern's language is read exactly:
+  the code points its sets name (a word boundary's `\w` among them) fall
+  into cells no set tells apart, and a string mapped cell by cell onto
+  one character of each matches where it did, so every string of one
+  character per cell is searched up to a length past which none the
+  bounds admit is missing — `maxLength` where a length counts code points
+  or UTF-16 units, the longest match of a pattern spanning the whole
+  string, or the window around a match of a pattern whose every construct
+  (a lookaround body included) consumes a bounded number of characters,
+  the last two only where the bounds admit every string that short or
+  the pattern holds no string at all (`^(?=b)a`, `^a\bb`, `(?=a)b` and
+  `\b\B` hold none; `(?<=a)b` beside `maxLength: 5` holds `ab`); a
+  whole-string pattern consuming a few named code points is searched as
+  it is, its lengths exact in every unit (`^(a)\1$` beside `maxLength:
+  1` holds none). Where nothing settles it — a back-reference beside a
+  lookaround (a lookaround keeps the first match its body finds:
+  `(?=(a))(?!\1)`), a modifier group (its `i` folds characters across
+  cells: `(?i:a)(?<![aA])`), a length counted in grapheme clusters that
+  bites beside a pattern read through cells (`a(?=b)` beside `maxLength:
+  1`), more strings than the search reads, and in a contract another copy
+  of the package compiled a length the units count apart (`^.{3}$` beside
+  `maxLength: 2`) — the walk cannot tell, and so for a `propertyNames`
+  it cannot ask at its place (one that reaches a dynamic reference, one
+  of a contract another copy compiled spelled with `format` or counting
+  a name the units count apart): a member so read and added to an open
+  input, the one row whose class rests on its emptiness, is R15
+  `unknown` (`note: "pattern"` or `"propertyNames"`); every other row
+  classifies it as before.
   A bound that is not a number is not read, nor a keyword the place's
   draft does not know yet (`unevaluatedProperties` before 2019-09: see
   *Each place is read under the draft its `$schema` names*). The test
@@ -2989,6 +3037,21 @@ Riders the rows carry:
   0.1`; `minimum: 1.0000001, maximum: 1.5, multipleOf: 1`) hold none: such
   a member added to an open input, once additive R7 `input-member-added`,
   is breaking R6 `input-narrowed`.
+  **Upgrading:** a member that accepts nothing through an `allOf`
+  conjunct read beside the node's own keywords, an item schema, a
+  `contains`, or a `propertyNames` spelled with the lengths alone that
+  refuses a required name counted in the contract's own unit — added to
+  an open input, once additive R7 `input-member-added` — is breaking R6
+  `input-narrowed`, so a `--fail-on breaking` gate that passed it now
+  fails. A pattern member whose emptiness rested on a length unit, a
+  lookaround, a word boundary or a back-reference, or a `propertyNames`
+  beside a dynamic reference it does not reach or in a contract another
+  copy compiled — once R15 `unknown` — answers breaking R6 where it holds
+  nothing and additive R7 where it holds a value, so a `--fail-on
+  unknown` gate that failed on it now passes where it is additive. Two
+  conjuncts' `pattern`s that one string meets are read together: a
+  member whose emptiness rests on them, once additive R7, is R15 where
+  no witness meets them all and the search cannot read them.
 - **Applicators read by direction.** Where a branch that narrows (or
   widens) can only narrow (or widen) what its node accepts, and the two
   sides pair branch for branch, a change inside the branch classifies by
@@ -3005,13 +3068,32 @@ Riders the rows carry:
   counts — under a `minContains` alone (one by default) an item that
   matches fewer schemas meets the bound less often, under a `maxContains`
   with `minContains: 0` it is read with its direction flipped (at most
-  that many items may match), and under `minContains: 0` alone it judges
+  that many items may match), under `minContains: 0` alone it judges
   nothing (where the place's draft precedes 2019-09 the counts are no
-  keywords there, and the `contains` reads as one that needs one match);
+  keywords there, and the `contains` reads as one that needs one match),
+  and between a `minContains` of at least 1 and a `maxContains`, on a
+  node that bounds its arrays no other way and beside a `contains` not
+  read as accepting nothing on either side, a change to what matches
+  moves arrays both ways — matching more, an array of `maxContains`
+  matches and one newly matching item is refused and one of a match
+  fewer than `minContains` and that item newly accepted; matching less,
+  the reverse — so it is reported both breaking and additive;
   an `if` that changed beside only a `then`, or only an `else`,
   alike on both sides — the node accepts what fails the `if` or passes
   the `then`, so the `if` is read with its direction flipped, or what
-  passes the `if` or the `else`, read as it is; a `then` or an `else` on
+  passes the `if` or the `else`, read as it is; an `if` that changed
+  beside a `then` and an `else` unlike each other, each alike on both
+  sides, where one provably lies within the other (it spells every
+  keyword of the other alike, a `type` within the other's, and beside
+  them only keywords that each judge a value alone): a `then` within the
+  `else` leaves the node accepting what the `else` accepts and, passing
+  the `if`, the `then` too, so the `if` is read with its direction
+  flipped, for the values the `then` may refuse; an `else` within the
+  `then` leaves it accepting what the `then` accepts and, failing the
+  `if`, the `else` too, read as it is, for the values the `else` may
+  refuse; where neither lies within the other, a change that moves only
+  values of types both branches accept every value of moves nothing; a
+  `then` or an `else` on
   one side only beside an `if` alike on both, read against `true`; a
   `not` on both sides, read with its direction flipped —
   what the branch accepts the node refuses, so a branch that widens
@@ -3069,14 +3151,27 @@ Riders the rows carry:
   a variant apart from every other variant by the types it accepts or a
   discriminator both require, on each side it sits on, moves by what
   that variant moves (`oneOf` and `anyOf` alike: no value of it meets
-  another variant). An `if` beside a `then` and an `else` unlike each
-  other (moving a value from one to the other would need the two
-  compared value by value), one that changed while its branch changed or
-  appeared, or one added or dropped beside a branch; a changed `contains` beside a tuple
-  form, beside counts that changed, or beside a `maxContains` and a
-  `minContains` other than 0 (not monotone in what matches); a union
-  whose variants overlap where the change touches a variant that meets
-  another, or two variants (a variant whose discriminator value set or
+  another variant). A variant changed in place beside variants that may
+  overlap it, the rest alike in order, moves the union by the values
+  each change inside it moves, read by the JSON types the change touches
+  and how the other variants — on each side — judge them: where none may
+  accept a value of them, as the variant moves; where another accepts
+  every one (under a `oneOf`, two others), not at all; under a `oneOf`
+  where exactly one other may accept one and it accepts every one, the
+  other way, since the union then accepts what the variant refuses
+  (`oneOf: [{ type: 'string', maxLength: 3 }, { type: 'string' }]` →
+  `maxLength: 2` widens). An `if` beside a `then` and an `else` unlike
+  each other where neither lies within the other and the two may judge a
+  value it moves apart (moving a value from one to the other would need
+  the two compared value by value), one that changed while its branch
+  changed or appeared, or one added or dropped beside a branch; a
+  changed `contains` beside a tuple form, beside counts that changed, or
+  beside a `maxContains` and a `minContains` other than 0 where
+  something else bounds the arrays or the `contains` may accept nothing
+  (not monotone in what matches); a union whose variants overlap where
+  the change touches a variant another judges some of the values of —
+  `integer` values beside a `number` variant that refuses some numbers
+  among them —, or two variants (a variant whose discriminator value set or
   type set grows into another's among them — the values another variant
   still accepts would need comparing value by value); and an `allOf` or
   `prefixItems` that grew, shrank or was reordered stay R15.
@@ -3113,6 +3208,19 @@ Riders the rows carry:
   additive — or nothing, where the variant accepts nothing on both
   sides —, so a `--fail-on breaking` gate fails on a required member
   dropped there from an output.
+  **Upgrading:** an `if` changed beside a `then` and an `else` one of
+  which lies within the other, a `contains` changed between a
+  `minContains` and a `maxContains`, and a union variant changed in place
+  whose moved values the other variants accept all of or none of, once
+  R15 `unknown`, answer breaking or additive — or nothing, where the
+  values moved are ones both branches, or another variant, accept —, so
+  a `--fail-on breaking` gate fails on a `contains` that changed between
+  two counts and on a narrowed variant no other variant overlaps, and a
+  `--fail-on unknown` gate alone no longer fails on them. Classed by the
+  keyword that changed, as every row is, such a change may report a
+  breaking class where the values it moves are ones the branch beside
+  it accepts anyway; it never reports an additive or a neutral one where
+  a value is lost.
 - **Each place is read under the draft its `$schema` names.** The
   validator reads `prefixItems` only from 2020-12, and
   `dependentSchemas`, `dependentRequired`, `minContains`, `maxContains`,

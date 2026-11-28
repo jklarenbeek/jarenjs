@@ -321,11 +321,17 @@ describe('diffContracts reads a change inside another document by what requests 
 
   it('a construct compared by its text reads a reference inside it against the other document', () => {
     /** @param {string} type */
-    const docs = (type) => [lib(typed(type), { T: typed('string'), In: { type: 'object', properties: { m: { anyOf: [{ $ref: '#/$defs/S' }, { $ref: '#/$defs/T' }] } } } })];
-    const a = compiled(command(IN), docs('string'));
-    const b = compiled(command(IN), docs('number'));
+    /** @param {string} type @param {any} [T] - the other variant, a string unless given */
+    const docs = (type, T = typed('string')) => [lib(typed(type), { T, In: { type: 'object', properties: { m: { anyOf: [{ $ref: '#/$defs/S' }, { $ref: '#/$defs/T' }] } } } })];
+    // beside a variant that judges some of the numbers it moves, the union is R15 at the first pointer the two differ
+    const partly = { type: ['string', 'number'], minimum: 5 };
+    const a = compiled(command(IN), docs('string', partly));
+    const b = compiled(command(IN), docs('number', partly));
     assert.deepStrictEqual(changes(diffContracts(a, b)), [['unknown', 'R15', 'schema-unknown', '/operations/a.b/input/properties/m/anyOf/0/type']]);
     assert.deepStrictEqual([admits(a, 'input', { m: 1 }), admits(b, 'input', { m: 1 })], [false, true]);
+    // beside one that takes every string it drops and no number it adds, the variant moves the union (was R15)
+    assert.deepStrictEqual(changes(diffContracts(compiled(command(IN), docs('string')), compiled(command(IN), docs('number')))),
+      [['additive', 'R7', 'input-widened', '/operations/a.b/input/properties/m/anyOf/0/type']]);
   });
 
   it('nothing changes where the other document did not', () => {

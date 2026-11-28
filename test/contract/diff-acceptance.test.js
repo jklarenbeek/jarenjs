@@ -175,6 +175,24 @@ describe('diffContracts — a member schema that accepts nothing forbids the mem
     ['an integer range holding a multiple only between its integers', { type: 'integer', minimum: 6, maximum: 9, multipleOf: 2.5 }],
     ['a propertyNames $ref refusing the required name', { type: 'object', required: ['ab'], propertyNames: { $ref: '#/$defs/short' } }],
     ['a propertyNames if refusing the required name', { type: 'object', required: ['k'], propertyNames: { if: { minLength: 1 }, then: false } }],
+    ['a pattern whose lookahead contradicts it', { type: 'string', pattern: '(?=a)b' }],
+    ['a pattern of a word boundary and its negation', { type: 'string', pattern: '\\b\\B' }],
+    ['a pattern in a conjunct beside the node\'s type', { type: 'string', allOf: [{ pattern: '[]' }] }],
+    ['a pattern in a conjunct beside the node\'s maxLength', { type: 'string', maxLength: 2, allOf: [{ pattern: '^a{5}$' }] }],
+    ['two patterns in two conjuncts that no string meets both of', { type: 'string', allOf: [{ pattern: '^a' }, { pattern: '^b' }] }],
+    ['lengths out of order across conjuncts', { type: 'string', allOf: [{ maxLength: 2 }, { minLength: 3 }] }],
+    ['bounds out of order across conjuncts', { allOf: [{ type: 'number', minimum: 5 }, { maximum: 3 }] }],
+    ['an integer range across conjuncts holding no integer', { type: 'integer', allOf: [{ minimum: 1.2 }, { exclusiveMaximum: 2 }] }],
+    ['a multipleOf in a conjunct beside the node\'s bounds', { type: 'number', minimum: 1.1, maximum: 1.9, allOf: [{ multipleOf: 1 }] }],
+    ['value sets across conjuncts that do not meet', { enum: ['a', 'b'], allOf: [{ enum: ['c'] }] }],
+    ['an item schema that accepts nothing beside minItems', { type: 'array', items: false, minItems: 1 }],
+    ['an item schema in a conjunct beside the node\'s minItems', { type: 'array', minItems: 1, allOf: [{ items: { not: {} } }] }],
+    ['items past the tuple that accept nothing beside a longer minItems', { type: 'array', prefixItems: [{}], items: false, minItems: 2 }],
+    ['a tuple entry that accepts nothing within minItems', { type: 'array', prefixItems: [{}, false], minItems: 2 }],
+    ['a contains that accepts nothing', { type: 'array', contains: false }],
+    ['items of an empty pattern beside minItems', { type: 'array', items: { type: 'string', pattern: '[]' }, minItems: 1 }],
+    ['a closed conjunct refusing the required member', { type: 'object', required: ['k'], properties: { k: {} }, allOf: [{ additionalProperties: false }] }],
+    ['a member count in a conjunct below the required members', { type: 'object', required: ['k', 'j'], allOf: [{ maxProperties: 1 }] }],
   ];
   /** Shapes that look alike but accept something: classed as any constrained member. @type {[string, any][]} */
   const something = [
@@ -210,15 +228,22 @@ describe('diffContracts — a member schema that accepts nothing forbids the mem
     ['a pattern beside a minLength a longer match meets', { type: 'string', pattern: '^[a-z]+$', minLength: 3 }],
     ['an integer range holding a whole multiple of a fractional step', { type: 'integer', minimum: 4, maximum: 6, multipleOf: 2.5 }],
     ['a propertyNames $ref admitting the required name', { type: 'object', required: ['k'], propertyNames: { $ref: '#/$defs/short' } }],
+    ['an item schema that accepts nothing beside no minItems', { type: 'array', items: false }],
+    ['items past the tuple that accept nothing beside a minItems the tuple meets', { type: 'array', prefixItems: [{}], items: false, minItems: 1 }],
+    ['a contains that accepts nothing beside minContains 0', { type: 'array', contains: false, minContains: 0 }],
+    ['two patterns in two conjuncts one string meets', { type: 'string', allOf: [{ pattern: '^a' }, { pattern: 'a$' }] }],
+    ['bounds across conjuncts meeting at one number', { allOf: [{ type: 'number', minimum: 3 }, { maximum: 3 }] }],
+    ['value sets across conjuncts sharing a value', { enum: ['a', 'b'], allOf: [{ enum: ['a'] }] }],
   ];
   /**
    * Shapes that accept nothing in a way the procedure does not read (a
-   * lookaround, a word boundary), and that no witness string passes.
+   * back-reference beside a lookaround, a modifier group), and that no
+   * witness string passes.
    * @type {[string, any][]}
    */
   const unread = [
-    ['a pattern whose lookahead contradicts it', { type: 'string', pattern: '(?=a)b' }],
-    ['a pattern of a word boundary and its negation', { type: 'string', pattern: '\\b\\B' }],
+    ['a back-reference a negative lookahead refuses, beside the lookahead that captured it', { type: 'string', pattern: '(?=(a))(?!\\1)' }],
+    ['a modifier group whose match a lookbehind refuses', { type: 'string', pattern: '(?i:a)(?<![aA])' }],
   ];
   const $defs = { none: { not: {} }, short: { maxLength: 1 } };
   const open = { type: 'object' };
@@ -720,7 +745,7 @@ describe('diffContracts — a pattern no string matches', () => {
     const cases = [
       ['[]', true], ['[]?', false], ['[]*', false], ['[]+', true], ['[]{0}', false], ['[]{2,}', true], ['(?:[])', true], ['([])', true], ['(?<n>[])', true],
       ['a^', true], ['^a', false], ['$a', true], ['a$', false], ['$^', false], ['(^a){2}', true], ['(^a)?^', false], ['x[]+|y$z', true],
-      ['(?!)', true], ['(?<!)', true], ['(?=a)b', false], ['(?<=a)', false], ['\\b\\B', false], ['(a)\\1[]', true], ['(?<n>a)\\k<n>^', true],
+      ['(?!)', true], ['(?<!)', true], ['(?=a)b', true], ['(?<=a)', false], ['\\b\\B', true], ['(a)\\1[]', true], ['(?<n>a)\\k<n>^', true],
       ['[^\\s\\S]', true], ['[^\\d\\D]', true], ['[^\\w\\W]', true], ['[^]', false], ['[^\\s]', false], ['[\\]]$a', true],
       ['\\p{L}^', true], ['\\x41^', true], ['\\cA^', true], ['\\u0041^', true], ['\\u{1F600}^', true], ['\\uD83D\\uDE00{0}^', false],
       ['\\u{1F600}{0}^', false], ['\u{1F600}{0}^', false], ['(?i:a^)', false], ['[\\u{1F600}]$a', true], ['.^', true],
@@ -756,6 +781,39 @@ describe('diffContracts — a pattern no string matches', () => {
     assert.deepStrictEqual(unsound, []);
     // 828 patterns compile in Unicode mode; 389 of them are read as matching nothing
     assert.deepStrictEqual([patterns.length, proven.size], [828, 389]);
+  });
+
+  it('never proves a pattern empty that a string matches: lookarounds, word boundaries and back-references, up to three tokens', () => {
+    const tokens = ['a', '^', '$', '(?=a)', '(?!a)', '(?<=a)', '\\b', '\\B', '(a)', '\\1', '.'];
+    /** @type {string[]} */
+    const patterns = [];
+    const grow = (/** @type {string} */ prefix, /** @type {number} */ depth) => {
+      for (const token of tokens) {
+        const pattern = prefix + token;
+        try {
+          void new RegExp(pattern, 'u');
+          patterns.push(pattern);
+        }
+        catch {
+          // the validator reads it as a literal, or refuses it
+        }
+        if (depth > 1) grow(pattern, depth - 1);
+      }
+    };
+    grow('', 3);
+    /** Every string of up to four characters over a, b and a space, and a line break. */
+    const pool = ['', '\n'];
+    for (let length = 1; length <= 4; length++) {
+      for (const s of pool.filter((x) => x.length === length - 1 && !x.includes('\n'))) pool.push(s + 'a', s + 'b', s + ' ');
+    }
+    const proven = provenEmpty(patterns);
+    const unsound = [...proven].filter((pattern) => pool.some((s) => new RegExp(pattern, 'u').test(s)));
+    assert.deepStrictEqual(unsound, []);
+    // every pattern no string of the pool matches is read as matching nothing, but a back-reference beside a lookaround
+    const unmatched = patterns.filter((pattern) => !pool.some((s) => new RegExp(pattern, 'u').test(s)));
+    assert.deepStrictEqual(unmatched.filter((pattern) => !proven.has(pattern)), ['(?!a)(a)\\1', '(?!a)\\1(a)', '(a)(?!a)\\1', '\\1(?!a)(a)']);
+    // 1172 patterns compile in Unicode mode; 438 of them are read as matching nothing
+    assert.deepStrictEqual([patterns.length, proven.size], [1172, 438]);
   });
 });
 
@@ -797,27 +855,64 @@ describe('diffContracts — a pattern read beside its length bounds, and a prope
     }
   });
 
-  it('a pattern whose emptiness rests on how the validator counts a length, a lookaround or a back-reference is R15 (was additive R7)', () => {
-    // three code points fit two grapheme clusters, not two UTF-16 units; one astral code point is two units
-    for (const [m, text] of /** @type {[any, string][]} */ ([[{ type: 'string', pattern: '^.{3}$', maxLength: 2 }, 'e\u0301e'], [{ type: 'string', pattern: '^.$', minLength: 2 }, '😀'],
-      [{ type: 'string', pattern: '^\\r\\n$', minLength: 2 }, '\r\n']])) {
-      assert.deepStrictEqual(added(m), unknown, m.pattern);
-      assert.notStrictEqual(accepts(m)(text), accepts(m, { useGrapheme: false })(text), m.pattern);
+  it('a pattern whose emptiness rests on how a length is counted is read in the unit the contract\'s validator counts in (was R15)', () => {
+    /** @param {any} m @param {'grapheme' | 'codepoint' | 'utf16'} lengthUnit */
+    const addedUnder = (m, lengthUnit) => {
+      const compiled = (/** @type {any} */ input) => compileContract(take('input', input), { validator: new JarenValidator({ collectErrors: true, skipErrors: false, lengthUnit }) });
+      return flat(diffContracts(compiled(open), compiled(adding(m))), 'input');
+    };
+    /** @type {('grapheme' | 'codepoint' | 'utf16')[]} */
+    const units = ['grapheme', 'codepoint', 'utf16'];
+    // three code points are two grapheme clusters at fewest; one astral code point is two UTF-16 units; CR LF is one cluster
+    /** Each: a member schema, what adding it answers in clusters, code points and UTF-16 units, and the one string it may hold. @type {[any, any[][], string][]} */
+    const cases = [
+      [{ type: 'string', pattern: '^.{3}$', maxLength: 2 }, [additive, breaking, breaking], 'e\u0301e'],
+      [{ type: 'string', pattern: '^.$', minLength: 2 }, [breaking, breaking, additive], '😀'],
+      [{ type: 'string', pattern: '^\\r\\n$', minLength: 2 }, [breaking, additive, additive], '\r\n'],
+    ];
+    for (const [m, answers, text] of cases) {
+      units.forEach((lengthUnit, k) => {
+        assert.deepStrictEqual(addedUnder(m, lengthUnit), answers[k], `${m.pattern} in ${lengthUnit}`);
+        assert.strictEqual(accepts(m, { lengthUnit })(text), answers[k] === additive, `${m.pattern} takes ${JSON.stringify(text)} in ${lengthUnit}`);
+      });
+      // the default validator counts grapheme clusters
+      assert.deepStrictEqual(added(m), answers[0], m.pattern);
+      // a contract another copy of the package compiled carries no validator: every unit is read, R15 where they part
+      const d = diffContracts({ ...compileContract(take('input', open)) }, { ...compileContract(take('input', adding(m))) });
+      assert.deepStrictEqual(flat(d, 'input'), unknown, m.pattern);
     }
     // a search that spends its budget gives up rather than guess
     assert.deepStrictEqual(added({ type: 'string', pattern: `^${'(\\w+)'.repeat(10)}$`, minLength: 490 }), unknown);
     assert.deepStrictEqual(added({ type: 'string', pattern: '^(\\w+)-(\\w+)$', minLength: 480 }), additive);
-    for (const pattern of ['^(?=b)a', '^a\\bb', '(?<=a)b']) {
-      const m = { type: 'string', pattern, maxLength: 5 };
-      assert.deepStrictEqual(added(m), unknown, pattern);
+  });
+
+  it('a pattern whose emptiness rests on a lookaround, a word boundary or a back-reference is read exactly where its language allows (was R15)', () => {
+    /** Each: a pattern, the bounds beside it, what adding it answers, and a string it holds where it holds one. @type {[string, any, any[], string | null][]} */
+    const cases = [
+      ['^(?=b)a', {}, breaking, null], ['^(?=b)a', { maxLength: 5 }, breaking, null], ['^a\\bb', {}, breaking, null], ['^a\\bb', { maxLength: 5 }, breaking, null],
+      ['(?<=a)b', { maxLength: 5 }, additive, 'ab'], ['^(a)\\1$', { maxLength: 1 }, breaking, null], ['^(a)\\1$', { maxLength: 2 }, additive, 'aa'],
+      ['^(?=\\d)\\D', {}, breaking, null], ['^x\\B$', {}, breaking, null], ['\\bx\\b', {}, additive, 'x'], ['(?!a)a', {}, breaking, null],
+      ['^\\p{L}(?<!\\p{Lu})$', {}, additive, 'a'], ['^(?=\\p{Lu})[a-z]', {}, breaking, null], ['^(?=[\\x61\\u0062])[^ab]', {}, breaking, null], ['^(?<w>[ab])(?!\\k<w>)[ab]$', {}, additive, 'ab'], ['^([ab])\\1$', { minLength: 3 }, breaking, null],
+    ];
+    for (const [pattern, bounds, expected, witness] of cases) {
+      const m = { type: 'string', pattern, ...bounds };
+      assert.deepStrictEqual(added(m), expected, pattern);
+      if (witness !== null) assert.strictEqual(accepts(m)(witness), true, `${pattern} takes ${witness}`);
     }
-    const d = diffContracts(take('input', open), take('input', adding({ type: 'string', pattern: '^(a)\\1$', maxLength: 1 })));
-    assert.strictEqual(d.unknown[0].note, 'pattern');
+    // undecided: a back-reference beside a lookaround, a modifier group, and bounds in grapheme clusters that bite beside a lookaround
+    for (const [pattern, bounds] of /** @type {[string, any][]} */ ([['(?=(a))(?!\\1)', {}], ['(?i:a)(?<![aA])', {}], ['a(?=b)', { maxLength: 1 }]])) {
+      const d = diffContracts(take('input', open), take('input', adding({ type: 'string', pattern, ...bounds })));
+      assert.deepStrictEqual(flat(d, 'input'), unknown, pattern);
+      assert.strictEqual(d.unknown[0].note, 'pattern', pattern);
+    }
+  });
+
+  it('an empty member read through a conjunct, a required one or every variant is undecided where its pattern is', () => {
     // a bound that is no length (the validator reads a numeric string) leaves only a pattern no string matches decided
     assert.deepStrictEqual(added({ type: 'string', pattern: '[]', maxLength: '3' }), breaking);
     assert.deepStrictEqual(added({ type: 'string', pattern: '^a', maxLength: '3' }), unknown);
     // an empty member read through a required one, a conjunct or every variant is undecided the same way
-    const unsure = { type: 'string', pattern: '^(?=b)a' };
+    const unsure = { type: 'string', pattern: '(?=(a))(?!\\1)' };
     assert.deepStrictEqual(added({ type: 'object', required: ['k'], properties: { k: unsure } }), unknown);
     assert.deepStrictEqual(added({ allOf: [{}, unsure] }), unknown);
     assert.deepStrictEqual(added({ anyOf: [{ not: {} }, unsure] }), unknown);
@@ -825,7 +920,7 @@ describe('diffContracts — a pattern read beside its length bounds, and a prope
   });
 
   it('R15 only where an empty member would be breaking: a member inside an object, a closed input and a removal keep their rows', () => {
-    const unsure = { type: 'string', pattern: '^(?=b)a' };
+    const unsure = { type: 'string', pattern: '(?=(a))(?!\\1)' };
     assert.deepStrictEqual(flat(diffContracts(take('input', member(open)), take('input', member(adding(unsure)))), 'input'),
       [['breaking', 'R6', 'input-narrowed', '/properties/x/properties/m']]);
     const closed = { type: 'object', properties: { n: {} }, additionalProperties: false };
@@ -854,11 +949,39 @@ describe('diffContracts — a pattern read beside its length bounds, and a prope
     assert.deepStrictEqual(added(email), additive);
     const contract = compileContract(take('input', adding(email)));
     assert.strictEqual(contract.operations['a.b'].input.validate({ m: { 'not-an-email': 1 } }).valid, true);
-    // a dynamic reference anywhere in the document may resolve apart from the place: R15
-    const dynamic = { ...$defs, d: { $dynamicRef: '#/$defs/short' } };
-    const d = diffContracts(take('input', open, dynamic), take('input', adding(named({ $ref: '#/$defs/short' }, ['ab'])), dynamic));
-    assert.deepStrictEqual(flat(d, 'input'), unknown);
-    assert.strictEqual(d.unknown[0].note, 'propertyNames');
+    // a dynamic reference the schema cannot reach reads nothing at its place (was R15); one it reaches may resolve apart: R15
+    const dynamic = { ...$defs, d: { $dynamicRef: '#/$defs/short' }, via: { $ref: '#/$defs/d' } };
+    assert.deepStrictEqual(added(named({ $ref: '#/$defs/short' }, ['ab']), dynamic), breaking);
+    assert.deepStrictEqual(added(named({ $ref: '#/$defs/short' }, ['k']), dynamic), additive);
+    for (const reaching of [{ $ref: '#/$defs/via' }, { $ref: '#/$defs/d' }, { anyOf: [{ $ref: '#/$defs/via' }] }]) {
+      const d = diffContracts(take('input', open, dynamic), take('input', adding(named(reaching, ['ab'])), dynamic));
+      assert.deepStrictEqual(flat(d, 'input'), unknown);
+      assert.strictEqual(d.unknown[0].note, 'propertyNames');
+    }
+  });
+
+  it('a propertyNames of a contract another copy of the package compiled is read on its document where no validator option moves the answer (was R15)', () => {
+    const named = (/** @type {any} */ propertyNames, /** @type {string[]} */ required) => ({ type: 'object', required, propertyNames });
+    const $defs = { short: { maxLength: 1 }, d: { $dynamicRef: '#/$defs/short' } };
+    // a compiled contract copied field by field carries no compile scope, as one another copy compiled does not
+    const foreign = (/** @type {any} */ m) => flat(diffContracts({ ...compileContract(take('input', open, $defs)) }, { ...compileContract(take('input', adding(m), $defs)) }), 'input');
+    assert.deepStrictEqual(foreign(named({ $ref: '#/$defs/short' }, ['ab'])), breaking);
+    assert.deepStrictEqual(foreign(named({ $ref: '#/$defs/short' }, ['k'])), additive);
+    assert.deepStrictEqual(foreign(named({ if: { minLength: 2 }, then: false }, ['ab'])), breaking);
+    // a format, a dynamic reference, or a name the units count apart beside a length: R15
+    for (const m of [named({ format: 'email' }, ['x']), named({ $ref: '#/$defs/d' }, ['ab']), named({ $ref: '#/$defs/short' }, ['e\u0301'])]) {
+      assert.deepStrictEqual(foreign(m), unknown, JSON.stringify(m));
+    }
+  });
+
+  it('a propertyNames spelled with the lengths alone counts a name in the unit the contract\'s validator counts in (was additive R7 under UTF-16 units)', () => {
+    const m = { type: 'object', required: ['e\u0301'], propertyNames: { maxLength: 1 } };
+    for (const [lengthUnit, expected] of /** @type {['grapheme' | 'codepoint' | 'utf16', any[]][]} */ ([['grapheme', additive], ['codepoint', breaking], ['utf16', breaking]])) {
+      const compiled = (/** @type {any} */ input) => compileContract(take('input', input), { validator: new JarenValidator({ collectErrors: true, skipErrors: false, lengthUnit }) });
+      const b = compiled(adding(m));
+      assert.deepStrictEqual(flat(diffContracts(compiled(open), b), 'input'), expected, lengthUnit);
+      assert.strictEqual(b.operations['a.b'].input.validate({ m: { 'e\u0301': 1 } }).valid, expected === additive, lengthUnit);
+    }
   });
 
   it('a propertyNames another document holds is asked at its place there', () => {
@@ -868,10 +991,11 @@ describe('diffContracts — a pattern read beside its length bounds, and a prope
     };
     const compiled = (/** @type {any} */ input) => compileContract(take('input', input), { schemas: [lib] });
     assert.deepStrictEqual(flat(diffContracts(compiled(open), compiled(adding({ $ref: 'https://x.example/names.json#/$defs/M' }))), 'input'), breaking);
-    // a dynamic reference in that document may resolve apart from the place: R15
-    const dynamic = { ...lib, $defs: { ...lib.$defs, d: { $dynamicRef: '#/$defs/short' } } };
+    // a dynamic reference in that document the schema cannot reach reads nothing (was R15); one it reaches may resolve apart: R15
+    const dynamic = { ...lib, $defs: { ...lib.$defs, d: { $dynamicRef: '#/$defs/short' }, N: { type: 'object', required: ['ab'], propertyNames: { $ref: '#/$defs/d' } } } };
     const held = (/** @type {any} */ input) => compileContract(take('input', input), { schemas: [dynamic] });
-    assert.deepStrictEqual(flat(diffContracts(held(open), held(adding({ $ref: 'https://x.example/names.json#/$defs/M' }))), 'input'),
+    assert.deepStrictEqual(flat(diffContracts(held(open), held(adding({ $ref: 'https://x.example/names.json#/$defs/M' }))), 'input'), breaking);
+    assert.deepStrictEqual(flat(diffContracts(held(open), held(adding({ $ref: 'https://x.example/names.json#/$defs/N' }))), 'input'),
       [['unknown', 'R15', 'schema-unknown', '/properties/m']]);
   });
 
@@ -930,8 +1054,8 @@ describe('diffContracts — a conditional alike in its branches on each side, an
       agrees('input', member({ [key]: [{ type: 'boolean' }, ...strings] }), member({ [key]: strings }), samples,
         [['breaking', 'R6', 'input-narrowed', `/properties/x/${key}/0`]]);
       const tagged = { type: 'object', required: ['t'], properties: { t: { const: 'x' } } };
-      agrees('input', member({ [key]: [{ type: 'object', required: ['t'], properties: { t: { const: 'y' } } }, { type: 'object' }, tagged] }),
-        member({ [key]: [{ type: 'object', required: ['t'], properties: { t: { const: 'y' } } }, { type: 'object' }, { ...tagged, required: ['t', 'b'] }] }), samples,
+      agrees('input', member({ [key]: [{ type: 'object', required: ['t'], properties: { t: { const: 'y' } } }, { type: 'object', minProperties: 2 }, tagged] }),
+        member({ [key]: [{ type: 'object', required: ['t'], properties: { t: { const: 'y' } } }, { type: 'object', minProperties: 2 }, { ...tagged, required: ['t', 'b'] }] }), samples,
         [['unknown', 'R15', 'schema-unknown', `/properties/x/${key}`]]);
     }
     // a variant whose discriminator admits no value accepts nothing on both sides: a change inside it moves nothing
@@ -956,11 +1080,11 @@ describe('diffContracts — a conditional alike in its branches on each side, an
       [{ x: 'abcd' }, { x: true }, { x: 1 }], [['breaking', 'R6', 'input-narrowed', '/properties/x/anyOf/0/maxLength'], ['additive', 'R7', 'input-widened', '/properties/x/anyOf/0/type']]);
   });
 
-  it('a union whose changed variant meets another, or that changed in two variants, stays R15', () => {
-    const strings = [{ type: 'string' }, { type: 'string', maxLength: 3 }];
+  it('a union whose changed variant meets another that judges some of the values it moves, or that changed in two variants, stays R15', () => {
+    const strings = [{ type: 'string', minLength: 1 }, { type: 'string', maxLength: 3 }];
     agrees('input', member({ anyOf: [...strings, { type: 'number' }] }), member({ anyOf: [...strings, { type: 'string', minLength: 5 }] }), [],
       [['unknown', 'R15', 'schema-unknown', '/properties/x/anyOf']]);
-    agrees('input', member({ anyOf: [{ type: 'string' }, { type: 'string', maxLength: 3 }] }), member({ anyOf: [{ type: 'string' }, { type: 'string', maxLength: 2 }] }), [],
+    agrees('input', member({ anyOf: [{ type: 'string', pattern: '^a' }, { type: 'string', maxLength: 3 }] }), member({ anyOf: [{ type: 'string', pattern: '^a' }, { type: 'string', maxLength: 2 }] }), [],
       [['unknown', 'R15', 'schema-unknown', '/properties/x/anyOf']]);
     agrees('input', member({ anyOf: [...strings, { type: 'number', maximum: 5 }, { type: 'boolean' }] }), member({ anyOf: [...strings, { type: 'number', maximum: 3 }, { type: 'boolean', const: true }] }), [],
       [['unknown', 'R15', 'schema-unknown', '/properties/x/anyOf']]);

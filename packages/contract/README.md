@@ -768,13 +768,16 @@ const { breaking, additive, neutral, unknown } = diffContracts(v1, v2);
 // read as variance — an input is the server's to accept, an output the client's —
 // and read the same inside an allOf, a then/else under the same if, an if
 // beside only a then (its direction flipped) or only an else, a then and an
-// else alike on each side (applied to every value, whatever the if), a
-// dependentSchemas member, a prefixItems entry, a contains (flipped under
-// maxContains with minContains: 0), a not (flipped) and an anyOf/oneOf
-// variant its type, a required const/enum member or the two together tell
-// apart (variants pair by that key, so a reorder moves nothing and a new
-// variant widens) or whose one change sits in a variant apart from all the
-// others, where nothing else the node applies constrains the same
+// else alike on each side (applied to every value, whatever the if), an if
+// beside a then and an else one of which lies within the other (or that
+// moves only values both accept), a dependentSchemas member, a prefixItems
+// entry, a contains (flipped under maxContains with minContains: 0, both
+// ways between a minContains and a maxContains), a not (flipped) and an
+// anyOf/oneOf variant its type, a required const/enum member or the two
+// together tell apart (variants pair by that key, so a reorder moves nothing
+// and a new variant widens) or whose one change sits in a variant apart from
+// all the others — or in one whose moved values every other variant accepts
+// all of or none of —, where nothing else the node applies constrains the same
 // place; a not or a contains added narrows and one dropped widens; an
 // exclusive bound, a multipleOf step and an item, member or contains count
 // read by direction as maximum is (each end of the numbers one bound, a
@@ -785,8 +788,11 @@ const { breaking, additive, neutral, unknown } = diffContracts(v1, v2);
 // a member schema that accepts nothing (false, not: {}, an empty enum,
 // bounds that cross or hold no multiple — no integer one under an integer
 // type —, counts out of order, a pattern no string within its length bounds
-// matches, a propertyNames that refuses a required name, …) forbids the
-// member; a pattern member a witness string the validator takes shows
+// matches — a length counted as the contract's validator counts it, a
+// lookaround, a word boundary and a back-reference read on the pattern's
+// language —, a propertyNames that refuses a required name, an allOf
+// conjunct or an item schema read against the node's own bounds, …) forbids
+// the member; a pattern member a witness string the validator takes shows
 // holding a value is a member like any other:
 //   breaking — an operation or error removed, a binding member moved, a new
 //              required input member, a narrowed input, a removed/optional-
@@ -801,9 +807,10 @@ const { breaking, additive, neutral, unknown } = diffContracts(v1, v2);
 //              a nullable respelling that accepts the same values (R16), a
 //              media respelling (case, parameters) the wire matches alike
 //   unknown  — what the checker does not model (an if beside a then and an
-//              else unlike each other, a union whose variants overlap where
-//              its change does, a CHANGED pattern, a member added to an open
-//              input whose pattern neither a witness nor a length settles, a
+//              else that judge a value it moves apart, neither within the
+//              other, a union whose other variants judge some of the values
+//              its change moves, a CHANGED pattern, a member added to an open
+//              input whose pattern's language it cannot read, a
 //              multipleOf neither step of which divides the
 //              other, an external $ref it cannot read, an error details schema, a
 //              constraint moved into an applicator, a member beside a
