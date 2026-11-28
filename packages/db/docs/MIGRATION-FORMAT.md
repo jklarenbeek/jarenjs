@@ -390,7 +390,7 @@ explicit `id` (`jaren-db plan --id`).
   creates the target shape from the key and the document, writing every
   copied row's key, whatever the table held.
 
-### Adding an index to a live collection
+### Adding an index to a live table
 
 A writable `openStore` adds a declared index to a collection's existing
 table itself where that is the only difference: a non-unique index over
@@ -411,11 +411,32 @@ table takes the change through a link run in a maintenance window instead. An
 open that meets a rival open adding the same index waits for it, then
 verifies what it committed.
 
-What the open does not add stays `JD0002`, whose reason names the index and
-this route: a unique index (the stored documents may already duplicate one
-another), an `expression` or a
-`derive` index (a stored column's backfill, an R\*Tree), an index beside any
-other difference, and the removal of an index. It is one link:
+An entity's table takes the same in place: a non-unique index over the
+columns it maps — a member's `index`, an entity-level index (one path or
+several, with or without `where`), a foreign key's own — that the table
+does not hold by name, with the index beside it that keys a number's double
+(`doubleOrder`), verified first as the model without them declares the
+table and then as it declares it, in the open's write transaction. Its
+columns are there already, so the open only creates indexes: on PostgreSQL
+`CREATE INDEX` takes a `SHARE` lock on the table, which lets readers through
+and holds writers until the open's transaction commits; it cannot be
+`CONCURRENTLY`, which PostgreSQL refuses inside a transaction, and the open
+verifies and creates in one transaction so that a refusal leaves the table
+as it was. A table too large to hold its writers that long takes the index
+from the host first, built `CONCURRENTLY` outside any transaction under the
+name and over the columns the model gives it, which the open then finds and
+verifies, adding nothing. A join table's index over its second key
+column is not added at open: a join table an earlier release created opens
+and answers without it, and `planColumnUpgrade` plans the statement that
+creates it (below).
+
+An index dropped behind the store's back is created again by the next
+writable open, as the model declares it. What the open does not add stays
+`JD0002`, whose reason names the index and this route: a unique index (the
+stored rows may already duplicate one another), an `expression` or a
+`derive` index (a stored column's backfill, an R\*Tree, a function the open
+does not verify in place), an index beside any other difference, and the
+removal of an index. It is one link:
 
 ```js
 const link = planModelMigration(previousModel, model, { dialect: sqliteDialect, id: 'r-by-name' }).migration;
@@ -424,9 +445,39 @@ await migrate({ driver: nodeDriver(), path }, [...previousLinks, link], { baseli
 
 On PostgreSQL the dialect is `postgresDialect()`, and the run replays the
 chain on a shadow schema the host provisions (`shadowDriver`, §4) or passes
-`shadow: false`. A store takes the change one way: a store whose writable
-open added the index (or a collection) already holds the link's target, and
-the link's first step fails there (`JD0023`, the column or the table exists).
+`shadow: false`.
+
+A writable open of a link's target model can reach that target ahead of the
+link: it creates a table the database lacks and adds an index as above.
+`migrate` then records the link without running its steps, with the history
+row and identity receipt a run of it writes, and names it in the result's
+`held` (`{ applied: ['x'], skipped: [], shape, held: ['x'] }`, `held: []`
+otherwise); the links after it run as ever, in an atomic run too, and
+`migrationStatus` reads it applied. A link is held where it is of this
+format (its target model in `identity.to`) and leads to another model than
+its own, declares no physical layout, every step is a planned `ddl`
+statement a fresh store of the target model runs (an index a table may go
+without and still open — a join table's index over its second key column,
+an index beside a declared one that keys a kind or a double — only where the
+table holds it), and every table the target's store owns verifies as its
+next open verifies it. A link to its own model is never held: an open never
+gets ahead of it, and such a link (a repair, `planColumnUpgrade`'s) exists
+to change what a table holds while it verifies.
+
+A link that holds such steps beside a `sql`, `host` or data step runs as it
+always did, over a database that holds its target too: no reading of the
+tables answers for what its other steps do to rows, or whether one makes
+room for a planned step. Where its first planned step then fails (`JD0023`,
+the column or the index exists), the refusal adds that the database held the
+link's target before its steps ran and says the way on: drop what the open
+added — what the link's planned steps create — and run the link again. A
+link whose target the database holds only in part — an open added one of
+its indexes, not the other — runs, and its first step fails there as it
+always did: open the store writable with the link's target, which adds the
+rest where it can, and run it again, which records it held.
+`migrationStatus` reads only the history, so such a link is pending until
+the next `migrate` records it.
+
 Either way the change is a migration's in one respect: once the table holds the
 index, a store opened with the previous model meets an undeclared column and
 index and refuses `JD0002` (read-only too), so an instance still running the

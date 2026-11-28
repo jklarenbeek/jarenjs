@@ -1896,6 +1896,10 @@ export interface AppliedMigrationReport {
   applied: string[];
   skipped: string[];
   shape: string;
+  /** The applied links recorded without running their steps: the database already
+   * held each one's target model, which a writable open of it reaches ahead of the
+   * link (MIGRATION-FORMAT §3). */
+  held: string[];
 }
 export interface UpToDateMigrationReport {
   applied: [];

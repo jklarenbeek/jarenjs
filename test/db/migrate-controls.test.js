@@ -117,7 +117,7 @@ describe('migration controls are admitted before acquisition', () => {
         onProgress() {}, onAssertionPlan() {}, shadowFixture: (/** @type {any} */ shadow) => createModelShape(shadow, model),
         expressions: {}, shadowDriver: driver, shadow: true, shadowPath: ':memory:', dryRun: false, deadline,
       });
-      assert.deepEqual(applied, { applied: ['valid'], skipped: [], shape: link.to });
+      assert.deepEqual(applied, { applied: ['valid'], skipped: [], shape: link.to, held: [] });
       assert.deepEqual(await migrationStatus(target, [link], { model, registerFunctions() {}, shadowDriver: driver, deadline }),
         { applied: ['valid'], pending: [], drift: null, upToDate: true, baseline: 'valid' });
       assert.deepEqual((await migrationHistory(target, { deadline })).history.rows.map((/** @type {any} */ row) => row.id), ['valid']);

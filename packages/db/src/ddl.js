@@ -1157,6 +1157,41 @@ export function indexesAddedInPlace(dialect, collection, plan, heldNames) {
 }
 
 /**
+ * What a writable open runs where an entity's existing table lacks declared
+ * indexes it adds in place: non-unique indexes over the table's columns (no
+ * `expression`), absent from the table by name — a member's `index`, a
+ * foreign key's own, an entity-level one, partial or compound — each with
+ * the index beside it that keys its double ({@link orderIndexesOf}). The
+ * entity planned without them (`held`) is what the table must hold, and the
+ * statements are their CREATE statements, as the plan creates them. A join
+ * table's index over its second key column is not one: a table an earlier
+ * release created opens without it (`legacyAbsent`). `null` where no such
+ * index is absent, or where one's statement is not the plan's own plain
+ * `CREATE INDEX`.
+ * @param {any} dialect
+ * @param {any} plan - from {@link planEntity}
+ * @param {Set<string>} heldNames - the names of the indexes the table holds
+ * @returns {{ held: any, sql: string[] } | null}
+ */
+export function entityIndexesAddedInPlace(dialect, plan, heldNames) {
+  const absent = (plan.expected?.indexes ?? []).filter((/** @type {any} */ index) => index.unique !== true
+    && index.terms === undefined && index.legacyAbsent !== true && !heldNames.has(index.name));
+  if (absent.length === 0) return null;
+  const names = new Set(absent.map((/** @type {any} */ index) => index.name));
+  const beside = (plan.orderIndexes ?? []).filter((/** @type {any} */ index) => names.has(index.of));
+  const sql = [...absent.map((/** @type {any} */ index) => dialect.ddl.createIndex({ ...index, table: plan.table })),
+    ...beside.map((/** @type {any} */ index) => orderIndexSql(dialect, plan.table, index))];
+  const planned = new Set(plan.createSql);
+  if (beside.some((/** @type {any} */ index) => heldNames.has(index.name))
+    || sql.some((statement) => !statement.startsWith('CREATE INDEX ') || !planned.has(statement))) return null;
+  const made = new Set(sql);
+  const held = { ...plan, createSql: plan.createSql.filter((/** @type {string} */ statement) => !made.has(statement)),
+    orderIndexes: (plan.orderIndexes ?? []).filter((/** @type {any} */ index) => !names.has(index.of)),
+    expected: { ...plan.expected, indexes: plan.expected.indexes.filter((/** @type {any} */ index) => !names.has(index.name)) } };
+  return { held, sql };
+}
+
+/**
  * A collection's plan as a table holds it that goes without some of its
  * container key columns ({@link containerKeysOf}) — one an earlier release
  * created: without them, their triggers and the indexes that key them. The

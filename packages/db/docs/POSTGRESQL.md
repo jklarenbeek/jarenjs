@@ -713,12 +713,25 @@ depends on that setting and on the indexes and programs each table holds. Raise
 of such a model; the create stays one transaction.
 
 A writable open that adds a declared index to an existing collection's table
-([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection))
+([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-table))
 adds its `STORED` generated column, which rewrites the table under an
 `ACCESS EXCLUSIVE` lock, and builds the index, in the same transaction and
 under the same `lock_timeout` and statement timeout: every reader and writer of
 the table waits for it. A large table takes the change through a link run in a
 maintenance window instead.
+
+An entity's table holds the columns already, so a writable open that adds a
+declared index to it runs `CREATE INDEX` alone, which takes a `SHARE` lock:
+readers go on, writers of the table wait until the open's transaction commits,
+under the same timeouts. `CREATE INDEX CONCURRENTLY` cannot run inside a
+transaction block, and the open verifies the table, creates the index and
+verifies it again in one transaction so that a refusal leaves the table as it
+was; a host that cannot hold the table's writers that long builds the index
+`CONCURRENTLY` itself first, under the name and over the columns the model
+gives it (`<Entity>_<member>`, `<Entity>_<index>`), and the open verifies it and
+adds nothing. `migrate` records the link that plans an index the open added
+without running its steps
+([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-table)).
 
 ## The writer lock and the lock family
 

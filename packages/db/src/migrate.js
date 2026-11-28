@@ -4882,6 +4882,80 @@ function acceptTables(connection, model, expressions) {
 }
 
 /**
+ * Whether the database already holds what a pending link makes, so the run
+ * records it without running its steps (MIGRATION-FORMAT §3): a link of this
+ * format (its target model in `identity.to`), no physical layout, and every
+ * step a planned `ddl` statement that a fresh store of the target model runs
+ * — a table, its columns and indexes, and an index a table may go without
+ * and still verify (a join table's index over its second key column, the
+ * indexes beside a declared one that key a kind or a double) only where the
+ * table holds it — with every table the target's store owns verified as its
+ * next open verifies it ({@link tablesDrift}). A writable
+ * open of the target model creates a missing table and adds a declared
+ * non-unique index in place, so the link it got ahead of finds them there. A
+ * link that holds sql, host or data steps beside such statements, over a
+ * database that holds its target, runs (`'other steps'`): its other steps may
+ * move data, or make room for a planned one, which no reading of the tables
+ * answers for, and a step that fails there says why and what to drop
+ * ({@link heldStepFailure}). A link to its own from-model is never held. `false`
+ * for every other link, which runs as it always did.
+ * @param {any} connection - the migration's transaction scope
+ * @param {any} migration
+ * @param {Record<string, any> | undefined} expressions
+ * @returns {any} value-or-promise of `boolean | 'other steps'`
+ */
+function heldByStore(connection, migration, expressions) {
+  const planned = migration.steps.filter((/** @type {any} */ step) => step.kind === 'ddl');
+  // an open of a link's own from-model reaches nothing ahead of a link to that model
+  if (planned.length === 0 || migration.physical || migration.$migration !== '0.2'
+    || typeof migration.identity?.to !== 'string' || migration.identity.from === migration.identity.to) return false;
+  const dialect = connection.dialect;
+  let tables;
+  try { tables = ownedTablesOf(connection, JSON.parse(migration.identity.to), expressions); }
+  catch (error) {
+    if (error instanceof DbCompileError) return false;
+    throw error;
+  }
+  const plans = [...tables.plans.values(), ...tables.entityPlans.values()];
+  const created = new Set();
+  /** The indexes a table may go without and still verify, by their statements. @type {Map<string, { table: string, index: string }>} */
+  const optional = new Map();
+  for (const plan of plans) {
+    for (const sql of plan.createSql ?? []) created.add(sql);
+    for (const column of plan.generated ?? []) created.add(dialect.ddl.addGeneratedColumn({ table: plan.table, docColumn: plan.docColumn, column }));
+    const beside = [...(plan.expected?.indexes ?? []).filter((/** @type {any} */ index) => index.legacyAbsent === true)
+      .map((/** @type {any} */ index) => [dialect.ddl.createIndex({ ...index, table: plan.table }), index.name]),
+    ...(plan.orderIndexes ?? []).map((/** @type {any} */ index) => [orderIndexSql(dialect, plan.table, index), index.name]),
+    ...(plan.kindIndexes ?? []).map((/** @type {any} */ index) => [kindIndexSql(dialect, plan.table, index), index.name])];
+    for (const [sql, index] of beside) optional.set(sql, { table: plan.table, index });
+  }
+  // a container key's column and triggers come with a step that adds the column, which no fresh store runs
+  if (!planned.every((/** @type {any} */ step) => created.has(step.sql))) return false;
+  const besides = planned.filter((/** @type {any} */ step) => optional.has(step.sql)).map((/** @type {any} */ step) => optional.get(step.sql));
+  const byTable = plans.filter((plan) => besides.some((index) => index.table === plan.table));
+  return chain(missingIndexes(connection, byTable, (plan) => besides.filter((index) => index.table === plan.table)), (missing) =>
+    missing.length > 0 ? false : chain(tablesDrift(connection, tables, false, true), (difference) => {
+    if (difference !== null) return false;
+    return migration.steps.every((/** @type {any} */ step) => step.kind === 'ddl') ? true : 'other steps';
+  }));
+}
+
+/**
+ * A link's step failure where the database held the link's target before its
+ * steps ran ({@link heldByStore}'s `'other steps'`): the refusal it was, with
+ * what a writable open of the target did and the way on.
+ * @param {any} error
+ * @returns {any} the error to raise
+ */
+function heldStepFailure(error) {
+  if (!(error instanceof DbCompileError) || error.code !== 'JD0023') return error;
+  return Object.assign(refuse('JD0023', `${error.reason}; the database held the link's target model before its steps ran, `
+    + 'which a writable open of it reaches ahead of the link, and a link with steps other than planned ones is not '
+    + "recorded unrun: drop what the open added (what the link's planned steps create) and run the link again", error.cause),
+  { class: error.class, retryable: error.retryable });
+}
+
+/**
  * The tables a model's store owns — its collections', its entities' and its
  * join tables' — planned as the open plans them, on `connection`'s dialect and
  * mapping: a physical layout is the application's table and has no plan here.
@@ -4940,7 +5014,17 @@ export function declaredChecksOfModel(connection, model) {
  * @returns {any} value-or-promise of `string | null`
  */
 function ownedTableDrift(connection, model, expressions, absentIsOpen = false) {
-  const tables = ownedTablesOf(connection, model, expressions);
+  return tablesDrift(connection, ownedTablesOf(connection, model, expressions), absentIsOpen, false);
+}
+
+/**
+ * The first way the `tables` planned ({@link ownedTablesOf}) depart from what
+ * the next open verifies, or `null` ({@link ownedTableDrift}).
+ * @param {any} connection @param {any} tables @param {boolean} absentIsOpen
+ * @param {boolean} inTransaction - read in the transaction the caller holds
+ * @returns {any} value-or-promise of `string | null`
+ */
+function tablesDrift(connection, tables, absentIsOpen, inTransaction) {
   const departures = new WeakSet();
   /** @param {string} difference @returns {never} */
   const departed = (difference) => {
@@ -4954,7 +5038,7 @@ function ownedTableDrift(connection, model, expressions, absentIsOpen = false) {
     return String(error.reason);
   };
   let out;
-  try { out = verifyModelTables(connection, tables, departed, absentIsOpen); }
+  try { out = verifyModelTables(connection, tables, departed, absentIsOpen, inTransaction); }
   catch (error) { return settle(error); }
   return isThenable(out) ? out.then(() => null, settle) : null;
 }
@@ -5466,6 +5550,8 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             });
           }
           const applied = [];
+          /** The links recorded without running their steps ({@link heldByStore}). @type {Set<string>} */
+          const heldLinks = new Set();
           // the checks the chain's end makes: the model's real-data
           // validation and its shape, against the last link
           const finalChecks = (scope, migration) => acceptMigrationModel(scope, options.model,
@@ -5526,8 +5612,16 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             work = chain(work, () => (migration.physical
               ? chain(verifyPreservation(scope, migration.physical, false), (state) => { allocations = state; }) : null));
             work = chain(work, () => historyExists ? null : chain(scope.exec(statements.create), () => { historyExists = true; }));
-            work = chain(work, () => intervalPreconditions(scope, migration, runOptions));
-            work = chain(work, () => runSteps(scope, migration, runOptions));
+            // a link whose target the database already holds is recorded without running its steps
+            /** @type {boolean | 'other steps'} */
+            let holds = false;
+            work = chain(work, () => chain(heldByStore(scope, migration, runOptions.expressions), (held) => {
+              holds = held;
+              if (holds === true) heldLinks.add(migration.id);
+            }));
+            work = chain(work, () => (holds === true ? null : intervalPreconditions(scope, migration, runOptions)));
+            work = chain(work, () => (holds === true ? null : holds === false ? runSteps(scope, migration, runOptions)
+              : attempt(() => runSteps(scope, migration, runOptions), heldStepFailure)));
             work = chain(work, () => migration.physical ? verifyPreservation(scope, migration.physical, true, allocations) : null);
             work = chain(work, () => acceptTarget(scope, final ? finalTarget : migration.physical?.target));
             work = chain(work, () => final ? finalChecks(scope, migration) : null);
@@ -5594,7 +5688,8 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           // cannot store refuses here, before the first link's steps
           receiptStamp(runtime, 'migrate()', 'no step ran');
           return chain(atomic ? applyAtomically() : inOrder(pending.length, applyNext),
-            () => ({ applied, skipped: appliedRows.map((row) => row.id), shape: expectedFrom }));
+            () => ({ applied, skipped: appliedRows.map((row) => row.id), shape: expectedFrom,
+              held: applied.filter((id) => heldLinks.has(id)) }));
         });
       });
     })));

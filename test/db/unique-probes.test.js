@@ -181,7 +181,8 @@ describe('a probe keyed by a unique index', () => {
             finally { await store.close(); }
             if (dropped !== null) {
               await fixture.exec(`DROP INDEX "${dropped}"`);
-              assert.equal((await openRefusal(model, options))?.code, 'JD0002');
+              // read-only: a writable open creates a non-unique index again, as the model declares it
+              assert.equal((await openRefusal(model, { ...options, readOnly: true }))?.code, 'JD0002');
             }
           }
           finally { await fixture.dispose(); }

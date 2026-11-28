@@ -403,9 +403,11 @@ no continuation to emit.
   plus real indexes, typed from the collection's schema. Opening an
   existing database verifies the declared shape and refuses to alter
   it — reshaping is the migration story — but for a declared non-unique
-  index over member paths a collection's table lacks, which a writable
-  open adds in place, with its generated column, where nothing else
-  differs ([MIGRATION-FORMAT §3](docs/MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection)).
+  index over member paths a collection's or an entity's table lacks,
+  which a writable open adds in place, with a collection's generated
+  column, where nothing else differs; `migrate` then records the link
+  that plans it without running its steps
+  ([MIGRATION-FORMAT §3](docs/MIGRATION-FORMAT.md#adding-an-index-to-a-live-table)).
 - **Spatial members get indexable columns.** A position is an array and
   a geometry is an object, so neither is indexable as it stands. An
   index declaring `derive: 'geohash'` (with a required `precision`) or

@@ -228,8 +228,9 @@ describe('a probe keyed by an index that is not unique', () => {
             }
             for (const index of ['Customer_segment', 'Doc_customer']) {
               await fixture.exec(`DROP INDEX "${index}"`);
-              assert.equal((await openRefusal(model, options))?.code, 'JD0002', index);
-              await fixture.exec(`CREATE INDEX "${index}" ON "${index.split('_')[0]}" ("${index.split('_')[1]}")`);
+              assert.equal((await openRefusal(model, { ...options, readOnly: true }))?.code, 'JD0002', index);
+              // a writable open creates it again, as the model declares it
+              assert.equal(await openRefusal(model, options), null, index);
             }
             assert.equal(await openRefusal(model, options), null);
           }

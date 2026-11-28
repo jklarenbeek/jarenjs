@@ -54,7 +54,7 @@ describe('an owned target over a driver whose open() answers synchronously', () 
     const fresh = { driver, path: database('fresh') };
     const applied = { driver, path: database('applied') };
     assert.deepEqual(await migrate(applied, [CREATE], { baseline: EMPTY, shadow: false }),
-      { applied: ['a'], skipped: [], shape: CREATE.to });
+      { applied: ['a'], skipped: [], shape: CREATE.to, held: [] });
     // an observation of a legacy history the owned database does not hold
     const seeded = await driver.open(database('legacy'));
     let observed;

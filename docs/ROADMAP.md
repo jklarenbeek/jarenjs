@@ -495,12 +495,6 @@ delete it or fix it.
   number or an integer retyped into text (its spelled copy is a select, which
   `ALTER COLUMN … TYPE … USING` cannot hold) rebuilds. Wanted: a
   self-referencing entity's retyped key, and an in-place retype into text.
-- [ ] **An entity's declared index is not added at open.** A writable open
-  adds a declared non-unique index over member paths to a collection's
-  existing table in place (MIGRATION-FORMAT §3), but an entity table that
-  lacks a declared index still refuses `JD0002`; the link `planModelMigration`
-  plans adds it. Wanted: the same in-place add for an entity's and a join
-  table's non-unique index, verified as the open verifies the table.
 - [ ] **A join table carries no column beyond its two keys.** A many-to-many
   join table is a read-only root (`$.<JoinTable>[*]`, MODEL-FORMAT §10.7)
   whose rows are its two keys, so "which pairs were attached since Friday" has

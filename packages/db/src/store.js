@@ -36,7 +36,7 @@ import { chain, inOrder, toPromise, isThenable, attempt, abortReason, createStat
 import { createSessionRouter } from './sessions.js';
 import { isPlainOptions, refuseUnknownMembers, refuseUnknownModelMembers, readOptions, readControls, refuseYieldEvery } from './options.js';
 import { canonicalKeyText, namesNoNumber, noNumberKeyReason, numericKeyValue } from './key-text.js';
-import { planCollection, planEntity, planJoinTable, refuseNameCollisions, verifyShape, indexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
+import { planCollection, planEntity, planJoinTable, refuseNameCollisions, verifyShape, indexesAddedInPlace, entityIndexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
 import { guardsByColumn } from './dialects/check-read.js';
 import { translatePatch } from './patch-sql.js';
 import { createQueryEngine, createQueryState, createEntityQueryEngine, createLoadEngine, refuseNonDocument, refuseOpaqueValues, refuseOpaqueExternals, liveComparedExternals, profileComparedExternals } from './query.js';
@@ -999,7 +999,8 @@ const BUFFERED_STATEMENT = Object.freeze({ buffered: true });
 function verifyOrCreate(connection, createsNothing, verify) {
   const dialect = connection.dialect;
   const create = () => immediately(connection, () => verify(true, connection));
-  if (dialect.tx.beginImmediate === dialect.tx.begin) return createsNothing === null ? create() : verify(false, connection);
+  if (dialect.tx.beginImmediate === dialect.tx.begin || (createsNothing !== null && IN_TRANSACTION.has(connection)))
+    return createsNothing === null ? create() : verify(false, connection);
   const prepared = /** @type {any[]} */ ([]);
   const reading = { ...connection, prepare: (/** @type {any[]} */ ...args) => chain(connection.prepare(...args), (statement) => {
     prepared.push(statement);
@@ -1094,7 +1095,16 @@ function ensureShape(connection, collections, plans, createsNothing, refuse = un
         recordKeyConstraint(plan, row);
         const verified = () => againOnDifference(reading, connection, name, (on) =>
           verifyShape(on, plan, name, collection.docPath, 'collection', refuse, programs));
-        return creates ? recovered(verified, (error) => addIndexesInPlace(connection, collection, plan, error)) : verified();
+        if (!creates) return verified();
+        // a derived index the plan realizes as a virtual table or a vector column has no index of its name
+        const planned = new Set(plan.expected.indexes.map((/** @type {any} */ index) => index.name));
+        return recovered(verified, (error) => addIndexesInPlace(connection, plan, error, {
+          adding: (heldNames) => indexesAddedInPlace(connection.dialect, collection, plan, heldNames),
+          verify: (on, shape) => verifyShape(on, shape, plan.table, collection.docPath),
+          lacks: (heldNames) => collection.indexes.map((/** @type {any} */ index) => index.name)
+            .filter((/** @type {string} */ index) => planned.has(`${plan.table}_${index}`) && !heldNames.has(`${plan.table}_${index}`)),
+          docPath: collection.docPath,
+        }));
       });
     });
   });
@@ -1128,42 +1138,44 @@ function recovered(call, failed) {
 const IN_PLACE_FAILURES = new WeakSet();
 
 /**
- * Where a writable open finds a collection's existing table different from
- * its plan (`error`, the refusal), add the declared indexes the table lacks
- * that the open adds in place ({@link indexesAddedInPlace}) — the table
- * verified first as the collection planned without them, then, once their
- * columns and indexes are created, as planned — inside the open's write
+ * Where a writable open finds a collection's or an entity's existing table
+ * different from its plan (`error`, the refusal), add the declared indexes
+ * the table lacks that the open adds in place (`table.adding`:
+ * {@link indexesAddedInPlace}, {@link entityIndexesAddedInPlace}) — the
+ * table verified first as planned without them, then, once their columns
+ * and indexes are created, as planned — inside the open's write
  * transaction, so a refusal leaves the table as it was. Every other
  * difference is the refusal, unchanged but for one that names an index the
  * table lacks, which names the migration that adds it.
  * @param {any} connection
- * @param {any} collection - normalized
  * @param {any} plan
  * @param {any} error - the refusal of the table as it stands
+ * @param {{ adding: (heldNames: Set<string>) => ({ held: any, sql: string[] } | null),
+ *   verify: (connection: any, plan: any) => any, lacks: (heldNames: Set<string>) => string[],
+ *   docPath: string, named?: boolean }} table - what the open adds to the table, how it verifies a plan
+ *   of it, the declared indexes it lacks by their declared names, and whether the refusal names them already
  * @returns {any} value-or-promise
  */
-function addIndexesInPlace(connection, collection, plan, error) {
+function addIndexesInPlace(connection, plan, error, table) {
   if (!(error instanceof DbCompileError) || error.code !== 'JD0002') throw error;
   return chain(catalogRows(connection, 'indexes', plan.table), (rows) => {
     const heldNames = new Set(rows.map((/** @type {any} */ row) => String(row.name)));
-    const adding = indexesAddedInPlace(connection.dialect, collection, plan, heldNames);
-    // a derived index the plan realizes as a virtual table or a vector column has no index of its name
-    const planned = new Set(plan.expected.indexes.map((/** @type {any} */ index) => index.name));
+    const adding = table.adding(heldNames);
     const refused = () => {
-      const lacks = collection.indexes.filter((/** @type {any} */ index) => planned.has(`${plan.table}_${index.name}`)
-        && !heldNames.has(`${plan.table}_${index.name}`));
+      const lacks = table.lacks(heldNames);
       if (lacks.length === 0) throw error;
-      throw new DbCompileError('JD0002', `${error.reason}; the model declares the index${lacks.length === 1 ? '' : 'es'} `
-        + `${lacks.map((/** @type {any} */ index) => `'${index.name}'`).join(', ')}, which the table does not hold: an open adds a `
+      // an entity's refusal names the indexes the table lacks already
+      throw new DbCompileError('JD0002', `${error.reason}; ${table.named === true ? '' : `the model declares the index${lacks.length === 1 ? '' : 'es'} `
+        + `${lacks.map((index) => `'${index}'`).join(', ')}, which the table does not hold: `}an open adds a `
         + 'non-unique index over member paths in place where nothing else differs, and a migration adds any other '
-        + '(planModelMigration, then migrate)', collection.docPath);
+        + '(planModelMigration, then migrate)', table.docPath);
     };
     if (adding === null) return refused();
-    return chain(recovered(() => verifyShape(connection, adding.held, plan.table, collection.docPath), refused), () =>
+    return chain(recovered(() => table.verify(connection, adding.held), refused), () =>
       chain(inOrder(adding.sql.length, (i) => attempt(() => connection.exec(adding.sql[i]), (failure) => {
         if (failure !== null && typeof failure === 'object') IN_PLACE_FAILURES.add(failure);
         return failure;
-      })), () => recovered(() => verifyShape(connection, plan, plan.table, collection.docPath), refused)));
+      })), () => recovered(() => table.verify(connection, plan), refused)));
   });
 }
 
@@ -1200,7 +1212,9 @@ function againOnDifference(reading, connection, table, verify) {
  * Create or verify entity and join tables (the same
  * create-or-verify discipline as collections), including the
  * foreign-key list: source column, target table and the declared
- * on-delete behaviour must match.
+ * on-delete behaviour must match. Where it creates, an entity's declared
+ * index the table lacks is added too, as far as the open adds one in place
+ * ({@link addIndexesInPlace}, {@link entityIndexesAddedInPlace}).
  * @param {any} connection
  * @param {Map<string, any>} entityPlans
  * @param {Map<string, any>} entities
@@ -1276,15 +1290,17 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
             }));
           }
           recordKeyConstraint(plan, row);
-          return againOnDifference(reading, connection, name, (on) =>
-            chain(verifyShape(on, plan, name, docPath, 'entity', refuse, programs), () =>
-            chain(readKeyChecks(on, plan), () =>
+          /** The table verified against `shape`, the entity's plan or one without some of its indexes.
+           * @param {any} on @param {any} shape @returns {any} value-or-promise */
+          const verifyTable = (on, shape) =>
+            chain(verifyShape(on, shape, name, docPath, 'entity', refuse, programs), () =>
+            chain(readKeyChecks(on, shape), () =>
             chain(catalogRows(on, 'foreignKeyList', name), (fkRows) => {
                 // the whole TUPLE, not the count: a key that changed
                 // `ON DELETE SET NULL` to `ON DELETE CASCADE`, or that now
                 // points at a different table or column, keeps the count
                 // identical and deletes different rows
-                const expectedFks = (plan.expectedForeignKeys ?? []);
+                const expectedFks = (shape.expectedForeignKeys ?? []);
                 /** @param {any} fk */
                 // the model spells its actions in camelCase (`setNull`),
                 // the catalog in SQL (`SET NULL`): upper-casing alone
@@ -1311,7 +1327,17 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
                   throw new DbCompileError('JD0002', difference, docPath);
                 }
                 return null;
-              }))));
+              })));
+          const verified = () => againOnDifference(reading, connection, name, (on) => verifyTable(on, plan));
+          if (!creates) return verified();
+          return recovered(verified, (error) => addIndexesInPlace(connection, plan, error, {
+            adding: (heldNames) => entityIndexesAddedInPlace(dialect, plan, heldNames),
+            verify: verifyTable,
+            lacks: (heldNames) => plan.expected.indexes.filter((/** @type {any} */ index) => index.legacyAbsent !== true
+              && !heldNames.has(index.name)).map((/** @type {any} */ index) => index.name),
+            docPath,
+            named: true,
+          }));
         });
     }), addDeferred);
   });
@@ -1331,13 +1357,22 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
  * @param {(difference: string) => never} refuse - raises the difference, a `DbCompileError`,
  *   so a table read against the pass's shared catalog read is read once more on its own first
  * @param {boolean} [absentIsOpen]
+ * @param {boolean} [inTransaction] - read in the transaction the caller holds (a
+ *   migration's), not in a read transaction of its own
  * @returns {any} value-or-promise
  */
-export function verifyModelTables(connection, { collections, plans, entities, entityPlans }, refuse, absentIsOpen = false) {
+export function verifyModelTables(connection, { collections, plans, entities, entityPlans }, refuse, absentIsOpen = false, inTransaction = false) {
   const createsNothing = 'a verification';
-  return chain(ensureShape(connection, collections, plans, createsNothing, refuse, absentIsOpen), () =>
-    ensureEntityShape(connection, entityPlans, entities, createsNothing, refuse, absentIsOpen));
+  // a caller's transaction is the consistent view; one bracket of its own would nest in it
+  const on = inTransaction ? { ...connection } : connection;
+  if (inTransaction) IN_TRANSACTION.add(on);
+  return chain(ensureShape(on, collections, plans, createsNothing, refuse, absentIsOpen), () =>
+    ensureEntityShape(on, entityPlans, entities, createsNothing, refuse, absentIsOpen));
 }
+
+/** The connection views {@link verifyModelTables} reads in the caller's transaction, not a bracket of their own.
+ * @type {WeakSet<object>} */
+const IN_TRANSACTION = new WeakSet();
 
 /**
  * The CHECKs a store's own model declares on the tables it owns, as its

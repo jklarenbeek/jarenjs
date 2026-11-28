@@ -731,10 +731,11 @@ declared collection's table already exists it MUST match what the model
 would create; any disagreement is `JD0002` naming the first difference.
 Reshaping a live database requires an explicit migration;
 `openStore` MUST NOT attempt it, but for one change that alters no answer:
-a writable open adds to a collection's table a declared non-unique index
-over member paths the table lacks, with the generated columns it reads,
-where nothing else differs, and verifies the table it leaves
-([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection)).
+a writable open adds to a collection's or an entity's table a declared
+non-unique index over member paths the table lacks, with the generated
+columns a collection's reads, where nothing else differs, and verifies the
+table it leaves
+([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-table)).
 
 "Match" means every physical property that decides behaviour, not just
 the names and types:
