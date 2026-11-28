@@ -157,19 +157,19 @@ the table and stale in the paragraph that cites it:
 |---|---:|---|
 | `.` | <!--fact:bundle.chain.kb-->263<!--/fact--> kB | the query engine — a chain's document has to run somewhere |
 | `./schema` | <!--fact:bundle.schema.kb-->48<!--/fact--> kB | the builders and the recording proxy `check()` captures through |
-| `./model` | <!--fact:bundle.model.kb-->60<!--/fact--> kB | the schema pen it subclasses |
+| `./model` | <!--fact:bundle.model.kb-->61<!--/fact--> kB | the schema pen it subclasses |
 | `./jslt` | <!--fact:bundle.jslt.kb-->29<!--/fact--> kB | the body capture; of the schema pen, only the builder brand |
 | `./migration` | <!--fact:bundle.migration.kb-->37<!--/fact--> kB | the canonicalizer and hash a shape identity needs |
 | `./contract` | <!--fact:bundle.contract.kb-->62<!--/fact--> kB | the schema pen (a contract's inputs and outputs are schemas) |
 | `./flow` | <!--fact:bundle.flow.kb-->31<!--/fact--> kB | the capture; of the schema pen, only the brand |
-| `./app` | <!--fact:bundle.app.kb-->63<!--/fact--> kB | the schema pen and the JSLT pen (state, and views) |
-| `./forms` | <!--fact:bundle.forms.kb-->52<!--/fact--> kB | the schema pen it subclasses |
+| `./app` | <!--fact:bundle.app.kb-->64<!--/fact--> kB | the schema pen and the JSLT pen (state, and views) |
+| `./forms` | <!--fact:bundle.forms.kb-->53<!--/fact--> kB | the schema pen it subclasses |
 | `./formula` | <!--fact:bundle.formula.kb-->15<!--/fact--> kB | saved Query profiles; no evaluator |
 | `./messages` | <!--fact:bundle.messages.kb-->16<!--/fact--> kB | message templates; no locale packs |
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1213<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1215<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -205,7 +205,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->31 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->26 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.22.1 on linux x64<!--/fact--> — while a module count is
@@ -228,15 +228,15 @@ included.
 | `./client` | 139 | core 75, validate 27, json 24, contract 13 | 6.2 |
 | `./command` | 23 | core 11, json 7, contract 5 | 1.2 |
 | `./continuation-node` | 20 | core 10, json 7, contract 3 | 1.7 |
-| `./diff` | 140 | core 74, validate 29, json 24, contract 13 | 6.9 |
+| `./diff` | 140 | core 74, validate 29, json 24, contract 13 | 7.0 |
 | `./fetch` | 11 | core 8, contract 3 | 0.7 |
 | `./http` | 46 | contract 17, core 16, json 7, validate 6 | 2.1 |
 | `./ledger` | 11 | core 9, contract 2 | 0.8 |
 | `./local` | 19 | core 10, contract 9 | 1.1 |
 | `./node` | 13 | core 9, contract 4 | 0.8 |
 | `./port` | 27 | contract 15, core 12 | 1.4 |
-| `./project` | 174 | core 84, json 42, validate 29, contract 14, emit 5 | 9.5 |
-| `./provider` | 115 | core 75, json 32, contract 8 | 4.5 |
+| `./project` | 174 | core 84, json 42, validate 29, contract 14, emit 5 | 9.7 |
+| `./provider` | 115 | core 75, json 32, contract 8 | 4.6 |
 | `./stream` | 16 | core 11, contract 5 | 1.1 |
 | `./webmcp` | 1 | contract 1 | 0.1 |
 <!--/fact-->
@@ -246,22 +246,22 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 216 | core 88, db 87, json 35, validate 6 | 12.5 |
+| `.` | 216 | core 88, db 87, json 35, validate 6 | 12.6 |
 | `./app` | 1 | db 1 | 0.1 |
-| `./async-live` | 142 | core 64, db 49, json 23, validate 6 | 8.0 |
+| `./async-live` | 142 | core 64, db 49, json 23, validate 6 | 8.1 |
 | `./bun` | 134 | core 63, db 42, json 23, validate 6 | 6.6 |
 | `./entity` | 137 | core 63, db 43, json 25, validate 6 | 7.5 |
 | `./model` | 125 | core 63, db 33, json 23, validate 6 | 6.3 |
 | `./node` | 135 | core 63, db 43, json 23, validate 6 | 7.1 |
 | `./node-pool` | 109 | core 62, db 24, json 23 | 5.1 |
-| `./node-process` | 105 | core 62, json 23, db 20 | 5.0 |
+| `./node-process` | 105 | core 62, json 23, db 20 | 5.1 |
 | `./node-worker` | 105 | core 62, json 23, db 20 | 5.0 |
 | `./postgres` | 122 | core 63, db 36, json 23 | 5.4 |
 | `./query` | 138 | core 63, db 46, json 23, validate 6 | 8.0 |
 | `./relational` | 128 | core 63, db 36, json 23, validate 6 | 6.4 |
 | `./schedules` | 44 | core 29, db 9, json 6 | 2.1 |
 | `./search` | 95 | core 67, json 23, db 5 | 4.3 |
-| `./temporals` | 212 | core 88, db 83, json 35, validate 6 | 12.4 |
+| `./temporals` | 212 | core 88, db 83, json 35, validate 6 | 12.5 |
 | `./trigger-rules` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./typed` | 1 | db 1 | 0.1 |
 | `./wasm` | 107 | core 62, json 23, db 22 | 5.1 |
@@ -278,7 +278,7 @@ included.
 | `./authoring` | 15 | core 8, linq 7 | 1.0 |
 | `./charts` | 15 | core 8, linq 7 | 1.0 |
 | `./contract` | 20 | core 10, linq 10 | 1.2 |
-| `./db` | 288 | core 101, db 87, json 38, validate 28, linq 27, formats 7 | 15.3 |
+| `./db` | 288 | core 101, db 87, json 38, validate 28, linq 27, formats 7 | 15.4 |
 | `./flow` | 19 | linq 11, core 8 | 1.1 |
 | `./forms` | 21 | linq 13, core 8 | 1.3 |
 | `./formula` | 93 | core 62, json 26, linq 5 | 4.3 |
@@ -301,9 +301,9 @@ included.
 | `./canonical` | 17 | core 10, json 7 | 0.9 |
 | `./formula` | 88 | core 62, json 26 | 4.0 |
 | `./formula/batch` | 89 | core 62, json 27 | 4.0 |
-| `./formula/migrate` | 91 | core 62, json 29 | 4.3 |
-| `./jslt` | 105 | core 73, json 32 | 4.3 |
-| `./jtlt` | 110 | core 73, json 37 | 4.4 |
+| `./formula/migrate` | 91 | core 62, json 29 | 4.4 |
+| `./jslt` | 105 | core 73, json 32 | 4.4 |
+| `./jtlt` | 110 | core 73, json 37 | 4.5 |
 | `./node` | 18 | core 10, json 8 | 1.3 |
 | `./patch` | 18 | core 10, json 8 | 1.0 |
 | `./path` | 18 | core 11, json 7 | 1.0 |
@@ -322,7 +322,7 @@ included.
 |---|---:|---|---:|
 | `.` | 124 | core 73, validate 27, json 24 | 5.6 |
 | `./load` | 41 | core 24, validate 11, json 6 | 1.8 |
-| `./normalize` | 126 | core 73, validate 29, json 24 | 5.9 |
+| `./normalize` | 126 | core 73, validate 29, json 24 | 6.0 |
 | `./output` | 42 | core 25, validate 11, json 6 | 2.0 |
 | `./query` | 124 | core 73, validate 27, json 24 | 5.6 |
 | `./references` | 24 | core 12, json 6, validate 6 | 1.1 |

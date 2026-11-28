@@ -1,25 +1,25 @@
 {
   "bundles": {
-    "schema": 48091,
-    "chain": 262913,
-    "model": 60463,
-    "jslt": 29086,
-    "migration": 36643,
-    "db": 1212720,
-    "contract": 61664,
-    "flow": 30822,
-    "app": 63148,
-    "forms": 52361,
+    "schema": 48393,
+    "chain": 263315,
+    "model": 60765,
+    "jslt": 29388,
+    "migration": 36945,
+    "db": 1215403,
+    "contract": 61966,
+    "flow": 31124,
+    "app": 64469,
+    "forms": 52663,
     "charts": 7116,
     "project": 5240,
-    "jtlt": 25801,
-    "messages": 15905,
+    "jtlt": 26103,
+    "messages": 15987,
     "formula": 14754
   },
   "chain": {
-    "own": 56802,
-    "withSchemaPen": 288446,
-    "shared": 22558
+    "own": 57105,
+    "withSchemaPen": 288848,
+    "shared": 22860
   },
   "components": {
     "md": 92855,
