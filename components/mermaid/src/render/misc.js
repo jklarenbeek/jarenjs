@@ -11,8 +11,9 @@
  *
  * A class's or an entity's box is a node of its name, and each row of the
  * relations box an edge between the two it names, marked as every type marks
- * them (`marks.js`), a lollipop's interface end marked as no node; a
- * placeholder draws nothing a reader can point at.
+ * them (`marks.js`), a lollipop's interface end marked as no node, and a
+ * render for tooltips gives a row the relation's label alone; a placeholder
+ * draws nothing a reader can point at.
  * A panel's heading and rows are read as every type's text is read
  * (`label-text.js`: broken at `<br>`, entity codes decoded), and measured and
  * drawn in those lines.
@@ -20,7 +21,7 @@
 
 import { svgRoot, group, rect, path, textAt, num, textWidth } from '@jarenjs/view/helpers';
 import { readTextLines, textBlock, decodeEntityCodes, genericText } from '../label-text.js';
-import { nodeMark, edgeMark, withTooltip, clickTooltips } from './marks.js';
+import { nodeMark, edgeMark, withLabel, withTooltip, clickTooltips } from './marks.js';
 import { mermaidText } from '../messages.js';
 
 /**
@@ -30,8 +31,9 @@ import { mermaidText } from '../messages.js';
  * @property {string | null} id the class or entity a box draws, null for the relations box
  * @property {string} [annotation] the class's first `<<annotation>>`, drawn as `«text»` above its heading
  * @property {string} [tooltip] the tooltip text a `click` gave the class
- * @property {{ from: string, to: string, lollipop?: 'from' | 'to' }[]} [edges] the relations box's
- *   rows, as endpoints, and the end a lollipop (`foo --() bar`) names an interface at
+ * @property {{ from: string, to: string, lollipop?: 'from' | 'to', label?: string }[]} [edges] the
+ *   relations box's rows, as endpoints, the end a lollipop (`foo --() bar`) names an interface at,
+ *   and the label the relation gives, as written
  */
 
 /**
@@ -41,9 +43,10 @@ import { mermaidText } from '../messages.js';
  * @param {PanelSection[]} sections
  * @param {any} theme
  * @param {string} hash
+ * @param {boolean} [tooltips] the render is for tooltips: a relation row carries its label alone
  * @returns {any}
  */
-export function renderStructured(title, sections, theme, hash) {
+export function renderStructured(title, sections, theme, hash, tooltips = false) {
   const t = theme.tokens;
   const fs = 13;
   const rowH = 22;
@@ -86,7 +89,12 @@ export function renderStructured(title, sections, theme, hash) {
       const mark = edgeMark(i, edge.from, edge.to, 'rel-' + i);
       // a lollipop's end names an interface, never the class of that name
       if (edge.lollipop !== undefined) mark['data-lollipop'] = edge.lollipop;
-      box.push(group(mark, [row]));
+      // the row draws its label inside its own text; a tooltip reads it
+      // alone, its lines joined as a drawn label's are
+      const label = tooltips && edge.label !== undefined
+        ? readTextLines(edge.label).map((line) => line.trim()).filter((line) => line !== '').join(' ')
+        : undefined;
+      box.push(group(mark, withLabel([row], label)));
     }
     if (section.id === null) children.push(...box);
     else children.push(group(nodeMark(section.id, 'panel-' + section.id), withTooltip(box, section.tooltip)));
@@ -158,7 +166,7 @@ export function structuredSections(diagram, ast, messages = null) {
         heading: say('mermaid/class/relations'),
         rows: ast.relations.map((r) => `${r.from} ${r.type} ${r.to}${r.label ? ' : ' + r.label : ''}`),
         id: null,
-        edges: ast.relations.map(relationEnds),
+        edges: ast.relations.map((r) => r.label ? { ...relationEnds(r), label: r.label } : relationEnds(r)),
       });
     }
     return { title: say('mermaid/class/title'), sections };
@@ -173,9 +181,10 @@ export function structuredSections(diagram, ast, messages = null) {
     if (ast.relationships.length) {
       sections.push({
         heading: say('mermaid/er/relationships'),
-        rows: ast.relationships.map((r) => `${r.left} ${r.leftCard}--${r.rightCard} ${r.right} : ${r.label}`),
+        // an empty label is drawn as nothing, as a class relation's is
+        rows: ast.relationships.map((r) => `${r.left} ${r.leftCard}--${r.rightCard} ${r.right}${r.label ? ' : ' + r.label : ''}`),
         id: null,
-        edges: ast.relationships.map((r) => ({ from: r.left, to: r.right })),
+        edges: ast.relationships.map((r) => (r.label ? { from: r.left, to: r.right, label: r.label } : { from: r.left, to: r.right })),
       });
     }
     return { title: say('mermaid/er/title'), sections };

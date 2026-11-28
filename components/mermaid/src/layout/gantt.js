@@ -20,7 +20,8 @@
  *   stride that leaves them from overlapping. The scene says which.
  * - **Row names elide.** A name wider than the label column is cut with
  *   an ellipsis at layout time, so the measured width and the drawn text
- *   are the same string.
+ *   are the same string; such a row also keeps the whole name as
+ *   `fullName`, for the tooltip that shows it.
  * - **Compact mode packs rows.** With `displayMode: compact` in the
  *   document's config, the tasks of a section that do not overlap in time
  *   share a row, and each name moves from the label column onto its bar.
@@ -144,6 +145,8 @@ export function layoutGantt(ast, options = {}) {
         index,
         id: task.id,
         name: label.name,
+        // the whole name, where the label column or the bar cut it
+        ...(label.name === name ? {} : { fullName: name }),
         line: task.line,
         start: task.start,
         end: task.end,

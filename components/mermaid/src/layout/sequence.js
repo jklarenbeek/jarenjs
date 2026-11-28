@@ -30,6 +30,8 @@ const NOTE_PAD = 10;
 const ACT_W = 10;
 const BLOCK_LABEL_H = 24;
 const BLOCK_PAD = 12;
+/** The advance from one line of a block's heading or section label (13px text) to the next. */
+export const BLOCK_LINE_H = (FONT_SIZE - 1) * 1.2;
 /** The advance from one line of text to the next (`textLines`' own). */
 const LINE_H = FONT_SIZE * 1.2;
 /** A self-message's loop width; its text starts `SELF_TEXT_GAP` past it. */
@@ -225,11 +227,18 @@ export function layoutSequence(ast) {
       else if (stmt.kind === 'deactivate') deactivate(stmt.actor);
       else if (stmt.kind === 'block') {
         const startY = state.y;
-        state.y += BLOCK_LABEL_H + BLOCK_PAD;
+        // a heading or a section label breaks at `<br>` as Mermaid's title
+        // does, each line past the first taking a line's room
+        const head = readTextLines(stmt.branches[0].label);
+        state.y += BLOCK_LABEL_H + BLOCK_PAD + (head.length - 1) * BLOCK_LINE_H;
         const dividers = [];
         for (let bi = 0; bi < stmt.branches.length; bi++) {
           if (bi > 0) {
-            dividers.push({ y: state.y, label: decodeEntityCodes(stmt.branches[bi].label) });
+            // a section's label is drawn above its divider, so its extra
+            // lines take their room before it
+            const lines = readTextLines(stmt.branches[bi].label);
+            state.y += (lines.length - 1) * BLOCK_LINE_H;
+            dividers.push({ y: state.y, label: decodeEntityCodes(stmt.branches[bi].label), lines });
             state.y += BLOCK_LABEL_H;
           }
           walk(stmt.branches[bi].statements);
@@ -242,6 +251,7 @@ export function layoutSequence(ast) {
           w: width - 2 * bx,
           h: state.y - startY,
           label: decodeEntityCodes(stmt.branches[0].label),
+          lines: head,
           blockType: stmt.blockType,
           dividers,
         });
@@ -280,6 +290,6 @@ export function layoutSequence(ast) {
     messages: messages.map((m) => ({ ...m, x1: round(m.x1), x2: round(m.x2), y: round(m.y) })),
     notes: notes.map((n) => ({ ...n, x: round(n.x), y: round(n.y), w: round(n.w) })),
     activations: activations.map((a) => ({ x: round(a.x), y: round(a.y), w: a.w, h: round(a.h) })),
-    blocks: blocks.map((b) => ({ ...b, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h), dividers: b.dividers.map((d) => ({ y: round(d.y), label: d.label })) })),
+    blocks: blocks.map((b) => ({ ...b, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h), dividers: b.dividers.map((d) => ({ y: round(d.y), label: d.label, lines: d.lines })) })),
   };
 }

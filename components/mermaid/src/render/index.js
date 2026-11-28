@@ -88,14 +88,19 @@ function labelLayout(config, options) {
  * Flowchart and state labels are HTML inside `foreignObject` when the host
  * passes `htmlLabels: true` (MERMAID-FORMAT §7) and neither the diagram's
  * config turns them off nor `safe` is set.
+ * `tooltips: true` (the plugin's opt-in passes it) adds the whole text the
+ * drawing cuts or merges, for the tooltips to read: a gantt row's cut name,
+ * a class or ER relation row's label (`marks.js`). Without it the SVG
+ * carries none of it.
  * The words the render adds — the error card's, a placeholder's, the class
  * and ER titles and relations headings, a Gantt's accessible title and
  * description — and a parse diagnostic on the card render through
  * `options.messages`, the reader's compiled catalog (`compileMessageCatalog`
  * over a locale pack), falling back to English (`mermaidMessagesEn`) per id.
  * @param {import('../ast.js').DiagramDocument | string} docOrSource
- * @param {{ theme?: any, htmlLabels?: boolean, safe?: boolean, renderers?: { pie?: DiagramRenderer },
- *   messages?: Readonly<Record<string, unknown>> | null, [k: string]: any }} [options]
+ * @param {{ theme?: any, htmlLabels?: boolean, safe?: boolean, tooltips?: boolean,
+ *   renderers?: { pie?: DiagramRenderer }, messages?: Readonly<Record<string, unknown>> | null,
+ *   [k: string]: any }} [options]
  * @returns {any} an SVG vnode
  */
 export function diagramToVnode(docOrSource, options = {}) {
@@ -110,6 +115,8 @@ export function diagramToVnode(docOrSource, options = {}) {
   try {
     const theme = createTheme(options.theme ?? authoredTheme(doc.config));
     const hash = doc.meta?.hash ?? '0';
+    // only a render for tooltips marks the text the drawing cuts or merges
+    const tooltips = options.tooltips === true;
     switch (doc.diagram) {
       case 'flowchart':
         return renderFlowchart(layoutFlowchart(doc.ast, labelLayout(doc.config, options)), theme, hash,
@@ -127,11 +134,11 @@ export function diagramToVnode(docOrSource, options = {}) {
           : renderPlaceholder('pie', theme, hash, 'mermaid/placeholder/pie', options.messages);
       }
       case 'gantt':
-        return renderGantt(layoutGantt(doc.ast, { ...options, config: doc.config }), theme, hash, options.messages);
+        return renderGantt(layoutGantt(doc.ast, { ...options, config: doc.config }), theme, hash, options.messages, tooltips);
       case 'class':
       case 'er': {
         const { title, sections } = structuredSections(doc.diagram, doc.ast, options.messages);
-        return renderStructured(title, sections, theme, hash);
+        return renderStructured(title, sections, theme, hash, tooltips);
       }
       default:
         return renderPlaceholder(doc.diagram, theme, hash, undefined, options.messages);

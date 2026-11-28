@@ -17,6 +17,24 @@
  * serializer escapes like any label's, so the author's text reaches the page
  * as text and the standalone SVG stays well-formed whatever it holds.
  *
+ * A sequence diagram draws three more things that say something and are no
+ * node or edge, and they keep the classes they are drawn with: a note is a
+ * group with the `mm-note` class, its text the `text` inside it; a block
+ * frame (`loop`, `alt`, `opt`, `par`, `critical`, `break`) a group with
+ * `mm-block-group`, its heading the `mm-block-label` text in it; and each
+ * section of a frame after its first (`else`, `and`, `option`) the
+ * `mm-block-divider-label` text in the frame, drawn when the section has a
+ * label. The tooltips point at these as they point at nodes and edges.
+ *
+ * A render asked for tooltips (`tooltips: true` in its options), and only
+ * that render, writes the whole label where the drawing does not show a name
+ * or a label whole, as the text of a first child `<desc class="mm-full-label">`:
+ * in a gantt row whose name the layout cut, the whole name; in a class or ER
+ * relation row, which draws its label inside the row's text, the label
+ * alone. The tooltip reads it in place of the drawn label (a `click`'s
+ * `<desc>`, which has no class, replaces the whole text instead), a text
+ * child escaped as that one is, and a render without the option writes none.
+ *
  * This module is the renderers' shared vocabulary and imports nothing, so a
  * type's renderer reaches no other type's code through it.
  */
@@ -41,6 +59,37 @@ export function nodeMark(id, key, classes = null) {
  */
 export function withTooltip(children, tooltip) {
   return tooltip === undefined || tooltip === '' ? children : [['desc', {}, tooltip], ...children];
+}
+
+/**
+ * A node's or an edge's children, led by the `<desc class="mm-full-label">`
+ * holding the whole label a tooltip reads in place of the drawn one, when
+ * there is one; the children unchanged otherwise.
+ * @param {any[]} children
+ * @param {string | undefined} label undefined when the render was not asked
+ *   for tooltips or the drawing shows the label whole
+ * @returns {any[]}
+ */
+export function withLabel(children, label) {
+  return label === undefined || label === '' ? children : [['desc', { class: 'mm-full-label' }, label], ...children];
+}
+
+/**
+ * The props of a sequence note's group.
+ * @param {string} key the reconciliation key
+ * @returns {Record<string, string>}
+ */
+export function noteMark(key) {
+  return { class: 'mm-note', key };
+}
+
+/**
+ * The props of a sequence block frame's group.
+ * @param {string} key the reconciliation key
+ * @returns {Record<string, string>}
+ */
+export function blockMark(key) {
+  return { class: 'mm-block-group', key };
 }
 
 /**

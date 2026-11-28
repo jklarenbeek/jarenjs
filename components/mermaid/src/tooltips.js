@@ -1,32 +1,37 @@
 //@ts-check
 /**
  * @file Optional tooltips for the nodes and edges of a rendered diagram:
- * flowchart, state and jaren-dag nodes and links, sequence actors and
- * messages, class and ER boxes and their relation rows, gantt rows and their
- * dependency connectors.
+ * flowchart, state and jaren-dag nodes and links, sequence actors, messages,
+ * notes, block frames and their labelled sections, class and ER boxes and
+ * their relation rows, gantt rows and their dependency connectors.
  *
  * Like pan/zoom, this is an enhancement of a finished SVG: the render never
  * imports it, it runs only in a browser, and only when a consumer opts in
- * with `mermaidPlugin({ tooltips: true })`. Server output is byte-identical
- * with and without it, and a page that never enables it tree-shakes the file
- * away.
+ * with `mermaidPlugin({ tooltips: true })`. A page that never enables it
+ * tree-shakes the file away, and its server output is the bytes it was; the
+ * opt-in adds to the SVG only the text the drawing cuts or merges (a gantt
+ * row's cut name, a relation row's label), each in a `<desc>` that draws
+ * nothing.
  *
  * The render already names its targets, with one marker contract for every
  * type (`render/marks.js`): every node group carries `mm-node` and
  * `data-id="<node id>"`, every edge `mm-edge`, `data-from` and `data-to` (a
  * class relation's lollipop end also marked `data-lollipop`, an interface
- * that is no node). The
- * tooltip is built from those and the label text in the DOM, so nothing is
- * re-parsed and nothing is re-rendered, and this file reads no diagram type's
- * code. What it tells a reader is what the picture cannot while the diagram
- * is zoomed in or large: a node's id and what flows into and out of it, named
- * by the neighbours' labels, and an edge's two ends. A node a `click`
- * statement gave tooltip text shows that text instead, as text. The words
- * `from`, `to` and the arrow are English and not localizable.
+ * that is no node), and a sequence note, block frame and labelled section
+ * keeps the class it is drawn with. The
+ * tooltip is built from those and the label text in the DOM (or a target's
+ * `desc.mm-full-label`, the whole text where the drawing cuts or merges it), so
+ * nothing is re-parsed and nothing is re-rendered, and this file reads no
+ * diagram type's code. What it tells a reader is what the picture cannot
+ * while the diagram is zoomed in or large: a node's id and what flows into
+ * and out of it, named by the neighbours' labels, an edge's two ends, and
+ * the text of a note, a block frame's heading and a section's label. A node
+ * a `click` statement gave tooltip text shows that text instead, as text.
+ * The words `from`, `to` and the arrow are English and not localizable.
  *
  * The rules that keep it usable:
  *
- *   - **Focus shows it, like hover.** Each node and edge is focusable (a
+ *   - **Focus shows it, like hover.** Each node, edge and part is focusable (a
  *     gantt row through the link it wraps, when it has one); a keyboard user
  *     gets exactly the text a mouse user does, in drawing order.
  *   - **It is wired, not just drawn.** The tooltip is a `role="tooltip"`
@@ -60,15 +65,31 @@ const NODE = '.mm-node[data-id]';
 const EDGE = '.mm-edge[data-from]';
 
 /**
+ * The parts that are neither node nor edge, each with the element under it
+ * that holds its text (null: its own) and whether that element, not the
+ * part, takes focus and the name: a block's labelled section, which sits
+ * inside its frame and so is looked for first, a note, and a block frame,
+ * focused at its heading so no image role hides the sections inside it.
+ * @type {[string, string | null, boolean][]}
+ */
+const PARTS = [['.mm-block-divider-label', null, false], ['.mm-note', 'text', false], ['.mm-block-group', '.mm-block-label', true]];
+
+/** Every target's selector, innermost first. */
+const SELECTORS = [NODE, EDGE, ...PARTS.map(([selector]) => selector)];
+
+/**
  * @typedef {object} Target
  * @property {string} text what its tooltip shows
  * @property {string} name its accessible name: the tooltip's first line
  * @property {any} describes the element the tooltip describes: the target
- *   itself, or the link a gantt row wraps its label and bar in
+ *   itself, the link a gantt row wraps its label and bar in, or a block
+ *   frame's heading
+ * @property {boolean} wired the tooltip makes `describes` focusable and names
+ *   it; a gantt row's link already takes focus and is named by its text
  */
 
 /**
- * What each node's and each edge's tooltip says, from the diagram's own DOM.
+ * What each node's, edge's and part's tooltip says, from the diagram's own DOM.
  * @param {any} svg the rendered `<svg>`
  * @returns {Map<any, Target>} target element to what it shows
  */
@@ -82,7 +103,7 @@ function describeTargets(svg) {
   for (const node of svg.querySelectorAll(NODE)) {
     const id = node.getAttribute('data-id');
     nodes.push([node, id]);
-    const label = labelOf(node, '.mm-label');
+    const label = fullLabel(node) ?? labelOf(node, '.mm-label');
     labels.set(id, label);
     names.set(id, label || displayId(id));
   }
@@ -106,7 +127,7 @@ function describeTargets(svg) {
     const fromName = lollipop === 'from' ? from : names.get(from);
     const toName = lollipop === 'to' ? to : names.get(to);
     if (fromName === undefined || toName === undefined) continue;
-    const say = labelOf(edge, '.mm-edge-label');
+    const say = fullLabel(edge) ?? labelOf(edge, '.mm-edge-label');
     if (lollipop !== 'from') push(out, from, say === '' ? toName : `${toName} (${say})`);
     if (lollipop !== 'to') push(into, to, say === '' ? fromName : `${fromName} (${say})`);
     edges.push([edge, `${fromName} → ${toName}${say === '' ? '' : ` (${say})`}`]);
@@ -120,19 +141,41 @@ function describeTargets(svg) {
     if (out.has(id)) lines.push(`to: ${out.get(id)?.join(', ')}`);
     // the text a `click` statement gave the node, which the render keeps in
     // the node's `<desc>`, is what the author chose to say instead
-    const authored = String(node.querySelector('desc')?.textContent ?? '');
+    // (the `<desc>` without a class: one with `mm-full-label` is a label)
+    const authored = String([...node.querySelectorAll('desc')].find((desc) => desc.getAttribute('class') === null)
+      ?.textContent ?? '');
     targets.set(node, {
       text: authored === '' ? lines.join('\n') : authored,
       name: lines[0],
       describes: node.querySelector('a') ?? node,
+      wired: node.querySelector('a') === null,
     });
   }
-  for (const [edge, line] of edges) targets.set(edge, { text: line, name: line, describes: edge });
+  for (const [edge, line] of edges) targets.set(edge, { text: line, name: line, describes: edge, wired: true });
+  // a part says its own text, and one that draws none says nothing
+  for (const [selector, holder, atHolder] of PARTS) {
+    for (const part of svg.querySelectorAll(selector)) {
+      const text = holder === null ? textOf(part) : labelOf(part, holder);
+      const describes = atHolder ? part.querySelector(holder) : part;
+      if (text !== '') targets.set(part, { text, name: text, describes, wired: true });
+    }
+  }
   return targets;
 }
 
 /** A label's line element: an SVG `tspan` or an HTML label's `div`. */
 const RE_LINE_TAG = /^(?:tspan|div)$/i;
+
+/**
+ * The whole label the render keeps for a node or an edge whose drawing cuts
+ * or merges it (`marks.js`), or null when it draws its label whole.
+ * @param {any} target
+ * @returns {string | null}
+ */
+function fullLabel(target) {
+  const desc = target.querySelector('desc.mm-full-label');
+  return desc === null || desc === undefined ? null : String(desc.textContent ?? '');
+}
 
 /** A synthetic id such as `__start` reads as a word, not as plumbing. */
 function displayId(id) {
@@ -147,7 +190,11 @@ function displayId(id) {
  */
 function labelOf(parent, selector) {
   const label = parent.querySelector(selector);
-  if (label === null || label === undefined) return '';
+  return label === null || label === undefined ? '' : textOf(label);
+}
+
+/** The visible text of one label element, one space between its lines. */
+function textOf(label) {
   const lines = [...(label.children ?? [])]
     .filter((line) => RE_LINE_TAG.test(String(line.tagName)))
     .map((line) => String(line.textContent ?? '').trim())
@@ -162,7 +209,7 @@ function labelOf(parent, selector) {
  * @returns {(() => void)|undefined} a teardown function (the same one when the
  *   element is already attached), or undefined when there is nothing to attach
  *   to: no `<svg>`, no document to build the tooltip with, or a diagram
- *   that draws no marked node or edge (a pie, a placeholder, an error)
+ *   that draws no marked node, edge or part (a pie, a placeholder, an error)
  */
 export function attachDiagramTooltips(el, env = {}) {
   const again = attached.get(el);
@@ -230,10 +277,13 @@ export function attachDiagramTooltips(el, env = {}) {
     tip.setAttribute('hidden', '');
   };
 
-  /** The node or edge an event target sits in, or null. */
+  /** The node, edge or part an event target sits in, or null. */
   const nodeOf = (target) => {
-    const found = target?.closest?.(NODE) ?? target?.closest?.(EDGE);
-    return found !== null && found !== undefined && targets.has(found) ? found : null;
+    for (const selector of SELECTORS) {
+      const found = target?.closest?.(selector);
+      if (found !== null && found !== undefined) return targets.has(found) ? found : null;
+    }
+    return null;
   };
 
   // Hover and focus share one pair of handlers; a focus event carries no
@@ -254,12 +304,12 @@ export function attachDiagramTooltips(el, env = {}) {
 
   // A gantt row that wraps a link is reached through the link: it already
   // takes focus and is named by its text, and an image role on the row would
-  // hide it from a screen reader.
-  const marked = [...targets].filter(([node, target]) => target.describes === node).map(([node]) => node);
-  for (const node of marked) {
-    node.setAttribute('tabindex', '0');
-    node.setAttribute('role', 'img');
-    node.setAttribute('aria-label', targets.get(node)?.name ?? '');
+  // hide it from a screen reader (so a block frame takes it at its heading).
+  const wired = [...targets.values()].filter((target) => target.wired);
+  for (const { describes, name } of wired) {
+    describes.setAttribute('tabindex', '0');
+    describes.setAttribute('role', 'img');
+    describes.setAttribute('aria-label', name);
   }
   el.classList.add('mm-has-tooltips');
   svg.addEventListener('pointerover', onEnter);
@@ -287,10 +337,10 @@ export function attachDiagramTooltips(el, env = {}) {
     svg.removeEventListener('focusout', onLeave);
     doc.removeEventListener('keydown', onKeyDown);
     doc.removeEventListener('scroll', place, true);
-    for (const node of marked) {
-      node.removeAttribute('tabindex');
-      node.removeAttribute('role');
-      node.removeAttribute('aria-label');
+    for (const { describes } of wired) {
+      describes.removeAttribute('tabindex');
+      describes.removeAttribute('role');
+      describes.removeAttribute('aria-label');
     }
     if (tip.parentNode !== null) tip.parentNode.removeChild(tip);
     el.classList.remove('mm-has-tooltips');

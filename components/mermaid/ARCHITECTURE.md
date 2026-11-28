@@ -117,9 +117,11 @@ synchronous and complete, so a Markdown document with a `mermaid` fence
 renders to a full SVG string through SSR with **no browser** — a
 capability real Mermaid lacks. The component's `hydrate` is therefore a
 no-op; pan, zoom and touch are the opt-in `mermaidPlugin({ interactive: true })`
-hydrate and node and edge tooltips the opt-in `mermaidPlugin({ tooltips: true })`
+hydrate and tooltips the opt-in `mermaidPlugin({ tooltips: true })`
 one, each attaching to the finished SVG from its own module; the tooltip one
-reads only the markers every renderer writes, so it imports no renderer.
+reads only the markers the renderers write (`render/marks.js`; a render for
+tooltips also keeps, in a `<desc>`, the whole text of a label the drawing
+cuts or merges), so it imports no renderer.
 
 ## Known limits (v0.1)
 

@@ -384,16 +384,27 @@ panned off its own canvas.
 **Tooltips are a second opt-in.** `mermaidPlugin({ tooltips: true })`
 (alone, or beside `interactive: true`) hydrates every node and edge a diagram
 draws with a tooltip: flowchart, state and jaren-dag nodes and links, sequence
-actors (both boxes) and messages, class and ER boxes and the rows of their
-relations box, gantt rows and their dependency connectors. A node's tooltip
+actors (both boxes), messages, notes, block frames (`loop`, `alt`, `opt`,
+`par`, `critical`, `break`) and their labelled sections, class and ER boxes
+and the rows of their relations box, gantt rows and their dependency
+connectors. A node's tooltip
 reads its label and id, what flows into it and what it leads to, named by the
 neighbours' labels and the edges' own; an edge's reads its two ends and its
-label (`Start → Done (yes)`). Every type writes the same markers — a node group
+label (`Start → Done (yes)`); a note reads its text, a block frame its heading
+(`loop [every minute]`) and a section its label (`[x is 2]`). Every type writes
+the same markers — a node group
 with `mm-node` and `data-id`, its name in an `mm-label` text; an edge with
 `mm-edge`, `data-edge`, `data-from` and `data-to`, its label in an
 `mm-edge-label` text — and the tooltip is built from those and the text in the
-DOM, so it needs no type's code and server output is byte-identical with and
-without it. A flowchart or class `click` line's own tooltip text
+DOM, so it needs no type's code. Where the drawing cuts or merges a name, the
+plugin's render (and `diagramToVnode(source, { tooltips: true })`) also keeps
+it whole in a `<desc class="mm-full-label">` that draws nothing: a gantt name
+cut to its column is shown whole, and a class or ER relation's label, drawn
+inside its row, is part of both ends' tooltips (`Dog` reads `from: Animal
+(extends)`). That `<desc>` is the only difference the opt-in makes to the SVG,
+and it is invisible: it draws nothing and only gives the row an accessible
+description. With tooltips off the SVG is byte-for-byte what it would be if
+the option did not exist. A flowchart or class `click` line's own tooltip text
 (`click A "https://example.test" "Opens the docs"`) is shown instead of the
 derived text, as text: the render keeps it in the node's `<desc>`, escaped
 like any label, and the tooltip sets it with `textContent`, so `<b>` in it is
@@ -415,10 +426,12 @@ block[1]['data-md-hydrate'];       // 'mermaid'
 await plugin.hydrate(blockElement);
 ```
 
-Hover and keyboard focus show the same text. Every node and edge becomes
-focusable (in drawing order: a flowchart's links before its nodes) and named,
+Hover and keyboard focus show the same text. Every node, edge, note and
+labelled section becomes focusable (in drawing order: a flowchart's links
+before its nodes, a sequence's block frames before its actors) and named,
 except a gantt row that wraps a `click` link, which is reached and described
-through the link, as it already takes focus. The tooltip is a `role="tooltip"`
+through the link, as it already takes focus, and a block frame, which takes
+focus at its heading so that no image role hides its sections. The tooltip is a `role="tooltip"`
 element, and the node or edge it describes
 points at it with `aria-describedby` for as long as it is shown; Escape
 dismisses it, whichever of hover or focus showed it. Touch never hovers (a tap
@@ -622,9 +635,11 @@ decoded in every label, where it printed as written; and the text of a sequence
 actor, message and note, a class or ER panel's rows and a sequence block and
 gantt row is read as a flowchart label is: its entity codes are decoded (they
 printed as written), and in a sequence diagram and a panel a `<br>` breaks the
-line (it printed as text), so a message, an actor, a note or a panel row that
-breaks is drawn in its lines and the diagram grows to hold them, and a sequence
-scene's actors, messages and notes gained `lines`.
+line (it printed as text), so a message, an actor, a note, a block's heading
+or section label or a panel row that breaks is drawn in its lines and the
+diagram grows to hold them, and a sequence scene's actors, messages, notes,
+blocks and block dividers gained `lines`. An ER relationship with the empty
+label draws its row without the ` : `, as a class relation without one does.
 Lines real Mermaid reads are read as it reads them, where some were dropped,
 refused or misread: a state block note closes at `end note` in any case and a
 floating `note "x" as N` is one line (either swallowed the rest of the

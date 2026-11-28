@@ -13,6 +13,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 
 import { diagramToVnode } from '@jarenjs/mermaid';
+import { renderToString } from '@jarenjs/view';
 import { mermaidPlugin } from '@jarenjs/mermaid/plugin';
 import { attachDiagramTooltips } from '@jarenjs/mermaid/tooltips';
 
@@ -663,7 +664,10 @@ describe('tooltips — the plugin opts in, and only then', () => {
     }
   });
 
-  it('marks the block for hydration and keeps the SVG byte-identical', () => {
+  it('marks the block for hydration and keeps the SVG byte-identical, but for the text tooltips read', () => {
+    /** The SVG without the whole labels a render for tooltips adds. */
+    const drawn = (vnode) => JSON.stringify(vnode, (key, v) =>
+      (Array.isArray(v) ? v.filter((kid) => !(Array.isArray(kid) && kid[0] === 'desc' && kid[1]?.class === 'mm-full-label')) : v));
     for (const value of [
       FLOW, 'sequenceDiagram\n  A->>B: hi', 'classDiagram\n  Animal <|-- Dog', 'erDiagram\n  A ||--o{ B : has',
       'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A :a1, 2024-01-01, 3d\n  click a1 href "https://x.test"',
@@ -675,7 +679,8 @@ describe('tooltips — the plugin opts in, and only then', () => {
         const out = live.render({ value });
         assert.strictEqual(out[1]['data-md-hydrate'], 'mermaid', JSON.stringify(options));
         assert.strictEqual(typeof live.hydrate, 'function');
-        assert.strictEqual(JSON.stringify(out[2]), JSON.stringify(plain[2]),
+        const same = options.tooltips === true ? drawn(out[2]) : JSON.stringify(out[2]);
+        assert.strictEqual(same, JSON.stringify(plain[2]),
           `${JSON.stringify(options)}: the SVG is the same with and without hydration\n${value}`);
       }
     }
@@ -719,5 +724,207 @@ describe('markers — one contract, and no type reaches another type\'s code', (
     }
     assert.ok(!/^import /m.test(read('render/marks.js')), 'the marker module imports nothing');
     assert.ok(!/^import /m.test(read('tooltips.js')), 'the tooltip module reads the DOM, never a renderer');
+  });
+});
+
+describe('tooltips — a sequence diagram\'s notes, block frames and their sections', () => {
+  const BLOCKS = 'sequenceDiagram\n  participant A as Alice\n  Note right of A: wait<br>here\n  Note over A,B: a <&> "q" \'s #59; z\n'
+    + '  loop every #59; minute\n    A->>B: ping\n  end\n  alt x is 1\n    A->>B: a\n  else x is 2\n    B->>A: b\n  else\n    A->>A: c\n  end\n'
+    + '  opt maybe\n    A->>B: o\n  end\n  par one\n    A->>B: p\n  and two\n    B->>A: q\n  end\n'
+    + '  critical crit\n    A->>B: r\n  option fallback\n    A->>B: s\n  end\n  break stop\n    A->>B: t\n  end\n  loop\n    A->>B: u\n  end';
+
+  it('names a note by its text, its lines joined, its codes decoded, as text', () => {
+    const f = figure(BLOCKS);
+    attachDiagramTooltips(f.el, { document: f.document });
+    const notes = f.svg.querySelectorAll('.mm-note');
+    assert.deepStrictEqual(notes.map((n) => say(f, n)), ['wait here', 'a <&> "q" \'s ; z']);
+    for (const note of notes) {
+      assert.strictEqual(note.getAttribute('tabindex'), '0');
+      assert.strictEqual(note.getAttribute('role'), 'img');
+    }
+    assert.strictEqual(notes[1].getAttribute('aria-label'), 'a <&> "q" \'s ; z');
+    f.fire(notes[1], 'focusin');
+    assert.strictEqual(f.tip().children.length, 0, 'set as text: no element was built from it');
+
+    // a note with no text draws an empty box, and says nothing
+    const empty = figure('sequenceDiagram\n  Note right of A:\n  A->>B: x');
+    attachDiagramTooltips(empty.el, { document: empty.document });
+    const note = empty.svg.querySelector('.mm-note');
+    assert.ok(note !== null);
+    assert.strictEqual(note.getAttribute('tabindex'), null);
+  });
+
+  it('names every block frame by its heading and each labelled section by its label', () => {
+    const f = figure(BLOCKS);
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.deepStrictEqual(f.svg.querySelectorAll('.mm-block-group').map((b) => say(f, b)), [
+      'loop [every ; minute]', 'alt [x is 1]', 'opt [maybe]', 'par [one]', 'critical [crit]', 'break [stop]', 'loop',
+    ]);
+    const sections = f.svg.querySelectorAll('.mm-block-divider-label');
+    assert.deepStrictEqual(sections.map((s) => say(f, s)), ['[x is 2]', '[two]', '[fallback]'],
+      'an unlabelled section draws no text and is no target');
+    assert.deepStrictEqual(sections.map((s) => s.getAttribute('aria-label')), ['[x is 2]', '[two]', '[fallback]']);
+    // a frame takes focus and its name at its heading: an image role on the
+    // frame would hide the sections inside it
+    const alt = f.svg.querySelectorAll('.mm-block-group')[1];
+    const heading = alt.querySelector('.mm-block-label');
+    assert.strictEqual(alt.getAttribute('role'), null);
+    assert.strictEqual(alt.getAttribute('tabindex'), null);
+    assert.strictEqual(heading.getAttribute('role'), 'img');
+    assert.strictEqual(heading.getAttribute('tabindex'), '0');
+    assert.strictEqual(heading.getAttribute('aria-label'), 'alt [x is 1]');
+    f.fire(heading, 'focusin');
+    assert.strictEqual(f.tip().textContent, 'alt [x is 1]');
+    assert.strictEqual(heading.getAttribute('aria-describedby'), f.tip().id);
+    f.fire(heading, 'focusout', { relatedTarget: null });
+    assert.strictEqual(heading.getAttribute('aria-describedby'), null);
+
+    // a heading or a label broken at `<br>` reads as one line
+    const broken = figure('sequenceDiagram\n  loop one<br>two\n    A->>B: x\n  else three<br/>four\n    B->>A: y\n  end');
+    attachDiagramTooltips(broken.el, { document: broken.document });
+    assert.strictEqual(say(broken, broken.svg.querySelector('.mm-block-group')), 'loop [one two]');
+    assert.strictEqual(say(broken, broken.svg.querySelector('.mm-block-divider-label')), '[three four]');
+    // the parts are no nodes or edges: the actors and messages say what they said
+    assert.strictEqual(f.svg.querySelectorAll('.mm-node').length, 4);
+    assert.strictEqual(say(f, all(f, '.mm-edge', 'data-edge', 0)[0]), 'Alice → B (ping)');
+  });
+
+  it('shows a section over its frame, and the frame from anywhere else in it', () => {
+    const f = figure(BLOCKS);
+    attachDiagramTooltips(f.el, { document: f.document });
+    const alt = f.svg.querySelectorAll('.mm-block-group')[1];
+    const section = alt.querySelector('.mm-block-divider-label');
+    f.fire(section, 'pointerover', { pointerType: 'mouse' });
+    assert.strictEqual(f.tip().textContent, '[x is 2]');
+    assert.strictEqual(section.getAttribute('aria-describedby'), f.tip().id);
+    f.fire(section, 'pointerout', { pointerType: 'mouse', relatedTarget: alt.querySelector('.mm-block-tab') });
+    f.fire(alt.querySelector('.mm-block-tab'), 'pointerover', { pointerType: 'mouse' });
+    assert.strictEqual(f.tip().textContent, 'alt [x is 1]');
+    assert.strictEqual(section.getAttribute('aria-describedby'), null);
+    f.fire(f.document, 'keydown', { key: 'Escape' });
+    assert.ok(f.tip().attrs.has('hidden'));
+  });
+});
+
+/** The `<desc class="mm-full-label">` texts of a render, in drawing order. */
+const fullLabels = (vnode) => {
+  const found = [];
+  const walk = (v) => {
+    if (!Array.isArray(v)) return;
+    if (v[0] === 'desc' && v[1]?.class === 'mm-full-label') found.push(v[2]);
+    v.forEach(walk);
+  };
+  walk(vnode);
+  return found;
+};
+
+describe('tooltips — no image role hides another target', () => {
+  it('wires no target inside another, on any type', () => {
+    for (const source of [
+      'sequenceDiagram\n  Note over A: n\n  alt x\n    A->>B: a\n  else y\n    B->>A: b\n  end',
+      'classDiagram\n  Animal <|-- Dog : extends\n  click Dog call show() "tip"',
+      'erDiagram\n  C ||--o{ O : places', FLOW,
+      'flowchart LR\n  subgraph S\n    A --> B\n  end',
+      'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A :a1, 2024-01-01, 3d\n  B :after a1, 2d\n  click a1 href "https://x.test"',
+    ]) {
+      const f = figure(source, { tooltips: true });
+      const detach = attachDiagramTooltips(f.el, { document: f.document });
+      const wired = f.svg.querySelectorAll('[role]');
+      assert.ok(wired.length > 0, source);
+      for (const outer of wired)
+        assert.deepStrictEqual(outer.querySelectorAll('[role]'), [], `${source}: a role="img" target holds another`);
+      detach();
+      assert.deepStrictEqual(f.svg.querySelectorAll('[role]'), [], `${source}: torn down`);
+      assert.deepStrictEqual(f.svg.querySelectorAll('[tabindex]'), [], source);
+    }
+  });
+});
+
+describe('tooltips — the text a relation row merges and a gantt row cuts', () => {
+  const CLASS = 'classDiagram\n  Animal <|-- Dog : extends\n  Animal <|-- Cat\n  Dog --> Bone : chews<br>daily\n  foo --() bar : lol';
+  const LONG = 'A very very very very very long task name that will surely be cut off somewhere';
+  const GANTT_FITS = 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A task :a1, 2024-01-01, 3d\n  B task :after a1, 2d';
+  const GANTT_LONG = `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  ${LONG} :a1, 2024-01-01, 3d\n  Short :after a1, 2d`;
+
+  it('gives a class relation\'s label to its two ends and its row', () => {
+    const f = figure(CLASS, { tooltips: true });
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('Animal')), 'Animal\nto: Dog (extends), Cat');
+    assert.strictEqual(say(f, f.node('Dog')), 'Dog\nfrom: Animal (extends)\nto: Bone (chews daily)');
+    assert.strictEqual(say(f, f.node('Bone')), 'Bone\nfrom: Dog (chews daily)');
+    assert.strictEqual(say(f, f.node('foo')), 'foo\nto: bar (lol)');
+    const row = (i) => all(f, '.mm-edge', 'data-edge', i)[0];
+    assert.deepStrictEqual([0, 1, 2, 3].map((i) => say(f, row(i))),
+      ['Animal → Dog (extends)', 'Animal → Cat', 'Dog → Bone (chews daily)', 'foo → bar (lol)']);
+    assert.strictEqual(row(0).getAttribute('aria-label'), 'Animal → Dog (extends)');
+  });
+
+  it('gives an ER relationship\'s label to its two ends and its row', () => {
+    const f = figure('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE : contains', { tooltips: true });
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('CUSTOMER')), 'CUSTOMER\nto: ORDER (places)');
+    assert.strictEqual(say(f, f.node('ORDER')), 'ORDER\nfrom: CUSTOMER (places)\nto: LINE (contains)');
+    assert.strictEqual(say(f, all(f, '.mm-edge', 'data-edge', 1)[0]), 'ORDER → LINE (contains)');
+  });
+
+  it('shows a hostile relation label as text, its codes decoded', () => {
+    const f = figure('classDiagram\n  A <|-- B : x <&> "q" \'s #59; y', { tooltips: true });
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('A')), 'A\nto: B (x <&> "q" \'s ; y)');
+    f.fire(f.node('A'), 'focusin');
+    assert.strictEqual(f.tip().children.length, 0);
+  });
+
+  it('shows a cut gantt name whole: its row, its name, its neighbour and its connector', () => {
+    const f = figure(GANTT_LONG, { tooltips: true });
+    const drawn = f.node('a1').querySelector('.mm-label').textContent;
+    assert.ok(drawn.endsWith('…') && LONG.startsWith(drawn.slice(0, -1)), `the drawing cuts it: ${drawn}`);
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('a1')), `${LONG} (a1)\nto: Short`);
+    assert.strictEqual(f.node('a1').getAttribute('aria-label'), `${LONG} (a1)`);
+    assert.strictEqual(say(f, f.node('task1')), `Short (task1)\nfrom: ${LONG}`);
+    assert.strictEqual(say(f, all(f, '.mm-edge', 'data-edge', 0)[0]), `${LONG} → Short`);
+  });
+
+  it('shows a cut compact gantt name whole, and a linked row through its link', () => {
+    const compact = `%%{init: {"gantt": {"displayMode": "compact"}}}%%\ngantt\n  dateFormat YYYY-MM-DD\n  section S\n  ${LONG} :a1, 2024-01-02, 1d\n  B :b1, 2024-01-01, 2d\n  C :c1, 2024-01-03, 1d`;
+    const f = figure(compact, { tooltips: true });
+    assert.ok(f.node('a1').querySelector('.mm-label').textContent.endsWith('…'), 'the bar\'s left cuts it');
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('a1')), `${LONG} (a1)`);
+
+    const linked = figure(`${GANTT_LONG}\n  click a1 href "https://x.test/a"`, { tooltips: true });
+    attachDiagramTooltips(linked.el, { document: linked.document });
+    const link = linked.node('a1').querySelector('a');
+    linked.fire(link, 'focusin');
+    assert.strictEqual(linked.tip().textContent, `${LONG} (a1)\nto: Short`);
+    assert.strictEqual(link.getAttribute('aria-describedby'), linked.tip().id);
+  });
+
+  it('keeps a click statement\'s text beside a whole label, each for what it says', () => {
+    const f = figure('classDiagram\n  class Foo\n  Foo --> Bar : uses\n  click Foo call show() "Shows <it>"', { tooltips: true });
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.strictEqual(say(f, f.node('Foo')), 'Shows <it>');
+    assert.strictEqual(say(f, f.node('Bar')), 'Bar\nfrom: Foo (uses)');
+  });
+
+  it('writes the whole text only for a render asked for tooltips, only where the drawing cuts or merges it', () => {
+    const LABELLED = ['erDiagram\n  C ||--o{ O : places', CLASS, GANTT_LONG];
+    for (const source of LABELLED) {
+      for (const options of [{}, { tooltips: false }, { tooltips: 'yes' }, { interactive: true }])
+        assert.deepStrictEqual(fullLabels(diagramToVnode(source, options)), [], `${JSON.stringify(options)}\n${source}`);
+    }
+    assert.deepStrictEqual(LABELLED.map((s) => fullLabels(diagramToVnode(s, { tooltips: true }))),
+      [['places'], ['extends', 'chews daily', 'lol'], [LONG]]);
+    // a name that fits and a relation without a label carry none
+    for (const source of [GANTT_FITS, 'classDiagram\n  Animal <|-- Dog', FLOW, 'sequenceDiagram\n  Note over A: n\n  A->>B: hi'])
+      assert.deepStrictEqual(fullLabels(diagramToVnode(source, { tooltips: true })), [], source);
+  });
+
+  it('escapes the whole text as the serializer escapes any text', () => {
+    const svg = renderToString(diagramToVnode('classDiagram\n  A <|-- B : x <&> "q" \'s #59; y', { tooltips: true }));
+    assert.ok(svg.includes('<g class="mm-edge" data-edge="0" data-from="A" data-to="B"><desc class="mm-full-label">x &lt;&amp;&gt; "q" \'s ; y</desc>'), svg);
+    const gantt = renderToString(diagramToVnode(`gantt\n  dateFormat YYYY-MM-DD\n  section S\n  ${LONG} <&> #59; :a1, 2024-01-01, 3d`, { tooltips: true }));
+    assert.ok(gantt.includes(`<desc class="mm-full-label">${LONG} &lt;&amp;&gt; ;</desc>`), gantt);
   });
 });

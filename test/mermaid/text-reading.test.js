@@ -2,9 +2,10 @@
 /**
  * Every diagram type's drawn text reads as a flowchart label reads: broken
  * into lines at `<br>`, its entity codes decoded last, decimal and named. A
- * sequence actor, message and note, a class or ER panel's rows and a gantt
- * row printed `#9829;` and `#59;` (Mermaid's documented way to write `;` in a
- * message) as written and a message's `<br/>` as text; and a named code
+ * sequence actor, message, note, block heading and section label, a class or
+ * ER panel's rows and a gantt row printed `#9829;` and `#59;` (Mermaid's
+ * documented way to write `;` in a message) as written and a message's
+ * `<br/>` as text; and a named code
  * (`#quot;`) printed as written in every type. The layout measures the lines
  * the renderer draws, so a message that breaks takes the room its lines need.
  */
@@ -17,6 +18,8 @@ import { decodeEntityCodes, readTextLines } from '../../components/mermaid/src/l
 
 const svgOf = (/** @type {string} */ source) => renderToString(renderMermaid(source));
 const layoutOf = (/** @type {string} */ source) => compileMermaid(source).toLayout();
+/** How far `a` moved from `b`, to the hundredth of a pixel the drawing writes. */
+const step = (/** @type {number} */ a, /** @type {number} */ b) => Math.round((a - b) * 100) / 100;
 
 describe('sequence — actors, messages and notes read their entity codes and line breaks', () => {
   it('decodes a message\'s codes, #59; included', () => {
@@ -67,6 +70,37 @@ describe('sequence — actors, messages and notes read their entity codes and li
   it('decodes a block\'s label', () => {
     assert.ok(svgOf('sequenceDiagram\nloop Every #59; tick\nA->>B: x\nend').includes('>loop [Every ; tick]</text>'));
   });
+
+  it('measures and draws a block\'s heading in the lines it breaks into, as Mermaid draws its title', () => {
+    const plain = layoutOf('sequenceDiagram\nloop one\nA->>B: x\nend');
+    const broken = layoutOf('sequenceDiagram\nloop one<br/>two\nA->>B: x\nend');
+    assert.deepEqual(broken.blocks.map((/** @type {any} */ b) => b.lines), [['one', 'two']]);
+    // the second line takes one line of the heading's 13px text (× 1.2) more above the first message
+    assert.equal(step(broken.messages[0].y, plain.messages[0].y), 15.6);
+    assert.equal(step(broken.height, plain.height), 15.6);
+    const heading = svgOf('sequenceDiagram\nloop one<br/>two\nA->>B: x\nend').match(/<text[^>]*mm-block-label[\s\S]*?<\/text>/)?.[0];
+    // the first line where a one-line heading sits (14px under the frame's top)
+    assert.equal(broken.blocks[0].y, 86);
+    assert.equal(heading, '<text font-size="13" font-weight="bold" class="mm-block-label" fill="#1f2020">'
+      + '<tspan x="22" y="100">loop [one</tspan><tspan x="22" y="115.6">two]</tspan></text>');
+    // a coded break is text, as in Mermaid
+    assert.ok(svgOf('sequenceDiagram\npar p #60;br#62; q\nA->>B: x\nend').includes('>par [p &lt;br&gt; q]</text>'));
+  });
+
+  it('measures and draws a section\'s label in its lines, the room above its divider grown to hold them', () => {
+    const plain = layoutOf('sequenceDiagram\nalt a\nA->>B: x\nelse y\nB->>A: z\nend');
+    const broken = layoutOf('sequenceDiagram\nalt a\nA->>B: x\nelse y<br>w\nB->>A: z\nend');
+    const view = (/** @type {any} */ d) => d.blocks[0].dividers.map((/** @type {any} */ v) => [v.y, v.lines]);
+    assert.deepEqual([view(plain)[0][1], view(broken)[0][1]], [['y'], ['y', 'w']]);
+    assert.equal(step(broken.blocks[0].dividers[0].y, plain.blocks[0].dividers[0].y), 15.6);
+    assert.equal(step(broken.messages[1].y, plain.messages[1].y), 15.6);
+    assert.equal(broken.messages[0].y, plain.messages[0].y, 'the section before the divider is where it was');
+    const svg = svgOf('sequenceDiagram\nalt a\nA->>B: x\nelse y<br>w\nB->>A: z\nend');
+    const d = broken.blocks[0].dividers[0].y;
+    const label = svg.match(/<text[^>]*mm-block-divider-label[\s\S]*?<\/text>/)?.[0];
+    // the last line sits where a one-line label sits, the first above it
+    assert.ok(label?.includes(`y="${d - 4 - 15.6}">[y</tspan>`) && label.includes(`y="${d - 4}">w]</tspan>`), label);
+  });
 });
 
 describe('class and ER panels read their rows', () => {
@@ -77,6 +111,13 @@ describe('class and ER panels read their rows', () => {
     const flat = svgOf('classDiagram\nclass A {\n  +items #lt;T#gt;\n}\nA --> B : one');
     // one row's height (22px) more
     assert.deepEqual([flat, svg].map((s) => s.match(/height="(\d+)"/)?.[1]), ['234', '256']);
+  });
+
+  it('draws an empty ER relationship label as nothing, as a class relation without a label', () => {
+    const svg = svgOf('erDiagram\nA ||--o{ B : ""');
+    assert.ok(svg.includes('>A ||--o{ B</text>'), svg);
+    assert.ok(svgOf('classDiagram\nA --> B').includes('>A --&gt; B</text>'));
+    assert.ok(svgOf('erDiagram\nA ||--o{ B : has').includes('>A ||--o{ B : has</text>'));
   });
 
   it('decodes an ER relationship\'s label', () => {

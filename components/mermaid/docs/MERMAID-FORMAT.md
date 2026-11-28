@@ -285,13 +285,17 @@ decides how it is drawn, and a state diagram's labels are read the same way
   escaped like any label text (Mermaid decodes first and reads the result).
 
 The other types' drawn text reads the same way, without markdown strings: a
-sequence actor, message and note, and a class or ER panel's heading and rows,
-break at `<br>` and decode their entity codes (`A->>B: I #9829; you #59; ok`
-draws `I ♥ you ; ok`), and the layout sizes each for its lines — a message's
-extra lines stack above its arrow and push what follows down. A sequence
-block's label and a gantt title, section and task name, which are drawn on one
-line, decode their codes and keep a `<br>` as text, as Mermaid draws a gantt
-row. The tree keeps every code as written, so `toMermaid` prints it back.
+sequence actor, message, note, block heading and section label, and a class
+or ER panel's heading and rows, break at `<br>` and decode their entity codes
+(`A->>B: I #9829; you #59; ok` draws `I ♥ you ; ok`), and the layout sizes
+each for its lines — a message's extra lines stack above its arrow and push
+what follows down, a block heading's (`loop one<br>two` draws `loop [one` over
+`two]`, as Mermaid breaks a block's title) push the frame's first statement
+down, and a section label's, drawn above its divider, take their room before
+it. A gantt title, section and task name, which are drawn on one line, decode
+their codes and keep a `<br>` as text, as Mermaid draws a gantt row. An ER
+relationship with the empty label (`A ||--o{ B : ""`) draws its row without
+the ` : `, as a class relation without a label does. The tree keeps every code as written, so `toMermaid` prints it back.
 
 ### 4.2 sequence
 
@@ -765,7 +769,9 @@ otherwise it starts after the bar, and when that would run past the right
 edge it ends before the bar, and only then is it cut, to the room left of
 the bar. A name that fits is drawn whole. In the scene, a row's `lane` is its row
 within its section, `labelAnchor` is `start`, `middle` or `end`, and the
-scene's `compact` says which mode laid it out.
+scene's `compact` says which mode laid it out. In either mode a row whose
+name was cut also carries the whole name as `fullName` (a row drawn whole
+has none), which a render for tooltips keeps beside the cut one (§7).
 
 **`topAxis`** adds a second row of date labels, with the same ticks and
 the same labels, and an axis line under it. Mermaid draws its axis below
@@ -1049,8 +1055,19 @@ so a reader keys no node on it. A pie, a
 placeholder and an error draw none. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
-SVG stays well-formed whatever it holds. The opt-in tooltips
-(`mermaidPlugin({ tooltips: true })`) read exactly these markers.
+SVG stays well-formed whatever it holds. A sequence note is a group with the
+class `mm-note`, its text the `text` in it; a block frame a group with
+`mm-block-group`, its heading the `mm-block-label` text; and a section after a
+frame's first, when it has a label, the `mm-block-divider-label` text in the
+frame. A render asked for tooltips (`tooltips: true` in the render options,
+which `mermaidPlugin({ tooltips: true })` passes) also writes, where the
+drawing does not show a name or label whole, a first child
+`<desc class="mm-full-label">` holding it: in a gantt row whose name the
+layout cut, the whole name; in a class or ER relations row, which draws the
+label inside the row's text, the label alone. A `<desc>` is invisible: it
+draws nothing and only gives the element an accessible description. A render
+without the option writes none, so its SVG is byte-for-byte what it would be
+if the option did not exist. The opt-in tooltips read exactly these markers.
 
 **HTML labels.** A flowchart or state diagram the host renders with
 `htmlLabels: true` (§3) draws each node label, edge label and subgraph title as a

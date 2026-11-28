@@ -5,15 +5,16 @@
  * for it and an `actor` as its stick figure, dashed lifelines, activation bars, messages with solid/dotted
  * lines and arrow/open/cross/async heads, Mermaid's half heads and two-way
  * heads and its central-connection dots, note boxes and block frames. Both boxes of an actor are nodes of that
- * participant's id and every message an edge between two of them, marked
- * as every type marks them (`marks.js`). Text is drawn in the `lines` the
+ * participant's id and every message an edge between two of them, and a
+ * note, a block frame and a block's labelled section say what they hold,
+ * marked as every type marks them (`marks.js`). Text is drawn in the `lines` the
  * layout read and measured it in.
  */
 
-import { svgRoot, group, rect, path, line, polygon, circle, textAt, textLines, num, coord } from '@jarenjs/view/helpers';
+import { svgRoot, group, rect, path, line, polygon, circle, textLines, num, coord } from '@jarenjs/view/helpers';
 import { textBlock } from '../label-text.js';
-import { SELF_LOOP_W, GLYPH_ROOM, drawsGlyph } from '../layout/sequence.js';
-import { nodeMark, edgeMark } from './marks.js';
+import { SELF_LOOP_W, GLYPH_ROOM, BLOCK_LINE_H, drawsGlyph } from '../layout/sequence.js';
+import { nodeMark, edgeMark, noteMark, blockMark } from './marks.js';
 
 /** The advance from one line of a text to the next (`textLines`' own). */
 const LINE_FACTOR = 1.2;
@@ -58,7 +59,7 @@ export function renderSequence(scene, theme, hash) {
   // Notes.
   for (let i = 0; i < scene.notes.length; i++) {
     const nnode = scene.notes[i];
-    children.push(group({ class: 'mm-note', key: 'note-' + i }, [
+    children.push(group(noteMark('note-' + i), [
       rect(nnode.x, nnode.y, nnode.w, nnode.h, { fill: t.noteFill, stroke: t.noteStroke, 'stroke-width': 1 }),
       textLines(nnode.x + nnode.w / 2, nnode.y + nnode.h / 2, nnode.lines, fs, { fill: t.noteText }),
     ]));
@@ -285,20 +286,40 @@ function arrowHead(tip, from, head, color) {
 }
 
 /**
+ * A label's lines with the brackets Mermaid draws around a block's title:
+ * opened on the first line, closed on the last.
+ * @param {string[]} lines
+ * @returns {string[]}
+ */
+function bracketed(lines) {
+  const out = [...lines];
+  out[0] = '[' + out[0];
+  out[out.length - 1] += ']';
+  return out;
+}
+
+/**
  * @param {any} b @param {Record<string,string>} t @param {number} fs @param {number} i
  * @returns {any}
  */
 function renderBlock(b, t, fs, i) {
-  const label = b.blockType + (b.label ? ' [' + b.label + ']' : '');
-  const tabW = Math.max(48, label.length * fs * 0.5 + 16);
+  // the heading's lines: the keyword, then the label in brackets across them
+  const lines = b.label ? bracketed(b.lines) : [''];
+  lines[0] = b.label ? b.blockType + ' ' + lines[0] : b.blockType;
+  const extra = (lines.length - 1) * BLOCK_LINE_H;
+  const tabW = Math.max(48, Math.max(...lines.map((text) => text.length)) * fs * 0.5 + 16);
   const parts = [
     rect(b.x, b.y, b.w, b.h, { class: 'mm-block', fill: 'none', stroke: t.actorStroke, 'stroke-width': 1 }),
-    path(`M${num(b.x)},${num(b.y + 18)} h${num(tabW)} l-8,6 h${num(-tabW + 8)} Z`, { class: 'mm-block-tab', fill: t.clusterFill, stroke: t.actorStroke, 'stroke-width': 1 }),
-    textAt(b.x + 6, b.y + 14, label, fs - 1, { 'font-weight': 'bold', class: 'mm-block-label', fill: t.nodeText }),
+    path(`M${num(b.x)},${num(b.y + 18 + extra)} h${num(tabW)} l-8,6 h${num(-tabW + 8)} Z`, { class: 'mm-block-tab', fill: t.clusterFill, stroke: t.actorStroke, 'stroke-width': 1 }),
+    textBlock(b.x + 6, b.y + 14, lines, fs - 1, BLOCK_LINE_H, { 'font-weight': 'bold', class: 'mm-block-label', fill: t.nodeText }),
   ];
   for (const d of b.dividers) {
     parts.push(line(b.x, d.y, b.x + b.w, d.y, { class: 'mm-block-divider', stroke: t.actorStroke, 'stroke-width': 1, 'stroke-dasharray': '2 2' }));
-    if (d.label) parts.push(textAt(b.x + b.w / 2, d.y - 4, '[' + d.label + ']', fs - 1, { 'text-anchor': 'middle', class: 'mm-block-divider-label', fill: t.nodeText }));
+    // the last line sits just above the divider, the others above it
+    if (d.label) {
+      parts.push(textBlock(b.x + b.w / 2, d.y - 4 - (d.lines.length - 1) * BLOCK_LINE_H, bracketed(d.lines), fs - 1, BLOCK_LINE_H,
+        { 'text-anchor': 'middle', class: 'mm-block-divider-label', fill: t.nodeText }));
+    }
   }
-  return group({ class: 'mm-block-group', key: 'blk-' + i }, parts);
+  return group(blockMark('blk-' + i), parts);
 }

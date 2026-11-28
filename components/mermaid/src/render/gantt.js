@@ -15,13 +15,14 @@
  * hundred unlabelled rectangles. A row is a node and a dependency
  * connector an edge, marked as every type marks them (`marks.js`), and a
  * bar's status class sits beside the node marker: that is also what an
- * interactive host hit-tests on. A task
+ * interactive host hit-tests on; a render for tooltips gives a row whose
+ * name the layout cut its whole name. A task
  * with a `click` link wears it as an anchor around its label and shape;
  * the URL arrives vetted from the layout, and a `call` is never drawn.
  */
 
 import { svgRoot, group, rect, path, polygon, textAt, num } from '@jarenjs/view/helpers';
-import { nodeMark, edgeMark } from './marks.js';
+import { nodeMark, edgeMark, withLabel } from './marks.js';
 import { compileDateFormat, partsFromEpoch } from '@jarenjs/core/dates';
 import { mermaidText } from '../messages.js';
 
@@ -36,9 +37,10 @@ const SUMMARY_DATE = compileDateFormat('yyyy-MM-dd');
  * @param {string} hash
  * @param {Readonly<Record<string, unknown>> | null} [messages] the reader's compiled catalog, for the
  *   accessible title and description
+ * @param {boolean} [tooltips] the render is for tooltips: a row whose name was cut carries it whole
  * @returns {any}
  */
-export function renderGantt(scene, theme, hash, messages = null) {
+export function renderGantt(scene, theme, hash, messages = null, tooltips = false) {
   const t = theme.tokens;
   const fs = scene.fontSize;
   const children = [];
@@ -130,8 +132,9 @@ export function renderGantt(scene, theme, hash, messages = null) {
           stroke: strokeFor(row.flags, t), 'stroke-width': 1,
         }),
     ];
-    children.push(group(nodeMark(row.id, 'row-' + row.id, row.classes),
-      row.href === null ? parts : [['a', { href: row.href, class: 'mm-gantt-click' }, ...parts]]));
+    children.push(group(nodeMark(row.id, 'row-' + row.id, row.classes), withLabel(
+      row.href === null ? parts : [['a', { href: row.href, class: 'mm-gantt-click' }, ...parts]],
+      tooltips ? row.fullName : undefined)));
   }
 
   // The title last, so nothing paints over it.
