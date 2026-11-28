@@ -172,9 +172,10 @@ describe('capability-off dialects reach the common fallback, not a skip', () => 
     await store.close();
 
     // the same database, reopened against a model whose column set
-    // differs: the structural half of the check is what catches it
+    // differs: the structural half of the check is what catches it (a
+    // table that lacked only the index and its column would take them in place)
     const db = new DatabaseSync(':memory:');
-    db.exec('CREATE TABLE "rows" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT');
+    db.exec('CREATE TABLE "rows" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT; CREATE INDEX "x_extra" ON "rows" ("key")');
     const raw = {
       exec: (sql) => db.exec(sql),
       prepare: (sql) => {

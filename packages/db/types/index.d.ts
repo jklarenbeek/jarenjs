@@ -677,6 +677,13 @@ export interface Collection<T = unknown> {
    * to a guess. The provider: value-or-promise so a linq chain over
    * a synchronous driver stays synchronous. */
   execute<R = unknown>(document: unknown, options?: ExecuteOptions): ValueOrPromise<SequenceResult<R>>;
+  /** The same document's result items, ALWAYS as an array: every item
+   * `query()` yields, in order — `[]` for none, `[item]` for one, one
+   * entry per item however each is shaped — where `execute` answers a
+   * sequence (`undefined`, the bare item, or an array, which one
+   * array-valued item gives too). A chain's element window is one item,
+   * the array. Takes `execute`'s options. */
+  list<R = unknown>(document: unknown, options?: ExecuteOptions): Promise<R[]>;
   /** The same document as an item cursor — one item per pull. */
   query<R = unknown>(document: unknown, options?: CursorOptions): QueryCursor<R>;
   explain(document: unknown, options?: ExecuteOptions): Promise<unknown>;
@@ -697,6 +704,8 @@ export interface SyncCollection<T = unknown> {
   delete(key: string | number, options?: WriteOptions): boolean;
   all(options?: AllOptions): T[];
   execute<R = unknown>(document: unknown, options?: ExecuteOptions): SequenceResult<R>;
+  /** `Collection.list`, synchronously. */
+  list<R = unknown>(document: unknown, options?: ExecuteOptions): R[];
   explain(document: unknown, options?: ExecuteOptions): unknown;
   rekey(): number;
 }

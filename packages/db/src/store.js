@@ -36,7 +36,7 @@ import { chain, inOrder, toPromise, isThenable, attempt, abortReason, createStat
 import { createSessionRouter } from './sessions.js';
 import { isPlainOptions, refuseUnknownMembers, refuseUnknownModelMembers, readOptions, readControls, refuseYieldEvery } from './options.js';
 import { canonicalKeyText, namesNoNumber, noNumberKeyReason, numericKeyValue } from './key-text.js';
-import { planCollection, planEntity, planJoinTable, refuseNameCollisions, verifyShape, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
+import { planCollection, planEntity, planJoinTable, refuseNameCollisions, verifyShape, indexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
 import { guardsByColumn } from './dialects/check-read.js';
 import { translatePatch } from './patch-sql.js';
 import { createQueryEngine, createQueryState, createEntityQueryEngine, createLoadEngine, refuseNonDocument, refuseOpaqueValues, refuseOpaqueExternals, liveComparedExternals, profileComparedExternals } from './query.js';
@@ -935,7 +935,7 @@ function immediately(connection, fn, retry = true) {
     // The winner's CREATE has committed before a catalog collision returns.
     // Re-read and verify that shape in a fresh transaction, once per bracket;
     // collection and entity creation can race independently during one open.
-    if (retry && dialect.isCreateRace?.(error) === true) return immediately(connection, fn, false);
+    if (retry && (dialect.isCreateRace?.(error) === true || IN_PLACE_FAILURES.has(error))) return immediately(connection, fn, false);
     throw error;
   });
 }
@@ -1049,7 +1049,8 @@ function runCreate(connection, plan) {
 /**
  * Create or verify every collection's physical shape: verified holding no
  * write lock, created inside one immediate transaction
- * ({@link verifyOrCreate}).
+ * ({@link verifyOrCreate}), where a declared index an existing table lacks
+ * is added too, as far as the open adds one in place ({@link addIndexesInPlace}).
  * @param {any} connection
  * @param {Map<string, any>} collections
  * @param {Map<string, any>} plans
@@ -1091,10 +1092,78 @@ function ensureShape(connection, collections, plans, createsNothing, refuse = un
           }));
         }
         recordKeyConstraint(plan, row);
-        return againOnDifference(reading, connection, name, (on) =>
+        const verified = () => againOnDifference(reading, connection, name, (on) =>
           verifyShape(on, plan, name, collection.docPath, 'collection', refuse, programs));
+        return creates ? recovered(verified, (error) => addIndexesInPlace(connection, collection, plan, error)) : verified();
       });
     });
+  });
+}
+
+/**
+ * What `call` answers, or, where it throws or rejects, what `failed`
+ * answers for the error.
+ * @param {() => any} call - value-or-promise
+ * @param {(error: any) => any} failed - value-or-promise
+ * @returns {any}
+ */
+function recovered(call, failed) {
+  let out;
+  try {
+    out = call();
+  }
+  catch (error) {
+    return failed(error);
+  }
+  return isThenable(out) ? out.then(undefined, failed) : out;
+}
+
+/**
+ * The driver failures of the statements a writable open runs to add a
+ * collection's indexes in place: the bracket they ran in retries once, as it
+ * retries a create race ({@link immediately}) — a rival open that added the
+ * same index first commits before this one's `ALTER TABLE` returns.
+ * @type {WeakSet<object>}
+ */
+const IN_PLACE_FAILURES = new WeakSet();
+
+/**
+ * Where a writable open finds a collection's existing table different from
+ * its plan (`error`, the refusal), add the declared indexes the table lacks
+ * that the open adds in place ({@link indexesAddedInPlace}) — the table
+ * verified first as the collection planned without them, then, once their
+ * columns and indexes are created, as planned — inside the open's write
+ * transaction, so a refusal leaves the table as it was. Every other
+ * difference is the refusal, unchanged but for one that names an index the
+ * table lacks, which names the migration that adds it.
+ * @param {any} connection
+ * @param {any} collection - normalized
+ * @param {any} plan
+ * @param {any} error - the refusal of the table as it stands
+ * @returns {any} value-or-promise
+ */
+function addIndexesInPlace(connection, collection, plan, error) {
+  if (!(error instanceof DbCompileError) || error.code !== 'JD0002') throw error;
+  return chain(catalogRows(connection, 'indexes', plan.table), (rows) => {
+    const heldNames = new Set(rows.map((/** @type {any} */ row) => String(row.name)));
+    const adding = indexesAddedInPlace(connection.dialect, collection, plan, heldNames);
+    // a derived index the plan realizes as a virtual table or a vector column has no index of its name
+    const planned = new Set(plan.expected.indexes.map((/** @type {any} */ index) => index.name));
+    const refused = () => {
+      const lacks = collection.indexes.filter((/** @type {any} */ index) => planned.has(`${plan.table}_${index.name}`)
+        && !heldNames.has(`${plan.table}_${index.name}`));
+      if (lacks.length === 0) throw error;
+      throw new DbCompileError('JD0002', `${error.reason}; the model declares the index${lacks.length === 1 ? '' : 'es'} `
+        + `${lacks.map((/** @type {any} */ index) => `'${index.name}'`).join(', ')}, which the table does not hold: an open adds a `
+        + 'non-unique index over member paths in place where nothing else differs, and a migration adds any other '
+        + '(planModelMigration, then migrate)', collection.docPath);
+    };
+    if (adding === null) return refused();
+    return chain(recovered(() => verifyShape(connection, adding.held, plan.table, collection.docPath), refused), () =>
+      chain(inOrder(adding.sql.length, (i) => attempt(() => connection.exec(adding.sql[i]), (failure) => {
+        if (failure !== null && typeof failure === 'object') IN_PLACE_FAILURES.add(failure);
+        return failure;
+      })), () => recovered(() => verifyShape(connection, plan, plan.table, collection.docPath), refused)));
   });
 }
 
@@ -1712,6 +1781,40 @@ function collectionCore(connection, collection, plan, validate, queryState, stor
   const rekey = () => (calendar === null ? 0
     : calendar.rekey({ connection, plan, dialect, storedDerived, atomically, runWrite, whereKey }));
 
+  /**
+   * Every item `cursor` yields, as an array, its pulls in order; a pull that
+   * throws closes the cursor before the error is the answer.
+   * @param {any} cursor - an item cursor of `engine.query`
+   * @returns {any} value-or-promise of the items
+   */
+  const drained = (cursor) => {
+    /** @type {any[]} */
+    const items = [];
+    const pump = () => {
+      for (;;) {
+        const step = cursor.next();
+        if (isThenable(step)) {
+          return step.then((/** @type {any} */ result) => {
+            if (result.done) return items;
+            items.push(result.value);
+            return pump();
+          });
+        }
+        if (step.done) return items;
+        items.push(step.value);
+      }
+    };
+    let out;
+    try {
+      out = pump();
+    }
+    catch (error) {
+      return chain(attempt(() => cursor.return(), () => error), () => { throw error; });
+    }
+    if (!isThenable(out)) return out;
+    return out.catch((error) => chain(attempt(() => cursor.return(), () => error), () => { throw error; }));
+  };
+
   const core = {
     stats: () => ({ ...stats, ...engine.stats() }),
     model: collection,
@@ -1854,33 +1957,22 @@ function collectionCore(connection, collection, plan, validate, queryState, stor
      */
     all(options) {
       readAllOptions(options);
-      const cursor = engine.query('$[*]', options, connection.synchronous ? createSyncCursor : createCursor,
-        ' — pass it as all({ externals })');
-      /** @type {any[]} */
-      const documents = [];
-      const pump = () => {
-        for (;;) {
-          const step = cursor.next();
-          if (isThenable(step)) {
-            return step.then((/** @type {any} */ result) => {
-              if (result.done) return documents;
-              documents.push(result.value);
-              return pump();
-            });
-          }
-          if (step.done) return documents;
-          documents.push(step.value);
-        }
-      };
-      let out;
-      try {
-        out = pump();
-      }
-      catch (error) {
-        return chain(attempt(() => cursor.return(), () => error), () => { throw error; });
-      }
-      if (!isThenable(out)) return out;
-      return out.catch((error) => chain(attempt(() => cursor.return(), () => error), () => { throw error; }));
+      return drained(engine.query('$[*]', options, connection.synchronous ? createSyncCursor : createCursor,
+        ' — pass it as all({ externals })'));
+    },
+    /**
+     * The result items of `document`, ALWAYS as an array: every item its
+     * cursor (`query`) yields, in order — `[]` for none, `[item]` for one,
+     * one entry per item however each is shaped, where `execute` answers a
+     * sequence (`undefined`, the bare item, or an array, which one
+     * array-valued item gives too). A chain's element window is one item,
+     * the array. `options` are `execute`'s (`JD0013` past them).
+     * @param {unknown} document
+     * @param {Record<string, any>} [options]
+     * @returns {any} value-or-promise of the items
+     */
+    list(document, options) {
+      return drained(engine.query(document, options, connection.synchronous ? createSyncCursor : createCursor, '', 'list'));
     },
   };
   return core;
@@ -2020,6 +2112,7 @@ function asyncCollection(source, core, live, read) {
     patch: lift(core.patch),
     delete: lift(core.delete),
     all: lift(core.all),
+    list: lift(core.list),
     // the provider contract: execute stays value-or-promise so a
     // linq chain over a synchronous driver stays synchronous
     execute: (document, options) => core.execute(document, options),
@@ -4725,7 +4818,7 @@ export function openStore(model, options) {
            * it waits in the queue leaves it (JD2064) instead of waiting for
            * its turn to refuse. One already aborted does not: the call then
            * refuses by its own check, before any statement (JD2072). */
-          const OPTIONS_ARGUMENT = new Map([['all', 0], ['page', 1], ['load', 1], ['explain', 1], ['execute', 1]]);
+          const OPTIONS_ARGUMENT = new Map([['all', 0], ['list', 1], ['page', 1], ['load', 1], ['explain', 1], ['execute', 1]]);
           /** @param {string} member @param {any[]} args @returns {AbortSignal | undefined} */
           const signalOf = (member, args) => {
             const at = OPTIONS_ARGUMENT.get(member);
@@ -4909,7 +5002,7 @@ export function openStore(model, options) {
                 // instead, and a cursor holds one read across its pulls
                 handle = Object.freeze({
                   ...gatedMembers(gatedMembers(inner, ['insert', 'put', 'patch', 'delete', 'live']),
-                    ['get', 'all', 'explain'], ['execute'], gatedRead),
+                    ['get', 'all', 'list', 'explain'], ['execute'], gatedRead),
                   query: (document, queryOptions) => admitReadCursor(inner.query(document, queryOptions),
                     queryOptions?.signal, 'a root collection cursor pull', queryOptions?.yieldEvery),
                 });
@@ -5362,7 +5455,7 @@ export function openStore(model, options) {
           const scopedCollection = (identity, name) => {
             const inner = boundCollection(name);
             const out = scopedMembers(identity, inner,
-              ['get', 'insert', 'put', 'patch', 'delete', 'all', 'explain', 'live'],
+              ['get', 'insert', 'put', 'patch', 'delete', 'all', 'list', 'explain', 'live'],
               ['execute', 'stats']);
             out.query = (/** @type {any} */ document, /** @type {any} */ queryOptions) => scopedCursor(identity, () => {
               refuseYieldEvery(queryOptions, `collection('${name}').query`);
@@ -5833,6 +5926,7 @@ export function openStore(model, options) {
                   patch: (/** @type {any} */ key, /** @type {any} */ ops, /** @type {any} */ o) => core.patch(key, ops, o),
                   delete: (/** @type {any} */ key, /** @type {any} */ o) => core.delete(key, o),
                   all: (/** @type {any} */ o) => core.all(o),
+                  list: (/** @type {any} */ document, /** @type {any} */ o) => core.list(document, o),
                   execute: (/** @type {any} */ document, /** @type {any} */ o) =>
                     core.execute(document, o),
                   explain: (/** @type {any} */ document, /** @type {any} */ o) =>

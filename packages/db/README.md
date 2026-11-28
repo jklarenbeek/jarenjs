@@ -77,6 +77,60 @@ const model = m.defineModel({
 const store = await openStore(model, { driver: nodeDriver(), path: 'app.db' });
 ```
 
+**Ordering and paging a collection.** `$orderby` orders a query's items
+and `$subsequence: [query, start, count]` cuts `count` of them from
+`start`, which counts from 0 — page `p` of `size` items starts at
+`p * size`. The store does both in its statement (`ORDER BY … LIMIT …
+OFFSET …`); a last key no two documents share (here the key) keeps a
+boundary between two pages where it was. There is no `$limit`: the query
+language refuses it `JQ0002`, naming `$subsequence`. `execute` answers a
+sequence — `undefined` for no item, the bare item for one — and
+`collection.list(document, options)` answers the same items always as an
+array, taking `execute`'s options:
+
+```js
+import { openStore } from '@jarenjs/db';
+import { nodeDriver } from '@jarenjs/db/node';
+
+const store = await openStore({
+  $model: '0.1',
+  collections: {
+    audit: {
+      schema: {
+        type: 'object',
+        required: ['id', 'scope', 'at'],
+        properties: { id: { type: 'string' }, scope: { type: 'string' }, at: { type: 'integer' } },
+      },
+      key: '/id',
+      indexes: [{ name: 'by_scope_at', path: ['$.scope', '$.at'] }],
+    },
+  },
+}, { driver: nodeDriver() });
+const audit = store.collection('audit');
+for (const [id, at] of [['e1', 10], ['e2', 20], ['e3', 30], ['e4', 30]]) await audit.insert({ id, scope: 't1', at });
+
+const newestFirst = {
+  $for: { it: '$[*]' },
+  $where: { $eq: ['$it.scope', 't1'] },
+  $orderby: [{ $key: '$it.at', $dir: 'desc' }, { $key: '$it.id', $dir: 'desc' }],
+  $return: '$it.id',
+};
+const page = (start) => ({ $subsequence: [newestFirst, start, 3] });
+
+const first = await audit.list(page(0));
+// → [ 'e4', 'e3', 'e2' ]
+const second = await audit.list(page(3));
+// → [ 'e1' ]
+const third = await audit.list(page(6));
+// → []
+const bare = await audit.execute(page(3));
+// → 'e1'
+const mode = (await audit.explain(page(3))).mode;
+// → 'native'
+
+await store.close();
+```
+
 Over an entities model, an entity set is a provider too (MODEL-FORMAT
 §10.1): a chain binds through the set's root and the store runs the
 document whole — the translator for a bare-binding selection or
@@ -348,7 +402,10 @@ no continuation to emit.
 - **Storage is declarative.** Indexed paths become generated columns
   plus real indexes, typed from the collection's schema. Opening an
   existing database verifies the declared shape and refuses to alter
-  it — reshaping is the migration story.
+  it — reshaping is the migration story — but for a declared non-unique
+  index over member paths a collection's table lacks, which a writable
+  open adds in place, with its generated column, where nothing else
+  differs ([MIGRATION-FORMAT §3](docs/MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection)).
 - **Spatial members get indexable columns.** A position is an array and
   a geometry is an object, so neither is indexable as it stands. An
   index declaring `derive: 'geohash'` (with a required `precision`) or
@@ -1637,7 +1694,8 @@ it needs raw SQL or the raw handle. The rules, in one place:
   document no longer holds it; a patch that changes nothing writes
   nothing. `collection.all()` is every document, always an array —
   `execute('$[*]')` answers a sequence (`undefined`, one bare value, or
-  an array).
+  an array) — and `collection.list(document)` is any query's items so,
+  one entry per item, an array-valued item one entry.
 - **Many resident stores share one prepared model.** A host that keeps a
   store open per tenant prepares the model once —
   `prepareModel(model, { expressions })` — and opens every store from the
@@ -1869,10 +1927,10 @@ const ids = (await accounts.all()).map((account) => account.id);
 await store.close();
 ```
 
-`expect` is typed as `WriteOptions` on `put`, `patch` and `delete`, and
-`all()` answers `T[]` on `Collection<T>` and `SyncCollection<T>`; the
-typed client's collection handle forwards both, where `all(predicate)`
-stays the chain's quantifier.
+`expect` is typed as `WriteOptions` on `put`, `patch` and `delete`,
+`all()` answers `T[]` and `list<R>()` answers `R[]` on `Collection<T>` and
+`SyncCollection<T>`; the typed client's collection handle forwards them,
+where `all(predicate)` stays the chain's quantifier.
 
 The normative contract is [MODEL-FORMAT](docs/MODEL-FORMAT.md) §4 (the
 pragma set, the maintenance and backup rules, the cancellation report)

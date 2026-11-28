@@ -223,7 +223,7 @@ and the column entry carries the width the value is packed to:
 SQLite derived spatial columns read members as JSON values, preserving strings
 and booleans as well as geometry objects and coordinate arrays. A legacy column
 declared with `json(jsonb_extract(...))` has different SQL and remains a
-`JD0002` at open; opening never rewrites an existing table. Rebuild those
+`JD0002` at open; opening never rewrites a column a table holds. Rebuild those
 derived columns through an ordinary migration. The intermediate model below
 removes only spatial indexes; the two plans are combined into one transaction,
 including any R\*Tree trigger removal and backfill:
@@ -389,6 +389,49 @@ explicit `id` (`jaren-db plan --id`).
   hold the column, SQLite has no `DROP COLUMN IF EXISTS`, and the rebuild
   creates the target shape from the key and the document, writing every
   copied row's key, whatever the table held.
+
+### Adding an index to a live collection
+
+A writable `openStore` adds a declared index to a collection's existing
+table itself where that is the only difference: a non-unique index over
+member paths (one path or several, with or without `where`) the table does
+not hold by name. Inside its write transaction the open verifies the table
+as the model without those indexes declares it, adds the generated column
+each new path needs, then the index and the ones a fresh store creates
+beside it — the statements `planModelMigration` plans for the same change —
+and verifies the table as the model declares it, so the next open and
+`migrationStatus` read the store as current. A member added with its index
+is the common case: the member alone needs nothing, and its index arrives
+with it. Every stored document stays. A read-only or adopted open adds
+nothing (`JD0002`), and `migrationStatus` reports the index as drift until a
+writable open adds it. On PostgreSQL the column is `STORED`: adding it
+rewrites the table under an `ACCESS EXCLUSIVE` lock and the index is built
+under it, both within the session's lock and statement timeouts, so a large
+table takes the change through a link run in a maintenance window instead. An
+open that meets a rival open adding the same index waits for it, then
+verifies what it committed.
+
+What the open does not add stays `JD0002`, whose reason names the index and
+this route: a unique index (the stored documents may already duplicate one
+another), an `expression` or a
+`derive` index (a stored column's backfill, an R\*Tree), an index beside any
+other difference, and the removal of an index. It is one link:
+
+```js
+const link = planModelMigration(previousModel, model, { dialect: sqliteDialect, id: 'r-by-name' }).migration;
+await migrate({ driver: nodeDriver(), path }, [...previousLinks, link], { baseline, model });
+```
+
+On PostgreSQL the dialect is `postgresDialect()`, and the run replays the
+chain on a shadow schema the host provisions (`shadowDriver`, §4) or passes
+`shadow: false`. A store takes the change one way: a store whose writable
+open added the index (or a collection) already holds the link's target, and
+the link's first step fails there (`JD0023`, the column or the table exists).
+Either way the change is a migration's in one respect: once the table holds the
+index, a store opened with the previous model meets an undeclared column and
+index and refuses `JD0002` (read-only too), so an instance still running the
+previous model, or a rolled-back deploy, opens that store only with the new
+model.
 
 ### Upgrading the definitions a table holds
 

@@ -1101,7 +1101,59 @@ export function planCollection(name, collection, dialect, options = undefined) {
     value: (/** @type {Map<string, string>} */ legacyColumns) =>
       planCollection(name, collection, dialect, { ...options, legacyColumns }),
   });
+  // and the plan of the collection without some of its declared indexes, by name
+  Object.defineProperty(plan, 'withoutIndexes', {
+    value: (/** @type {Set<string>} */ names) => planCollection(name,
+      { ...collection, indexes: collection.indexes.filter((/** @type {any} */ index) => !names.has(index.name)) }, dialect, options),
+  });
   return plan;
+}
+
+/**
+ * What a writable open runs where a collection's existing table lacks
+ * declared indexes it adds in place: non-unique indexes over member paths
+ * (no `expression`, no `derive`), absent from the table by name. The
+ * collection planned without them (`held`) is what the table must hold, and
+ * the statements are each generated column the plan has and `held` has not,
+ * added, then each index statement the plan has and `held` has not — the
+ * declared indexes and the ones a fresh store creates beside them, the
+ * statements `planModelMigration` plans for the same change. `null` where no
+ * such index is absent, or where the two plans differ otherwise: a column
+ * changed or written by the store, a statement of `held` the plan does not
+ * make, a new statement that is not a plain `CREATE INDEX` (a unique one, a
+ * trigger, a virtual table), a container key.
+ * @param {any} dialect
+ * @param {any} collection - the normalized collection the plan is of
+ * @param {any} plan - from {@link planCollection}
+ * @param {Set<string>} heldNames - the names of the objects the table holds
+ * @returns {{ held: any, sql: string[] } | null}
+ */
+export function indexesAddedInPlace(dialect, collection, plan, heldNames) {
+  const absent = new Set(collection.indexes.filter((/** @type {any} */ index) => index.unique !== true
+    && index.expression === undefined && !index.derive && !heldNames.has(`${plan.table}_${index.name}`))
+    .map((/** @type {any} */ index) => index.name));
+  if (absent.size === 0) return null;
+  let held;
+  // a kept index whose condition reads a member only an absent one gives a column plans no table
+  try { held = plan.withoutIndexes(absent); }
+  catch (error) {
+    if (error instanceof DbCompileError) return null;
+    throw error;
+  }
+  const heldColumns = new Map(held.generated.map((/** @type {any} */ column) => [column.name, JSON.stringify(column)]));
+  const added = plan.generated.filter((/** @type {any} */ column) => !heldColumns.has(column.name));
+  if (added.some((/** @type {any} */ column) => column.stored === true || column.derive !== undefined)
+    || plan.generated.length - added.length !== heldColumns.size
+    || plan.generated.some((/** @type {any} */ column) => heldColumns.has(column.name) && heldColumns.get(column.name) !== JSON.stringify(column))
+    || (plan.containerKeys ?? []).length !== (held.containerKeys ?? []).length
+    || (plan.virtualTables ?? []).length !== (held.virtualTables ?? []).length) return null;
+  const planned = new Set(plan.createSql.slice(1));
+  const kept = new Set(held.createSql.slice(1));
+  if ([...kept].some((sql) => !planned.has(sql))) return null;
+  const created = plan.createSql.slice(1).filter((/** @type {string} */ sql) => !kept.has(sql));
+  if (created.some((/** @type {string} */ sql) => !sql.startsWith('CREATE INDEX '))) return null;
+  return { held, sql: [...added.map((/** @type {any} */ column) =>
+    dialect.ddl.addGeneratedColumn({ table: plan.table, docColumn: plan.docColumn, column })), ...created] };
 }
 
 /**

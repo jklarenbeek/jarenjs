@@ -55,6 +55,17 @@ const printed = (/** @type {string} */ section, /** @type {any[]} */ values) => 
 };
 
 describe("the db README's runnable examples", () => {
+  it('ordering and paging a collection run as written and answer what they print', async () => {
+    const example = exampleAfter('**Ordering and paging a collection.**');
+    assert.ok(example !== null, 'packages/db/README.md no longer carries the ordering-and-paging example');
+    assert.match(example.section, /`start`, which counts from 0/);
+    const ran = await run(example.code, ['first', 'second', 'third', 'bare', 'mode']);
+    assert.deepEqual([ran.first, ran.second, ran.third], [['e4', 'e3', 'e2'], ['e1'], []], 'the pages, newest first, the tie broken by the key');
+    assert.equal(ran.bare, 'e1', 'execute answers one item bare');
+    assert.equal(ran.mode, 'native', 'the store orders and cuts in its statement');
+    printed(example.section, [ran.first, ran.second, ran.third, ran.bare, ran.mode]);
+  });
+
   it('retry and the hold limit (Operating a store) run as written and answer what they print', async () => {
     const example = exampleAfter('Retry and the hold limit, end to end');
     assert.ok(example !== null, 'packages/db/README.md no longer carries the retry-and-hold example');

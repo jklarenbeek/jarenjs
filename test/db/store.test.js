@@ -281,7 +281,8 @@ describe('file-backed stores: decided defaults and verify-never-alter', () => {
         });
 
       const extraIndex = structuredClone(USERS_MODEL);
-      extraIndex.collections.users.indexes.push({ name: 'by_tag0', path: '$.tags[0]' });
+      // unique: a writable open adds a non-unique index over member paths in place
+      extraIndex.collections.users.indexes.push({ name: 'by_tag0', path: '$.tags[0]', unique: true });
       await assert.rejects(
         () => openStore(extraIndex, { driver: nodeDriver(), path: dbPath }),
         (e) => e.code === 'JD0002');
@@ -363,7 +364,8 @@ describe('a refused open never keeps the handle', () => {
       notes: {
         schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
         key: '/id',
-        indexes: [{ name: 'by_missing', path: '$.absent' }],
+        // unique: a writable open adds a non-unique index over member paths in place
+        indexes: [{ name: 'by_missing', path: '$.absent', unique: true }],
       },
     },
   };

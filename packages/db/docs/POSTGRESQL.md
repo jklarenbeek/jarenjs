@@ -712,6 +712,14 @@ depends on that setting and on the indexes and programs each table holds. Raise
 `max_locks_per_transaction` (it takes a server restart) before the first open
 of such a model; the create stays one transaction.
 
+A writable open that adds a declared index to an existing collection's table
+([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection))
+adds its `STORED` generated column, which rewrites the table under an
+`ACCESS EXCLUSIVE` lock, and builds the index, in the same transaction and
+under the same `lock_timeout` and statement timeout: every reader and writer of
+the table waits for it. A large table takes the change through a link run in a
+maintenance window instead.
+
 ## The writer lock and the lock family
 
 `store.transaction(fn, { mode: 'immediate' })` runs `BEGIN`, then takes the

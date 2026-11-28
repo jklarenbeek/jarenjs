@@ -221,7 +221,8 @@ describe('PostgreSQL, live', { skip: SKIP }, () => {
       await store.close();
       const schema = schemas[schemas.length - 1];
       await admin.query(`ALTER TABLE "${schema}"."users" DROP COLUMN "gx_age"`);
-      await assert.rejects(() => openStore(MODEL, { driver }), (error) => {
+      // read-only: a writable open would add the dropped index and its column in place
+      await assert.rejects(() => openStore(MODEL, { driver, readOnly: true }), (error) => {
         assert.strictEqual(error.code, 'JD0002');
         assert.match(error.message, /gx_age/);
         return true;

@@ -1822,7 +1822,13 @@ lock. An open that must create a table stops at the first one missing and
 runs the work again inside an IMMEDIATE transaction, verifying every table
 there and creating with idempotent DDL (one dialect spelling, applied on the
 open path only), as does one whose read found a difference to refuse, so a
-refusal is judged under the writer. The bracket retries once on a classed
+refusal is judged under the writer. There, and only there, a collection's
+table that lacks declared non-unique indexes over member paths, and differs
+in nothing else, takes them (`addIndexesInPlace`, `ddl.js`
+`indexesAddedInPlace`): verified as the model without them plans it, their
+columns and indexes added, verified again, all in that transaction; a
+failure of those statements retries the bracket once, as a create race does.
+The bracket retries once on a classed
 busy failure, so two processes creating one fresh file never meet the
 deferred-upgrade `SQLITE_BUSY` the busy handler cannot retry. PostgreSQL's
 immediate bracket is a plain `BEGIN`, which takes no lock, so there the work

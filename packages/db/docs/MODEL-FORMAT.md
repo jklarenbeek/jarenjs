@@ -726,11 +726,15 @@ PostgreSQL clips the names it gives a table's own objects to its bound, so
 a table named in 59 to 63 bytes keys by `<table, clipped>_pkey`; a
 duplicate key under that name is `JD2001`, as under any other (§7).
 
-**Opening an existing database verifies, never alters.** If a declared
-collection's table already exists it MUST match what the model would
-create; any disagreement is `JD0002` naming the first difference.
+**Opening an existing database verifies, and alters one thing.** If a
+declared collection's table already exists it MUST match what the model
+would create; any disagreement is `JD0002` naming the first difference.
 Reshaping a live database requires an explicit migration;
-`openStore` MUST NOT attempt it.
+`openStore` MUST NOT attempt it, but for one change that alters no answer:
+a writable open adds to a collection's table a declared non-unique index
+over member paths the table lacks, with the generated columns it reads,
+where nothing else differs, and verifies the table it leaves
+([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#adding-an-index-to-a-live-collection)).
 
 "Match" means every physical property that decides behaviour, not just
 the names and types:

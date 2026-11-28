@@ -2886,14 +2886,17 @@ export function createQueryEngine(context) {
    * @param {{ externals?: any, strict?: boolean, profile?: any,
    *   pushdown?: boolean, signal?: AbortSignal }} [options]
    * @param {typeof createCursor} [cursorFactory] - the synchronous cursor
-   *   for a caller that drains it on a synchronous driver (`all()` on the
-   *   synchronous twin); the asynchronous one otherwise
+   *   for a caller that drains it on a synchronous driver (`all()` and
+   *   `list()` on the synchronous twin); the asynchronous one otherwise
    * @param {string} [repair] - what a refusal of an unbound predicate
    *   external adds for a caller that takes no externals (`all()`)
+   * @param {'query' | 'list'} [method] - the collection method the call is:
+   *   `list()` drains the cursor in one call, so it takes a document call's
+   *   options (no `yieldEvery`), and its refusals name it
    */
-  const query = (document, options = undefined, cursorFactory = createCursor, repair = '') => {
-    const spelling = `collection('${collection.name}').query`;
-    readCallOptions(options, CURSOR_CALL_OPTIONS, spelling);
+  const query = (document, options = undefined, cursorFactory = createCursor, repair = '', method = 'query') => {
+    const spelling = `collection('${collection.name}').${method}`;
+    readCallOptions(options, method === 'list' ? DOCUMENT_CALL_OPTIONS : CURSOR_CALL_OPTIONS, spelling);
     refuseNonDocument(document, spelling);
     requireCallable(options, state.now);
     const call = callState(options);

@@ -904,7 +904,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,212,800 (measured 1212720): a pure two-position tuple tested without the loop, by the loop's own comparisons, open and closed apart (array 291).
 // Raised to 1,212,900 (measured 1212819): the query engine's compiled English default spelling a bare formula reference and its query (messages 99).
 // Raised to 1,213,200 (measured 1213124): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
-if (clientBytes > 1213200)
+// Raised to 1,215,500 (measured 1215403): a writable open adding a declared non-unique path index to a managed collection in place, verified as the open verifies it, and collection.list (ddl, store, query).
+if (clientBytes > 1215500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
