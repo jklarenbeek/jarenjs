@@ -364,7 +364,7 @@ Every subpath a consumer can import, derived from the manifest by
 
 ## Development
 
-Unit tests live in `test/app/` at the repository root (`npm run test:app`). See [ROADMAP](../../docs/ROADMAP.md) for what's next: dirty-path-pruned re-rendering and time-travel tooling over the action log.
+Unit tests live in `test/app/` at the repository root (`npm run test:app`). See [ROADMAP](../../docs/ROADMAP.md) for what's next: a render dispatch that skips the unchanged siblings on a changed spine, and time-travel tooling over the action log.
 
 `createApp` forwards the renderer's `safe`, `onUnsafe` and `hydrate` options.
 Optional `capabilities: { effects, subs, widgets, eventFields, functions }` arrays grant

@@ -13,8 +13,10 @@ import {
   compileSegmentP,
   descentCeilingOption,
   runSegmentsP,
+  scanArrayIndex,
   withDescentCeiling,
 } from '../segments.js';
+import { parseJSONPointer } from '../pointer.js';
 import {
   CARD_MANY,
   normalizeQuery,
@@ -605,6 +607,22 @@ class PrepassNode {
   }
 }
 
+// The node a transform given evaluate options builds, so a later one can
+// reuse it (see reuseChildren): a PrepassNode that also records the walk's
+// automaton states alive here and the value's shape - its array length, -1
+// for an object, -2 for any other value. A transform without options
+// builds plain PrepassNodes, as it always did. A later transform patches a
+// recorded node in place, resetting its `sole`.
+class RecordedNode {
+  constructor(match, children, states, length) {
+    this.match = match;
+    this.children = children;
+    this.sole = undefined;
+    this.states = states;
+    this.length = length;
+  }
+}
+
 // Decode one normalized-path segment `['name']` (with RFC 9535 section
 // 2.7 escapes) into the raw member name, or `[123]` into the integer
 // index.
@@ -884,6 +902,9 @@ function compileWalk(pathQueries, bitMasks, descentCeiling) {
     enumerated,
     bitMode: bitMasks,
     ceiling: descentCeiling,
+    // whether the walk builds RecordedNodes (the twin a transform given
+    // evaluate options runs, see compileMode)
+    record: false,
   };
 }
 
@@ -947,7 +968,11 @@ function childStates(every, picks, steps, key, length, child, root) {
   return states;
 }
 
-function walkNode(value, states, depth, walk, root) {
+// `prev` and `changed` are given only where the previous transform's
+// walk can be reused (see reuseChildren): the node it built at this
+// location (null when it built none), and the changed-path trie node
+// naming what changed below it.
+function walkNode(value, states, depth, walk, root, prev, changed) {
   const steps = walk.steps;
   const bitMode = walk.bitMode;
   let match = bitMode ? 0 : undefined;
@@ -982,9 +1007,15 @@ function walkNode(value, states, depth, walk, root) {
       scans = true;
   }
   if (!container || (every === null && picks === null))
-    return matched ? new PrepassNode(match, null) : null;
+    return !matched ? null
+      : walk.record ? new RecordedNode(match, null, states, shapeOf(value)) : new PrepassNode(match, null);
   if (descends && depth >= walk.ceiling)
     throw WALK_ABORT;
+  if (prev !== undefined) {
+    const reused = reuseNode(value, states, depth, walk, root, prev, changed, match, matched, every, picks);
+    if (reused !== NO_REUSE)
+      return reused;
+  }
 
   let children = null;
   if (Array.isArray(value)) {
@@ -1048,8 +1079,222 @@ function walkNode(value, states, depth, walk, root) {
   }
   if (children === null && !matched)
     return null;
-  return new PrepassNode(match, children);
+  return walk.record
+    ? new RecordedNode(match, children, states, Array.isArray(value) ? value.length : -1)
+    : new PrepassNode(match, children);
 }
+
+//#region pre-pass reuse
+
+// A transform given `{ previous, changedPaths }` (see evaluate) reuses
+// the walk it made of `previous` wherever no changed path reaches: a
+// node's matches and children depend only on the automaton states alive
+// there and the value below it, and a child's states only on its parent's
+// states, its key, its value and - for a pick by slice or negative index
+// - its parent's length. So walking down the changed paths, a location
+// whose states are the ones its previous node records keeps every child
+// no changed path names by reference, and walks each named child again
+// the same way. The states are recorded at build time, never recomputed
+// from `previous`: an input mutated in place is still matched right,
+// provided `changedPaths` names every change.
+
+const NO_REUSE = Symbol('Jslt.NoReuse');
+
+// The previous node reused for a container (see reuseChildren), or
+// NO_REUSE when there is none or its recorded states are not `states`.
+// Kept out of walkNode: a walk without a previous node pays one test.
+function reuseNode(value, states, depth, walk, root, prev, changed, match, matched, every, picks) {
+  if (prev === null || !sameStates(prev.states, states))
+    return NO_REUSE;
+  return reuseChildren(value, depth, walk, root, prev, changed, match, matched, every, picks);
+}
+
+function shapeOf(value) {
+  if (Array.isArray(value))
+    return value.length;
+  return typeof value === 'object' && value !== null ? -1 : -2;
+}
+
+function sameStates(recorded, states) {
+  if (recorded === states)
+    return true;
+  if (recorded === undefined || recorded.length !== states.length)
+    return false;
+  for (let i = 0; i < states.length; i++) {
+    if (recorded[i] !== states[i])
+      return false;
+  }
+  return true;
+}
+
+// Whether a picking step selects by slice: which children it selects
+// then depends on the array's length throughout.
+function picksBySlice(picks, steps) {
+  for (let p = 0; p < picks.length; p++) {
+    if (steps[picks[p]].slices !== null)
+      return true;
+  }
+  return false;
+}
+
+// The negative indexes the picking steps select by (null when none): the
+// one child each selects moves with the array's length.
+function negativeIndexes(picks, steps) {
+  let found = null;
+  for (let p = 0; p < picks.length; p++) {
+    const indexes = steps[picks[p]].indexes;
+    if (indexes === null)
+      continue;
+    for (let j = 0; j < indexes.length; j++) {
+      if (indexes[j] < 0)
+        (found ??= []).push(indexes[j]);
+    }
+  }
+  return found;
+}
+
+// A changed-path trie node naming nothing below it: a child walked again
+// with it keeps its previous node when its states are the recorded ones.
+const UNCHANGED = Object.freeze({ whole: false, children: null });
+
+function setChild(children, key, child) {
+  if (child !== null)
+    (children ??= new Map()).set(key, child);
+  else if (children !== null)
+    children.delete(key);
+  return children;
+}
+
+// The node for a container whose states are the ones its previous node
+// `prev` records (so `match`, `every` and `picks` are the ones it was
+// built with), `changed` naming what changed below it: `prev` itself,
+// patched in place - it belongs to the previous transform, which nothing
+// reads again (evaluate hands each retained pre-pass to one transform),
+// so a frame costs what its changed paths reach, not a copy of every
+// child map on their way. NO_REUSE, before anything is patched, when the
+// value changed shape where the states read it (an object became an
+// array or back, or an array's length changed under a pick by slice) or a
+// changed path names no index of an array: the caller walks it afresh.
+// An array whose length changed under a pick by negative index walks
+// again, beside the named elements and those past the previous end, the
+// elements each such index selects at the previous and at the new length:
+// no other child's states read the length.
+function reuseChildren(value, depth, walk, root, prev, changed, match, matched, every, picks) {
+  const steps = walk.steps;
+  const isArray = Array.isArray(value);
+  const length = isArray ? value.length : -1;
+  const prevLength = prev.length;
+  if (isArray ? prevLength < 0 : prevLength !== -1)
+    return NO_REUSE;
+  let moved = null;
+  if (length !== prevLength && picks !== null) {
+    if (picksBySlice(picks, steps))
+      return NO_REUSE;
+    moved = negativeIndexes(picks, steps);
+  }
+  const named = changed.children;
+  if (named === null && length === prevLength)
+    return prev;
+  if (isArray && named !== null) {
+    for (const segment of named.keys()) {
+      if (scanArrayIndex(segment, 0, segment.length) < 0)
+        return NO_REUSE;
+    }
+  }
+  let children = prev.children;
+  if (length < prevLength && children !== null) {
+    for (let i = length; i < prevLength; i++)
+      children.delete(i);
+  }
+  if (named !== null) {
+    for (const [segment, below] of named) {
+      const key = isArray ? scanArrayIndex(segment, 0, segment.length) : segment;
+      if (isArray ? key >= length : !hasOwn(value, key)) {
+        children = setChild(children, key, null);
+        continue;
+      }
+      const member = value[key];
+      const next = picks === null ? every : childStates(every, picks, steps, key, length, member, root);
+      let child = null;
+      if (next !== null) {
+        child = below.whole
+          ? walkNode(member, next, depth + 1, walk, root)
+          : walkNode(member, next, depth + 1, walk, root,
+            children === null ? null : children.get(key) ?? null, below);
+      }
+      children = setChild(children, key, child);
+    }
+  }
+  // elements past the previous end are walked whether or not a path names them
+  for (let i = prevLength; i < length; i++) {
+    if (named !== null && named.has(String(i)))
+      continue;
+    const item = value[i];
+    const next = picks === null ? every : childStates(every, picks, steps, i, length, item, root);
+    children = setChild(children, i, next === null ? null : walkNode(item, next, depth + 1, walk, root));
+  }
+  if (moved !== null) {
+    const walked = [];
+    for (let j = 0; j < moved.length; j++) {
+      for (let at = 0; at < 2; at++) {
+        const i = (at === 0 ? prevLength : length) + moved[j];
+        if (i < 0 || i >= length || i >= prevLength || walked.includes(i)
+          || (named !== null && named.has(String(i))))
+          continue;
+        walked.push(i);
+        const item = value[i];
+        const next = childStates(every, picks, steps, i, length, item, root);
+        children = setChild(children, i, next === null ? null
+          : walkNode(item, next, depth + 1, walk, root, children === null ? null : children.get(i) ?? null, UNCHANGED));
+      }
+    }
+  }
+  if (children !== null && children.size === 0)
+    children = null;
+  if (children === null && !matched)
+    return null;
+  prev.match = match;
+  prev.children = children;
+  prev.length = length;
+  prev.sole = undefined;
+  return prev;
+}
+
+// The changed-path trie of a transform's `changedPaths`: per decoded RFC
+// 6901 segment a node, `whole` where a path ends (everything at or below
+// it may have changed), its `children` a Map by segment (null when none).
+// Null - nothing reusable - when the paths are not an array of JSON
+// Pointers, or one of them is the root's.
+function changedTrieOf(paths) {
+  if (!Array.isArray(paths))
+    return null;
+  const root = { whole: false, children: null };
+  for (let i = 0; i < paths.length; i++) {
+    let segments;
+    try {
+      segments = parseJSONPointer(paths[i]);
+    }
+    catch {
+      return null;
+    }
+    if (segments.length === 0)
+      return null;
+    let node = root;
+    for (let j = 0; j < segments.length && !node.whole; j++) {
+      let child = node.children === null ? undefined : node.children.get(segments[j]);
+      if (child === undefined) {
+        child = { whole: false, children: null };
+        (node.children ??= new Map()).set(segments[j], child);
+      }
+      node = child;
+    }
+    node.whole = true;
+    node.children = null;
+  }
+  return root;
+}
+
+//#endregion
 
 //#endregion
 
@@ -1066,13 +1311,20 @@ function enumeratePrepass(mode, tctx, root, ordinals) {
 }
 
 function buildPrepass(mode, tctx) {
-  const walk = mode.walk;
+  const walk = tctx.record ? mode.recordWalk : mode.walk;
   const bitMode = mode.bitMasks;
   let root = WALK_ABORT;
   let ordinals = mode.allOrdinals;
   if (walk !== null) {
     try {
-      root = walkNode(tctx.root, walk.starts, 0, walk, tctx.root);
+      // the previous transform's node for this mode, where the caller named
+      // what changed since: only a pure walk is reused (an enumerated path
+      // reads more than its subtree, and is inserted into the walk's nodes)
+      const reuse = tctx.reuse;
+      const prev = reuse === null || walk.enumerated.length !== 0 ? undefined : reuse.prepasses[mode.id];
+      root = prev === undefined
+        ? walkNode(tctx.root, walk.starts, 0, walk, tctx.root)
+        : walkNode(tctx.root, walk.starts, 0, walk, tctx.root, prev, reuse.changed);
       ordinals = walk.enumerated;
     }
     catch {
@@ -1301,6 +1553,7 @@ function compileMode(modelMode, compiledRules, prepassIdOf, walkCeiling, fallbac
     ruleIndexes[i] = compiled.index;
   }
 
+  const walk = walkCeiling === null ? null : compileWalk(pathQueries, bitMasks, walkCeiling);
   return Object.freeze({
     // the pre-pass slot: modes with element-wise identical match-query
     // lists (the TOC/render idiom) share one pre-pass per transform
@@ -1319,8 +1572,10 @@ function compileMode(modelMode, compiledRules, prepassIdOf, walkCeiling, fallbac
     bitMasks,
     pathQueries: Object.freeze(pathQueries),
     // the single-walk automaton over the mode's walkable match paths
-    // (null when none is), and every path ordinal for the fallback
-    walk: walkCeiling === null ? null : compileWalk(pathQueries, bitMasks, walkCeiling),
+    // (null when none is), its twin building RecordedNodes for a transform
+    // given evaluate options, and every path ordinal for the fallback
+    walk,
+    recordWalk: walk === null ? null : Object.freeze({ ...walk, record: true }),
     allOrdinals: Object.freeze(pathQueries.map((_, ordinal) => ordinal)),
     pathBits: pathBits === null ? null : Object.freeze(pathBits),
     pathOrdinals: pathOrdinals === null ? null : Object.freeze(pathOrdinals),
@@ -1595,8 +1850,21 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
   // the all-unbound resolution is a compile-time constant; calls without
   // user bindings (the common case) share it instead of re-resolving
   const unboundRuleValues = resolveExternalValues(externalNames, compiledRules, null);
+  // the input and pre-passes of the last transform given evaluate options
+  // (null when there was none, or it threw)
+  let retained = null;
   return Object.freeze({
-    evaluate(data, ext) {
+    evaluate(data, ext, options) {
+      const incremental = options != null;
+      let reuse = null;
+      if (incremental) {
+        if (retained !== null && options.previous === retained.data) {
+          const changed = changedTrieOf(options.changedPaths);
+          if (changed !== null)
+            reuse = { prepasses: retained.prepasses, changed };
+        }
+        retained = null;
+      }
       // generation swap: entries unused for one full transform retire
       for (let i = 0; i < memoCaches.length; i++) {
         const box = memoCaches[i];
@@ -1611,6 +1879,9 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
           ? unboundRuleValues
           : resolveExternalValues(externalNames, compiledRules, ext),
         prepasses: new Array(modeCount),
+        // a transform given evaluate options records its walks for the next
+        record: incremental,
+        reuse,
         queryPaths: sharedQueries ? null : false,
         highestDepth: 0,
         // per depth, how a LAZY location derives (see materializeLocation)
@@ -1619,7 +1890,10 @@ export function compileJsltDispatch(model, options = {}, walkPaths = true) {
         items: [],
       };
       try {
-        return dispatchMode(data, rootLoc, rootMode, 0, tctx, undefined);
+        const result = dispatchMode(data, rootLoc, rootMode, 0, tctx, undefined);
+        if (incremental)
+          retained = { data, prepasses: tctx.prepasses };
+        return result;
       }
       catch (error) {
         // A synchronous JavaScript stack can be shallower than the

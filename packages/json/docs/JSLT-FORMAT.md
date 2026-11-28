@@ -240,7 +240,10 @@ dispatching a located value tests set membership plus the schema
 predicates. This is sound because documents are **immutable during a
 transform**: rule bodies construct fresh values per the query engine's
 constructor rules and never mutate the input, so no body ever observes
-partial pre-pass state.
+partial pre-pass state. A consumer told which locations changed since an
+earlier transformation (§12) may keep that transformation's matches for
+every subtree no changed location reaches, provided the answer is the one
+a whole evaluation gives.
 
 ---
 
@@ -601,7 +604,7 @@ Deliberate deviations, gathered:
 
 ```
 compileJsltStylesheet(doc, options) -> transform
-  transform(data, externals?)   // plain JSON out
+  transform(data, externals?, evaluateOptions?)   // plain JSON out
   transform.externals           // user parameter names (§8.3)
   transform.doc                 // deeply frozen copy of the stylesheet
 transformJson(stylesheet, data, externals?, options?) // one-shot, WeakMap-cached
@@ -619,6 +622,20 @@ operator is `JT0007` wrapping `JQ0003` when the stylesheet compiles, and a
 value other than the seam is a `TypeError`. The one-shot function is the
 counterpart of `queryJson`, caching compiled stylesheets by document
 identity and compile-option values in a WeakMap.
+
+`evaluateOptions` is `{ previous, changedPaths }`: the input of the
+previous transform given evaluate options, and JSON Pointers naming every
+location whose value may differ between it and `data` (the JSON Patch
+engine's `changes`). The transform then re-matches only where a changed
+path reaches and keeps the previous matches elsewhere (§3.4); it answers
+what a transform without them answers whenever the changed paths are
+complete, whether the input was copied on write or mutated in place.
+Anything else — a `previous` that is not that input, `null` or the root
+pointer among the changed paths, a value that is not an array of JSON
+Pointers — matches the whole input again, as does a mode holding a match
+path whose filter calls a host function or queries the root. A transform
+given evaluate options keeps its input and its pre-passes until the next
+one given them.
 
 ## 13. Registered operators (host opt-in, non-normative)
 

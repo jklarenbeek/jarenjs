@@ -166,9 +166,16 @@ runtime applies the patch with the engine's `changes` option and hands
 the resulting JSON Pointers (invalidation-sound semantics, see the
 `@jarenjs/json/patch` documentation) to state subscribers —
 `listener(state, changes)` — with `changes = null` for whole-state
-transitions, meaning "treat everything as changed". Dirty-path-pruned
-re-rendering builds on this feed (roadmap); today the runtime itself
-still re-runs the full view stylesheet per frame.
+transitions, meaning "treat everything as changed". The view stylesheet
+is told the same feed: each run names the state it ran on last and the
+changed paths committed since (JSLT's `{ previous, changedPaths }`
+transform options), so its match pre-pass re-matches only where they
+reach. A whole-state transition since that run, a run no transition
+preceded, a `viewModel` (§5.2: the pointers address the state, not the
+derived input) and a backlog of more than 1024 paths each match the
+whole input again. The rule dispatch itself still visits every location
+on the changed spines' siblings once per frame (memoized outputs answer
+them by reference).
 
 ### 3.3 Awaiting actions
 
@@ -427,7 +434,9 @@ derivations — `buildFormViewModel` from `@jarenjs/forms`, aggregations
 the query language cannot express, memoized joins — enter the render
 path without entering the state. This is the app-level generalization
 of forms' layer-2 rule evaluation, kept at a boundary for the same
-reason: derivations are recomputed, never dispatched.
+reason: derivations are recomputed, never dispatched. A derived input is
+matched whole on every render: the changed paths (§3.2) address the
+state, not the document `viewModel` returns.
 
 ### 5.3 Subscriptions
 
@@ -1386,10 +1395,11 @@ feedback shape a repair loop needs.
   composition itself, which needs a language primitive this format does
   not have (the `@jarenjs/forms` README says why a stylesheet replacement
   is not planned).
-- ~~Dirty-path-pruned re-rendering~~ — largely **shipped** through the
-  other side: the JSLT `memo` option makes unchanged subtrees return
-  reference-equal vnodes the renderer skips in O(1); prepass-level
-  pruning of match evaluation remains open (see ROADMAP).
+- ~~Dirty-path-pruned re-rendering~~ — largely **shipped**: the JSLT
+  `memo` option makes unchanged subtrees return reference-equal vnodes
+  the renderer skips in O(1), and the view stylesheet re-matches only
+  where the committed changed paths reach (§3.2); the rule dispatch over
+  the changed spines' siblings remains per frame (see ROADMAP).
 - ~~Unifying the write path~~ — **shipped**: `@jarenjs/json/write`
   `parents: 'create'` + undefined-deletes is now exactly forms'
   `setValueAtPointer`, on the shared copy-on-write kernel.

@@ -51,16 +51,16 @@ delete it or fix it.
   its path on its own: the walk calls no host code, and the enumeration
   memoizes a root query per filter application, which the walk could do only
   with the filter compiler's reset hooks.
-- [ ] **Prepass-level pruning from the changed-path feed** — skip re-matching
-  paths over unchanged regions using the transition's changed paths:
-  `evaluate(data, externals)` takes no changed paths today, so this needs a
-  new argument or option (a minor) and `@jarenjs/app` passing its transition's
-  `changedPaths`. Reusing the previous pre-pass by input reference instead is
-  not safe: under `memo: true` a stylesheet whose rules are not memo-eligible
-  answers right today when the caller mutates the input in place, and
-  reference reuse would answer it from stale matches. Even with the pre-pass
-  pruned, a copy-on-write view loop stays O(n) per frame: its `$apply`
-  dispatch and memo lookups run per item.
+- [ ] **Per-frame dispatch over a changed list** — a transform told what
+  changed (`{ previous, changedPaths }`, which `@jarenjs/app` passes)
+  re-matches its match paths only where a changed path reaches, but a
+  copy-on-write view loop stays O(n) per frame: the rebuild dispatches every
+  sibling on the changed spines — a located `$apply` resolves each selected
+  item's location string down the pre-pass trie, and each memoized rule looks
+  its output up by location — so a one-item change still costs a dispatch and
+  a memo lookup per item. The pre-pass itself still walks a whole array whose
+  length moved under a match path picking by slice, and a whole mode holding a
+  path whose filter calls a host function or queries the root.
 
 ## @jarenjs/json — XQuery front-end & QT3
 

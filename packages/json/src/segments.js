@@ -40,7 +40,9 @@ const MAX_ARRAY_INDEX = 4294967294;
  * Scan `source[start..end)` as an RFC 6901 array index: `0`, or a digit
  * sequence without leading zeros. Returns -1 when the range is not a
  * valid index (`-` is never a valid read index). Shared by the JSON
- * Pointer compiler (pointer.js) and the JSON Patch engine (patch.js).
+ * Pointer compiler (pointer.js), the JSON Patch engine (patch.js), the
+ * write helpers (write.js) and the JSLT pre-pass reuse, which reads a
+ * changed path's segment as an array index (jslt/dispatch.js).
  */
 export function scanArrayIndex(source, start, end) {
   const digits = end - start;

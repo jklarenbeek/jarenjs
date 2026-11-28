@@ -55,10 +55,33 @@ export { mathPack, financePack, statsPack, allPacks } from './packs/index.js';
  */
 
 /**
- * A compiled stylesheet: `transform(data, externals?)` answers
+ * What a transform may reuse from the previous one: given these, it
+ * matches again only where a changed path reaches, keeping the previous
+ * transform's matches for every other subtree. The answer is the one a
+ * transform without them gives, provided `changedPaths` names every change.
+ * @typedef {Object} JsltEvaluateOptions
+ * @property {any} [previous] - The input of the previous transform given
+ *   options on this compiled stylesheet. Any other value (`undefined` on
+ *   the first one) reuses nothing.
+ * @property {readonly string[] | null} [changedPaths] - JSON Pointers into
+ *   `previous` and `data` naming every location whose value may differ
+ *   between them (everything at or below one may have; nothing outside
+ *   them may have, whether the input was copied on write or mutated in
+ *   place), as the JSON Patch engine's `changes` reports them. `null`,
+ *   the root's pointer `''`, or anything but an array of JSON Pointers
+ *   reuses nothing.
+ */
+
+/**
+ * A compiled stylesheet: `transform(data, externals?, options?)` answers
  * `undefined`, one JSON item, or an array of result items, and carries the
  * user parameter names it reads (`externals`) and its stylesheet (`doc`).
- * @typedef {((data: any, externals?: Record<string, any>) => any)
+ * A transform given `options` keeps its input and its match pre-passes
+ * until the next one given options, to reuse them when that one names it
+ * as `previous` (see {@link JsltEvaluateOptions}). Only match paths the
+ * single walk runs are reused: a mode holding a path whose filter calls a
+ * host function or reads the root matches every path again.
+ * @typedef {((data: any, externals?: Record<string, any>, options?: JsltEvaluateOptions) => any)
  *   & { readonly externals: readonly string[], readonly doc: any }} JsltTransform
  */
 
@@ -76,7 +99,7 @@ export { mathPack, financePack, statsPack, allPacks } from './packs/index.js';
  * @param {any} doc - a bare rule array or `{"$jslt":"0.1","rules":[]}`
  *   stylesheet envelope
  * @param {JsltCompileOptions} [options] - compile options
- * @returns {JsltTransform} reusable `transform(data, externals?)` function
+ * @returns {JsltTransform} reusable `transform(data, externals?, options?)` function
  * @throws {import('./errors.js').JsltCompileError} when compilation fails
  * @example
  * const transform = compileJsltStylesheet([
@@ -90,8 +113,8 @@ export function compileJsltStylesheet(doc, options = {}) {
   const model = normalizeJsltStylesheet(frozenDoc);
   const runtime = compileJsltDispatch(model, options);
 
-  const transform = (data, externals) => {
-    const value = runtime.evaluate(data, externals);
+  const transform = (data, externals, options) => {
+    const value = runtime.evaluate(data, externals, options);
     if (value === EMPTY)
       return undefined;
     return value instanceof Seq ? value.items : value;

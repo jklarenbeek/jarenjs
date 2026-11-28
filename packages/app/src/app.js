@@ -205,6 +205,11 @@ import { rejectionText } from './tasks.js';
  * failures (see `safeError`); exact-match tested so nesting flattens. */
 const MULTIPLE_SINK_FAILURES = 'multiple failures surfaced in one drain';
 
+/** The most changed paths the view's next run is told about: past it,
+ * the stylesheet matches the whole state again (a loop dispatching
+ * without rendering keeps no growing list). */
+const VIEW_CHANGES_CAP = 1024;
+
 /** @type {(value: unknown) => boolean} */
 const isFunction = (value) => typeof value === 'function';
 /** @type {(value: unknown) => boolean} */
@@ -907,6 +912,7 @@ export function createApp(appDoc, options = {}) {
         }
       }
       state = next;
+      noteViewChanges(null);
       for (const listener of stateListeners) {
         try {
           listener(state, null);
@@ -1058,6 +1064,7 @@ export function createApp(appDoc, options = {}) {
 
     const changed = next !== state;
     state = next;
+    if (changed) noteViewChanges(changes);
     if (transition.effects !== undefined) {
       runEffects(entry.name, transition.effects, scheduledEffects);
     }
@@ -1615,9 +1622,40 @@ export function createApp(appDoc, options = {}) {
 
   const viewModel = options.viewModel ?? null;
 
-  /** The current view output (through the viewModel derivation). */
+  /** The state the view stylesheet last ran on (without a viewModel). */
+  let viewInput;
+  /** The changed JSON Pointers committed since then, or `null` once a
+   * transition replaced the state or they passed VIEW_CHANGES_CAP: the
+   * stylesheet then matches the whole state again.
+   * @type {string[] | null} */
+  let viewChanges = [];
+
+  /**
+   * Record a committed transition's changed paths for the next view run.
+   * @param {string[] | null} changes
+   */
+  function noteViewChanges(changes) {
+    if (viewModel !== null || viewChanges === null) return;
+    if (changes === null || viewChanges.length + changes.length > VIEW_CHANGES_CAP) {
+      viewChanges = null;
+      return;
+    }
+    for (const pointer of changes) viewChanges.push(pointer);
+  }
+
+  /** The current view output (through the viewModel derivation). Without
+   * a viewModel the stylesheet is told what changed since its previous
+   * run, so it re-matches only there; the pointers address the state, so
+   * a derived view input is matched whole. */
   function vnode() {
-    return view(viewModel !== null ? viewModel(state) : state);
+    if (viewModel !== null) return view(viewModel(state));
+    const input = state;
+    // no transition since the previous run vouches for nothing: matched whole
+    const changedPaths = input === viewInput ? null : viewChanges;
+    const previous = viewInput;
+    viewInput = input;
+    viewChanges = [];
+    return view(input, undefined, { previous, changedPaths });
   }
 
   /** Render synchronously, now. `afterRender` is NOT called here: the
