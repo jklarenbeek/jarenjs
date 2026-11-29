@@ -403,7 +403,8 @@ if (chainEdgeLeak.length > 0)
 // Raised to 263,000 (measured 262913): XQuery's fn:replace template read by the query's $replace, capture groups by F&O's rules and a refused template raising its named JQ2001 (operators 1171).
 // Raised to 263,100 (measured 263012): the query engine's compiled English default spelling a bare formula reference and its query, which a host builds with no reason (messages 99).
 // Raised to 263,400 (measured 263315): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
-if (chainBytes > 263400)
+// Raised to 263,900 (measured 263780): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 465).
+if (chainBytes > 263900)
   throw new Error(`The chain bundle grew to ${chainBytes} bytes.`);
 
 console.log(`Tree-shaking smoke test passed (${chainBytes} byte chain bundle; no schema-pen module, no client module, no store/validator/formats bytes).`);
@@ -906,7 +907,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,213,200 (measured 1213124): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
 // Raised to 1,215,500 (measured 1215403): a writable open adding a declared non-unique path index to a managed collection in place, verified as the open verifies it, and collection.list (ddl, store, query).
 // Raised to 1,216,500 (measured 1216408): an entity's declared non-unique index added at a writable open, and migrate recording a planned link the store already holds as held (store, migrate, ddl 1005).
-if (clientBytes > 1216500)
+// Raised to 1,217,000 (measured 1216847): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 439).
+if (clientBytes > 1217000)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

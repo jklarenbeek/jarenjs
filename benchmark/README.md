@@ -1167,17 +1167,17 @@ Measured on v24.22.1, linux/x64, AMD Ryzen 9 5900HX with Radeon Graphics.
 
 | Consumer / engine | Rows | Cold / warm ms | Query p95 ms | One update ms | Snapshot gzip bytes | Sampled heap / RSS high-water MiB | V8 heap ceiling MiB |
 |---|---:|---|---:|---:|---:|---|---:|
-| catalog / reference | 10000 | 144.72 / 53.62 | 10.47 | 0.44 | 370591 | 95.65 / 198.34 | 240.00 |
-| catalog / native | 10000 | 212.47 / 212.89 | 11.01 | 67.24 | 121054 | 106.06 / 220.01 | 240.00 |
-| archive-stock / reference | 75000 | 1001.42 / 504.36 | 114.30 | 0.48 | 2820312 | 558.07 / 702.69 | 752.00 |
-| archive-stock / native | 75000 | 1272.86 / 1533.15 | 86.49 | 708.41 | 920811 | 574.75 / 732.61 | 752.00 |
+| catalog / reference | 10000 | 116.83 / 47.80 | 9.18 | 0.40 | 370591 | 94.38 / 198.34 | 240.00 |
+| catalog / native | 10000 | 182.26 / 161.18 | 7.27 | 60.10 | 121054 | 105.77 / 221.75 | 240.00 |
+| archive-stock / reference | 75000 | 918.71 / 430.52 | 113.78 | 0.46 | 2820312 | 549.78 / 697.92 | 752.00 |
+| archive-stock / native | 75000 | 1209.73 / 1470.84 | 75.30 | 575.72 | 920811 | 575.17 / 737.59 | 752.00 |
 
 | Consumer | Native logical index MiB | Peak update accounted MiB | Native teardown ms / remaining handles | Membership / order / score / native reload differences | Reference reload tie changes |
 |---|---:|---:|---|---|---:|
 | catalog | 24.58 | 35.37 | 0.05 / 0 | 0 / 0 / 0 / 0 | 1002 |
-| archive-stock | 186.22 | 267.03 | 0.04 / 0 | 0 / 0 / 0 / 0 | 6002 |
+| archive-stock | 186.22 | 267.03 | 0.03 / 0 | 0 / 0 / 0 / 0 | 6002 |
 
-Browser gzip: native 6165 bytes; reference 5874 bytes.
+Browser gzip: native 6163 bytes; reference 5874 bytes.
 
 Separate Node processes, identical source rows and queries, five query samples each; startup includes source generation, cold build, snapshot and warm restore. An earlier unconstrained native run exceeded the larger corpus heap and RSS ceilings; the explicit host heap settings are required for this qualification. RSS is the OS process high-water mark; heap is sampled after operations. peakHeapBytes is the V8 hard heap ceiling (a conservative bound, not an observed peak); both engines run with the same max-old-space-size derived from the frozen heap budget, reserving 64 MiB for young space and explicitly limiting each semi-space to 16 MiB. Unconstrained GC is not a bounded host. Reference indexBytes is serialized JSON; native indexBytes is conservative logical retained allocation, so those columns are not the same metric. Both retain a cold and a restored index during query qualification.
 
