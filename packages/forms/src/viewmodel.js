@@ -30,6 +30,9 @@ import { validateAllFields } from './validate.js';
 
 const EMPTY_STATE = Object.freeze({});
 
+/** The date-family controls, whose nodes carry their inclusive bounds. */
+const DATE_CONTROLS = new Set(['date', 'datetime-local', 'time']);
+
 /**
  * One node of the render tree. Everything is plain JSON.
  * @typedef {Object} FormViewNode
@@ -62,6 +65,10 @@ const EMPTY_STATE = Object.freeze({});
  *   `json`-control nodes only: the editable text for a structured
  *   value, precomputed like `options`. A bigint in it is written as its
  *   digits and `n` (`5n`); `parseJsonText` reads the text back.
+ * @property {{formatMinimum?: any, formatMaximum?: any}} [constraints] - The
+ *   schema's inclusive date bounds, on `date`, `datetime-local` and
+ *   `time` control nodes only (an empty object when the schema gives
+ *   none): what the control carries as `min`/`max`.
  * @property {string[]} errors - Localized messages: field validation
  *   first, then rule asserts.
  * @property {boolean} element - True when this node is an array element
@@ -363,6 +370,19 @@ function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removab
     node.json = node.value === null || node.value === undefined
       ? ''
       : jsonTextOf(node.value, 2);
+  }
+
+  if (DATE_CONTROLS.has(field.control)) {
+    // the picker's own bounds: a date-family control refuses an
+    // out-of-range date itself when it carries the schema's inclusive
+    // bounds as `min`/`max` (HTML has no exclusive date bounds, so
+    // those stay a submit-time check)
+    /** @type {{formatMinimum?: any, formatMaximum?: any}} */
+    const bounds = {};
+    const c = /** @type {Record<string, any>} */ (field.constraints ?? EMPTY_STATE);
+    if (c.formatMinimum !== undefined) bounds.formatMinimum = c.formatMinimum;
+    if (c.formatMaximum !== undefined) bounds.formatMaximum = c.formatMaximum;
+    node.constraints = bounds;
   }
 
   if (field.enumValues !== null && field.enumValues !== undefined) {
