@@ -30,6 +30,7 @@
  */
 
 import { chain, isThenable } from '@jarenjs/core/function';
+import { platformUuid } from '@jarenjs/core/runtime';
 
 import { DbCompileError, DbRuntimeError } from './errors.js';
 import { useStatementOnce } from './driver.js';
@@ -173,7 +174,7 @@ function tableLease(strategy, context, owner, now) {
   // A token of this Store alone: two Stores of one process are two owners,
   // under one id or not. The platform's own generator, never an injected
   // one — a deterministic identifier can repeat across processes.
-  const holder = globalThis.crypto.randomUUID();
+  const holder = platformUuid();
   const renewEvery = Math.max(1, Math.floor(owner.leaseMs / 3));
   /** This holder's expiry, as last written. */
   let expiresAt = 0;

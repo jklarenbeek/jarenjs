@@ -24,7 +24,7 @@
  */
 
 import { compileMessageCatalog } from '@jarenjs/core/message';
-import { resolveHostRuntime } from '../runtime.js';
+import { resolveHostRuntime, thrownText } from '../runtime.js';
 
 import { ContractHostError } from '../errors.js';
 import { admitOptions, admitSignal, admitSubscribeOptions } from '../options.js';
@@ -57,7 +57,7 @@ export { PORT_LOCAL_ERRORS };
  *   - a message catalog consulted before the English one
  * @property {Partial<import('@jarenjs/core/runtime').Runtime>} [runtime]
  *   - the host's runtime record: its `uuid` mints the client id every
- *   request id of this client is prefixed with; `crypto.randomUUID` by
+ *   request id of this client is prefixed with; `platformUuid` by
  *   default
  */
 
@@ -204,7 +204,7 @@ export function openPortClient(contract, options) {
     clientId = runtime.uuid();
   }
   catch (error) {
-    throw host('JC1008', `options.runtime: uuid() threw (${error instanceof Error ? error.message : String(error)})`);
+    throw host('JC1008', `options.runtime: uuid() threw (${thrownText(error)})`);
   }
   if (typeof clientId !== 'string' || clientId.length === 0) {
     throw host('JC1008', 'options.runtime: uuid() must answer a non-empty string, the client id every request is prefixed with');

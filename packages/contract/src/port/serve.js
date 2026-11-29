@@ -50,7 +50,7 @@ export { PORT_LOCAL_ERRORS };
  * @typedef {Object} ServePortOptions
  * @property {ChannelLike} channel - the channel to serve (required)
  * @property {() => string} [trace] - the server trace generator; default
- *   the runtime record's `uuid`, itself `crypto.randomUUID` by default
+ *   the runtime record's `uuid`, itself `platformUuid` by default
  * @property {'always' | 'never'} [validateOutput] - `'never'` is a declared
  *   downgrade, reported in `capabilities.validatedOutput`
  * @property {Record<string, string | ((params: object) => string)>} [catalog]

@@ -1124,7 +1124,7 @@ id, version, compat and revision. Every option these three bindings read
 is a closed set: an unknown option (`precondition` for `preconditions`,
 which used to serve a stale `If-Match` with 200) is `JC1001`, naming the
 nearest one. `trace` (default the runtime record's `uuid`,
-`crypto.randomUUID` with no record) generates the server trace; `scope(ctx, input)` derives the idempotency scope (§8);
+`platformUuid` with no record) generates the server trace; `scope(ctx, input)` derives the idempotency scope (§8);
 `partial` allows missing handlers; `identifyBody` hands `identify` the exact request bytes (§7.7); `head`, `partial` and `identifyBody` must be booleans when given. `closedQuery` closes the query (§4.1): `true` for every operation, or a list of operation ids for those (each an operation of the contract, named once; `JC1001` otherwise); default `false`, the open query. A closed operation answers `JC2006` — after the request is identified, and after a malformed query or a repeated JSON member has answered `JC2012` — for every query key no query member declares (a key naming a path, header or body member included; an empty pair such as a trailing `&` is no key) and for every member the query carries again with a different decoded value (a repeat of the same value reads alike whichever occurrence a reader takes, and passes: `?id=1&id=%31` is `{ id: "1" }`; `?limit=1&limit=01` is refused, two spellings), each name listed once in query order (`details` per `policy.errors.details`). The client writes each declared query member at most once and no other key, so every call and subscription it sends reads the same on a closed server. HTTP options are plain or null-prototype records. `validateOutput` is `"always" |
 "never"`; `preconditions` maps operation ids to pre-handler tag
 resolvers (§7.5); `errorBody(wire, ctx)` and `onError(err, ctx)` are the
@@ -1911,7 +1911,7 @@ is likewise a closed record with only a non-negative integer `max`.
 { "fetch": "globalThis.fetch",            // (url, init) => Promise<Response>; injectable (a toFetchHandler, a recorder)
   "baseUrl": "",                          // prefixed to every path; '' = relative
   "headers": {},                          // static headers, merged UNDER per-call ones
-  "keys": "runtime.uuid",                 // the idempotency key generator (crypto.randomUUID with no record)
+  "keys": "runtime.uuid",                 // the idempotency key generator (platformUuid with no record)
   "storage": null,                        // { read(), write(value) } — the @jarenjs/app docstore adapter shape — for durable key records
   "timeoutMs": 0,                         // per request; 0 = none; composed with ctx.signal
                                           // (rounded up to a whole millisecond, at most 2^31 - 1: a fraction once threw, a longer one timed out at once)
@@ -3380,7 +3380,8 @@ lint rules.
 
 `contract.revision() → Promise<string>` is the lowercase hex SHA-256
 over the RFC 8785 canonical bytes of the **public projection** (§12.1)
-— computed with the platform's `crypto.subtle`, memoized per compiled
+— computed with the platform's `crypto.subtle` (where that is missing,
+outside a secure context, by a built-in SHA-256 to the same answer), memoized per compiled
 contract, so `compileContract` stays synchronous and the digest is paid
 at most once per process (`npm run benchmark:contract` measures it at
 about <!--fact:contract.revision.ms-->2.5 ms<!--/fact--> for a 123-operation, 160 KB document). Because it hashes the projection and the projection
@@ -3459,7 +3460,7 @@ no `negotiate`, no `pending`.
    pipeline with the frozen context `{ op, trace, carrier: "local",
    host, signal, method: null, path: null, params: null, headers: {},
    body: null, fail, idempotency: null, etag: null, status: null }` —
-   `trace` from the `trace` option (default `crypto.randomUUID`),
+   `trace` from the `trace` option (default `platformUuid`),
    `signal` the caller's composed with the client's closer. `etag`,
    `status` and `body` are `null`, never callable: statuses, entity tags
    and bytes do not exist here, and a handler that reaches for them

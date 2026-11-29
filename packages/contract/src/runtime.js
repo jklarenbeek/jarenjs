@@ -31,6 +31,19 @@ export function resolveHostRuntime(candidate, host, code) {
     return resolveRuntime(candidate);
   }
   catch (error) {
-    throw host(code, `options.runtime: ${error instanceof Error ? error.message : String(error)}`);
+    throw host(code, `options.runtime: ${thrownText(error)}`);
   }
+}
+
+/**
+ * What a value a host function threw reads as, without trusting its own
+ * conversion: an `Error`'s message, else its string form, else its type
+ * (a null-prototype object has no string form).
+ * @param {unknown} error
+ * @returns {string}
+ */
+export function thrownText(error) {
+  if (error instanceof Error) return error.message;
+  try { return String(error); }
+  catch { return typeof error; }
 }

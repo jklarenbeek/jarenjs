@@ -190,7 +190,7 @@ export function withEntity(Base) {
 
     /**
      * A store-allocated key (MODEL-FORMAT §9.5): `key: true` with
-     * `default: 'uuid'` (`crypto.randomUUID()` on a single string key)
+     * `default: 'uuid'` (the runtime record's `uuid`, `platformUuid` by default, on a single string key)
      * or `default: 'auto'` (the database allocates a single integer key).
      * @param {'uuid' | 'auto'} kind
      */

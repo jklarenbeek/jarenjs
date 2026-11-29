@@ -5,8 +5,11 @@
  * once and hands to the store, the jobs engine, the migration runner and
  * the http binding. Nothing here IS a clock, a random source or a zone
  * database: the defaults are the platform's own (`Date.now`,
- * `crypto.randomUUID`, `Math.random`, and no zone provider). Named zones
- * require an injected provider. A deterministic run — a fixed clock,
+ * {@link platformUuid}, `Math.random`, and no zone provider). Named zones
+ * require an injected provider. The default identifier works on a
+ * browser page outside a secure context (plain http at a network
+ * address), where `crypto.randomUUID` is missing and
+ * `crypto.getRandomValues` is not. A deterministic run — a fixed clock,
  * a seeded generator, a counting identifier — is configured in one place
  * so the subsystems agree about time and identity.
  *
@@ -38,17 +41,57 @@
  */
 export const RUNTIME_MEMBERS = Object.freeze(['now', 'uuid', 'random', 'zoneProvider']);
 
+const UUID_HEX = '0123456789abcdef';
+
 /**
- * The platform's own answers — exactly what every subsystem fell back
- * to before the record existed, member for member, so a run that never
- * builds a record behaves as it always did.
+ * A fresh random identifier from the platform's own generator: an
+ * RFC 9562 version-4 UUID, 36 lowercase characters in the 8-4-4-4-12
+ * form. `crypto.randomUUID()` answers where it is a function; where it
+ * is missing — a browser page outside a secure context, such as plain
+ * http at a network address — the id is built from 16 bytes of
+ * `crypto.getRandomValues`, with the version nibble set to 4 and the
+ * variant bits to `10`. Both sources are the platform's cryptographic
+ * generator, so the id is as unguessable either way. The platform is
+ * read on every call, never captured at load.
+ *
+ * This is the runtime record's default `uuid`, and the generator a
+ * subsystem reads when an identifier must come from the platform rather
+ * than from an injected record.
+ * @returns {string}
+ * @throws {TypeError} When the platform has neither function, naming both
+ * @example
+ * platformUuid(); // e.g. '3b241101-e2bb-4255-8caf-4136c566a962'
+ */
+export function platformUuid() {
+  const crypto = globalThis.crypto;
+  // both are methods of the platform's Crypto object and refuse to run
+  // unbound, so each is called on it
+  if (crypto !== undefined && crypto !== null && typeof crypto.randomUUID === 'function')
+    return crypto.randomUUID();
+  if (crypto === undefined || crypto === null || typeof crypto.getRandomValues !== 'function')
+    throw new TypeError('platformUuid: the platform has neither globalThis.crypto.randomUUID() nor globalThis.crypto.getRandomValues()');
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  let out = '';
+  for (let i = 0; i < 16; i++) {
+    if (i === 4 || i === 6 || i === 8 || i === 10)
+      out += '-';
+    out += UUID_HEX[bytes[i] >> 4] + UUID_HEX[bytes[i] & 15];
+  }
+  return out;
+}
+
+/**
+ * The platform's own answers — exactly what every subsystem falls back
+ * to without a record, member for member, so a run that never builds a
+ * record behaves as one built with no overrides.
  * @type {Readonly<Runtime>}
  */
 const DEFAULT_RUNTIME = Object.freeze({
   now: Date.now,
-  // `randomUUID` is a method of the platform's Crypto object and refuses
-  // to run unbound, so the default is a call rather than a reference
-  uuid: () => globalThis.crypto.randomUUID(),
+  uuid: platformUuid,
   random: Math.random,
   zoneProvider: null,
 });

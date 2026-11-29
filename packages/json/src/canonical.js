@@ -241,7 +241,9 @@ export function cloneJson(value) {
  * (a document revision, an idempotency request hash), which is why it is
  * SHA-256 over the canonical text and never a 32-bit fingerprint that
  * collides. Asynchronous because it rides the platform's
- * `globalThis.crypto.subtle` (Node ≥ 20, Bun, browsers, workers); the
+ * `globalThis.crypto.subtle` (Node ≥ 20, Bun, browsers, workers), and
+ * where that is missing — a browser page outside a secure context — the
+ * same answer from `sha256Hex`'s built-in SHA-256; the
  * canonicalization itself is synchronous and its refusals
  * (`JsonCanonicalizeError`, the nesting bound included) surface as the
  * rejection. It is `sha256Hex` (`@jarenjs/core/string`) of the canonical

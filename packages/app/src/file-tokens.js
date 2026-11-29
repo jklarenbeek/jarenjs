@@ -35,6 +35,23 @@ function attempt(body) {
   try { return body(); }
   catch (error) { if (refusals.has(error)) throw error; return refuse('JA2018'); }
 }
+/** What a host value thrown reads as, without trusting its own conversion. */
+function thrownText(error) {
+  if (error instanceof Error) return error.message;
+  try { return String(error); }
+  catch { return typeof error; }
+}
+/** Call a host function: its throw is JA2018 naming the call and the thrown message; the
+ * thrown value is not retained, as no host callback failure here retains its cause. */
+function host(call, name) {
+  try { return call(); }
+  catch (error) {
+    if (refusals.has(error)) throw error;
+    const refusal = new AppRuntimeError('JA2018', `${name}() threw: ${thrownText(error)}`);
+    refusals.add(refusal);
+    throw refusal;
+  }
+}
 function identifier(value) {
   if (typeof value !== 'string' || !value.length || value.length > 128 || /[^A-Za-z0-9_-]/.test(value)) refuse('JA2021');
   return value;
@@ -56,10 +73,12 @@ export function createFileTokenRegistry(options = {}) {
     const runtime = resolveRuntime(options.runtime);
     const now = options.now === undefined ? runtime.now : options.now;
     const mint = options.mintToken === undefined ? runtime.uuid : options.mintToken;
+    const nowName = options.now === undefined ? 'runtime.now' : 'options.now';
+    const mintName = options.mintToken === undefined ? 'runtime.uuid' : 'options.mintToken';
     const { ttlMs = 300000, maxFiles = 32, maxBytes = 67108864 } = options;
     if (typeof now !== 'function' || typeof mint !== 'function' || !positive(ttlMs)
       || !positive(maxFiles) || maxFiles > MAX_FILES || !positive(maxBytes)) refuse('JA2018');
-    const namespace = identifier(runtime.uuid());
+    const namespace = identifier(host(() => runtime.uuid(), 'runtime.uuid'));
     /** @type {Map<string, {file: File, bytes: number, expiresAt: number}>} */
     const entries = new Map();
     let bytes = 0, serial = 0, disposed = false, busy = false;
@@ -75,7 +94,7 @@ export function createFileTokenRegistry(options = {}) {
       return 0;
     }
     function sweep() {
-      const time = now();
+      const time = host(now, nowName);
       if (!Number.isSafeInteger(time) || time < 0) refuse('JA2018');
       for (const [token, entry] of entries) if (time >= entry.expiresAt) drop(token, entry);
       return time;
@@ -113,7 +132,7 @@ export function createFileTokenRegistry(options = {}) {
           }
           const tokens = [];
           for (let i = 0; i < count; i++) {
-            const token = `file:${namespace}:${++serial}:${identifier(mint())}`;
+            const token = `file:${namespace}:${++serial}:${identifier(host(mint, mintName))}`;
             if (disposed) refuse('JA2020');
             tokens.push(token);
           }

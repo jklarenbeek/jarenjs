@@ -16,6 +16,7 @@
  * fresh one.
  */
 
+import { thrownText } from './runtime.js';
 import { resolveRuntime } from '@jarenjs/core/runtime';
 import { refuseUnknownMembers } from '@jarenjs/core/object';
 import { compareCodePoints } from '@jarenjs/core/string';
@@ -288,7 +289,7 @@ export function createMemoryLedger(options = {}) {
     runtime = resolveRuntime(options.runtime);
   }
   catch (error) {
-    throw new TypeError(`createMemoryLedger: runtime: ${error instanceof Error ? error.message : String(error)}`);
+    throw new TypeError(`createMemoryLedger: runtime: ${thrownText(error)}`);
   }
   const clock = options.now === undefined ? runtime.now : options.now;
   if (typeof clock !== 'function') throw new TypeError('createMemoryLedger: now must be a function');

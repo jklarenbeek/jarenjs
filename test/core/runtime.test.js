@@ -112,10 +112,13 @@ describe('core/runtime — a type plus a freeze', function () {
     assert.ok(!/new Date\(/.test(source), 'the record constructs a Date');
     assert.ok(!/Math\.random\(\)/.test(source), 'the record draws a number');
     assert.ok(!/resolvedOptions|getTimezoneOffset/.test(source), 'the record reads the host zone');
-    // the platform defaults are referenced, never re-implemented
+    // the clock and the number source are the platform's own, referenced;
+    // the identifier is the platform's randomUUID, or its random bytes
     assert.ok(source.includes('now: Date.now,'));
     assert.ok(source.includes('random: Math.random,'));
-    assert.ok(source.includes('globalThis.crypto.randomUUID()'));
+    assert.ok(source.includes('uuid: platformUuid,'));
+    assert.ok(source.includes('crypto.randomUUID()'));
+    assert.ok(source.includes('crypto.getRandomValues(bytes)'));
   });
 
   it('is not reachable from query compilation: the kernel has no now', function () {

@@ -48,7 +48,7 @@ export { HTTP_ERRORS, WELL_KNOWN_PATH, BodyLimitError, BodyEncodingError, readBo
  * The options of `serveHttp`; every one has a default.
  * @typedef {Object} ServeHttpOptions
  * @property {() => string} [trace] - the server trace generator; default
- *   the runtime record's `uuid`, itself `crypto.randomUUID` by default
+ *   the runtime record's `uuid`, itself `platformUuid` by default
  * @property {Ledger | null} [ledger] - the idempotency ledger; `null` refuses
  *   (`JC1003`) any operation whose `policy.idempotency` is not `none`
  * @property {(ctx: RequestContext, input: any) => string} [scope] - the

@@ -1962,7 +1962,7 @@ primitives only):
 | declaration | strategy | `insert` returns |
 |---|---|---|
 | `"key": "/id"` | caller-supplied: the key is read from the document at the pointer | the extracted key |
-| `"key": null, "identity": "uuid"` | `crypto.randomUUID()`, stored in the key column only | the allocated UUID |
+| `"key": null, "identity": "uuid"` | the runtime record's `uuid` (`platformUuid` by default), stored in the key column only | the allocated UUID |
 | `"key": null, "identity": "integer"` | database-allocated integer key | the allocated integer |
 
 A caller-keyed document whose pointer resolves to nothing or to a
@@ -3420,7 +3420,8 @@ error, and the declared on-delete behaviour is observed by test.
 
 Per entity, by the key properties (platform primitives only):
 caller-supplied (any scalar key, composite included);
-`default: "uuid"` on a single string key (`crypto.randomUUID()`);
+`default: "uuid"` on a single string key (the runtime record's `uuid`,
+`platformUuid` by default);
 `default: "auto"` on a single integer key (the database allocates —
 an index-locality choice, documented as NOT a sortable-id guarantee).
 Composite keys are ordinary: mark several properties `key: true`;

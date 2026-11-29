@@ -2,6 +2,7 @@
 /** Shared owner/client worker protocol. Hosts supply the concrete initializer and storage identity. */
 import { wasmDriver, sqlite3Handle, indexedDbSnapshotHandle, openSnapshotStorage } from '@jarenjs/db/wasm';
 import { servePort } from '@jarenjs/contract/port';
+import { platformUuid } from '@jarenjs/core/runtime';
 import { selectBrowserStorage, discoverStorageOwner } from './storage.js';
 import { createDataHandlers } from './handlers.js';
 import { dataContract } from './contract.js';
@@ -46,7 +47,7 @@ const enter = stage => { current(); env.scope.postMessage({ boot: stage }); };
  * next step; a busy owner cannot answer while SQLite runs synchronously. */
 function pingForOwner(ms = 600) {
   return new Promise((resolve) => {
-    const token = `ping-${env.scope.crypto.randomUUID()}`;
+    const token = `ping-${platformUuid()}`;
     const onPong = (event) => {
       if (event.data?.pong === token) {
         finish({ vfs: event.data.vfs });

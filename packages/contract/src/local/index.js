@@ -58,7 +58,7 @@ export { PORT_LOCAL_ERRORS };
 /**
  * @typedef {Object} LocalOptions
  * @property {() => string} [trace] - the trace generator; default the
- *   runtime record's `uuid`, itself `crypto.randomUUID` by default
+ *   runtime record's `uuid`, itself `platformUuid` by default
  * @property {Partial<import('@jarenjs/core/runtime').Runtime>} [runtime]
  *   - the host's runtime record: its `uuid` generates the trace where
  *   `trace` is absent

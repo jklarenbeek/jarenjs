@@ -38,7 +38,7 @@ import { createSseEventDecoder } from '@jarenjs/core/text/sse';
 import { ContractHostError } from '../errors.js';
 import { contractScope, heldUri } from '../held.js';
 import { admitOptions, admitSignal, admitSubscribeOptions } from '../options.js';
-import { resolveHostRuntime } from '../runtime.js';
+import { resolveHostRuntime, thrownText } from '../runtime.js';
 import { isReadableStream, isAsyncByteSource } from '../http/body.js';
 import { compatReason } from '../compat.js';
 import { WELL_KNOWN_PATH, verdict, projectValidationDetails, renderMessage, isFieldValue } from '../http/wire.js';
@@ -78,7 +78,7 @@ export { CLIENT_ERRORS };
  * @property {string} [baseUrl] - prefixed to every path; default `''` (relative URLs)
  * @property {Record<string, string>} [headers] - static headers, merged under per-call ones
  * @property {() => string} [keys] - the idempotency key generator; default
- *   the runtime record's `uuid`, itself `crypto.randomUUID` by default
+ *   the runtime record's `uuid`, itself `platformUuid` by default
  * @property {KeyStorage | null} [storage] - durable key records; default `null`
  * @property {number} [timeoutMs] - per request; `0` (default) means none; composed with `ctx.signal`
  * @property {(ms: number, signal?: AbortSignal) => Promise<void>} [sleep] - the retry backoff sleeper (injectable for tests)
@@ -470,8 +470,7 @@ export function openHttpClient(contract, options = {}) {
       return draw();
     }
     catch (error) {
-      throw host('JC1008', `options.${name}${name === 'random' ? ' (the runtime record)' : ''} threw (${
-        error instanceof Error ? error.message : String(error)})`);
+      throw host('JC1008', `options.${name}${name === 'random' ? ' (the runtime record)' : ''} threw (${thrownText(error)})`);
     }
   };
   const keys = options.keys === undefined ? runtime.uuid : options.keys;

@@ -134,7 +134,7 @@ export class EntityStringBuilder<Out = string, In = Out, F extends Flag = never>
   /** `column: 'integer'` — an epoch column, on a `datetime()`/`date()` only. */
   column(storage: 'json'): this;
   column(this: EntityStringBuilder<DateTime, any, any>, storage: 'integer'): this;
-  /** A store-allocated key: `key: true` + `default: 'uuid'` (`crypto.randomUUID()`). */
+  /** A store-allocated key: `key: true` + `default: 'uuid'` (the runtime record's `uuid`, `platformUuid` by default). */
   identity(kind: 'uuid'): EntityStringBuilder<Out, In, Generated<F> | 'key'>;
   /** `default: 'now'` — an RFC 3339 stamp on insert, when absent. */
   now(): EntityStringBuilder<Out, In, Generated<F>>;

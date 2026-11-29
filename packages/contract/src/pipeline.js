@@ -18,6 +18,7 @@
  */
 
 import { isJsonValue } from '@jarenjs/core/object';
+import { platformUuid } from '@jarenjs/core/runtime';
 
 import { ContractRuntimeError, isContractFailure } from './errors.js';
 import { HTTP_ERRORS, verdict, projectValidationDetails } from './http/wire.js';
@@ -89,7 +90,8 @@ function contractResult(code, details, cause) {
 
 /**
  * A server trace id from a host generator. TOTAL: a generator that
- * throws or answers a non-string is replaced by the platform's UUID —
+ * throws or answers a non-string is replaced by the platform's UUID
+ * (`platformUuid`, which a page outside a secure context also has) —
  * the one last-resort platform read in this package, reached only when
  * the injected generator (a `trace` option or the runtime record's
  * `uuid`) has itself failed, so a request still carries a trace; a run
@@ -106,7 +108,7 @@ export function safeTrace(trace) {
   catch {
     // fall through
   }
-  return globalThis.crypto.randomUUID();
+  return platformUuid();
 }
 
 /**

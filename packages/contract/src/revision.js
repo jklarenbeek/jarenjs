@@ -25,8 +25,10 @@ import { hostProjection, publicProjection } from './public.js';
 /**
  * The memo: contract → `{ promise, value }`. `value` stays `null` until
  * the digest resolved; a rejected computation is NOT memoized, so a
- * transient host failure (`crypto.subtle` unavailable) can be retried,
- * while the deterministic refusal (`JC0061`) simply recurs.
+ * transient host failure can be retried, while the deterministic refusal
+ * (`JC0061`) simply recurs. A host without `crypto.subtle` (a page
+ * outside a secure context) still computes it: the digest falls back to
+ * the built-in SHA-256 of `sha256Hex`, to the same answer.
  * @type {WeakMap<object, { promise: Promise<string>, value: string | null }>}
  */
 const revisions = new WeakMap();

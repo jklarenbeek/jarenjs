@@ -595,8 +595,16 @@ registry creates no object URLs and grants no upload authorization.
 Direct helper calls throw `AppRuntimeError`: `JA2018` for malformed
 options, clock or native File selection; `JA2019` for a count, byte or
 lifetime bound; `JA2020` for closed admission; `JA2021` for malformed
-identifiers or reentrant operations. Unexpected host callback failures
-are normalized without retaining the callback's cause or File objects.
+identifiers or reentrant operations. A clock or identifier call that
+throws is `JA2018` naming the call and what it threw
+(`JA2018: runtime.uuid() threw: …`, likewise `runtime.now()`,
+`options.now()` and `options.mintToken()`), never a verdict on options
+that are well formed. Unexpected host callback failures are normalized
+without retaining the callback's cause or File objects. The default
+identifier is `platformUuid` from `@jarenjs/core/runtime`, so a page
+served outside a secure context (plain http at a network address, where
+`crypto.randomUUID` is missing) builds a registry as any other page
+does.
 
 ### 5.5 Widgets
 
@@ -1363,7 +1371,7 @@ defaults to rethrowing):
 | `JA2015` | the `validateState` hook itself threw (the transaction failed; the queue keeps draining) |
 | `JA2016` | a subscription dynamic query (`withQuery`/`key`/`for`) threw while evaluating — cyclic resolved values included; the subscription failed closed (§5.3) |
 | `JA2017` | a subscription fan-out resolved more instances than `maxSubInstances`; the previous instance set was kept (§5.3) |
-| `JA2018` | file registry options, clock or native File selection are malformed (§5.4; direct helper calls throw) |
+| `JA2018` | file registry options, clock or native File selection are malformed, or a clock or identifier call threw, named in the message (§5.4; direct helper calls throw) |
 | `JA2019` | a file registry count, byte or lifetime bound would be exceeded; the selection is refused atomically (§5.4) |
 | `JA2020` | registration attempted after file registry disposal (§5.4) |
 | `JA2021` | a file registry identifier is malformed or a host callback reentered an operation (§5.4) |
