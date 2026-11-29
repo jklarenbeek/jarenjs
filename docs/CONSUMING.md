@@ -260,12 +260,12 @@ included.
 | `./query` | 138 | core 63, db 46, json 23, validate 6 | 8.0 |
 | `./relational` | 128 | core 63, db 36, json 23, validate 6 | 6.4 |
 | `./schedules` | 44 | core 29, db 9, json 6 | 2.1 |
-| `./search` | 95 | core 67, json 23, db 5 | 4.3 |
+| `./search` | 95 | core 67, json 23, db 5 | 4.4 |
 | `./temporals` | 212 | core 88, db 83, json 35, validate 6 | 12.5 |
 | `./trigger-rules` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./typed` | 1 | db 1 | 0.1 |
-| `./wasm` | 107 | core 62, json 23, db 22 | 5.1 |
-| `./worker-endpoint` | 139 | core 63, db 47, json 23, validate 6 | 7.3 |
+| `./wasm` | 108 | core 62, db 23, json 23 | 5.1 |
+| `./worker-endpoint` | 139 | core 63, db 47, json 23, validate 6 | 7.2 |
 <!--/fact-->
 
 **`@jarenjs/linq`**
