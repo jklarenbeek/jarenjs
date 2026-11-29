@@ -30,6 +30,55 @@ import { validateAllFields } from './validate.js';
 
 const EMPTY_STATE = Object.freeze({});
 
+/** @type {WeakMap<FormField, boolean>} */
+const WRITE_ONLY_BELOW = new WeakMap();
+
+/**
+ * Whether a field or a field below it is `writeOnly`.
+ * @param {FormField} field
+ * @returns {boolean}
+ */
+function holdsWriteOnly(field) {
+  let known = WRITE_ONLY_BELOW.get(field);
+  if (known === undefined) {
+    known = field.writeOnly === true
+      || (field.children ?? []).some(holdsWriteOnly)
+      || (field.item !== null && field.item !== undefined && holdsWriteOnly(field.item))
+      || (field.tuple ?? []).some(holdsWriteOnly);
+    WRITE_ONLY_BELOW.set(field, known);
+  }
+  return known;
+}
+
+/**
+ * A container's value without what its write-only fields hold: a
+ * write-only member is left out, and a write-only element reads `null`
+ * (dropping it would renumber the elements after it). The data is not
+ * touched; the copy is made only where something is left out.
+ * @param {FormField} field - A field that {@link holdsWriteOnly}.
+ * @param {any} value
+ * @returns {any}
+ */
+function withoutWriteOnly(field, value) {
+  if (field.writeOnly === true) return undefined;
+  if (Array.isArray(value) && field.kind === 'array') {
+    return value.map((element, i) => {
+      const template = field.tuple !== null && field.tuple !== undefined && i < field.tuple.length ? field.tuple[i] : field.item;
+      if (template === null || template === undefined || !holdsWriteOnly(template)) return element;
+      return withoutWriteOnly(template, element) ?? null;
+    });
+  }
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || field.children === null || field.children === undefined) return value;
+  const copy = { ...value };
+  for (const child of field.children) {
+    if (!holdsWriteOnly(child) || !Object.hasOwn(copy, child.key)) continue;
+    const kept = withoutWriteOnly(child, copy[child.key]);
+    if (kept === undefined) delete copy[child.key];
+    else copy[child.key] = kept;
+  }
+  return copy;
+}
+
 /** The date-family controls, whose nodes carry their inclusive bounds. */
 const DATE_CONTROLS = new Set(['date', 'datetime-local', 'time']);
 
@@ -44,6 +93,13 @@ const DATE_CONTROLS = new Set(['date', 'datetime-local', 'time']);
  * @property {string} control - The rendering hint (model.js).
  * @property {boolean} required
  * @property {boolean} readOnly
+ * @property {boolean} writeOnly - The schema's `writeOnly: true`, here or
+ *   on an enclosing node. Such a node never carries what the data holds:
+ *   its `value` is `null`, its `json` text is empty and no option is
+ *   `selected`, so no renderer can show a credential back (an array's
+ *   element count still shows, as its expanded items). An enclosing
+ *   node's `value` leaves a write-only member out and reads a
+ *   write-only element as `null`. Its errors are still the data's.
  * @property {boolean} enabled - `x-form.enabled`, defaulting true.
  * @property {string|null} placeholder
  * @property {import('./formats.js').FormatPreview|null} preview - The
@@ -322,14 +378,20 @@ function pointerId(prefix, pointer) {
  * @param {boolean} removable
  * @param {ReturnType<typeof compileSession> | null} [session]
  * @param {any} [initialValue] - The baseline cursor at this field.
+ * @param {boolean} [underWriteOnly] - Whether an enclosing node is write-only.
  * @returns {FormViewNode|null}
  */
-function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removable, session = null, initialValue = undefined) {
+function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removable, session = null, initialValue = undefined, underWriteOnly = false) {
   const rs = ruleState[pointer];
   if (rs !== undefined && rs.visible === false) return null;
 
   let value = field.kind === 'const' ? field.constValue : raw;
   if (rs !== undefined && rs.computed !== undefined) value = rs.computed;
+  // a write-only value is written, never shown: the render tree holds
+  // none, at this node or below it, nor in an enclosing node's value
+  const writeOnly = underWriteOnly || field.writeOnly === true;
+  if (writeOnly) value = undefined;
+  else if (holdsWriteOnly(field)) value = withoutWriteOnly(field, value);
 
   /** @type {string[]} */
   const errors = [];
@@ -351,6 +413,7 @@ function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removab
     control: field.control,
     required: field.required === true,
     readOnly: field.readOnly === true,
+    writeOnly,
     enabled: rs === undefined || rs.enabled !== false,
     placeholder: field.placeholder ?? null,
     preview: field.preview ?? null,
@@ -396,7 +459,7 @@ function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removab
       // `parseJsonText` read back.
       key: jsonTextOf(v) ?? 'null',
       label: field.enumLabels?.[i] ?? String(v),
-      selected: equalsJson(v, node.value),
+      selected: !writeOnly && equalsJson(v, node.value),
     }));
   }
 
@@ -428,7 +491,7 @@ function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removab
       const built = buildNode(
         child, pointer + segment, getValueAtPointer(raw, segment), ruleState,
         fieldErrors, false, false, session,
-        session?.hasInitial ? getValueAtPointer(initialValue, segment) : undefined);
+        session?.hasInitial ? getValueAtPointer(initialValue, segment) : undefined, writeOnly);
       if (built !== null) children.push(built);
     }
     node.children = children;
@@ -450,7 +513,7 @@ function buildNode(field, pointer, raw, ruleState, fieldErrors, element, removab
       const removable = !isTupleSlot || i === array.length - 1;
       const built = buildNode(
         template, `${pointer}/${i}`, array[i], ruleState, fieldErrors, true, removable, session,
-        session?.hasInitial ? getValueAtPointer(initialValue, `/${i}`) : undefined);
+        session?.hasInitial ? getValueAtPointer(initialValue, `/${i}`) : undefined, writeOnly);
       if (built !== null) items.push(built);
     }
     node.items = items;

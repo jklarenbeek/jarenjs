@@ -55,6 +55,8 @@ const DEFAULT_MAX_DEPTH = 24;
  *   `type`, `enum`, `const`, `anyOf` or `oneOf` at all. The two spellings of one nullable
  *   type give the field the non-null branch's kind, control and constraints
  * @property {boolean} readOnly
+ * @property {boolean} writeOnly - The schema's `writeOnly: true`: a value the form
+ *   may write and must never show (a credential); the view model renders none
  * @property {Array<any>|null} enumValues - Options for a select control
  * @property {Array<string>|null} enumLabels - Display labels parallel to enumValues (oneOf const/title idiom, through the `t` hook)
  * @property {any} constValue - Fixed value when the schema is a const
@@ -679,6 +681,7 @@ function buildField(rawSchema, rootSchema, pointer, key, required, depth, t, len
     required,
     nullable,
     readOnly: effective.readOnly === true,
+    writeOnly: effective.writeOnly === true,
     enumValues,
     enumLabels,
     constValue: kind === 'const' ? effective.const : undefined,
