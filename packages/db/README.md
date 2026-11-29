@@ -1368,7 +1368,14 @@ measure what that costs sequential point reads beside what it gains concurrent o
   the injected handle from a loaded wasm module and the database class
   the host picks (`sqlite3.oo1.DB` in memory, the SAH-pool
   `OpfsSAHPoolDb` or `OpfsDb` for OPFS), and `adaptOo1Database(sqlite3, db)`
-  wraps an oo1 database the host already opened. `indexedDbSnapshotHandle`
+  wraps an oo1 database the host already opened. On the SAH-pool VFS the
+  handle corrects the VFS's reserved-lock answer before the first statement,
+  so a rollback journal left by a worker terminated mid-transaction is rolled
+  back on the next writable open rather than leaving half-written pages
+  behind. A read-only open keeps the pool's own answer and cannot roll back,
+  so open writable first after a crash. A pool database the host opened
+  itself and passes to `adaptOo1Database` is not corrected, because its
+  first read may already have run. `indexedDbSnapshotHandle`
   adds bounded atomic persistence with asynchronous commit acknowledgements;
   its connection declares synchronous Store methods unavailable, and the studio
   uses explicit refresh after writes.

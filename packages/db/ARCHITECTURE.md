@@ -1770,6 +1770,26 @@ JavaScript engine's recorded answers in every one of those engines,
 OPFS or not, because an entry seeds its own store and needs execution,
 not persistence.
 
+Crash recovery on the SAH-pool VFS (`src/drivers/wasm-reserved-lock.js`).
+SQLite rolls a leftover rollback journal back only when the VFS reports
+that no connection holds a RESERVED lock; the pool takes no real locks
+(a worker holds every file's access handle exclusively) and always
+reports one held, so a worker terminated mid-transaction would leave
+that transaction's spilled pages in the file. `sqlite3Handle` therefore
+wraps the pool's io methods once per struct, before the opened database
+runs a statement: lock levels are tracked per file, and for a main file
+the handle opened writable the reserved-lock answer is computed from the
+worker's own connections — held when another connection to the same file
+(same VFS, same path as the pool resolves it), or any connection the
+handle did not open, holds RESERVED or above. A live journal of a second connection is kept; a
+dead worker's journal is rolled back. A read-only connection keeps the
+pool's answer: it could not roll back, and SQLite would refuse the read
+(`SQLITE_READONLY_ROLLBACK`) even when the journal's pages never reached
+the file, where reading the file as it stands answers right. The pool is recognised by shape
+(a bare `sqlite3_file` reporting a reserved lock on a file nobody has
+locked), so memory databases, the C VFSes and the other OPFS VFSes are
+untouched.
+
 ## Operating the store (`src/pragmas.js`, `src/maintenance.js`, `src/backup.js`, `src/cancellation.js`, `src/errors.js`)
 
 The operability surface is five small modules and one rule each,

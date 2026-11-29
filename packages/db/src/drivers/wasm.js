@@ -23,6 +23,12 @@
  * Capability truth still comes from the probe: whatever the handle
  * declares is intersected with what the loaded library actually
  * compiled in.
+ *
+ * `sqlite3Handle` also corrects the SAH-pool OPFS VFS's reserved-lock
+ * answer before the database runs its first statement, so a rollback
+ * journal left by a worker terminated mid-transaction is rolled back on
+ * the next writable open instead of leaving that transaction's
+ * half-written pages in the file (`wasm-reserved-lock.js`).
  */
 
 import { chain, openConnection } from '../driver.js';
@@ -30,6 +36,7 @@ import { sqliteDialect } from '../dialects/sqlite.js';
 import { DbCompileError } from '../errors.js';
 import { PRAGMA_NAMES } from '../pragmas.js';
 import { adaptOo1Database } from './wasm-oo1.js';
+import { correctReservedLockHint } from './wasm-reserved-lock.js';
 export { adaptOo1Database } from './wasm-oo1.js';
 
 /**
@@ -37,6 +44,12 @@ export { adaptOo1Database } from './wasm-oo1.js';
  * recipe: the host loads the wasm build and picks the database class
  * (`sqlite3.oo1.DB` for `:memory:`, the SAH-pool util's `OpfsSAHPoolDb`
  * for OPFS persistence), and this package only adapts it.
+ *
+ * A database on the SAH-pool OPFS VFS gets that VFS's reserved-lock
+ * answer corrected before its first statement, so the hot journal a
+ * terminated worker leaves is rolled back on the next writable open; a
+ * read-only open, and every other database, is opened exactly as the
+ * class opens it.
  *
  * Session support is observed by creating, attaching, reading and deleting
  * a disposable session on the opened database. A missing or failed API
@@ -64,8 +77,11 @@ export function sqlite3Handle(sqlite3, handleOptions) {
      * @param {string} path
      * @param {{ readOnly?: boolean }} [options]
      */
-    open: (path, options) => adaptOo1Database(sqlite3,
-      new DbClass(path ?? ':memory:', options?.readOnly === true ? 'r' : 'c')),
+    open: (path, options) => {
+      const db = new DbClass(path ?? ':memory:', options?.readOnly === true ? 'r' : 'c');
+      correctReservedLockHint(sqlite3, db);
+      return adaptOo1Database(sqlite3, db);
+    },
   };
 }
 

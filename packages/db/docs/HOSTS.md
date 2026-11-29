@@ -727,6 +727,12 @@ The data studio probes this ordered ladder independently of user agent:
 | `indexeddb-snapshot` | IndexedDB atomic write/reopen probe and an exclusive Web Lock | No |
 | `memory` | Last fallback; visibly non-durable, lost on reload | Yes |
 
+On `opfs-sahpool`, `sqlite3Handle` corrects the VFS's reserved-lock answer for the
+files it opens, so the rollback journal a worker terminated mid-transaction leaves
+is rolled back on the next writable open. A read-only open keeps the pool's own
+answer: it cannot roll a journal back, so the first open after a crash should be
+writable.
+
 A selected durable mode has an owner worker; other tabs use its channel. The UI
 names the selected mode, durability and each rejected rung. The existing five boot
 stages still name hung or failed work. The isolated fixture sets COOP `same-origin`
