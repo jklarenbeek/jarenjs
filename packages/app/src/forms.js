@@ -316,6 +316,7 @@ export function createFormView(options = {}) {
       match: root,
       body: ['section', { class: cls },
         { $if: ['$.label', ['h3', { class: `${cls}-title` }, '$.label']] },
+        { $if: ['$.description', ['p', { class: `${cls}-description` }, '$.description']] },
         [{ $apply: '$.children[*]' }],
         [{ $apply: '$.items[*]' }],
       ],
@@ -325,6 +326,7 @@ export function createFormView(options = {}) {
       match: ctl('object'),
       body: ['fieldset', { class: `${cls}-group`, 'data-pointer': '$.pointer', disabled: writeDisabled },
         { $if: ['$.label', ['legend', {}, '$.label']] },
+        { $if: ['$.description', ['p', { class: `${cls}-description` }, '$.description']] },
         [{ $apply: '$.children[*]' }],
         [{ $apply: '$.errors[*]' }],
         remove,
@@ -335,6 +337,7 @@ export function createFormView(options = {}) {
       match: ctl('array'),
       body: ['fieldset', { class: `${cls}-array`, 'data-pointer': '$.pointer', disabled: writeDisabled },
         { $if: ['$.label', ['legend', {}, '$.label']] },
+        { $if: ['$.description', ['p', { class: `${cls}-description` }, '$.description']] },
         [{ $apply: '$.items[*]' }],
         { $if: [{ $exists: '$.addValue' },
           ['button', {

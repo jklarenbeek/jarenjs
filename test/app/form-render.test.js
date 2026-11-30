@@ -22,6 +22,7 @@ function viaRules(tree, options = {}) {
 const everyControl = {
   type: 'object',
   title: 'Everything',
+  description: 'Every control the model has',
   required: ['name', 'n'],
   properties: {
     name: { type: 'string', title: 'Name', description: 'What you are called', minLength: 3 },
@@ -42,10 +43,10 @@ const everyControl = {
     blob: {},
     locked: { type: 'string', readOnly: true },
     off: { type: 'string', 'x-form': { enabled: false } },
-    tags: { type: 'array', title: 'Tags', items: { type: 'string' } },
+    tags: { type: 'array', title: 'Tags', description: 'Words to find it by', items: { type: 'string' } },
     pair: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }] },
     rows: { type: 'array', items: { type: 'object', properties: { k: { type: 'string' }, v: { type: 'integer' } } } },
-    sub: { type: 'object', title: 'Sub', properties: { x: { type: 'string' }, deep: { type: 'object', properties: { y: { type: 'boolean' } } } } },
+    sub: { type: 'object', title: 'Sub', description: 'A section of its own', properties: { x: { type: 'string' }, deep: { type: 'object', properties: { y: { type: 'boolean' } } } } },
     secret: { type: ['string', 'null'], writeOnly: true },
   },
 };
@@ -130,6 +131,15 @@ function walk(vnode) {
 }
 /** The field vnode at a pointer. @param {any} vnode @param {string} pointer */
 const at = (vnode, pointer) => walk(vnode).find((v) => v[1]?.['data-pointer'] === pointer);
+
+describe('a group says what it is for', () => {
+  it('renders the description of the form, an object group and an array after its heading', () => {
+    const vnode = renderFormView(tree);
+    assert.deepStrictEqual(vnode[3], ['p', { class: 'jaren-form-description' }, 'Every control the model has']);
+    assert.deepStrictEqual(at(vnode, '/sub')[3], ['p', { class: 'jaren-form-description' }, 'A section of its own']);
+    assert.deepStrictEqual(at(vnode, '/tags')[3], ['p', { class: 'jaren-form-description' }, 'Words to find it by']);
+  });
+});
 
 describe('the hooks', () => {
   it('bind replaces a standard binding, keeps it on undefined and drops it on null', () => {

@@ -319,17 +319,20 @@ function makeRenderer(factory, options, intern) {
     if (isRoot) {
       vnode = ['section', { class: cls }];
       if (node.label) vnode.push(['h3', { class: `${cls}-title` }, node.label]);
+      if (node.description) vnode.push(['p', { class: `${cls}-description` }, node.description]);
       vnode.push(list(node.children), list(node.items));
     }
     else if (node.control === 'object') {
       vnode = ['fieldset', { class: `${cls}-group`, 'data-pointer': node.pointer, disabled: writeDisabled(node) }];
       if (node.label) vnode.push(['legend', {}, node.label]);
+      if (node.description) vnode.push(['p', { class: `${cls}-description` }, node.description]);
       vnode.push(list(node.children), errors(node));
       if (node.removable) vnode.push(['button', removeButton(node), removeLabel]);
     }
     else if (node.control === 'array') {
       vnode = ['fieldset', { class: `${cls}-array`, 'data-pointer': node.pointer, disabled: writeDisabled(node) }];
       if (node.label) vnode.push(['legend', {}, node.label]);
+      if (node.description) vnode.push(['p', { class: `${cls}-description` }, node.description]);
       vnode.push(list(node.items));
       if (node.addValue !== undefined) {
         vnode.push(['button', listen({
