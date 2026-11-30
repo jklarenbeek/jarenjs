@@ -805,6 +805,23 @@ and `destroy()` answer every waiter with the state then.
 The options are closed: anything other than a boolean `frame`, a
 boolean `awaits` and an `AbortSignal` `signal` is a `TypeError`.
 
+**A render that fails after boot.** Once the app has booted, a frame
+whose view fails — the `viewModel` or the view stylesheet throwing,
+a component that builds vnodes such as `createFormRenderer` included —
+patches nothing: the DOM keeps the last committed frame, whole. The
+thrown value reaches `onError` (an `Error` by identity, §10.1), the
+state the transaction committed stays committed, and the app keeps
+running: the next transition renders from that state as usual. A
+widget hook that throws during a frame fails only that widget: the
+rest of the frame commits, the widget keeps what it last showed, the
+error is parked and delivered after the frame (§8.4), and the next
+frame calls the hook again. Under the default scheduler the render
+runs on a microtask, so the default rethrowing sink throws there, as
+an uncaught error the page's global handler sees — never out of
+`dispatch` or the DOM event handler that dispatched. A host that
+shows several apps on one page passes an `onError` per app, so each
+marks its own failure and none surfaces as an uncaught error.
+
 ### 8.2 Boot, stop, destroy
 
 **Boot is a transaction.** Compiling the documents, creating the
