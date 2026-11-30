@@ -163,6 +163,11 @@ export const nl = {
   'form/addItem': 'Item toevoegen',
   'form/removeItem': 'Item verwijderen',
   'form/jsonPlaceholder': 'Voer een JSON-waarde in',
+  'form/secretConfigured': 'Opgeslagen; typ om te vervangen',
+  'form/secretMissing': 'Niet ingesteld',
+  'form/secretClear': '{label} wissen',
+  'form/configured': 'Geconfigureerd',
+  'form/notConfigured': 'Niet geconfigureerd',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

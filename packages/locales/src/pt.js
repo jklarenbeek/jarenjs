@@ -164,6 +164,11 @@ export const pt = {
   'form/addItem': 'Adicionar item',
   'form/removeItem': 'Remover item',
   'form/jsonPlaceholder': 'Insira um valor JSON',
+  'form/secretConfigured': 'Guardado; digite para substituir',
+  'form/secretMissing': 'Não definido',
+  'form/secretClear': 'Limpar {label}',
+  'form/configured': 'Configurado',
+  'form/notConfigured': 'Não configurado',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

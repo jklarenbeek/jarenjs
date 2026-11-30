@@ -161,6 +161,11 @@ export const tr = {
   'form/addItem': 'Öğe ekle',
   'form/removeItem': 'Öğeyi kaldır',
   'form/jsonPlaceholder': 'Bir JSON değeri girin',
+  'form/secretConfigured': 'Kayıtlı; değiştirmek için yazın',
+  'form/secretMissing': 'Ayarlanmadı',
+  'form/secretClear': 'Temizle: {label}',
+  'form/configured': 'Yapılandırıldı',
+  'form/notConfigured': 'Yapılandırılmadı',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

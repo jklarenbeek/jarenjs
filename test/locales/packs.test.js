@@ -169,6 +169,11 @@ const SAMPLE_PARAMS = {
   'form/addItem': {},
   'form/removeItem': {},
   'form/jsonPlaceholder': {},
+  'form/secretConfigured': {},
+  'form/secretMissing': {},
+  'form/secretClear': { label: 'API key' },
+  'form/configured': {},
+  'form/notConfigured': {},
   // the contract wire errors: params are protocol facts, never request
   // content (operation ids, declared limits, media types, header names)
   'contract/not-found': {},

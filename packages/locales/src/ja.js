@@ -159,6 +159,11 @@ export const ja = {
   'form/addItem': '項目を追加',
   'form/removeItem': '項目を削除',
   'form/jsonPlaceholder': 'JSON 値を入力してください',
+  'form/secretConfigured': '保存済み。入力すると置き換えます',
+  'form/secretMissing': '未設定',
+  'form/secretClear': '{label}を消去',
+  'form/configured': '設定済み',
+  'form/notConfigured': '未設定',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

@@ -164,6 +164,11 @@ export const de = {
   'form/addItem': 'Element hinzufügen',
   'form/removeItem': 'Element entfernen',
   'form/jsonPlaceholder': 'Einen JSON-Wert eingeben',
+  'form/secretConfigured': 'Gespeichert; zum Ersetzen tippen',
+  'form/secretMissing': 'Nicht gesetzt',
+  'form/secretClear': '{label} löschen',
+  'form/configured': 'Konfiguriert',
+  'form/notConfigured': 'Nicht konfiguriert',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

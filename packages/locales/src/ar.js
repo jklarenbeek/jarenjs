@@ -222,6 +222,11 @@ export const ar = {
   'form/addItem': 'إضافة عنصر',
   'form/removeItem': 'إزالة عنصر',
   'form/jsonPlaceholder': 'أدخل قيمة JSON',
+  'form/secretConfigured': 'محفوظ؛ اكتب لاستبداله',
+  'form/secretMissing': 'غير معيّن',
+  'form/secretClear': 'مسح {label}',
+  'form/configured': 'مُهيّأ',
+  'form/notConfigured': 'غير مُهيّأ',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

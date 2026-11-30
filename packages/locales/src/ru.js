@@ -182,6 +182,11 @@ export const ru = {
   'form/addItem': 'Добавить элемент',
   'form/removeItem': 'Удалить элемент',
   'form/jsonPlaceholder': 'Введите значение JSON',
+  'form/secretConfigured': 'Сохранено; введите, чтобы заменить',
+  'form/secretMissing': 'Не задано',
+  'form/secretClear': 'Очистить: {label}',
+  'form/configured': 'Настроено',
+  'form/notConfigured': 'Не настроено',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

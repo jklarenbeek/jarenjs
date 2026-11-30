@@ -284,3 +284,20 @@ describe('the README example', () => {
     assert.ok(seen.slice(seen.length / 2).every((c) => c === undefined));
   });
 });
+
+describe('the write-only words', () => {
+  it('speak the catalog language, and a labels member wins', async () => {
+    const { nl } = await import('@jarenjs/locales');
+    const messages = compileMessageCatalog(nl);
+    const field = at(renderFormView(tree, {
+      messages,
+      secret: () => ({ configured: false }),
+      bind: (_node, kind) => (kind === 'clear' ? 'host/clear' : undefined),
+    }), '/secret');
+    assert.strictEqual(walk(field).find((v) => v[0] === 'input')[1].placeholder, 'Niet ingesteld');
+    assert.strictEqual(walk(field).find((v) => v[1]?.class === 'jaren-form-clear')[3], 'Secret wissen');
+    assert.strictEqual(walk(field).find((v) => v[1]?.class === 'jaren-form-missing')[2], 'Niet geconfigureerd');
+    const own = at(renderFormView(tree, { messages, secret: () => ({ configured: false }), labels: { notConfigured: 'leeg' } }), '/secret');
+    assert.strictEqual(walk(own).find((v) => v[1]?.class === 'jaren-form-missing')[2], 'leeg');
+  });
+});

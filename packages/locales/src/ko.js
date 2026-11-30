@@ -162,6 +162,11 @@ export const ko = {
   'form/addItem': '항목 추가',
   'form/removeItem': '항목 삭제',
   'form/jsonPlaceholder': 'JSON 값을 입력하세요',
+  'form/secretConfigured': '저장됨. 입력하면 바뀝니다',
+  'form/secretMissing': '설정 안 됨',
+  'form/secretClear': '{label} 지우기',
+  'form/configured': '구성됨',
+  'form/notConfigured': '구성 안 됨',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

@@ -21,7 +21,7 @@
  * and the view diff skips it.
  */
 import { refuseUnknownMembers, equalsJson } from '@jarenjs/core/object';
-import { formChromeLabels } from '@jarenjs/core/message';
+import { formChromeLabels, formChromeMessagesEn } from '@jarenjs/core/message';
 import { describeOption } from './errors.js';
 import { DEFAULT_ACTIONS, JSON_FIELD, FORM_OPTIONS, checkMessages } from './forms.js';
 
@@ -61,7 +61,10 @@ import { DEFAULT_ACTIONS, JSON_FIELD, FORM_OPTIONS, checkMessages } from './form
  * @property {FormRenderLabels} [labels] - Accessible names and the
  *   write-only words; a member absent falls back to `messages`, then to English.
  * @property {Readonly<Record<string, unknown>>} [messages] - A compiled
- *   catalog (an `@jarenjs/locales` pack) for the add, remove and JSON words.
+ *   catalog (an `@jarenjs/locales` pack) for the add, remove and JSON
+ *   words and the write-only words (`form/secretConfigured`,
+ *   `form/secretMissing`, `form/secretClear`, `form/configured`,
+ *   `form/notConfigured`).
  * @property {(node: any, kind: FormBindingKind, context: any) => any} [bind] - The
  *   binding a control or button carries: return a binding (an action
  *   name, or `{ action, with?, event? }`) to use it, `undefined` for the
@@ -97,15 +100,6 @@ import { DEFAULT_ACTIONS, JSON_FIELD, FORM_OPTIONS, checkMessages } from './form
 
 /** The renderer's own options, beside the shared form options. */
 const RENDER_OPTIONS = [...FORM_OPTIONS, 'bind', 'secret', 'override', 'noneLabel'];
-
-/** The English write-only words. */
-const SECRET_LABELS = Object.freeze({
-  secretConfigured: 'Stored; type to replace it',
-  secretMissing: 'Not set',
-  secretClear: 'Clear {label}',
-  configured: 'Configured',
-  notConfigured: 'Not configured',
-});
 
 const HOOKS = ['bind', 'secret', 'override'];
 
@@ -147,7 +141,22 @@ function checkRenderOptions(factory, options) {
 function makeRenderer(factory, options, intern) {
   const cls = options.classPrefix ?? 'jaren-form';
   const act = { ...DEFAULT_ACTIONS, ...options.actions };
-  const labels = { ...SECRET_LABELS, ...formChromeLabels(checkMessages(options.messages, factory)), ...options.labels };
+  const catalog = checkMessages(options.messages, factory);
+  const labels = { ...formChromeLabels(catalog), ...options.labels };
+  /**
+   * A write-only word: the `labels` member, else the catalog's
+   * `form/<name>` message, else its English, with `{label}` for the
+   * field's label.
+   * @param {'secretConfigured' | 'secretMissing' | 'secretClear' | 'configured' | 'notConfigured'} name
+   * @param {string} [label]
+   */
+  const secretWord = (name, label = '') => {
+    const given = options.labels?.[name];
+    if (typeof given === 'string') return given.split('{label}').join(label);
+    const id = /** @type {keyof typeof formChromeMessagesEn} */ (`form/${name}`);
+    if (catalog !== undefined && Object.hasOwn(catalog, id)) return catalog[id]({ label });
+    return formChromeMessagesEn[id].split('{label}').join(label);
+  };
   const addLabel = options.addLabel ?? '+';
   const removeLabel = options.removeLabel ?? '×';
   const requiredMarker = ` ${options.requiredMarker ?? '*'}`;
@@ -279,7 +288,7 @@ function makeRenderer(factory, options, intern) {
     const props = { ...control[1] };
     delete props.value;
     props.key = `${node.pointer}#${state.epoch ?? ''}`;
-    props.placeholder = configured ? labels.secretConfigured : labels.secretMissing;
+    props.placeholder = secretWord(configured ? 'secretConfigured' : 'secretMissing');
     props.autocomplete = 'off';
     const input = [control[0], props];
     /** @type {any[]} */
@@ -288,9 +297,9 @@ function makeRenderer(factory, options, intern) {
     if (clear !== undefined && clear !== null) {
       extra.push(['label', { class: `${cls}-clear` },
         ['input', listen({ type: 'checkbox', checked: state.clearing === true, disabled: writeDisabled(node) }, 'change', clear)],
-        labels.secretClear.split('{label}').join(node.label)]);
+        secretWord('secretClear', node.label)]);
     }
-    extra.push(['span', { class: configured ? `${cls}-configured` : `${cls}-missing` }, configured ? labels.configured : labels.notConfigured]);
+    extra.push(['span', { class: configured ? `${cls}-configured` : `${cls}-missing` }, secretWord(configured ? 'configured' : 'notConfigured')]);
     return field(node, input, extra, `${cls}-field ${cls}-secret`);
   };
 

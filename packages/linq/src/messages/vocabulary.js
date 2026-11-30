@@ -172,7 +172,14 @@ export const CATALOGS = deepFreeze({
     "x-form/assert": [],
     "form/addItem": [],
     "form/removeItem": [],
-    "form/jsonPlaceholder": []
+    "form/jsonPlaceholder": [],
+    "form/secretConfigured": [],
+    "form/secretMissing": [],
+    "form/secretClear": [
+      "label"
+    ],
+    "form/configured": [],
+    "form/notConfigured": []
   },
   "contract": {
     "contract/not-found": [],

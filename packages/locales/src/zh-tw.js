@@ -162,6 +162,11 @@ export const zhTW = {
   'form/addItem': '新增項目',
   'form/removeItem': '移除項目',
   'form/jsonPlaceholder': '請輸入 JSON 值',
+  'form/secretConfigured': '已儲存；輸入即可取代',
+  'form/secretMissing': '未設定',
+  'form/secretClear': '清除{label}',
+  'form/configured': '已設定',
+  'form/notConfigured': '未設定',
   //#endregion
 
   //#region @jarenjs/contract (wire-error voice)

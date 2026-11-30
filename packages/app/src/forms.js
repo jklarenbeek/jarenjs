@@ -168,7 +168,7 @@ function checkLabelsPath(path) {
 }
 
 /** The ids the form view reads from its `messages`. */
-const CHROME_IDS = ['form/addItem', 'form/removeItem', 'form/jsonPlaceholder'];
+const CHROME_IDS = ['form/addItem', 'form/removeItem', 'form/jsonPlaceholder', 'form/secretConfigured', 'form/secretMissing', 'form/secretClear', 'form/configured', 'form/notConfigured'];
 
 /**
  * The `messages` option: absent, or a compiled catalog object. A pack not

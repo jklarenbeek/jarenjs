@@ -164,16 +164,24 @@ export function compileMessageCatalog(catalogLike) {
 
 /**
  * The English of the form chrome: the accessible names of a rendered
- * form's array add/remove buttons and the JSON editor's hint, under the
- * `form/...` ids every locale pack translates. The one home of these
- * words: `@jarenjs/forms` holds them in its catalog and `@jarenjs/app`'s
- * form view defaults to them, and neither package depends on the other.
- * @type {Readonly<{ 'form/addItem': string, 'form/removeItem': string, 'form/jsonPlaceholder': string }>}
+ * form's array add/remove buttons, the JSON editor's hint, and the words
+ * around a write-only field (its placeholder when a value is stored and
+ * when none is, its clear checkbox, with `{label}` for the field's label,
+ * and its badge), under the `form/...` ids every locale pack translates.
+ * The one home of these words: `@jarenjs/forms` holds them in its catalog
+ * and `@jarenjs/app`'s form renderers default to them, and neither
+ * package depends on the other.
+ * @type {Readonly<{ 'form/addItem': string, 'form/removeItem': string, 'form/jsonPlaceholder': string, 'form/secretConfigured': string, 'form/secretMissing': string, 'form/secretClear': string, 'form/configured': string, 'form/notConfigured': string }>}
  */
 export const formChromeMessagesEn = /*#__PURE__*/ Object.freeze({
   'form/addItem': 'Add item',
   'form/removeItem': 'Remove item',
   'form/jsonPlaceholder': 'Enter a JSON value',
+  'form/secretConfigured': 'Stored; type to replace it',
+  'form/secretMissing': 'Not set',
+  'form/secretClear': 'Clear {label}',
+  'form/configured': 'Configured',
+  'form/notConfigured': 'Not configured',
 });
 
 /**

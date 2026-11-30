@@ -381,8 +381,10 @@ describe('forms message utilities', () => {
       'form/minimum', 'form/maximum', 'form/exclusiveMinimum', 'form/exclusiveMaximum',
       'form/multipleOf', 'form/minItems', 'form/maxItems', 'form/uniqueItems',
       'form/minProperties', 'form/maxProperties', 'x-form/assert',
-      // chrome, not validation: the array buttons' accessible names
+      // chrome, not validation: the array buttons' accessible names, the
+      // JSON editor's hint and the words around a write-only field
       'form/addItem', 'form/removeItem', 'form/jsonPlaceholder',
+      'form/secretConfigured', 'form/secretMissing', 'form/secretClear', 'form/configured', 'form/notConfigured',
     ];
     assert.deepStrictEqual(Object.keys(formsMessagesEn).sort(), expected.sort());
   });

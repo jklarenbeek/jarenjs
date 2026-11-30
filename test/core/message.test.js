@@ -205,7 +205,8 @@ describe('formChromeLabels', function () {
   it('answers the English of each form-chrome id without a catalog', function () {
     assert.deepEqual(formChromeLabels(), { addItem: 'Add item', removeItem: 'Remove item', jsonPlaceholder: 'Enter a JSON value' });
     assert.equal(Object.isFrozen(formChromeMessagesEn), true);
-    assert.deepEqual(Object.keys(formChromeMessagesEn), ['form/addItem', 'form/removeItem', 'form/jsonPlaceholder']);
+    assert.deepEqual(Object.keys(formChromeMessagesEn), ['form/addItem', 'form/removeItem', 'form/jsonPlaceholder',
+      'form/secretConfigured', 'form/secretMissing', 'form/secretClear', 'form/configured', 'form/notConfigured']);
   });
 
   it('reads each id a compiled catalog holds, and the English of the others', function () {
