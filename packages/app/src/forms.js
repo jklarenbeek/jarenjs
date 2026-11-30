@@ -40,8 +40,8 @@ import { refuseUnknownMembers } from '@jarenjs/core/object';
 import { formChromeLabels } from '@jarenjs/core/message';
 import { describeOption } from './errors.js';
 
-/** The default action names shared by both factories. */
-const DEFAULT_ACTIONS = Object.freeze({
+/** The default action names shared by both factories and the function renderer. */
+export const DEFAULT_ACTIONS = Object.freeze({
   input: 'form/input',
   check: 'form/check',
   number: 'form/number',
@@ -54,7 +54,7 @@ const DEFAULT_ACTIONS = Object.freeze({
  * The `$event` field name both JSON-carrying controls request.
  * @see formEventFields
  */
-const JSON_FIELD = 'formJsonValue';
+export const JSON_FIELD = 'formJsonValue';
 
 /**
  * The event-field extractors the standard form controls need, for
@@ -127,7 +127,7 @@ export function formEventFields() {
  * Every {@link FormViewOptions} member: one options object may serve
  * both factories, so each accepts the other's members and ignores them.
  */
-const FORM_OPTIONS = ['root', 'classPrefix', 'actions', 'addLabel', 'removeLabel', 'requiredMarker', 'labels', 'labelsPath', 'messages', 'dataPointer', 'cleared'];
+export const FORM_OPTIONS = ['root', 'classPrefix', 'actions', 'addLabel', 'removeLabel', 'requiredMarker', 'labels', 'labelsPath', 'messages', 'dataPointer', 'cleared'];
 
 /**
  * Refuse options either factory would misread: a value that is not an
@@ -176,18 +176,19 @@ const CHROME_IDS = ['form/addItem', 'form/removeItem', 'form/jsonPlaceholder'];
  * render call, so an id the view reads that is no function is refused by
  * name.
  * @param {unknown} messages
+ * @param {string} [factory] - the name a refusal leads with
  * @returns {Readonly<Record<string, any>> | undefined} the catalog, or undefined when absent
  * @throws {TypeError} when the catalog is not an object, or holds a chrome id that is no function
  */
-function checkMessages(messages) {
+export function checkMessages(messages, factory = 'createFormView') {
   if (messages === undefined || messages === null) return undefined;
   if (typeof messages !== 'object' || Array.isArray(messages)) {
-    throw new TypeError(`createFormView: options.messages must be a compiled message catalog, got ${describeOption(messages)}`);
+    throw new TypeError(`${factory}: options.messages must be a compiled message catalog, got ${describeOption(messages)}`);
   }
   const catalog = /** @type {Readonly<Record<string, any>>} */ (messages);
   for (const id of CHROME_IDS) {
     if (Object.hasOwn(catalog, id) && typeof catalog[id] !== 'function') {
-      throw new TypeError(`createFormView: options.messages must be a compiled message catalog (compileMessageCatalog), got ${describeOption(catalog[id])} at '${id}'`);
+      throw new TypeError(`${factory}: options.messages must be a compiled message catalog (compileMessageCatalog), got ${describeOption(catalog[id])} at '${id}'`);
     }
   }
   return catalog;

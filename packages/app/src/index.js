@@ -8,6 +8,7 @@
 export { createApp } from './app.js';
 export { compileActions, compileSubs } from './actions.js';
 export { createFormView, createFormActions, formEventFields, FORM_NUMBER_VALUE } from './forms.js';
+export { renderFormView, createFormRenderer } from './form-render.js';
 export { createTaskEffect } from './tasks.js';
 export { createJsonStateValidator } from './state-validator.js';
 export { createFocusEffect } from './focus.js';

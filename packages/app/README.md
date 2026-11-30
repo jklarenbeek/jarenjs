@@ -323,6 +323,63 @@ they are English. The words and their English live in `@jarenjs/core/message`
 (`formChromeLabels`, `formChromeMessagesEn`), the one home `@jarenjs/forms`
 reads too.
 
+## The forms renderer as a function
+
+A host that computes its whole view as vnodes, with no stylesheet slot for a form, renders the same tree with `renderFormView(tree, options)`, or with a kept `createFormRenderer(options)`. A form model goes in and a plain vnode comes out. With default options the vnode is the one `createFormView` renders for the same tree: the same classes, the same `createFormActions` bindings, the same `formJsonValue` event field on a select and the JSON editor. A test holds the two equal over every control.
+
+```javascript
+import { createFormRenderer } from '@jarenjs/app';
+import { buildFormModel, buildFormViewModel } from '@jarenjs/forms';
+import { renderToString } from '@jarenjs/view';
+
+const model = buildFormModel({
+  type: 'object',
+  properties: {
+    chat: {
+      type: 'object',
+      title: 'Chat model',
+      properties: {
+        provider: { enum: ['ollama', 'openrouter', null], description: 'Where replies come from' },
+        apiKey: { type: ['string', 'null'], title: 'API key', writeOnly: true },
+      },
+    },
+  },
+});
+
+const renderSettings = createFormRenderer({
+  classPrefix: 'settings',
+  noneLabel: '(none)',
+  // the host state a schema cannot hold, read from the call's context
+  secret: (node, state) => (node.writeOnly ? { configured: state.keys[node.pointer] === true, epoch: state.saves } : undefined),
+  // the host's own action for the clear checkbox; every other control keeps its standard binding
+  bind: (node, kind) => (kind === 'clear' ? { action: 'settings/clear', with: { pointer: node.pointer }, event: ['checked'] } : undefined),
+});
+
+const state = { draft: { chat: { provider: null, apiKey: 'sk-typed' } }, keys: { '/chat/apiKey': true }, saves: 2 };
+const vnode = renderSettings(buildFormViewModel(model, state.draft), state);
+renderToString(vnode);
+// <section class="settings"><fieldset class="settings-group" data-pointer="/chat"><legend>Chat model</legend>
+//   <div class="settings-field" data-pointer="/chat/provider"><label>Provider<select>…<option value="null" selected>(none)</option></select></label>
+//   <p class="settings-description">Where replies come from</p></div>
+//   <div class="settings-field settings-secret" data-pointer="/chat/apiKey"><label>API key<input type="text" placeholder="Stored; type to replace it" autocomplete="off"></label>
+//   <label class="settings-clear"><input type="checkbox">Clear API key</label><span class="settings-configured">Configured</span></div></fieldset></section>
+```
+
+The typed key appears nowhere: a `writeOnly` field's view node holds no value (`@jarenjs/forms`), so neither renderer can show a credential back.
+
+The options:
+- Every `createFormView` option is accepted, so one options object serves both. `root`, `labelsPath`, `dataPointer` and `cleared` are not read, since a function renderer is handed its tree and its words at each call.
+- Three hooks and one option carry what a schema cannot say. Each hook is handed the call's `context`, the second argument of the renderer, as its last argument.
+  - `bind(node, kind, context)` chooses the binding of each control and button. `kind` is `'input'`, `'number'`, `'check'`, `'json'` (a select or the JSON editor), `'add'`, `'remove'` or `'clear'`. Return a binding (an action name or `{ action, with?, event? }`) to use it, `undefined` for the standard one, or `null` for none.
+  - A select's `<option value>` is the option's JSON text (`"ollama"` with its quotes, `null`), which keeps a non-string enum lossless. A host action for a select therefore asks for `event: ['formJsonValue']` and registers `formEventFields()`.
+  - A number input hands over its text, and a cleared one an empty string. A host's number action reads it with `FORM_NUMBER_VALUE`, which yields `null` for a cleared input.
+  - `secret(node, context)` gives the state around a write-only field: `{ configured, clearing?, epoch? }`. The field then renders as an uncontrolled input keyed by `<pointer>#<epoch>`, so a new epoch after a save mounts it blank. Its placeholder says whether a value is stored, a badge (`<prefix>-configured` or `<prefix>-missing`) says the same, and the clear checkbox (`<prefix>-clear`) appears when `bind(node, 'clear')` gives a binding. The words come from `labels`: `secretConfigured`, `secretMissing`, `secretClear` (with `{label}` for the field's label), `configured` and `notConfigured`, English by default.
+  - `override(node, context)` returns a vnode to put in a node's place, `null` to leave the subtree out, or `undefined` to render it.
+  - `noneLabel` is the label of an option whose value is `null`.
+- `createFormRenderer` keeps its previous output per pointer: a subtree whose vnode equals the previous one is the same reference, so the view diff skips it. Keep one renderer per form.
+
+The output is plain JSON, every binding a payload, with no inline style and no left or right: style the prefixed classes. Error lines carry `dir="auto"`.
+
 ## Headless and server-side
 
 Without a `node`, the app runs headless: `getVnode()` returns the current view output for any renderer, and SSR is one composition:
@@ -338,7 +395,7 @@ renderToString(createApp(doc).getVnode());
 
 `await app.settled()` resolves with the state once the queue has drained — the dispatches an effect queued included; `await app.settled({ awaits: true })` also waits for every awaiting action's effect in flight and its continuation, so a server render or a test that dispatched one reads the finished state; `await app.settled({ frame: true })` resolves after the next committed frame, when the DOM shows that state; a `signal` bounds either wait (APP-FORMAT §8.1).
 
-Also exported: `compileActions`, `compileSubs`, `createFormView`, `createFormActions`, `formEventFields`, `FORM_NUMBER_VALUE` (the standard number action's reading of a number control's text, for an app's own number actions), `createTaskEffect`, `createJsonStateValidator`, `createFocusEffect`, `createTransactionLog`, `createSplitterWidget`, `createDocStore`, `encodeShare`, `decodeShare`, and the error classes (`AppCompileError`, `AppRuntimeError`, `HostValueError`, `toError`, `APP_CODES`).
+Also exported: `compileActions`, `compileSubs`, `createFormView`, `createFormActions`, `renderFormView`, `createFormRenderer`, `formEventFields`, `FORM_NUMBER_VALUE` (the standard number action's reading of a number control's text, for an app's own number actions), `createTaskEffect`, `createJsonStateValidator`, `createFocusEffect`, `createTransactionLog`, `createSplitterWidget`, `createDocStore`, `encodeShare`, `decodeShare`, and the error classes (`AppCompileError`, `AppRuntimeError`, `HostValueError`, `toError`, `APP_CODES`).
 
 Options: `node`, `document`, `effects`, `subs`, `eventFields` (named `$event` field extractors), `widgets` (registered widget definitions, forwarded to the renderer), `compileTypeTest`, `operators` (an operator registry, `createJsltRegistry().use(mathPack)`: the view, actions and subscriptions compile with its operators and `$call` functions, the functions `capabilities.functions` grants under `safe` or `capabilities`; APP-FORMAT §5.6), `validateState`, `viewModel`, `onError` (default rethrows), `schedule` (render batching; default microtask — pass `(f) => f()` for synchronous tests), `controlled` (`'focus'`: a field the operator is typing into keeps their text until it loses focus; the standard form view's `json` editor is keyed by its value instead, and shows a new value at once). Compile failures throw `AppCompileError` (`JA0xxx`, with a `docPath` into the app document); runtime failures route `AppRuntimeError` (`JA2xxx`) through `onError`. The full code table is in [APP-FORMAT.md](docs/APP-FORMAT.md) §10.
 

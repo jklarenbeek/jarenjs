@@ -290,7 +290,8 @@ await's dropped settlement ends no wait.
 ### 3.4 The standard form actions
 
 `createFormActions(options)` returns the action documents the standard
-form view (`createFormView`) binds: `form/input` (the text, email, url,
+form view (`createFormView`, or its function twin `renderFormView`, whose
+default output is the same vnode) binds: `form/input` (the text, email, url,
 password, color, date, datetime-local and time inputs and the textarea),
 `form/number`, `form/check` (the checkbox), `form/json` (the select and
 the `json` editor, whose value `formEventFields` decodes, §5.4),
