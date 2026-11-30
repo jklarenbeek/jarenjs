@@ -251,7 +251,7 @@ included.
 | `./async-live` | 142 | core 64, db 49, json 23, validate 6 | 8.1 |
 | `./bun` | 134 | core 63, db 42, json 23, validate 6 | 6.7 |
 | `./entity` | 137 | core 63, db 43, json 25, validate 6 | 7.6 |
-| `./model` | 125 | core 63, db 33, json 23, validate 6 | 6.4 |
+| `./model` | 125 | core 63, db 33, json 23, validate 6 | 6.3 |
 | `./node` | 135 | core 63, db 43, json 23, validate 6 | 7.1 |
 | `./node-pool` | 109 | core 62, db 24, json 23 | 5.1 |
 | `./node-process` | 105 | core 62, json 23, db 20 | 5.1 |
@@ -310,7 +310,7 @@ included.
 | `./pointer` | 16 | core 10, json 6 | 0.9 |
 | `./query` | 85 | core 62, json 23 | 3.9 |
 | `./query/calendar` | 36 | core 28, json 8 | 2.0 |
-| `./rules` | 90 | core 62, json 28 | 4.1 |
+| `./rules` | 90 | core 62, json 28 | 4.0 |
 | `./write` | 20 | core 11, json 9 | 1.1 |
 | `./xquery` | 87 | core 62, json 25 | 4.3 |
 <!--/fact-->
