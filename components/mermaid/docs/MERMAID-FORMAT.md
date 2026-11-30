@@ -581,7 +581,13 @@ the reader keeps the alias as the id, as Mermaid does, and the printer's
 check that its text reads back as the states it holds compares through the
 aliases. `state-to-workflow.jslt.json` names such a state by its label again
 (§5), so a machine printed and read back keeps its names (`run-a`, not
-`run_a`). A diagram whose ids Mermaid reads prints as before, byte for byte.
+`run_a`), and the drawing does too: a state whose id is exactly the alias its
+label prints by (numbered or not) is drawn with that label as its `data-id`
+and as its transitions' `data-from`/`data-to` (`data-id="run-a"`, and so is a
+hand-written `state "Long name" as Long_name`, `data-id="Long name"`), unless
+another state takes that name too, as its name or its id; its geometry is
+the same. One module (`src/state-names.js`) holds the rule for the printer and
+the drawing, and a test holds the stylesheet's copy equal to it. A diagram whose ids Mermaid reads prints as before, byte for byte.
 
 These lines are refused (`MermaidParseError` with the line in the source),
 each one Mermaid refuses too: a state line holding `-->` whose pieces are

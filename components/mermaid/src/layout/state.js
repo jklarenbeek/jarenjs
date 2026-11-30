@@ -11,9 +11,15 @@
  * Composite states arrive flattened from the parser (the `parent`
  * field is recorded but not drawn as a cluster in v1 — the honest
  * limitation lives in MERMAID-FORMAT §6).
+ *
+ * A state whose id is the alias `toMermaid` spells its name by
+ * (`state "run-a" as run_a`) is drawn by that name (`stateNames`): its node's
+ * `data-id`, and the `data-from`/`data-to` of its transitions, are `run-a`,
+ * so a host that marks states by name finds them after a text round trip.
  */
 
 import { layoutFlowchart } from './flowchart.js';
+import { stateNames } from '../state-names.js';
 
 /** Synthetic ids for the `[*]` pseudo-states (never valid state ids
  * in source, since `[*]` is the only spelling the parser reserves). */
@@ -36,16 +42,18 @@ export function layoutState(ast, options = {}) {
     if (t.from === '[*]') hasStart = true;
     if (t.to === '[*]') hasEnd = true;
   }
+  const names = stateNames(ast);
+  const named = (/** @type {string} */ id) => names.get(id) ?? id;
   if (hasStart) nodes.push({ id: START_ID, label: '', shape: 'statedot' });
   for (const s of ast.states) {
-    nodes.push({ id: s.id, label: s.label ?? s.id, shape: 'round' });
+    nodes.push({ id: named(s.id), label: s.label ?? s.id, shape: 'round' });
   }
   if (hasEnd) nodes.push({ id: END_ID, label: '', shape: 'doublecircle' });
 
   for (const t of ast.transitions) {
     edges.push({
-      from: t.from === '[*]' ? START_ID : t.from,
-      to: t.to === '[*]' ? END_ID : t.to,
+      from: t.from === '[*]' ? START_ID : named(t.from),
+      to: t.to === '[*]' ? END_ID : named(t.to),
       label: t.label ?? null,
       stroke: 'solid',
       head: 'arrow',

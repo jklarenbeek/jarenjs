@@ -840,7 +840,9 @@ by an alias, `state "run-a" as run_a`, the alias used everywhere else, so
 printed `ready --> run-a`, which Mermaid refuses) and a `t:a` state prints
 (`toMermaid` threw). Read back, such a state's id is the alias and its label
 the original name; `state-to-workflow` names it by that label again, so a
-workflow printed and read back keeps `run-a`. It does so for any state whose id
+workflow printed and read back keeps `run-a`, and the drawing marks it by
+that name too (`data-id="run-a"`, its transitions' `data-from`/`data-to`), so
+a host that highlights states by name after a text round trip finds them. It does so for any state whose id
 is exactly the printer's alias of its label (a hand-written
 `state "Long name" as Long_name` is now the workflow state `Long name`, where
 it was `Long_name`), unless that name is another state's already. A diagram

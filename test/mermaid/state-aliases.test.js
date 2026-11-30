@@ -14,7 +14,8 @@ import * as assert from 'node:assert/strict';
 
 import { readFileSync } from 'node:fs';
 
-import { parseMermaid, toMermaid, diagramDocument } from '@jarenjs/mermaid';
+import { parseMermaid, toMermaid, diagramDocument, renderMermaid } from '@jarenjs/mermaid';
+import { renderToString } from '@jarenjs/view';
 import { transformJson } from '@jarenjs/json/jslt';
 
 const toState = JSON.parse(readFileSync(new URL('../../components/mermaid/stylesheets/workflow-to-state.jslt.json', import.meta.url), 'utf8'));
@@ -132,5 +133,33 @@ describe('state-to-workflow — a state printed by an alias reads back by its na
     assert.deepEqual(workflow('state "x" as x_2\n[*] --> x_2'), { initial: 'x_2', states: ['x_2'], transitions: [] });
     assert.deepEqual(workflow('state "Long name" as Long_name\n[*] --> Long_name'), { initial: 'Long name', states: ['Long name'], transitions: [] });
     assert.deepEqual(workflow('idle --> busy : start\nbusy --> idle').states, ['idle', 'busy']);
+  });
+});
+
+describe('the drawing — a state printed by an alias is drawn by its name', () => {
+  /** Node ids and edge ends as the drawing marks them, the `[*]` marks aside. */
+  const marks = (/** @type {string} */ source) => {
+    const svg = renderToString(renderMermaid(source));
+    const ids = [...svg.matchAll(/ data-id="([^"]*)"/g)].map((m) => m[1]).filter((id) => !id.startsWith('__'));
+    const ends = [...svg.matchAll(/ data-from="([^"]*)" data-to="([^"]*)"/g)].map((m) => [m[1], m[2]]);
+    return { ids, ends };
+  };
+  const workflowStates = (/** @type {string} */ source) => transformJson(toWorkflow, parseMermaid(source)).states;
+
+  it('marks a workflow\'s `run-<branch>` states and their transitions by name, as state-to-workflow names them', () => {
+    const text = machineText({
+      initial: 'ready', states: ['ready', 'run-stop', 'done'],
+      transitions: [{ from: 'ready', event: 'stop', to: 'run-stop' }, { from: 'run-stop', event: 'end', to: 'done' }],
+    });
+    assert.deepEqual(marks(text), { ids: ['ready', 'run-stop', 'done'], ends: [['__start', 'ready'], ['ready', 'run-stop'], ['run-stop', 'done']] });
+  });
+
+  it('names each state exactly as state-to-workflow does, an ambiguous name kept as the id', () => {
+    for (const body of ['state "run-a" as run_a\nready --> run_a', 'state "t:a" as t_a\nt_a --> b', 'run_a\nstate "run-a" as run_a_2\nrun_a --> run_a_2',
+      'state "run-a" as run_a\nstate "run-a" as run_a_2\nrun_a --> run_a_2', 'state "x-y" as x_y\nx-y --> x_y', 'state "default" as _default\n_default --> b',
+      'state "Long name" as Long_name\nLong_name --> b', 'state "run-a" as r\nr --> b', 'state "x" as x_2\nx_2 --> b', 'idle --> busy : start\nbusy --> idle']) {
+      const source = `stateDiagram-v2\n${body}`;
+      assert.deepEqual(marks(source).ids, workflowStates(source), body);
+    }
   });
 });

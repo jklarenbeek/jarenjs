@@ -279,8 +279,8 @@ delete it or fix it.
     `;` in an id where Mermaid does (`a"b --> c`, `a;b --> c`), and cuts a
     quoted state label at a `%%` (`state "%%a" as _a`; Mermaid reads it);
     `toMermaid` prints such ids by an alias (`state "run-a" as run_a`), which
-    `state-to-workflow` maps back, but `state-to-statechart` still names
-    those states by their aliases, and a state whose name holds a `"` or a
+    `state-to-workflow` and the drawing's `data-id` map back, but
+    `state-to-statechart` still names those states by their aliases, and a state whose name holds a `"` or a
     line break does not map back (its label prints coded);
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,

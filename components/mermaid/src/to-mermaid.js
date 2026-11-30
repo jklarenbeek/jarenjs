@@ -20,6 +20,7 @@ import { parseState, stateStatements, stateDeclaration } from './parser/state.js
 import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
+import { stateAliases } from './state-names.js';
 import { isMarkdownString, genericText } from './label-text.js';
 import { FLOW_NAMED_SHAPES } from './ast.js';
 
@@ -516,49 +517,6 @@ function printState(ast) {
   if (sameStates(text, printed)) return text;
   const declared = printStateLines(printed, true, aliases);
   return sameStates(declared, printed) ? declared : text;
-}
-
-/**
- * What no state id Mermaid's state lexer reads may hold: a `-`, a `:`, a `{`
- * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which this reader
- * reads as no part of an id; and what may not open one: a `#` or `%%`, which
- * open a comment.
- */
-const RE_STATE_ID_REFUSED = /[-:{\s";]|^#|^%%/g;
-
-/**
- * A state id Mermaid's lexer reads as a keyword first: one opening with
- * `click`, `href` or `default` as a word, or one that is a statement's word
- * (`state`, `note`, `class`, …), which a blank follows where it prints.
- */
-const RE_STATE_ID_KEYWORD = /^(?:(?:click|href|default)\b|(?:state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr)$)/;
-
-/**
- * The alias each state id Mermaid cannot read prints as: the id with each
- * character it refuses as `_` (`run-a` is `run_a`, `t:a` is `t_a`), a `_`
- * before a keyword's (`default` is `_default`), and `_2`, `_3`, … after it
- * where that names another state or an earlier alias, in the order the
- * states are listed. Empty for a diagram whose ids Mermaid reads.
- * @param {any} ast
- * @returns {Map<string, string>}
- */
-function stateAliases(ast) {
-  /** @type {Map<string, string>} */
-  const aliases = new Map();
-  const ids = [...new Set([...ast.states.map((/** @type {any} */ st) => st.id),
-    ...ast.transitions.flatMap((/** @type {any} */ t) => [t.from, t.to])])].filter((id) => id !== '[*]');
-  const taken = new Set(ids);
-  for (const id of ids) {
-    RE_STATE_ID_REFUSED.lastIndex = 0;
-    const refused = RE_STATE_ID_REFUSED.test(id);
-    if (!refused && !RE_STATE_ID_KEYWORD.test(id) && id !== '') continue;
-    const base = (RE_STATE_ID_KEYWORD.test(id) || id === '' ? '_' : '') + id.replace(RE_STATE_ID_REFUSED, '_');
-    let alias = base;
-    for (let n = 2; taken.has(alias); n++) alias = `${base}_${n}`;
-    taken.add(alias);
-    aliases.set(id, alias);
-  }
-  return aliases;
 }
 
 /**
