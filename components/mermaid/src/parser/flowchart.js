@@ -46,13 +46,13 @@ const SHAPE_OPENERS = [
  * (`-.-`, `-.->`, `.-`). Where none stands, a `--`, `==` or `-.` opens an
  * inline label instead (`RE_LINK_TEXT_OPEN`), as Mermaid lexes it.
  */
-const RE_LINK_WHOLE = /(?:<|(?<=\s)[ox])?(?:-{2,}[-xo>]|={2,}[=xo>]|-?\.+-)/y;
+const RE_LINK_WHOLE = /[<ox]?(?:-{2,}[-xo>]|={2,}[=xo>]|-?\.+-)/y;
 /**
  * Sticky: what opens an inline label, its tail mark (the `<` of a two-way
  * link) and its opening run, the blanks after it optional (`A -- yes --> B`,
  * `A--yes-->B`).
  */
-const RE_LINK_TEXT_OPEN = /(<|(?<=\s)[ox])?(--|==|-\.)\s*/y;
+const RE_LINK_TEXT_OPEN = /(<|[ox])?(--|==|-\.)\s*/y;
 /**
  * Where a line may open an inline label: a `--` or `==` run that ends no
  * link there, or a `-.` no dotted link continues; the chain reader decides.
@@ -76,19 +76,87 @@ function mayOpenLinkText(s) {
   }
   return false;
 }
-/** Sticky: a plain link operator, or the invisible `~~~`; a tail mark `o`/`x` stands after a blank. */
-const RE_EDGE_PLAIN = /(<|(?<=\s)[ox])?([-.=]{2,}|~{3,})([>ox]?)/y;
+/**
+ * Sticky: a plain link operator as Mermaid's lexer reads one, or the
+ * invisible `~~~`: a `-` run of two or more before one more `-` or a head
+ * mark, an `=` run likewise, or a dotted run ended by a `-`; a tail mark `<`,
+ * `o` or `x` before it (where a node's id ends, `idEnd` leaves such a letter
+ * to the link). Other runs are no link (`A .. B`, `A =- B`).
+ */
+const RE_EDGE_PLAIN = /(<|[ox])?(-{2,}(?=[-xo>])-*|={2,}(?=[=xo>])=*|-?\.+-|~{3,})([>ox]?)/y;
 /** Sticky: an edge id before its link, `e1@-->`; the tree keeps no edge ids. */
 const RE_EDGE_ID = /[A-Za-z_][\w-]*@(?=[-=.~<ox])/y;
 /** `e1@{ … }`: an edge id's animation or curve, which the tree does not keep. */
 const RE_EDGE_META = /^([A-Za-z_][\w-]*)@\{[\s\S]*\}$/;
-/** Sticky: an identifier (vertex id, class name, …). Ids are
- * alphanumeric/underscore (plus Unicode letters) and may hold a `'`, as
- * Mermaid's do (`b'`); `-`/`.` are excluded so they cannot swallow a
- * following link operator. */
-const RE_ID = /[A-Za-z0-9_'À-￿][\w'À-￿]*/y;
-/** Sticky: one character an identifier may hold. */
-const RE_ID_CHAR = /[\w'À-￿]/y;
+/**
+ * One character of a run Mermaid's lexer reads as one token of a node id
+ * (its `NODE_STRING`: letters, digits and `!"#$%&'*+.\`?\_/`); a `-` joins the
+ * run too unless a `>`, `-` or `.` follows it (`a-b` is one id, `a-->b` a link).
+ */
+const RE_ID_RUN = /[A-Za-z0-9!"#$%&'*+.`?\\_/]/;
+/** A Unicode letter, one token of a node id on its own (`é`), as this reader has read one. */
+const RE_ID_LETTER = /[À-￿]/;
+/**
+ * Sticky: what Mermaid's lexer reads as a link where a token of a node id
+ * would start, before any id token: a `--`, `==`, `-.` or dotted run, a tail
+ * mark first or not (`1x-->b` is the node `1`).
+ */
+const RE_ID_LINK = /[xo<]?(?:--|==|-\.|\.+-)/y;
+/**
+ * Sticky: a keyword Mermaid's lexer reads first where a token of a node id
+ * starts after its first (`a:end`, `1end`), which ends the id there.
+ */
+const RE_ID_KEYWORD = /(?:style|linkStyle|interpolate|classDef|class|graph|flowchart|subgraph|end|_self|_blank|_parent|_top)\b|(?:href|click|call)\s|(?:flowchart-elk|swimlane-beta)\b/y;
+/** Sticky: an entity code, which Mermaid reads as no character of an id. */
+const RE_ID_ENTITY = /#\w+;/y;
+
+/**
+ * Where a node id (or a class name after `:::`) that starts at `pos` ends,
+ * as Mermaid's lexer reads one: the tokens it joins with no blank between —
+ * runs of `RE_ID_RUN`, a `:` (but `:::`, which names a class), `,`, `*`, `&`,
+ * `#`, a `-` no run takes, digits and Unicode letters — each new token
+ * yielding to a link (`RE_ID_LINK`), a keyword after the first (`RE_ID_KEYWORD`),
+ * a quote, an entity code or any other character. So `t:a`, `a-b`, `a.b`,
+ * `a&b`, `` `t:a` `` and `-a` are ids, `A-->B`, `A-.->B`, `A:::c` and
+ * `A--text-->B` read a link or a class after `A`.
+ * @param {string} s
+ * @param {number} pos
+ * @returns {number} the index after the id, `pos` when none starts there
+ */
+function idEnd(s, pos) {
+  let p = pos;
+  while (p < s.length) {
+    const c = s[p];
+    // a token starts here: a link or a keyword first, as Mermaid's lexer
+    // tries them before an id's (where the id starts, a tail mark's letter
+    // stays the id's: `x-->y` reads the node `x`, which Mermaid refuses)
+    RE_ID_LINK.lastIndex = p;
+    if (RE_ID_LINK.test(s) && !(p === pos && (c === 'x' || c === 'o'))) break;
+    RE_ID_KEYWORD.lastIndex = p;
+    if (p > pos && RE_ID_KEYWORD.test(s)) break;
+    RE_ID_ENTITY.lastIndex = p;
+    if (c === '"' || RE_ID_ENTITY.test(s) || s.startsWith(':::', p)) break;
+    if (c === ':' || c === ',' || c === '*' || c === '&' || c === '#' || RE_ID_LETTER.test(c)) { p++; continue; }
+    if (c >= '0' && c <= '9') {
+      while (p < s.length && s[p] >= '0' && s[p] <= '9') p++;
+      continue;
+    }
+    if (c === '-' && (p + 1 >= s.length || '>-.'.includes(s[p + 1]))) { p++; continue; }
+    if (!RE_ID_RUN.test(c) && c !== '-') break;
+    // a run: its characters, a `-` not before `>`, `-` or `.`, an entity
+    // code ending it
+    for (p++; p < s.length; p++) {
+      const r = s[p];
+      if (r === '-' ? p + 1 < s.length && '>-.'.includes(s[p + 1]) : !RE_ID_RUN.test(r)) break;
+      RE_ID_ENTITY.lastIndex = p;
+      if (r === '#' && RE_ID_ENTITY.test(s)) break;
+    }
+  }
+  return p;
+}
+
+/** Sticky: one character an identifier may end with, so a shape opener after it is the node's. */
+const RE_ID_CHAR = /[\w'À-￿!"#$%&*+.`?\\/:,-]/y;
 
 /**
  * Parse a flowchart body (config already stripped) into the flowchart
@@ -456,6 +524,10 @@ function splitStatements(line) {
 function labelEnd(s, at, unclosed) {
   RE_ID_CHAR.lastIndex = at - 1;
   if (at > 0 && RE_ID_CHAR.test(s)) {
+    // an entity code after a word character is one unit, as Mermaid reads it
+    // before it reads the line: its `;` separates nothing (`t#58;a`)
+    RE_ID_ENTITY.lastIndex = at;
+    if (s.charCodeAt(at) === 0x23 /* # */ && /\w/.test(s[at - 1]) && RE_ID_ENTITY.test(s)) return RE_ID_ENTITY.lastIndex;
     // a node's `@{ … }` metadata is one unit, as Mermaid reads it to its `}`
     if (s.charCodeAt(at) === 0x40 /* @ */ && s.charCodeAt(at + 1) === 0x7b /* { */) {
       const end = metadataEnd(s, at + 2);
@@ -677,7 +749,9 @@ function readVertexGroup(s, pos, lineNo, ensureNode, classes) {
     if (v.className !== null) classes.push(flowClass(v.id, v.className));
     ids.push(v.id);
     pos = skipSpace(s, v.pos);
-    if (s.charCodeAt(pos) === 0x26 /* & */) { pos++; continue; }
+    // `&` joins a group with blanks on both sides, as Mermaid reads it (`A&B`
+    // is one id, and `A &B` and `A[x]&B` are refused)
+    if (s.charCodeAt(pos) === 0x26 /* & */ && pos > v.pos && (s[pos + 1] === ' ' || s[pos + 1] === '\t')) { pos++; continue; }
     return { ids, pos };
   }
 }
@@ -687,11 +761,9 @@ function readVertexGroup(s, pos, lineNo, ensureNode, classes) {
  * @returns {{ id: string, label: string|null, shape: string|null, className: string|null, pos: number } | null}
  */
 function readVertex(s, pos, lineNo) {
-  RE_ID.lastIndex = pos;
-  const m = RE_ID.exec(s);
-  if (m === null || m.index !== pos) return null;
-  const id = m[0];
-  let p = RE_ID.lastIndex;
+  let p = idEnd(s, pos);
+  if (p === pos) return null;
+  const id = s.slice(pos, p);
 
   let label = null;
   let shape = null;
@@ -725,11 +797,10 @@ function readVertex(s, pos, lineNo) {
   // Inline class: A:::name
   let className = null;
   if (s.charCodeAt(p) === 0x3a && s.charCodeAt(p + 1) === 0x3a && s.charCodeAt(p + 2) === 0x3a) {
-    RE_ID.lastIndex = p + 3;
-    const cm = RE_ID.exec(s);
-    if (cm !== null && cm.index === p + 3) {
-      className = cm[0];
-      p = RE_ID.lastIndex;
+    const end = idEnd(s, p + 3);
+    if (end > p + 3) {
+      className = s.slice(p + 3, end);
+      p = end;
     }
   }
   // `A@{ shape: …, label: … }`: the node's metadata sets its shape and label

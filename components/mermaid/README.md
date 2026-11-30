@@ -825,6 +825,14 @@ refused). `toMermaid` prints an ER name or label Mermaid reads only quoted in
 quotes (`"one"`, `"a(b)"`, `"a,b"`, `"2nd"`), a class name holding a `#` in backticks,
 a class relation label's `:` as `#58;`, and a flowchart link with no head
 mark at least three long (`---`; a length under three printed `--`).
+A flowchart node id reads as Mermaid's lexer joins one: `t:a`, `a-b`, `a.b`,
+`a/b`, `-a` and `` `t:a` `` are ids (they were refused, or a line opening with
+one read as nothing), so `dag-to-flowchart`'s task ids `t:<id>` print text
+that reads back; `A&B` is one id (it was a group of `A` and `B`; write
+`A & B`), a class name after `:::` reads the same way (`A:::my-class`), and
+these lines are refused, as Mermaid refuses them, where they read:
+`A &B`, `A[x]&B`, the runs `A .. B`, `A =- B` and `A .= B`, and a keyword
+after an id's first token (`1end --> b`; `mermaid/flowchart/expected-link`).
 The marks Mermaid draws and this renderer read but drew plain are drawn, by
 Mermaid's shape class: a sequence participant's `type` as Mermaid's glyph for
 it (a boundary, a control and an entity as a circle with a bar, an arrow or a

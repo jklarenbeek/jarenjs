@@ -267,8 +267,17 @@ delete it or fix it.
   - flowchart: a line that opens with a link continues the line before it in
     Mermaid (`A --> B`, then `--> C`), and reads nothing here; an `accTitle`
     or `accDescr` line holding a link run is refused (`accTitle: a -- b`;
-    Mermaid reads it); link runs Mermaid has not still read (`A .. B`,
-    `A =- B`, `A .= B`);
+    Mermaid reads it); `x-->y` still reads the node `x` (Mermaid lexes `x--`
+    as a link and refuses the line), and an id holding a Unicode character
+    that is no letter still reads (`a→b`, `a×b`; Mermaid refuses it);
+    `toMermaid` prints a node id as it stands, so one holding what no id holds
+    (a blank, `;`, `@`, a bracket, `-->`) prints text that reads otherwise or
+    not at all (`dag-to-flowchart` passes a task id through as the node id);
+  - state: a state id holding a `:` cannot be written (`t:a --> t:b` is the
+    state `t` with the description `a --> t:b` to Mermaid, and refused here),
+    so `toMermaid` throws on such a tree (`workflow-to-state` of a machine
+    whose states are `t:a`); a `-` in a state id reads here and Mermaid
+    refuses it (`t-a --> t-b`);
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
     `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a

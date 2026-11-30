@@ -143,12 +143,27 @@ A flowchart declares at most 10,000 edges, counting the pairs a `&` group
 expands to; a source that names more is a `MermaidParseError` on the line that
 crosses the bound.
 
-A node `id` is alphanumeric/underscore (plus Unicode letters) and may hold a
-`'` anywhere, as Mermaid's does (`A --> b'`, `'a' --> B`); `-` and
-`.` are **excluded** so an id can never swallow a following link
-operator — `A-->B` parses as an edge, not as a node with id `A-`. This
-is a deliberate parser-correctness deviation from upstream Mermaid,
-whose grammar permits those characters in ids.
+A node `id` is what Mermaid's lexer joins into one with no blank between:
+runs of letters, digits and `!"#$%&'*+.`?\_/`, a `-` in such a run unless a
+`>`, `-` or `.` follows it, a `:` (but `:::`, which names the node's class),
+`,`, `*`, `&`, `#`, a lone `-`, digits and Unicode letters. So `t:a`, `a-b`,
+`a.b`, `a/b`, `a&b`, `-a`, `:a`, `b'` and `` `t:a` `` are ids, as in Mermaid,
+and the same reading gives the class name after `:::` (`A:::my-class`). Where
+a token of an id would start, Mermaid's lexer tries a link first, so an id
+ends there: `A-->B`, `a-b-->c`, `A.B-->C`, `A-.->B` and `A--text-->B` are
+links from `A`, `a-b` and `A.B`, `a:-->b` a link from `a:`, `1x-->b` a link
+from `1` with a cross at its tail (where an id starts, a tail mark's letter
+stays the id's: `x-->y` reads the node `x`, which Mermaid refuses); a keyword
+there (`a:end`, `1end`), a `"`, an entity code (`t#58;a`, whose `;` then
+separates nothing) and any other character (`=`, `@`, `~`, `^`, `<`, `>`, `|`,
+a blank) end it too, and what follows is refused as no link. A `&` joins a
+group only with blanks on both sides (`A & B`; `A&B` is one id, `A &B` and
+`A[x]&B` are refused, as Mermaid refuses them). A plain link is one of
+Mermaid's link runs — a `-` or `=` run of two or more before one more of its
+kind or a head mark, or a dotted run ended by a `-` — so `A .. B`, `A =- B`
+and `A .= B` are refused, as Mermaid refuses them. `toMermaid` prints an id
+as it stands, so an id holding what no id holds (a blank, `;`, `@`, a bracket)
+prints text that does not read back.
 
 **Label text.** A node, edge or subgraph label holds its text without the
 quotes around it, with `<br>` (`<br/>`, `<br />`) read as a newline — the
