@@ -12,8 +12,11 @@
  * statements (a link or a call, with the tooltip text); a class's
  * `<<annotation>>`s (a body line `<<any text>>`, a head's `class A
  * <<interface>>`, a statement `<<interface>> A`) are kept as `annotations`,
- * in the order written, and are no members. Geometry-free: members and
- * relations preserve declaration order.
+ * in the order written, and are no members. A bare name that opens with a
+ * keyword of Mermaid's class lexer (`note`, `link`, `_self`) or holds an
+ * entity code, a relation label holding a `:` and an annotation after a
+ * `:::style` are refused, as Mermaid refuses each. Geometry-free: members
+ * and relations preserve declaration order.
  */
 
 import { collectBraceBody, commentStart } from '../utils.js';
@@ -47,16 +50,29 @@ const RE_ANNOTATION_WORD = /^<<\s*(\w+|[\u0080-\uffff])\s*>>\s*(.*)$/;
 const RE_DIRECTIVE = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)(?=[\s:{<]|$)|^\}$/;
 
 /**
+ * A bare word Mermaid's class lexer reads as a keyword where a name starts,
+ * not as the name (`note`, `link`, `_self`; `notes`, `A_self` are names).
+ */
+export const RE_KEYWORD_NAME = /^(?:cssClass|callback|link|click|note|href|_self|_blank|_parent|_top)\b/;
+
+/** An entity code (`#59;`), which Mermaid's class lexer reads in no bare name. */
+const RE_ENTITY_CODE = /#\w+;/;
+
+/**
  * A name as the tree keeps it, as Mermaid reads it, its generic (if any)
  * written `Name~T~` after it: a backtick-quoted name without its backticks,
  * split at its `~`s with the first two parts kept (`` `Grid~List~int~~` `` is
  * `Grid` of `List`); words without the blanks between them, each empty `~~`
- * dropped (`A~~B~~` is `AB`).
+ * dropped (`A~~B~~` is `AB`). A bare name that opens with a keyword of
+ * Mermaid's lexer, or holds an entity code before its generic, is refused, as
+ * Mermaid refuses it; backticks spell either (`` `#110;ote` ``, `` `_self` ``,
+ * `` `A#59;` ``).
  * @param {string} name
  * @param {number} lineNo the line it is written on
+ * @param {string} line the line, for a refusal
  * @returns {string}
  */
-function className(name, lineNo) {
+function className(name, lineNo, line) {
   if (name.startsWith('`')) {
     const close = name.indexOf('`', 1);
     // a backtick no other closes stays as written
@@ -66,6 +82,14 @@ function className(name, lineNo) {
     const [base, generic] = text.split('~');
     return `${base}~${generic}~`;
   }
+  const keyword = RE_KEYWORD_NAME.exec(name);
+  if (keyword !== null) {
+    // the spelling that reads: in backticks, the first character of a keyword
+    // Mermaid reads there too as its entity code
+    const coded = RE_BACKTICK_KEYWORD.test(name) ? `#${name.charCodeAt(0)};${name.slice(1)}` : name;
+    failWith('mermaid/class/backtick-lead', { name, lead: keyword[0], coded: `\`${coded}\`` }, lineNo);
+  }
+  if (RE_ENTITY_CODE.test(name.split('~')[0])) failWith('mermaid/class/semicolon', { line }, lineNo);
   refuseNestedGeneric(name, lineNo);
   return bareName(name.replace(/\s+/g, ''), lineNo);
 }
@@ -201,9 +225,13 @@ function relationOf(line, lineNo) {
   const from = RE_FROM.exec(line.slice(0, op.at).trim());
   const to = RE_TO.exec(line.slice(op.end).trim());
   if (from === null || to === null) return null;
+  // a label is one token of Mermaid's lexer, up to a `:`, so one holding
+  // another `:` is refused, quoted or not, as Mermaid refuses it (its code
+  // `#58;` reads)
+  if (to[3] !== undefined && to[3].includes(':')) failWith('mermaid/class/relation', { line }, lineNo);
   return {
-    from: className(from[1], lineNo),
-    to: className(to[2], lineNo),
+    from: className(from[1], lineNo, line),
+    to: className(to[2], lineNo, line),
     type: line.slice(op.at, op.end),
     label: to[3] ? to[3].trim() : null,
     ...(from[2] === undefined ? {} : { fromCardinality: from[2] }),
@@ -216,12 +244,13 @@ function relationOf(line, lineNo) {
  * `Name["label"]`, with an optional `:::style` this tree does not keep.
  * @param {string} head the statement after `class`, up to any `{`
  * @param {number} lineNo the line's number, for a refusal
+ * @param {string} line the line, for a refusal
  * @returns {{ name: string, label: string|null }}
  */
-function classHead(head, lineNo) {
+function classHead(head, lineNo, line) {
   const m = /^(`[^`]+`|[^[`]+?)(?:\["([^"]*)"\])?(?::::[\w-]+)?$/.exec(head.trim());
   if (m === null) return { name: head.trim(), label: null };
-  return { name: className(m[1].trim(), lineNo), label: m[2] ?? null };
+  return { name: className(m[1].trim(), lineNo, line), label: m[2] ?? null };
 }
 
 /**
@@ -286,14 +315,18 @@ export function parseClass(lines, lineOffset = 0) {
       const brace = rest.indexOf('{');
       const written = classStatementHead(rest);
       refuseSemicolon(written, line, lineOffset + li + 1);
-      const head = classHead(written, lineOffset + li + 1);
+      const head = classHead(written, lineOffset + li + 1, line);
       const cls = ensure(head.name);
       if (head.label !== null) cls.label = head.label;
-      // `class A <<interface>>`: the one annotation the head may end with
+      // `class A <<interface>>`: the one annotation the head may end with,
+      // which may not follow a `:::style` (`class A:::c <<x>>`), as Mermaid
+      // refuses it there
       const tail = (brace === -1 ? rest : rest.slice(0, brace)).slice(written.length).trim();
       if (tail !== '') {
         const annotation = RE_ANNOTATION_WORD.exec(tail);
-        if (annotation === null || annotation[2] !== '') failWith('mermaid/class/annotation', { line }, lineOffset + li + 1);
+        if (annotation === null || annotation[2] !== '' || written.replace(RE_NOT_SEPARATOR, '').includes(':::')) {
+          failWith('mermaid/class/annotation', { line }, lineOffset + li + 1);
+        }
         annotate(cls, annotation[1]);
       }
       if (brace === -1) continue;
@@ -323,7 +356,7 @@ export function parseClass(lines, lineOffset = 0) {
     if (line.startsWith('<<')) {
       const annotation = RE_ANNOTATION_WORD.exec(line);
       if (annotation === null || annotation[2] === '') failWith('mermaid/class/annotation', { line }, lineOffset + li + 1);
-      const { name } = genericOf(className(annotation[2], lineOffset + li + 1));
+      const { name } = genericOf(className(annotation[2], lineOffset + li + 1, line));
       const annotated = classMap.get(name);
       if (annotated === undefined) failWith('mermaid/class/annotation-unwritten', { line, name }, lineOffset + li + 1);
       annotate(annotated, annotation[1]);
@@ -346,7 +379,7 @@ export function parseClass(lines, lineOffset = 0) {
     const ml = RE_MEMBER_LINE.exec(line);
     if (ml !== null && !line.startsWith('class')) {
       refuseSemicolon(line, line, lineOffset + li + 1);
-      ensure(className(ml[1], lineOffset + li + 1)).members.push(member(ml[2].trim()));
+      ensure(className(ml[1], lineOffset + li + 1, line)).members.push(member(ml[2].trim()));
       continue;
     }
 

@@ -5,8 +5,11 @@
  * relationships (`CUSTOMER ||--o{ ORDER : places`, or with Mermaid's word
  * aliases: `CAR 1 to zero or more DRIVER : allows`), whose label is the one
  * word or quoted string after the `:`, the rest of the line read as the
- * statements after it, as Mermaid reads them. Cardinality tokens are
- * preserved verbatim for a faithful, geometry-free model.
+ * statements after it, as Mermaid reads them. A word Mermaid's lexer reads
+ * as a keyword (`one`, `to`, `class`, …) or a number is no label, and a
+ * keyword no entity name; a name holding a bracket (`a(b)`, an alias on a
+ * relationship's name) is refused, as Mermaid refuses each. Cardinality
+ * tokens are preserved verbatim for a faithful, geometry-free model.
  */
 
 import { collectBraceBody } from '../utils.js';
@@ -76,6 +79,89 @@ function unquote(name) {
   return name.length >= 2 && name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
 }
 
+/**
+ * What Mermaid's ER lexer, case-insensitive and taking the first of its rules
+ * that matches, reads as a keyword where a word starts: a cardinality word
+ * (`one`, `many`, `only one`, `zero or more`, …; `many(0)` and `one or more`
+ * open with one), `to` and `optionally to`, a statement's word (`class`,
+ * `classDef`, `style`, `erDiagram`), a `u` before `.`, `-` or `|`, and a run
+ * of a connector (`--`, `-.`, `..`, `.-`). A word that opens with one is no
+ * entity name and no label (`one`, `to-x`; `onex`, `toy` and `one_x` are
+ * words).
+ */
+export const RE_ER_KEYWORD = /^(?:(?:one|many|to|only one|optionally to|zero or (?:one|more|many)|style|classDef|class|erDiagram)\b|u(?=[.|-])|--|-\.|\.\.|\.-)/i;
+
+/**
+ * The keywords of `RE_ER_KEYWORD` that open a statement (`class A c`, `style A
+ * fill:#f00`), which may follow a label or a name on its line: there they are
+ * no name, but the statement after it.
+ */
+const RE_STATEMENT_KEYWORD = /^(?:style|classDef|class)\b/i;
+
+/**
+ * Whether a word where a statement may start (the rest of a line after a
+ * label, a name of a line of names) opens with a keyword that opens no
+ * statement there.
+ * @param {string} text
+ * @returns {boolean}
+ */
+function opensWithKeyword(text) {
+  return RE_ER_KEYWORD.test(text) && !RE_STATEMENT_KEYWORD.test(text);
+}
+
+/** A word opening with a digit, which Mermaid's lexer reads as a number first (`2nd` is `2`, then `nd`). */
+const RE_NUMBER_LEAD = /^[0-9]/;
+
+/** A number Mermaid reads as an entity name of its own (`2`, `1.5`). */
+const RE_NUMBER_NAME = /^[0-9]+(?:\.[0-9]+)?$/;
+
+/** A bracket Mermaid's ER lexer reads in no name: a parenthesis, or a square one outside the alias it closes. */
+const RE_NAME_BRACKET = /[()[\]]/;
+
+/** A parenthesis, which no ER statement this reader reads holds outside quotes (but `many(0)`, `many(1)`). */
+const RE_PAREN = /[()]/;
+
+/** A quoted string, masked where a line is looked into outside its quotes. */
+const RE_QUOTED = /"[^"]*"/g;
+
+/**
+ * Refuse an entity name as written, unquoted, that Mermaid's lexer reads as
+ * no name: one opening with a keyword (`one`, `to`), one holding a bracket
+ * outside quotes (`a(b)`; on a relationship's line an alias too, `a[b]`), and,
+ * after the connector, one opening with a digit that is no number (`2nd`:
+ * Mermaid reads `2`, then expects the `:`).
+ * @param {string} written the name as written
+ * @param {boolean} right whether it stands after the connector
+ * @param {string} line the line, for a refusal
+ * @param {number} lineNo
+ */
+function refuseRelName(written, right, line, lineNo) {
+  const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
+  if (RE_NAME_BRACKET.test(bare.replace(RE_QUOTED, '')) || (!bare.startsWith('"') && (RE_ER_KEYWORD.test(bare)
+    || (right && RE_NUMBER_LEAD.test(bare) && !RE_NUMBER_NAME.test(bare))))) {
+    failWith('mermaid/er/relationship', { line }, lineNo);
+  }
+}
+
+/**
+ * Refuse an entity's name and alias as a line of its own writes them
+ * (`NAME`, `NAME[alias]`, `NAME {`) where Mermaid's lexer reads no name: the
+ * name opening with a keyword or holding a bracket, the alias holding a
+ * parenthesis.
+ * @param {string} written
+ * @param {string} line the line, for a refusal
+ * @param {number} lineNo
+ */
+function refuseEntityName(written, line, lineNo) {
+  const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
+  const alias = /^((?:"[^"]*"|[^"[])*)\[(?:"[^"]*"|([^\]"]*))\]$/.exec(bare);
+  const name = alias === null ? bare : alias[1];
+  if ((!name.startsWith('"') && RE_ER_KEYWORD.test(name)) || RE_NAME_BRACKET.test(name.replace(RE_QUOTED, ''))
+    || (alias !== null && RE_PAREN.test(alias[2] ?? ''))) {
+    failWith('mermaid/er/relationship', { line }, lineNo);
+  }
+}
+
 /** Sticky: one word of Mermaid's ER lexer: letters, digits, `_`, `-`, `*`, `.`, any non-ASCII character, an entity code. */
 const RE_ROLE_WORD = /(?:#\w+;|[\w*.-]|[\u0080-\uffff])+/y;
 
@@ -87,8 +173,10 @@ const RE_STATEMENT_START = /^(?:"|#\w+;|[\w*.-]|[\u0080-\uffff])/;
  * after the `:` (`places`, `"places order"`), and the rest of the line,
  * which Mermaid reads as the statements after it (`A ||--o{ B : places
  * order` adds an entity `order`; `say"hi"` is `say` and an entity `hi`). A
- * label that opens with neither, or a rest that opens no statement
- * (`a(b)`, `a, b`, `a"b`), is refused, as Mermaid refuses it.
+ * label that opens with neither, or with a keyword or a number of Mermaid's
+ * lexer (`one`, `to`, `2nd`, `zero or more`), or a rest that opens no
+ * statement (`a(b)`, `a, b`, `a"b`) or opens with a keyword (`places
+ * many`), is refused, as Mermaid refuses it.
  * @param {string} written what follows the `:`
  * @param {string} line the line, for a refusal
  * @param {number} lineNo
@@ -105,10 +193,11 @@ function roleOf(written, line, lineNo) {
   else {
     RE_ROLE_WORD.lastIndex = 0;
     end = RE_ROLE_WORD.test(text) ? RE_ROLE_WORD.lastIndex : 0;
-    if (end === 0) failWith('mermaid/er/relationship', { line }, lineNo);
+    if (end === 0 || RE_ER_KEYWORD.test(text) || RE_NUMBER_LEAD.test(text)) failWith('mermaid/er/relationship', { line }, lineNo);
   }
   const rest = text.slice(end).trim();
-  if (rest !== '' && (!RE_STATEMENT_START.test(rest) || (rest.charCodeAt(0) === 0x22 && rest.indexOf('"', 1) === -1))) {
+  if (rest !== '' && (!RE_STATEMENT_START.test(rest) || opensWithKeyword(rest)
+    || (rest.charCodeAt(0) === 0x22 && rest.indexOf('"', 1) === -1))) {
     failWith('mermaid/er/relationship', { line }, lineNo);
   }
   return { label: unquote(text.slice(0, end)), rest };
@@ -158,6 +247,8 @@ export function parseEr(lines, lineOffset = 0) {
       const left = entityName(rel[1]).name;
       const right = entityName(rel[5]).name;
       if (left === '' || right === '') continue; // an empty name names nothing
+      refuseRelName(rel[1], false, line, lineOffset + li + 1);
+      refuseRelName(rel[5], true, line, lineOffset + li + 1);
       ensure(rel[1]);
       ensure(rel[5]);
       const connector = rel[3].trim();
@@ -190,6 +281,7 @@ export function parseEr(lines, lineOffset = 0) {
     }
 
     if (brace !== -1) {
+      refuseEntityName(head.trim(), line, lineOffset + li + 1);
       const ent = ensure(head.trim());
       let body;
       ({ body, li } = collectBraceBody(lines, li, line.slice(brace + 1)));
@@ -205,10 +297,23 @@ export function parseEr(lines, lineOffset = 0) {
 
     // a bare entity line: one name (quoted or not) and nothing else
     const bare = RE_BARE.exec(line);
-    if (bare !== null && entityName(bare[1]).name !== '') ensure(bare[1]);
-    // several names, each an entity, as Mermaid reads them
+    if (bare !== null && entityName(bare[1]).name !== '') {
+      refuseEntityName(bare[1], line, lineOffset + li + 1);
+      ensure(bare[1]);
+    }
+    // several names, each an entity, as Mermaid reads them, a keyword
+    // where one starts refused, as Mermaid refuses it (`A one`, `zero or more`)
     else if (RE_NAMES.test(line)) {
-      for (const written of line.match(/"[^"]*"|[^\s"]+/g) ?? []) if (entityName(written).name !== '') ensure(written);
+      const names = [...line.matchAll(/"[^"]*"|[^\s"]+/g)];
+      if (names.some((m) => m[0][0] !== '"' && opensWithKeyword(line.slice(m.index)))) {
+        failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
+      }
+      for (const [written] of names) if (entityName(written).name !== '') ensure(written);
+    }
+    // any other line holding a parenthesis outside quotes is names holding a
+    // bracket (`a b(c)`, `"a"(b)`), which Mermaid refuses
+    else if (!line.includes(':') && RE_PAREN.test(line.replace(RE_QUOTED, ''))) {
+      failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
     }
   }
 

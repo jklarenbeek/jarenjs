@@ -263,17 +263,33 @@ delete it or fix it.
 ## @jarenjs/mermaid
 
 - [ ] **Mermaid forms still read differently from Mermaid** — measured against
-  Mermaid 11.16.1: a few lines Mermaid refuses still read: an inline link
-  label that no link of its kind ends (`A -- a ==> B` reads a thick link
-  labelled `a`; `A -- B`, `A == B` and `A -. B` read as links), an ER label or
-  entity name that is a keyword or a number of Mermaid's ER lexer (`A ||--o{ B
-  : one`, `: to`, `: 2nd`, `: places many`), a bare class name that is a
-  keyword of its class lexer (`class note`, `class link`, `class _self`;
-  `toMermaid` prints such a name in backticks, coded where Mermaid reads it as
-  a keyword there too), an entity code in a bare class name (`class A#59;`), a
-  class relation label holding a `:` (`A --> B : a:b`), a sequence `title` or
-  `link`/`links` line holding a `;`, a class annotation after a `:::style`
-  (`class A:::c <<x>>`), and an ER line of a name holding a bracket (`a(b)`).
+  Mermaid 11.16.1:
+  - flowchart: a line that opens with a link continues the line before it in
+    Mermaid (`A --> B`, then `--> C`), and reads nothing here; an `accTitle`
+    or `accDescr` line holding a link run is refused (`accTitle: a -- b`;
+    Mermaid reads it); link runs Mermaid has not still read (`A .. B`,
+    `A =- B`, `A .= B`);
+  - ER: a word opening with a digit where a statement starts reads as one
+    name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
+    `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a
+    digit, which Mermaid reads as a cardinality, still reads; `A one to many
+    B : x` reads nothing (Mermaid: a relationship), and so do names beside an
+    alias (`a[b] c`, `a [b]`, `a b[c]`; Mermaid: entities); lines Mermaid
+    refuses still read: a name holding a brace or a comma (`a{b}`, `a,b`), a
+    block never closed (`a{`), an alias holding a blank (`a[b c]`), a quoted
+    name holding `%` or `\` (`"a%b"`);
+  - class: lines Mermaid refuses still read: a keyword of its lexer where a
+    later word of a bare name starts (`class A-note`, `class énote`,
+    `class x._self`, `class A~note~`), a `#` outside an entity code in a bare
+    name (`class A#x`, `A#B --> C`), a member line holding a second `:`
+    (`A : +x:int`), and a relation from a statement's keyword (`note --> B`,
+    `cssClass --> B`, `style --> B`, read as nothing); `direction --> B`
+    reads nothing (Mermaid: a class `direction`), and a generic's blanks are
+    dropped (`A~T note~` is `Tnote`);
+  - sequence: a `link` or `links` line declares no participant (Mermaid
+    declares one); a message keeps a `#` comment in its text
+    (`A->>B: x #y`, Mermaid's text is `x`); `accTitle: a; A->>B: x` reads a
+    message where Mermaid reads the whole line as the accessible title.
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):

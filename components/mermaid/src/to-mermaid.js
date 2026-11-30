@@ -18,7 +18,8 @@
 
 import { parseState, stateStatements, stateDeclaration } from './parser/state.js';
 import { printClick, printNodeClick } from './parser/click.js';
-import { RE_BACKTICK_KEYWORD } from './parser/class.js';
+import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME } from './parser/class.js';
+import { RE_ER_KEYWORD } from './parser/er.js';
 import { isMarkdownString, genericText } from './label-text.js';
 import { FLOW_NAMED_SHAPES } from './ast.js';
 
@@ -285,7 +286,9 @@ function wrapShape(shape, label) {
 
 /**
  * Reconstruct the canonical link operator (the exact inverse of
- * `classifyLink` in the parser).
+ * `classifyLink` in the parser). A `-` or `=` run is two long before a head
+ * mark and three long without one, as Mermaid reads a link (`--` and `==`
+ * alone open an inline label).
  * @param {any} e
  * @returns {string}
  */
@@ -293,11 +296,12 @@ function edgeOp(e) {
   const tail = e.tail === 'arrow' ? '<' : e.tail === 'circle' ? 'o' : e.tail === 'cross' ? 'x' : '';
   const head = e.head === 'arrow' ? '>' : e.head === 'circle' ? 'o' : e.head === 'cross' ? 'x' : '';
   const n = Math.max(1, e.length | 0);
+  const run = Math.max(head === '' ? 3 : 2, n);
   let mid;
   if (e.stroke === 'invisible') return '~'.repeat(Math.max(3, n));
-  if (e.stroke === 'thick') mid = '='.repeat(n);
+  if (e.stroke === 'thick') mid = '='.repeat(run);
   else if (e.stroke === 'dotted') mid = '-' + '.'.repeat(n) + '-';
-  else mid = '-'.repeat(Math.max(2, n));
+  else mid = '-'.repeat(run);
   return tail + mid + head;
 }
 
@@ -419,11 +423,8 @@ function isUnbracedMember(member) {
   return member.text.includes('}') || (member.visibility === null && member.text.startsWith('%%'));
 }
 
-/** A class name only words spell, which is written bare. */
-const RE_BARE_CLASS = /^[^\s"`:;<>*|()\-[\]{}~]+$/;
-
-/** A bare word Mermaid's class lexer reads as a keyword, not as a name (`note`, `link`, `_self`). */
-const RE_BARE_KEYWORD = /^(?:cssClass|callback|link|click|note|href|_self|_blank|_parent|_top)\b/;
+/** A class name only words spell, which is written bare (a `#` of an entity code reads only in backticks). */
+const RE_BARE_CLASS = /^[^\s"`:;<>*|()\-[\]{}~#]+$/;
 
 /** A generic written bare after a bare name: words and entity codes (`#lt;`), its nesting written as codes. */
 const RE_BARE_GENERIC = /^[^\s"`:;<>*|()\-[\]{}]+$/;
@@ -455,7 +456,7 @@ const RE_ENTITY_CODE = /#\w+;/g;
 function printClass(ast) {
   const out = ['classDiagram'];
   // a name only words may spell is written bare; any other in backticks
-  const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_BARE_KEYWORD.test(n);
+  const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n);
   const name = (/** @type {string} */ n) => (bare(n) ? n : `\`${backtickClassName(n)}\``);
   for (const cls of ast.classes) {
     // a generic follows its name, both inside the backticks of a quoted
@@ -490,7 +491,8 @@ function printClass(ast) {
   for (const r of ast.relations) {
     const fromCard = r.fromCardinality === undefined ? '' : ` ${inQuotes(r.fromCardinality)}`;
     const toCard = r.toCardinality === undefined ? '' : `${inQuotes(r.toCardinality)} `;
-    out.push(`${name(r.from)}${fromCard} ${r.type} ${toCard}${name(r.to)}${r.label ? ' : ' + semicolonsCoded(r.label) : ''}`);
+    // a label's `:` prints as its code, as Mermaid reads none in a label
+    out.push(`${name(r.from)}${fromCard} ${r.type} ${toCard}${name(r.to)}${r.label ? ' : ' + semicolonsCoded(r.label).replaceAll(':', '#58;') : ''}`);
   }
   for (const click of ast.clicks ?? []) out.push(printNodeClick(click));
   return out.join('\n') + '\n';
@@ -606,23 +608,31 @@ function printStateLines(ast, declareAll) {
   return out.join('\n') + '\n';
 }
 
-/**
- * A label Mermaid reads as one word, which prints bare: its word characters
- * (letters, digits, `_`, `-`, `*`, `.`, any non-ASCII one), opening with no
- * digit and no keyword of its lexer (`one`, `many`, `to`, `class`, `u-`).
- */
-const RE_ER_BARE_LABEL = /^(?![0-9])(?!(?:one|many|to|class|classdef|style|erdiagram)\b|u[.-])[\w*.\u0080-\uffff-]+$/i;
+/** A label of Mermaid's word characters (letters, digits, `_`, `-`, `*`, `.`, any non-ASCII one). */
+const RE_ER_BARE_LABEL = /^[\w*.\u0080-\uffff-]+$/;
 
 /**
- * A relationship label as Mermaid reads it: one word (`RE_ER_BARE_LABEL`) as
- * it stands, anything else (more than one word, a quote, nothing at all) in
- * quotes (`inQuotes`), as Mermaid reads only one word or one quoted string
- * as the label, so a coded label prints as it did when it held the quote.
+ * A word Mermaid reads as one name or label only quoted: it opens with a
+ * keyword of its lexer (`one`, `to`, `class`, `u-`, `--`; `RE_ER_KEYWORD`)
+ * or a digit (`2nd` reads as `2`, then `nd`).
+ * @param {string} word
+ * @returns {boolean}
+ */
+function erKeywordOrNumber(word) {
+  return RE_ER_KEYWORD.test(word) || /^[0-9]/.test(word);
+}
+
+/**
+ * A relationship label as Mermaid reads it: one word (`RE_ER_BARE_LABEL`,
+ * opening with no keyword or digit) as it stands, anything else (more than
+ * one word, a quote, nothing at all) in quotes (`inQuotes`), as Mermaid
+ * reads only one word or one quoted string as the label, so a coded label
+ * prints as it did when it held the quote.
  * @param {string} label
  * @returns {string}
  */
 function erLabel(label) {
-  return RE_ER_BARE_LABEL.test(label) ? label : inQuotes(label);
+  return RE_ER_BARE_LABEL.test(label) && !erKeywordOrNumber(label) ? label : inQuotes(label);
 }
 
 /**
@@ -633,10 +643,13 @@ function printEr(ast) {
   const out = ['erDiagram'];
   // a name with a space must be quoted to read back as one name, and one
   // with a quote is quoted with the quote as its code (a `;` quoted too, so
-  // a coded name prints as it did when it held the quote)
-  const name = (/** @type {string} */ n) => (/[\s";]/.test(n) ? inQuotes(n) : n);
+  // a coded name prints as it did when it held the quote); so is one Mermaid
+  // reads only quoted: holding a bracket, a `,` or a `:`, or opening with a
+  // keyword or a digit (`"one"`, `"a(b)"`, `"2nd"`), and an alias holding a
+  // bracket
+  const name = (/** @type {string} */ n) => (/[\s";:,()[\]{}]/.test(n) || erKeywordOrNumber(n) ? inQuotes(n) : n);
   for (const e of ast.entities) {
-    const head = name(e.name) + (e.alias === undefined ? '' : /^[^\s"\];]+$/.test(e.alias) ? `[${e.alias}]` : `[${inQuotes(e.alias)}]`);
+    const head = name(e.name) + (e.alias === undefined ? '' : /^[^\s"[\];(){}]+$/.test(e.alias) ? `[${e.alias}]` : `[${inQuotes(e.alias)}]`);
     if (e.attributes.length === 0) { out.push(head); continue; }
     out.push(`${head} {`);
     for (const a of e.attributes) {

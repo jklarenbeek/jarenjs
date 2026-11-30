@@ -47,37 +47,58 @@ const RE_SEPARATOR = /#[A-Za-z0-9]+;|;/g;
 
 /**
  * Statements Mermaid reads after a `;` that this reader passes over: a
- * title and the accessible title and description.
+ * title, a `link`, `links`, `properties` or `details` line, and the
+ * accessible title and description (Mermaid's keywords in any case).
  */
-const RE_IGNORED_STATEMENT = /^(?:title\s|accTitle\s*:|accDescr\s*[:{])/;
+const RE_IGNORED_STATEMENT = /^(?:title:?\s|(?:links?|properties|details)\s|accTitle\s*:|accDescr\s*[:{])/i;
+
+/**
+ * The passed-over statements whose text Mermaid ends at a `;`, as it ends a
+ * message's (an accessible title or description it reads to the line's end).
+ */
+const RE_ENDS_AT_SEMICOLON = /^(?:title:?\s|(?:links?|properties|details)\s)/i;
+
+/** A `#` outside an entity code, which Mermaid's lexer reads as a comment to the line's end. */
+const RE_COMMENT = /#(?![A-Za-z0-9]+;)/;
+
+/** A statement that is a comment to the line's end, as Mermaid's lexer reads one: a `%` (but `%{`) or such a `#`. */
+const RE_COMMENT_STATEMENT = /^(?:%(?!\{)|#(?![A-Za-z0-9]+;))/;
 
 /**
  * One line's statements. Mermaid ends a statement at `;` (`A->>B: hi;
  * B->>A: yo` is two messages, and `A->>B: hi;` one message `hi`; a message
  * writes the character as `#59;`), so a line splits at every `;` outside an
  * entity code where each piece that is not blank reads as a statement. A
- * message, note, block or participant line whose pieces do not all read so
- * is refused, as Mermaid refuses it (`A->>B: a;b`), where its text kept the
- * `;`; any other line is one statement, as before.
+ * message, note, block, participant, title, link, links, properties or
+ * details line whose pieces do not all read so is refused, as Mermaid
+ * refuses it (`A->>B: a;b`, `title a;b`), where its text kept the `;`,
+ * unless a comment holds that `;`; a piece that opens a comment (`%% c`,
+ * `# c`) ends the line's statements; any other line is one statement, as
+ * before.
  * @param {string} line - trimmed
  * @param {number} lineNo the line's number, for a refusal
  * @returns {string[]}
  */
 export function sequenceStatements(line, lineNo) {
   if (line.indexOf(';') === -1) return [line];
+  /** @type {{ text: string, at: number }[]} */
   const pieces = [];
   let start = 0;
   for (const m of line.matchAll(RE_SEPARATOR)) {
     if (m[0] !== ';') continue;
-    pieces.push(line.slice(start, m.index).trim());
+    pieces.push({ text: line.slice(start, m.index).trim(), at: start });
     start = /** @type {number} */ (m.index) + 1;
   }
-  pieces.push(line.slice(start).trim());
-  const statements = pieces.filter((piece) => piece !== '');
-  const unread = statements.findIndex((piece) => !readsAsStatement(piece) && !RE_IGNORED_STATEMENT.test(piece));
-  if (unread === -1) return statements;
-  if (unread > 0 && readsAsStatement(statements[0])) {
-    failWith('mermaid/sequence/semicolon', { rest: statements[unread] }, lineNo);
+  pieces.push({ text: line.slice(start).trim(), at: start });
+  const all = pieces.filter((piece) => piece.text !== '');
+  const comment = all.findIndex((piece) => RE_COMMENT_STATEMENT.test(piece.text));
+  const statements = comment === -1 ? all : all.slice(0, comment);
+  const unread = statements.findIndex((piece) => !readsAsStatement(piece.text) && !RE_IGNORED_STATEMENT.test(piece.text));
+  if (unread === -1) return statements.map((piece) => piece.text);
+  const hash = line.search(RE_COMMENT);
+  if (unread > 0 && (hash === -1 || hash >= statements[unread].at)
+    && (readsAsStatement(statements[0].text) || RE_ENDS_AT_SEMICOLON.test(statements[0].text))) {
+    failWith('mermaid/sequence/semicolon', { rest: statements[unread].text }, lineNo);
   }
   return [line];
 }

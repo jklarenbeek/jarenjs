@@ -40,22 +40,42 @@ const SHAPE_OPENERS = [
 ];
 
 /**
- * Sticky: an edge with an inline ` text ` label between two link runs, for
- * text no link of its opening run's kind ends (`inlineText` reads the rest).
- * The opening run is exactly `--`, `==` or `-.` and a blank, as Mermaid opens
- * edge text: `A --- B --> C` is two links, never a link labelled `B`.
+ * Sticky: a link Mermaid's lexer reads whole, its tail mark optional: a `-`
+ * run of two or more and one more `-` or a head mark (`---`, `-->`, `--x`),
+ * an `=` run likewise (`===`, `==>`), and a dotted run ended by a `-`
+ * (`-.-`, `-.->`, `.-`). Where none stands, a `--`, `==` or `-.` opens an
+ * inline label instead (`RE_LINK_TEXT_OPEN`), as Mermaid lexes it.
  */
-const RE_EDGE_LABELED = /(<?)(?:--|==|-\.)\s+(.+?)\s+([-.=]{2,})([>ox]?)/y;
-/** Sticky: what opens an inline label, the `<` of a two-way link included. */
-const RE_EDGE_LABEL_OPEN = /(<?)(?:--|==|-\.)\s+/y;
+const RE_LINK_WHOLE = /(?:<|(?<=\s)[ox])?(?:-{2,}[-xo>]|={2,}[=xo>]|-?\.+-)/y;
 /**
- * Sticky: an inline label with no blank after its opening run, `A--yes-->B`.
- * The text starts with no character a link run reads (`A--o` is a link with a
- * circle head, as in Mermaid) and holds no run of two link characters.
+ * Sticky: what opens an inline label, its tail mark (the `<` of a two-way
+ * link) and its opening run, the blanks after it optional (`A -- yes --> B`,
+ * `A--yes-->B`).
  */
-const RE_EDGE_LABELED_TIGHT = /(<?)(?:--|==|-\.)(?![-.=>ox\s|])((?:[^-.=|]|[-.=](?![-.=]))+?)\s*([-.=]{2,})([>ox]?)/y;
-/** Sticky: the link run (a blank before it optional) that closes a quoted inline label. */
-const RE_EDGE_LABEL_CLOSE = /\s*([-.=]{2,})([>ox]?)/y;
+const RE_LINK_TEXT_OPEN = /(<|(?<=\s)[ox])?(--|==|-\.)\s*/y;
+/**
+ * Where a line may open an inline label: a `--` or `==` run that ends no
+ * link there, or a `-.` no dotted link continues; the chain reader decides.
+ */
+const RE_LINK_TEXT_MAY_OPEN = /(?<!-)--(?![-xo>])|(?<!=)==(?![=xo>])|(?<![-.])-\.(?!\.*-)/g;
+
+/** A link run of each opening run's kind, which may end its text. */
+const LINK_TEXT_MAY_CLOSE = /** @type {Record<string, RegExp>} */ ({ __proto__: null, '--': /--+[-xo>]/, '==': /==+[=xo>]/, '-.': /\.-/ });
+
+/**
+ * Whether `s` may hold an inline label no link of its kind ends: an opening
+ * run with no run of its kind after it, quoted strings aside (a run in one is
+ * text). A line whose every label ends on it is not scanned again.
+ * @param {string} s
+ * @returns {boolean}
+ */
+function mayOpenLinkText(s) {
+  const text = s.replace(/"[^"]*"/g, (quoted) => ' '.repeat(quoted.length));
+  for (const m of text.matchAll(RE_LINK_TEXT_MAY_OPEN)) {
+    if (!LINK_TEXT_MAY_CLOSE[m[0]].test(text.slice(/** @type {number} */ (m.index) + 2))) return true;
+  }
+  return false;
+}
 /** Sticky: a plain link operator, or the invisible `~~~`; a tail mark `o`/`x` stands after a blank. */
 const RE_EDGE_PLAIN = /(<|(?<=\s)[ox])?([-.=]{2,}|~{3,})([>ox]?)/y;
 /** Sticky: an edge id before its link, `e1@-->`; the tree keeps no edge ids. */
@@ -222,6 +242,13 @@ export function parseFlowchart(lines, lineOffset, direction) {
     }
     // a line that opens with a keyword is that one statement, read whole
     if (readKeyword(line, lineNo)) continue;
+    // an inline label no link of its kind ends on its line reads on to the
+    // line whose link ends it, as Mermaid lexes it (`A -- a` then `--> B`)
+    const linked = linkTextLines(lines, li, line);
+    if (linked !== null) {
+      line = linked.line;
+      li = linked.last;
+    }
     // A node/edge chain: split on ';' first (multiple statements per line);
     // a statement after a ';' may be a keyword's, and a bare `subgraph`
     // ending the line is refused there as on a line of its own
@@ -299,6 +326,87 @@ function readsAlone(line, direction) {
 }
 
 /**
+ * A statement whose inline label runs over lines, as Mermaid lexes it: the
+ * text of `--`, `==` or `-.` runs, line breaks and all, to the first link of
+ * its kind, so the lines up to the one that ends it (or that holds a run
+ * ending no such link, which the chain reader refuses) join the line, each
+ * trimmed, at a line break; a label the joined line opens again reads on
+ * the same way. Null when every label on the line ends on it, or no later
+ * line ends it (the chain reader refuses it there).
+ * @param {string[]} lines
+ * @param {number} li the line's index
+ * @param {string} line the line, trimmed
+ * @returns {{ line: string, last: number } | null}
+ */
+function linkTextLines(lines, li, line) {
+  let open = openLinkText(line, 0);
+  /** @type {{ line: string, last: number } | null} */
+  let joined = null;
+  let text = line;
+  // the label's text is scanned once: each scan goes on where the last one
+  // stopped, or at the quote no later one has closed yet (a quote a later
+  // line holds may close it), so a long label reads in linear time
+  let quotes = open === null ? 0 : countCharCode(text.slice(open.from), 0x22 /* " */);
+  let lastQuote = text.lastIndexOf('"');
+  let resume = quotes % 2 === 1 ? lastQuote : text.length;
+  for (let next = li + 1; open !== null && next < lines.length; next++) {
+    const more = lines[next].trim();
+    const at = text.length + 1;
+    text += '\n' + more;
+    const inMore = countCharCode(more, 0x22);
+    if (inMore > 0) {
+      quotes += inMore;
+      lastQuote = at + more.lastIndexOf('"');
+    }
+    // only a run of the label's kind ends it or is refused in it
+    if (!INLINE_TEXT[open.opening].run.test(more)) continue;
+    const inline = inlineText(text, open.from, open.opening, resume);
+    if (inline === null) {
+      resume = quotes % 2 === 1 ? lastQuote : text.length;
+      continue;
+    }
+    joined = { line: text, last: next };
+    if (inline.run !== null) break;
+    open = openLinkText(text, inline.end);
+    if (open !== null) {
+      quotes = countCharCode(text.slice(open.from), 0x22);
+      resume = quotes % 2 === 1 ? lastQuote : text.length;
+    }
+  }
+  return joined;
+}
+
+/**
+ * The first inline label on `s`, from `from` on, that no link of its kind
+ * ends: where its text starts and its opening run. Labels, shapes and quoted
+ * strings are found as `splitStatements` finds them.
+ * @param {string} s
+ * @param {number} from
+ * @returns {{ from: number, opening: string } | null}
+ */
+function openLinkText(s, from) {
+  if (!mayOpenLinkText(from === 0 ? s : s.slice(from))) return null;
+  /** @type {Map<[string, string][], number>} */
+  const unclosed = new Map();
+  for (let i = from; i < s.length;) {
+    const c = s.charCodeAt(i);
+    if (c === 0x2d /* - */ || c === 0x3d /* = */ || c === 0x3c /* < */) {
+      const edge = readEdge(s, i);
+      if (edge !== null && edge.unclosed) {
+        RE_LINK_TEXT_OPEN.lastIndex = i;
+        const open = /** @type {RegExpExecArray} */ (RE_LINK_TEXT_OPEN.exec(s));
+        return { from: RE_LINK_TEXT_OPEN.lastIndex, opening: open[2] };
+      }
+      i = edge !== null && edge.pos > i ? edge.pos : i + 1;
+      continue;
+    }
+    const end = labelEnd(s, i, unclosed);
+    i = end > i ? end : i + 1;
+  }
+  return null;
+}
+
+/**
  * Split a line on its statement separators, the `;`s outside every label.
  *
  * A label is found as the chain reader finds it, so the two never disagree on
@@ -336,8 +444,8 @@ function splitStatements(line) {
 
 /**
  * Where a label that opens at `at` ends, as the chain reader reads it: a
- * shape directly after an id character, a link operator with its label, or
- * a quoted string.
+ * shape or a node's `@{ … }` metadata directly after an id character, a link
+ * operator with its label, or a quoted string.
  * @param {string} s
  * @param {number} at
  * @param {Map<[string, string][], number>} unclosed per closer set, the index
@@ -348,6 +456,11 @@ function splitStatements(line) {
 function labelEnd(s, at, unclosed) {
   RE_ID_CHAR.lastIndex = at - 1;
   if (at > 0 && RE_ID_CHAR.test(s)) {
+    // a node's `@{ … }` metadata is one unit, as Mermaid reads it to its `}`
+    if (s.charCodeAt(at) === 0x40 /* @ */ && s.charCodeAt(at + 1) === 0x7b /* { */) {
+      const end = metadataEnd(s, at + 2);
+      return end === -1 ? at : end;
+    }
     const opened = matchOpener(s, at);
     if (opened !== null) {
       if (opened.contentStart >= (unclosed.get(opened.closers) ?? Infinity)) return at;
@@ -522,7 +635,9 @@ function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds) {
     const edge = readEdge(s, pos);
     // what follows a node is a link or nothing, as in Mermaid: trailing text
     // is refused, where it was dropped without a word
-    if (edge === null) failWith('mermaid/flowchart/expected-link', { rest: s.slice(pos) }, lineNo);
+    // and so is an inline label no link of its kind ends (`A -- a ==> B`,
+    // `A -- B`), as Mermaid refuses it
+    if (edge === null || edge.unclosed) failWith('mermaid/flowchart/expected-link', { rest: s.slice(pos) }, lineNo);
     // a `"` in a link's label that opens with no quote, and a label with
     // nothing in it, as Mermaid refuses them
     if (edge.stray) failWith('mermaid/flowchart/quote-in-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
@@ -848,53 +963,33 @@ const RE_ID_BRACKET = /[()[\]{}<>|]/;
 /**
  * Read a link operator, plain or labeled; `stray` tells a label holding a
  * `"` Mermaid refuses, `empty` one holding nothing, `bracket` one holding
- * a bracket it refuses and `run` the run in an inline label's text that ends
- * no link of its kind (`--` in `A -- a -- b --> B`), for the chain reader to
- * refuse.
- * @returns {{ stroke: string, head: string, tail: string, length: number, label: string|null, stray: boolean, empty: boolean, bracket: boolean, run: string|null, pos: number } | null}
+ * a bracket it refuses, `run` the run in an inline label's text that ends
+ * no link of its kind (`--` in `A -- a -- b --> B`) and `unclosed` an inline
+ * label no link of its kind ends (`A -- a ==> B`, `A -- B`), for the chain
+ * reader to refuse.
+ * @returns {{ stroke: string, head: string, tail: string, length: number, label: string|null, stray: boolean, empty: boolean, bracket: boolean, run: string|null, unclosed: boolean, pos: number } | null}
  */
 function readEdge(s, pos) {
   let label = null;
-  RE_EDGE_LABEL_OPEN.lastIndex = pos;
-  const open = RE_EDGE_LABEL_OPEN.exec(s);
+  RE_LINK_WHOLE.lastIndex = pos;
+  RE_LINK_TEXT_OPEN.lastIndex = pos;
+  const open = RE_LINK_WHOLE.test(s) ? null : RE_LINK_TEXT_OPEN.exec(s);
   if (open !== null) {
-    // a quoted label is one unit, as in the pipe form: the link operators
-    // inside its quotes are text, so `A -- "a --> b" --> B` is one edge
-    // (`'…'` is no quoting to Mermaid: `A -- 'a --> b' --> B` is a link
-    // labelled `'a` to a node `b'`)
-    const text = RE_EDGE_LABEL_OPEN.lastIndex;
-    const partner = s[text] === '"' ? s.indexOf('"', text + 1) : -1;
-    if (partner !== -1) {
-      RE_EDGE_LABEL_CLOSE.lastIndex = partner + 1;
-      const close = RE_EDGE_LABEL_CLOSE.exec(s);
-      if (close !== null) {
-        const info = classifyLink(open[1], close[1], close[2]);
-        return { ...info, ...edgeLabel(s.slice(text, partner + 1)), run: null, pos: RE_EDGE_LABEL_CLOSE.lastIndex };
-      }
-    }
     // the text runs to the first link of the opening run's kind, as Mermaid
-    // lexes it; a run that ends no such link is refused, as Mermaid refuses
-    // it (`A -- a -- b --> B`)
-    const inline = inlineText(s, text, open[0].trim().slice(open[1].length));
-    if (inline !== null) {
-      if (inline.run !== null) return { stroke: 'solid', head: 'none', tail: 'none', length: 1, label: null, stray: false, empty: false, bracket: false, run: inline.run, pos: text };
-      const info = classifyLink(open[1], inline.body, inline.head);
-      return { ...info, ...edgeLabel(s.slice(text, inline.at)), run: null, pos: inline.end };
-    }
-    RE_EDGE_LABELED.lastIndex = pos;
-    const m = RE_EDGE_LABELED.exec(s);
-    if (m !== null) {
-      // the inline form's text reads as the pipe form's: quotes stripped and
-      // `<br>` a line break, as Mermaid reads both
-      const info = classifyLink(m[1], m[3], m[4]);
-      return { ...info, ...edgeLabel(m[2]), run: null, pos: RE_EDGE_LABELED.lastIndex };
-    }
-  }
-  RE_EDGE_LABELED_TIGHT.lastIndex = pos;
-  const tight = RE_EDGE_LABELED_TIGHT.exec(s);
-  if (tight !== null) {
-    const info = classifyLink(tight[1], tight[3], tight[4]);
-    return { ...info, ...edgeLabel(tight[2]), run: null, pos: RE_EDGE_LABELED_TIGHT.lastIndex };
+    // lexes it, a `"…"` string in it one unit (`A -- "a --> b" --> B` is one
+    // edge; `'…'` is no quoting to Mermaid: `A -- 'a --> b' --> B` is a link
+    // labelled `'a` to a node `b'`); a run that ends no such link is refused,
+    // as Mermaid refuses it (`A -- a -- b --> B`), and so is text no such link
+    // ends (`A -- a ==> B`)
+    const text = RE_LINK_TEXT_OPEN.lastIndex;
+    const inline = inlineText(s, text, open[2]);
+    const none = { stroke: 'solid', head: 'none', tail: 'none', length: 1, label: null, stray: false, empty: false, bracket: false };
+    if (inline === null) return { ...none, run: null, unclosed: true, pos: s.length };
+    if (inline.run !== null) return { ...none, run: inline.run, unclosed: false, pos: text };
+    // the inline form's text reads as the pipe form's: quotes stripped and
+    // `<br>` a line break, as Mermaid reads both
+    const info = classifyLink(open[1] ?? '', inline.body, inline.head);
+    return { ...info, ...edgeLabel(s.slice(text, inline.at)), run: null, unclosed: false, pos: inline.end };
   }
   RE_EDGE_PLAIN.lastIndex = pos;
   const m = RE_EDGE_PLAIN.exec(s);
@@ -914,22 +1009,23 @@ function readEdge(s, pos) {
       p = close.end;
     }
   }
-  return { ...info, label, stray, empty, bracket, run: null, pos: p };
+  return { ...info, label, stray, empty, bracket, run: null, unclosed: false, pos: p };
 }
 
 /**
  * Mermaid's lexer for an inline label's text, by the run that opens it: the
  * link that ends the text (`--` text ends at `---`, `-->`, `--x`, `--o`, a
  * longer run too), and the one character the text may hold (a `-` not before
- * another, no `=` in `==` text, no `.` in `-.` text). A mark before the
+ * another, no `=` in `==` text, no `.` in `-.` text), and what a line must
+ * hold to end such text or be refused in it (`run`). A mark before the
  * closing run (`x-->`) is its own, not the text's.
- * @type {Record<string, { close: RegExp, text: RegExp, kind: string }>}
+ * @type {Record<string, { close: RegExp, text: RegExp, run: RegExp, kind: string }>}
  */
 const INLINE_TEXT = {
   __proto__: null,
-  '--': { close: /\s*[xo<]?(-{2,}(?=[-xo>])-*)([xo>]?)\s*/y, text: /[^-]|-(?!-)/y, kind: '--' },
-  '==': { close: /\s*[xo<]?(={2,}(?=[=xo>])=*)([xo>]?)\s*/y, text: /[^=]/y, kind: '==' },
-  '-.': { close: /\s*[xo<]?(-?\.+-)([xo>]?)\s*/y, text: /[^.]/y, kind: '-.' },
+  '--': { close: /\s*[xo<]?(-{2,}(?=[-xo>])-*)([xo>]?)\s*/y, text: /[^-]|-(?!-)/y, run: /--/, kind: '--' },
+  '==': { close: /\s*[xo<]?(={2,}(?=[=xo>])=*)([xo>]?)\s*/y, text: /[^=]/y, run: /=/, kind: '==' },
+  '-.': { close: /\s*[xo<]?(-?\.+-)([xo>]?)\s*/y, text: /[^.]/y, run: /\./, kind: '-.' },
 };
 
 /**
@@ -941,11 +1037,12 @@ const INLINE_TEXT = {
  * @param {string} s
  * @param {number} from where the text starts, after the opening run's blanks
  * @param {string} opening the opening run (`--`, `==`, `-.`)
+ * @param {number} [start] where to scan from, past text an earlier scan read
  * @returns {{ at: number, body: string, head: string, end: number, run: null } | { run: string } | null}
  */
-function inlineText(s, from, opening) {
+function inlineText(s, from, opening, start = from) {
   const lexer = INLINE_TEXT[opening];
-  for (let i = from; i < s.length;) {
+  for (let i = start; i < s.length;) {
     if (s.charCodeAt(i) === 0x22 /* " */) {
       const partner = s.indexOf('"', i + 1);
       if (partner !== -1) { i = partner + 1; continue; }

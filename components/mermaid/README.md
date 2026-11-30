@@ -801,6 +801,30 @@ as its entity code); an annotation outside a body that is not one word
 it writes (`<<interface>> A` before `class A`, on which Mermaid fails,
 `mermaid/class/annotation-unwritten`; write the class first); and an ER label or the rest of its
 line that opens no statement (`A ||--o{ B : a(b)`, `mermaid/er/relationship`).
+These lines are refused too, as Mermaid refuses them, where they read: an
+inline link label that no link of its kind ends, on its line or a later one
+(`A -- a ==> B` read a thick link labelled `a`, `A -- B` a link;
+`mermaid/flowchart/expected-link`), while one a later line ends now reads as
+Mermaid reads it (`A -- a` then `--> B` is one link labelled `a`; it read a
+link to a node `a`); an ER label, a rest of its line or an entity name that
+opens with a keyword of Mermaid's ER lexer (`: one`, `: places many`,
+`one ||--o{ B : x`, a line `many`), a label opening with a digit (`: 2nd`),
+and an ER name holding a bracket (`a(b)`, `a[b] ||--o{ B : x`;
+`mermaid/er/relationship`; quote such a name or label); a bare class name
+that opens with a keyword of the class lexer (`class note`, `class _self`,
+`mermaid/class/backtick-lead`, which gives the spelling that reads) or holds
+an entity code (`class A#59;`, `mermaid/class/semicolon`), a class relation
+label holding a `:` (`mermaid/class/relation`; write `#58;`), and an
+annotation after a `:::style` (`class A:::c <<x>>`,
+`mermaid/class/annotation`); and a `;` before what is no statement in a
+sequence `title`, `link`, `links`, `properties` or `details` line
+(`title a;b`, `mermaid/sequence/semicolon`). A sequence line's statements
+after a `title`, `link` or `links` piece now read (`title: a; A->>B: x` was
+dropped whole), and a comment after a `;` ends the line (`A->>B: x;%% c` was
+refused). `toMermaid` prints an ER name or label Mermaid reads only quoted in
+quotes (`"one"`, `"a(b)"`, `"a,b"`, `"2nd"`), a class name holding a `#` in backticks,
+a class relation label's `:` as `#58;`, and a flowchart link with no head
+mark at least three long (`---`; a length under three printed `--`).
 The marks Mermaid draws and this renderer read but drew plain are drawn, by
 Mermaid's shape class: a sequence participant's `type` as Mermaid's glyph for
 it (a boundary, a control and an entity as a circle with a bar, an arrow or a

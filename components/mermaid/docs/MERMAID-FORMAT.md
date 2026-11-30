@@ -121,7 +121,7 @@ member order (monomorphic; the structural hash is deterministic).
 | Shape | Members |
 |-------|---------|
 | node | `{ id, label, shape }` — shape ∈ rect, round, stadium, subroutine, cylinder, circle, doublecircle, diamond, hexagon, parallelogram, parallelogram_alt, trapezoid, trapezoid_alt, asymmetric (the bracket forms), or one of Mermaid's 34 shapes only `@{ shape: … }` names, by Mermaid's short name: datastore, bang, cloud, text, notch-rect, lin-rect, sm-circ, fr-circ, fork, hourglass, brace, brace-r, braces, bolt, doc, delay, h-cyl, lin-cyl, curv-trap, div-rect, tri, win-pane, f-circ, notch-pent, flip-tri, sl-rect, docs, st-rect, bow-rect, cross-circ, tag-doc, tag-rect, flag, lin-doc |
-| edge | `{ from, to, stroke, head, tail, length, label }` — stroke ∈ solid/thick/dotted/invisible (`~~~`, which places its ends and draws no line); head/tail ∈ none/arrow/circle/cross (`A o--o B`, `A x--x B`); `length` preserved so the printer is a fixed point |
+| edge | `{ from, to, stroke, head, tail, length, label }` — stroke ∈ solid/thick/dotted/invisible (`~~~`, which places its ends and draws no line); head/tail ∈ none/arrow/circle/cross (`A o--o B`, `A x--x B`); `length` preserved so the printer is a fixed point (a `-` or `=` run with no head mark prints at least three long, `---`, `===`, as Mermaid reads a link: `--` and `==` alone open an inline label) |
 | subgraph | `{ id, label, direction, nodes[] }` — `nodes[]` holds its member nodes' ids and the id of each subgraph nested in it, as Mermaid lists them; a subgraph titled with no id of its own (`subgraph "…"`, `subgraph Title`) is named by the title (a quoted markdown title without its backticks), or, when the title holds a blank, `subGraph0`, `subGraph1`, … in the order subgraphs close, as Mermaid names it |
 | classDef / class / style | `{ name, styles }` / `{ node, name }` / `{ node, styles }` |
 | click | `{ ids[], href, target, call, tooltip }` — one action: `href` (a link, never drawn) or `call` (`{ name, args[] }`, recorded and never run); `target` ∈ `_self`/`_blank`/`_parent`/`_top` after a link, else null; `tooltip` the author's text, else null |
@@ -156,8 +156,9 @@ pipe form `A -->|"x"| B` and the inline form `A -- "x" --> B` alike, as
 Mermaid reads both. A quoted label is one unit, so its delimiters are text:
 `A["arr[0]"]` reads `arr[0]`, `A -->|"x|y"| B` reads `x|y` and
 `A -- "a --> b" --> B` is one edge labelled `a --> b`. An inline label opens at
-`--`, `==` or `-.` and a blank, as Mermaid opens edge text, so `A --- B --> C`
-is two links; its text runs to the first link of the opening run's kind, as
+`--`, `==` or `-.` where no link Mermaid's lexer reads whole stands (`---`,
+`-->`, `--x`, `--o`, `===`, `==>`, `-.-`, `-.->`), as Mermaid opens edge text,
+so `A --- B --> C` is two links; its text runs to the first link of the opening run's kind, as
 Mermaid lexes it (`--` text ends at `---`, `-->`, `--x`, `--o` or a longer
 run, `==` text at `===`, `==>`, …, `-.` text at `.-`, `.->`, `-.-`, …), a blank
 before that link or not (`A -- a--> B`), a mark before its run the link's
@@ -167,12 +168,17 @@ no link of its kind — a `--` in `--` text, any `=` in `==` text, any `.` in
 `A == a=b ==> B`, `mermaid/flowchart/link-in-link-label`), and `'…'` is no
 quoting there either: `A -- 'a -- b' --> B` is refused, and
 `A -- 'a --> b' --> B` is a link labelled `'a` to a node `b'`, as in Mermaid.
-Text that no link of its kind ends is read to the first link run after a
-blank (`A -- a ==> B` is a thick link labelled `a`), which Mermaid refuses. An
-inline label opens with no blank too where a closing link run follows
-(`A--yes-->B`, `A==t==>B`), unless its first character is one a link run
-reads: `A--oops-->B` is a link `--o` (a circle head) to a node `ops`, as in
-Mermaid. A pipe label may follow its link after blanks (`A --> |text| B`). An
+Text that no link of its kind ends on its line runs on over the lines after
+it, line breaks and all, to the line whose link of its kind ends it, as
+Mermaid lexes it (`A -- a` and then `--> B` is one link labelled `a`; `A -- a`
+and then `B --> C` is a link to `C` labelled `a`, a line break, `B`); text no
+later line ends either is refused, as Mermaid refuses it, at the line that
+opens it (`A -- a ==> B`, `A -- B`, `A == B`, `A -. B`, `A -- |x| B`,
+`A -- "a" ==> B`: `mermaid/flowchart/expected-link`, what follows the node
+being no link). An inline label opens with no blank too (`A--yes-->B`,
+`A==t==>B`) and with a tail mark (`A x-- a --> B`), unless the run reads as a
+link whole: `A--oops-->B` is a link `--o` (a circle head) to a node `ops`, as
+in Mermaid. A pipe label may follow its link after blanks (`A --> |text| B`). An
 edge id before a link (`A e1@--> B`) is read and not kept, and an `e1@{ … }`
 statement naming an edge id is skipped. A node's `A@{ shape: …, label: … }`
 metadata sets its label (an empty one leaves the id) and its shape, by
@@ -251,8 +257,9 @@ inside another is a member of it, and `toMermaid` prints it inside that one. Tex
 (`A --> B garbage`) is refused, as Mermaid refuses it. A `;` separates statements outside every label, where the
 statement reader finds labels (a quote counts only where it opens one, so the
 apostrophe in `A[it's] --> B; C --> D` is text and the `;` separates), and a `;`
-inside a label or a quoted string is text, quoted or not (`A[a;b]`,
-`A --> B; click B "https://e.com/?a=1;b=2"`); a statement after a `;` may be
+inside a label, a node's `@{ … }` metadata or a quoted string is text, quoted
+or not (`A[a;b]`, `A --> B; click B "https://e.com/?a=1;b=2"`), as is a link
+run in metadata (`A@{ shape: rect, label: a -- b }; C --> D`); a statement after a `;` may be
 a keyword's (`A --> B; style A fill:#f00`, and `; end` ends the open subgraph,
 a parse error with none open). The tree keeps everything else as written; one reading
 of it (`src/label-text.js`), shared by the layout and both label renderers,
@@ -339,13 +346,18 @@ receiver's end, or at the sender's, pointing back at it, for a `-reverse`.
 A `;` ends a statement, as in Mermaid: `A->>B: hi; B->>A: yo` is two
 messages, and `A->>B: hi;` and `participant A;` end at the `;`. A line splits
 at every `;` outside an entity code where each piece that is not blank reads
-as a statement (a title or an accessible title after a `;` too, which the tree
-does not keep: `A->>B: a;title x` is the message `a`). A message, note, block
-or participant line whose pieces do not all read so is refused, as Mermaid
-refuses it (`A->>B: hi; there`, `Note over A: a;b`, `loop a;b`,
-`participant A as x;y`, `mermaid/sequence/semicolon`); any other such line is
-one statement, its `;` kept (`accTitle: a;b`, which Mermaid reads so, and a
-`title a;b` or `link` line, which the tree does not keep). `toMermaid` prints a `;` in a
+as a statement (a title, a `link`, `links`, `properties` or `details` line or
+an accessible title after a `;` too, which the tree does not keep:
+`A->>B: a;title x` is the message `a`, and `title a; A->>B: x` the message
+`x`), and a piece that opens a comment (`%% c`, `# c`, a `#` outside an
+entity code) ends the line's statements, as Mermaid reads it
+(`A->>B: x;%% c`). A message, note, block, participant, `title`, `link`,
+`links`, `properties` or `details` line whose pieces do not all read so is
+refused, as Mermaid refuses it (`A->>B: hi; there`, `Note over A: a;b`,
+`loop a;b`, `participant A as x;y`, `title a;b`, `link A: a @ http://x;y`,
+`mermaid/sequence/semicolon`), unless a comment holds the `;`
+(`title a #b c;d`); any other such line is one statement, its `;` kept
+(`accTitle: a;b`, which Mermaid reads so). `toMermaid` prints a `;` in a
 message, a note, a block label and a participant alias as `#59;`, which
 Mermaid reads there, so a tree reads back as the statements it holds (the
 text spelled with the code) and draws the same text.
@@ -358,9 +370,19 @@ relation being `{ from, to, type, label }` plus `fromCardinality` and
 `;` outside a quoted string, a backtick name, an entity code or a class body
 is refused, as Mermaid's class lexer reads none there (`A --> B : a;b`,
 `A : +x;y`, `class A;`, `mermaid/class/semicolon`); a body member, a quoted
-label or cardinality, `style` and `classDef` lines read one. `toMermaid` prints
-a `;` in a relation label or a `Name : member` line as `#59;`, which Mermaid
-reads. A
+label or cardinality, `style` and `classDef` lines read one. A relation label
+is one token of Mermaid's lexer, up to a `:`, so one holding another `:`,
+quoted or not, is refused (`A --> B : a:b`, `A --> B : "a:b"`,
+`mermaid/class/relation`). `toMermaid` prints a `;` in a relation label or a
+`Name : member` line as `#59;`, and a `:` in a relation label as `#58;`, which
+Mermaid reads. A bare class name that opens with a keyword of Mermaid's class
+lexer (`cssClass`, `callback`, `link`, `click`, `note`, `href`, `_self`,
+`_blank`, `_parent`, `_top`, as a word of its own: `notes` and `A_self` are
+names) is refused wherever it is written, as Mermaid refuses it (`class note`,
+`A --> link`, `_self : +x`, `mermaid/class/backtick-lead`, which gives the
+spelling that reads, `` `#110;ote` ``, `` `_self` ``), and so is a bare name
+holding an entity code before its generic (`class A#59;`,
+`mermaid/class/semicolon`); backticks spell either (`` class `A#59;` ``). A
 relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end
@@ -393,7 +415,7 @@ any name and is refused (`` class `~A` ``, `` `~~` ``,
 a first character as its entity code (`` class `#126;A` ``,
 `` class `#110;ote A` ``), which both readers read as the name with its code
 and the panel draws as the character, and a bare name Mermaid reads as a
-keyword (`link`, `note`, `click`, `_self`, …) in backticks so coded. `toMermaid` writes a generic's nesting with the codes `#lt;` and `#gt;`,
+keyword (`link`, `note`, `click`, `_self`, …) or holding a `#` in backticks so coded. `toMermaid` writes a generic's nesting with the codes `#lt;` and `#gt;`,
 each `~` as the `<` or `>` the panel draws it as (`class Grid~List#lt;int#gt;~`;
 a name that is not all words takes its generic inside its backticks,
 `` class `A B~T~` ``), which both readers read as one generic, kept with its
@@ -405,7 +427,9 @@ no member), the one annotation a `class` statement may end with
 (`<<interface>> Shape`); the field is there only once a class is annotated.
 Outside a body an annotation is one word of Mermaid's lexer, nothing after it
 but the class it names (`<<x y>> A`, `class A <<x>> <<y>>`,
-`mermaid/class/annotation`), and a statement naming a class no line before it
+`mermaid/class/annotation`), a `class` statement's annotation follows no
+`:::style` (`class A:::c <<x>>` is refused, as Mermaid refuses it; `class A
+<<x>>` and `class A:::c` read), and a statement naming a class no line before it
 writes, on which Mermaid fails, is refused (`<<interface>> A` before `class A`,
 `mermaid/class/annotation-unwritten`): write the class first. The panel draws the first annotation as
 `«interface»` above the name, as Mermaid draws it (the box's name, and its
@@ -428,9 +452,25 @@ one quoted string after the `:`, and the rest of its line reads as the
 statements after it, as Mermaid reads them (`A ||--o{ B : places order` is the
 label `places` and an entity `order`; `say"hi"` is `say` and an entity `hi`;
 `places B ||--o{ C : has` a second relationship), a label or a rest that opens
-no statement refused (`a(b)`, `a, b`, `a"b`, `mermaid/er/relationship`);
-`toMermaid` prints a label of more than one word, or one opening with a digit or
-a keyword of Mermaid's lexer (`one`, `many`, `to`, `class`), in quotes. A line
+no statement refused (`a(b)`, `a, b`, `a"b`, `mermaid/er/relationship`).
+Mermaid's ER lexer, case-insensitive, reads a keyword first where a word
+starts — a cardinality word (`one`, `many`, `only one`, `zero or more`, …),
+`to`, `optionally to`, `class`, `classDef`, `style`, `erDiagram`, a `u` before
+`.`, `-` or `|`, a connector's run (`--`, `-.`, `..`, `.-`) — and a number
+before a word (`2nd` is `2`, then `nd`), so a label opening with a keyword or
+a digit is refused (`A ||--o{ B : one`, `: to`, `: 2nd`, `: zero or more`),
+and so is a rest that opens with a keyword (`: places many`), an entity name
+opening with a keyword (`one ||--o{ B : x`, `A many`, a line `to`), and a name
+after the connector opening with a digit that is no number (`A ||--o{ 2nd :
+x`; `2` and `1.5` are names), as Mermaid refuses each, all
+`mermaid/er/relationship`; quoted, each reads (`: "one"`, `"to" ||--o{ B : x`).
+A name holding a bracket is refused too (`a(b)`, `a)`, `a b(c)`, `a(b) {`, an
+alias holding one, `a[b(c)]`, and an alias on a relationship's name,
+`a[b] ||--o{ B : x`), as Mermaid refuses it; quoted, it reads (`"a(b)"`,
+`a["b(c)"]`). `toMermaid` prints a label of more than one word, or one opening
+with a digit or a keyword of Mermaid's lexer, in quotes, and so an entity name
+holding a bracket, a `,` or a `:` or opening with a keyword or a digit
+(`"one"`, `"a(b)"`, `"a,b"`, `"2nd"`) and an alias holding a bracket. A line
 of several names is that many entities, as Mermaid reads it (`A B C`, `"b"c`, `a.b c`,
 and `A o--o B`, whose `o--o` is no connector, is three), unless it opens with a
 directive's word (`direction LR`); an attribute being
