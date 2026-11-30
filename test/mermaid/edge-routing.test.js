@@ -328,3 +328,80 @@ describe('the renderer draws an edge through every point', function () {
     assert.match(svg, /<path d="M\d+(\.\d+)?,\d+(\.\d+)? L\d+(\.\d+)?,\d+(\.\d+)?"/);
   });
 });
+
+describe('edges meeting at one node and labels beside other edges', function () {
+  const PIPELINE = 'flowchart TD\nobservations([observations])\nembed[[embed]]\nnovelty[[novelty]]\n'
+    + 'contradiction[[contradiction]]\ncrystallize[[crystallize]]\nreport(((report)))\n'
+    + 'observations --> embed\nembed --> novelty\nnovelty --> contradiction\ncontradiction --> crystallize\n'
+    + 'embed -->|embed| report\nnovelty -->|novelty| report\ncontradiction -->|contradiction| report\n'
+    + 'crystallize -->|crystallize| report';
+
+  /** Whether the segment p→q runs through the inside of a label box. @param {any} p @param {any} q @param {any} box */
+  const crossesBox = (p, q, box) => segmentEnters(p, q, box);
+  /** @param {any} e */
+  const labelBox = (e) => ({ x: e.labelPos.x - e.labelW / 2, y: e.labelPos.y - e.labelH / 2, w: e.labelW, h: e.labelH });
+
+  for (const dir of ['TD', 'LR', 'BT', 'RL']) {
+    it(`spreads the ends of the edges into one node apart (${dir})`, () => {
+      const scene = sceneOf(PIPELINE.replace('flowchart TD', `flowchart ${dir}`));
+      const ends = scene.edges.filter((/** @type {any} */ e) => e.to === 'report').map((/** @type {any} */ e) => e.points[e.points.length - 1]);
+      assert.equal(ends.length, 4);
+      for (let i = 0; i < ends.length; i++) {
+        for (let j = i + 1; j < ends.length; j++) {
+          assert.ok(Math.hypot(ends[i].x - ends[j].x, ends[i].y - ends[j].y) >= 8, JSON.stringify(ends));
+        }
+      }
+      // each end on the round node's outline, not in the air above it
+      const report = nodeOf(scene, 'report');
+      const r = report.w / 2;
+      for (const p of ends) {
+        const d = Math.hypot(p.x - (report.x + r), p.y - (report.y + report.h / 2));
+        assert.ok(Math.abs(d - r) < 0.6, `${JSON.stringify(p)} is ${d} from the centre, radius ${r}`);
+      }
+      // and the edges do not cross one another on the way in
+      const into = scene.edges.filter((/** @type {any} */ e) => e.to === 'report');
+      for (let i = 0; i < into.length; i++) {
+        for (let j = i + 1; j < into.length; j++) {
+          const a = into[i].points.slice(-2);
+          const b = into[j].points.slice(-2);
+          const side = (/** @type {any} */ p, /** @type {any} */ q, /** @type {any} */ s) => Math.sign((q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x));
+          const crossing = side(a[0], a[1], b[0]) * side(a[0], a[1], b[1]) < 0 && side(b[0], b[1], a[0]) * side(b[0], b[1], a[1]) < 0;
+          assert.ok(!crossing, `${into[i].from} and ${into[j].from} cross`);
+        }
+      }
+    });
+
+    it(`keeps every label off the other edges (${dir})`, () => {
+      const scene = sceneOf(PIPELINE.replace('flowchart TD', `flowchart ${dir}`));
+      for (const e of scene.edges) {
+        if (e.labelPos === null) continue;
+        for (const other of scene.edges) {
+          if (other === e) continue;
+          for (let i = 1; i < other.points.length; i++) {
+            assert.ok(!crossesBox(other.points[i - 1], other.points[i], labelBox(e)),
+              `label "${e.label}" sits on ${other.from}→${other.to}`);
+          }
+        }
+      }
+    });
+  }
+
+  it('draws four separate arrowheads into report', async () => {
+    const { compileMermaid } = await import('@jarenjs/mermaid');
+    const svg = compileMermaid(PIPELINE).toSvgString();
+    const tips = [];
+    for (const m of svg.matchAll(/data-to="report"[^>]*>([\s\S]*?)<\/g>/g)) {
+      const polygon = /<polygon points="([^"]+)"/.exec(m[1])?.[1];
+      if (polygon !== undefined) tips.push(polygon.trim().split(/\s+/)[0]);
+    }
+    assert.equal(new Set(tips).size, 4, tips.join(' | '));
+  });
+
+  it('leaves a chart with no bent edge as it was: one shared end, straight labels', () => {
+    // fan-in without a long edge: the edges still meet at the node's centre line
+    const scene = sceneOf('flowchart TD\n  A --> D\n  B --> D\n  C --> D');
+    const ends = scene.edges.map((/** @type {any} */ e) => e.points[1]);
+    const d = nodeOf(scene, 'D');
+    for (const p of ends) assert.equal(p.y, d.y);
+  });
+});

@@ -987,9 +987,16 @@ An edge spanning more ranks (either way: a back edge of a cycle too) gets
 a waypoint in each rank between, a narrow slot of its own in that rank's
 order that the nodes step aside for; its `points` are the polyline from
 its node's side facing the next rank, along each slot, to the far node's
-facing side, and its label sits on its first segment, where it leaves its
-node, or on another (the longest first) where that one has no room (the
-canvas grows to hold it). Past 5000 waypoints in one chart (diagram text
+facing side. Its label sits in a room kept for it across the rank of its
+first waypoint, which no other line enters (a label no wider than the
+wrapping width, 200 px by default); a wider one sits on the edge's first
+segment, where it leaves its node, or on another (the longest first)
+where that one has no room. Where several edges meet one side of a node
+and one of them is bent, their ends spread along that side in the order
+of where each comes from, so their lines and arrowheads stay apart; a
+lone straight edge among them keeps the middle where the rest still fit
+beside it, and an end off the middle of a round node or a diamond meets
+its outline. Past 5000 waypoints in one chart (diagram text
 is untrusted) every edge is drawn straight.
 
 The written order of each rank is kept unless a few barycenter sweeps
@@ -1001,7 +1008,11 @@ node fed only by long edges, onto their waypoints), keeping its rank's
 order and gaps, and the waypoints take the places nearest their own
 feeders that the nodes leave: a chain of nodes with one feeder each stays
 on one line. The gap after a rank there also fits the label of an edge
-from it to the next rank, so the label stays on its own line.
+from it to the next rank, so the label stays on its own line. In such a
+chart (and one with a two-way pair or a self-loop) a label also keeps off
+other edges' lines: of the places beside its own line, the first that
+crosses none, or else the one crossing the fewest; every label there
+counts in the canvas.
 
 Two edges between the same two nodes, one each way, run 6 px to either
 side of the line between their centres, each on its own right, its label

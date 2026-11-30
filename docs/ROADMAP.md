@@ -294,7 +294,12 @@ delete it or fix it.
     wraps around the outside of the chart (real coordinate assignment,
     Brandes–Köpf or a network simplex, would tighten it);
   - a label on an edge between neighbouring ranks can still reach past the
-    canvas;
+    canvas, and in a chart with no bent edge, two-way pair or self-loop a
+    label may still sit across another edge's line; a label wider than the
+    wrapping width (a workflow's long `event / effects`) gets no room of its
+    own and may still cross other lines;
+  - many edges into one small node (ten into a workflow's `done`) spread
+    their ends along its side but their arrowheads still touch;
   - past 5000 waypoints a chart falls back to straight edges throughout.
 - [ ] **More domain projections** — the geometry-free-AST-as-model idea now ships executable arrows for flat FSMs, compound statecharts and DAGs (`stateDiagram ⇄ jaren-fsm` and `flowchart ⇄ jaren-dag`, run by `@jarenjs/flow`; MERMAID-FORMAT §5.1); the remaining follow-ups on the same idea are sequence⇄orchestration/saga and ER⇄JSON-Schema+`@jarenjs/forms`.
 - [ ] **Diagram tooltips on the secondary types** — mindmap, gitGraph, journey

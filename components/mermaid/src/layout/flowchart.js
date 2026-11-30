@@ -44,6 +44,12 @@ const LOOP_RADIUS = 12;
 const LOOP_REACH = 1.4;
 const LOOP_STEPS = 6;
 const LOOP_LABEL_GAP = 4;
+/** How far from each corner of a node's side its spread ends stay, as a
+ * share of the side. */
+const PORT_MARGIN = 0.1;
+/** The least gap between two spread ends that leaves a lone straight edge
+ * the middle of its side; closer, all spread evenly. */
+const PORT_GAP = 10;
 /** The key of an edge's waypoint in a rank (made unlike every node id where
  * it is used). */
 const waypointKey = (/** @type {number} */ edge, /** @type {number} */ r) => `\u0000${edge}:${r}`;
@@ -133,17 +139,29 @@ export function layoutFlowchart(ast, options = {}) {
       if (chain !== null && Math.abs(rank.get(chain[1]) - rank.get(chain[0])) > 1) chains[i] = null;
     });
   }
-  /** @type {Map<string, any>} a waypoint's box: no extent, a rank of its own */
+  /** @type {Map<string, any>} a waypoint's box: no extent along the flow, a
+   * rank of its own; the first waypoint of a labelled edge is as wide across
+   * the flow as its label, which sits there, in a room no other line enters
+   * (a label no wider than the wrapping width: a longer one would widen the
+   * whole chart, and finds its place among the lines instead) */
   const slots = new Map();
   chains.forEach((chain, i) => {
     if (chain === null) return;
     const from = rank.get(chain[0]);
     const to = rank.get(chain[1]);
     const step = to > from ? 1 : -1;
+    const label = ast.edges[i].label;
+    const room = label == null || Math.abs(to - from) < 2 ? null : measureLines(linesOf(label));
     for (let r = from + step; r !== to; r += step) {
       let key = waypointKey(i, r);
       while (boxes.has(key)) key += '\u0000';
-      slots.set(key, { x: 0, y: 0, w: 0, h: 0, rank: r, edge: i });
+      const holds = room !== null && r === from + step && room.width <= wrapAt;
+      slots.set(key, {
+        x: 0, y: 0,
+        w: holds && !horizontal ? room.width + LABEL_PAD : 0,
+        h: holds && horizontal ? room.height + LABEL_PAD / 2 : 0,
+        rank: r, edge: i, label: holds,
+      });
       chain.splice(chain.length - 1, 0, key);
       // first into its rank where the item before it on the chain stands
       // in its own: the sweeps below take it from there
@@ -390,6 +408,56 @@ export function layoutFlowchart(ast, options = {}) {
     const [from, to] = key.split('\u0000');
     return straight.has(to + '\u0000' + from);
   }));
+  // Ports: where several edges meet one side of a node and one of them is
+  // bent, their ends spread along that side in the order of where each
+  // comes from (the waypoint or node next along it), so neither their lines
+  // nor their arrowheads meet. A lone straight edge among them keeps the
+  // middle where the others still fit in the halves it leaves them. A chart
+  // with no bent edge keeps one shared end per side.
+  /** @type {Map<string, number>} `<edge>:0` (its start) or `<edge>:1` (its end) → cross position */
+  const ports = new Map();
+  if (slots.size > 0) {
+    /** @type {Map<string, { port: string, from: number, bent: boolean, edge: number }[]>} */
+    const sides = new Map();
+    ast.edges.forEach((e, i) => {
+      const chain = chains[i];
+      if (chain === null || e.from === e.to || twoWay.has(e.from + '\u0000' + e.to)) return;
+      for (const end of [0, 1]) {
+        const node = end === 0 ? e.from : e.to;
+        const next = end === 0 ? chain[1] : chain[chain.length - 2];
+        const key = node + '\u0000' + (rankOfItem(next) > rank.get(node) ? 'after' : 'before');
+        if (!sides.has(key)) sides.set(key, []);
+        sides.get(key).push({ port: i + ':' + end, from: itemBox(next).cross, bent: chain.length > 2, edge: i });
+      }
+    });
+    for (const [key, list] of sides) {
+      if (list.length < 2 || !list.some((end) => end.bent)) continue;
+      const box = boxes.get(key.slice(0, key.lastIndexOf('\u0000')));
+      list.sort((p, q) => p.from - q.from || p.edge - q.edge);
+      const reach = crossExtentOf(box) / 2 - crossExtentOf(box) * PORT_MARGIN;
+      const lone = list.filter((end) => !end.bent);
+      const middle = lone.length === 1 ? list.indexOf(lone[0]) : -1;
+      const crowded = Math.max(middle, list.length - 1 - middle);
+      if (middle >= 0 && reach / crowded >= PORT_GAP) {
+        // the straight edge keeps the middle; the rest share the two halves
+        list.forEach((end, k) => {
+          const offset = k < middle ? -reach * (middle - k) / middle : k > middle ? reach * (k - middle) / (list.length - 1 - middle) : 0;
+          ports.set(end.port, box.cross + offset);
+        });
+      }
+      else {
+        list.forEach((end, k) => ports.set(end.port, box.cross - reach + (2 * reach * (k + 0.5)) / list.length));
+      }
+    }
+  }
+  /** A point just outside a node's side facing the next rank (`after`) or
+   * the one before, at a cross position: where a spread end comes in from. */
+  const outward = (/** @type {any} */ box, /** @type {boolean} */ after, /** @type {number} */ cross) =>
+    toPoint(after ? box.main + (horizontal ? box.w : box.h) + 1 : box.main - 1, cross);
+  /** @type {Map<any, {x:number,y:number}[]>} the segment a label kept room on */
+  const labelHomes = new Map();
+  /** @type {Map<string, string>} */
+  const shapes = new Map(ast.nodes.map((/** @type {any} */ n) => [n.id, n.shape]));
   const edges = ast.edges.map((e, i) => {
     const a = boxes.get(e.from);
     const b = boxes.get(e.to);
@@ -406,18 +474,24 @@ export function layoutFlowchart(ast, options = {}) {
         route.push(forward ? [bandStart[r], cross] : [bandEnd(r), cross]);
         route.push(forward ? [bandEnd(r), cross] : [bandStart[r], cross]);
       };
-      route.push([forward ? a.main + extent(a) : a.main, a.cross]);
-      route.push(forward ? [bandEnd(rank.get(e.from)), a.cross] : [bandStart[rank.get(e.from)], a.cross]);
+      const start = ports.get(i + ':0') ?? a.cross;
+      const end = ports.get(i + ':1') ?? b.cross;
+      route.push([forward ? a.main + extent(a) : a.main, start]);
+      route.push(forward ? [bandEnd(rank.get(e.from)), start] : [bandStart[rank.get(e.from)], start]);
       for (let k = 1; k < chain.length - 1; k++) {
         const slot = slots.get(chain[k]);
         pass(slot.rank, slot.cross);
       }
-      route.push(forward ? [bandStart[rank.get(e.to)], b.cross] : [bandEnd(rank.get(e.to)), b.cross]);
-      route.push([forward ? b.main : b.main + extent(b), b.cross]);
+      route.push(forward ? [bandStart[rank.get(e.to)], end] : [bandEnd(rank.get(e.to)), end]);
+      route.push([forward ? b.main : b.main + extent(b), end]);
+      points = simplify(route).map(([main, cross]) => toPoint(main, cross));
+      // a spread end meets the node's own outline at its place on the side,
+      // not its box
+      if (ports.has(i + ':0')) points[0] = clipToShape(shapes.get(e.from), a, points[0], outward(a, forward, start));
+      if (ports.has(i + ':1')) points[points.length - 1] = clipToShape(shapes.get(e.to), b, points[points.length - 1], outward(b, !forward, end));
       // a stub too short to survive the rounding goes, so each marker keeps
       // a segment to aim along
-      points = simplify(route).map(([main, cross]) => toPoint(main, cross))
-        .filter((p, k, all) => k === 0 || round(p.x) !== round(all[k - 1].x) || round(p.y) !== round(all[k - 1].y));
+      points = points.filter((p, k, all) => k === 0 || round(p.x) !== round(all[k - 1].x) || round(p.y) !== round(all[k - 1].y));
     }
     else if (e.from === e.to) {
       // a loop on the node's side away from the flow (its right in TB, its
@@ -446,6 +520,20 @@ export function layoutFlowchart(ast, options = {}) {
         const to = { x: bc.x + dx, y: bc.y + dy };
         points = [clipFrom(from, to, a), clipFrom(to, from, b)];
       }
+      else if (ports.has(i + ':0') || ports.has(i + ':1')) {
+        // a straight edge at a side whose ends spread: from its port (or,
+        // at an end that does not spread, its node's border toward the other)
+        const forward = rank.get(e.to) > rank.get(e.from);
+        const along = (/** @type {any} */ box) => (horizontal ? box.w : box.h);
+        const portA = ports.has(i + ':0') ? toPoint(forward ? a.main + along(a) : a.main, /** @type {number} */ (ports.get(i + ':0'))) : null;
+        const portB = ports.has(i + ':1') ? toPoint(forward ? b.main : b.main + along(b), /** @type {number} */ (ports.get(i + ':1'))) : null;
+        const p1 = portA ?? clipToBox(/** @type {any} */ (portB), ac, a);
+        const p2 = portB ?? clipToBox(/** @type {any} */ (portA), bc, b);
+        points = [
+          portA === null ? p1 : clipToShape(shapes.get(e.from), a, p1, outward(a, forward, /** @type {number} */ (ports.get(i + ':0')))),
+          portB === null ? p2 : clipToShape(shapes.get(e.to), b, p2, outward(b, !forward, /** @type {number} */ (ports.get(i + ':1')))),
+        ];
+      }
       else points = [clipToBox(bc, ac, a), clipToBox(ac, bc, b)];
     }
     const edge = {
@@ -469,17 +557,25 @@ export function layoutFlowchart(ast, options = {}) {
         edge.labelPos = toPoint(a.main + along / 2, reach);
       }
       else {
+        // across the rank of its first waypoint, in the room kept there; or
         // the middle of its only segment, or of a bent edge's first, where it
         // leaves its node (several long edges into one node would crowd
         // their labels where they meet)
-        const [p1, p2] = labelSegments(points)[0];
+        const slot = chain === null || chain.length < 3 ? undefined : slots.get(chain[1]);
+        const home = slot?.label ? [toPoint(bandStart[slot.rank], slot.cross), toPoint(bandEnd(slot.rank), slot.cross)] : null;
+        if (home !== null) labelHomes.set(edge, home);
+        const [p1, p2] = home ?? labelSegments(points)[0];
         edge.labelPos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
       }
     }
     return edge;
   });
 
-  placeEdgeLabels(edges, nodes);
+  // In a chart whose edges bend, pair up or loop, a label also keeps off
+  // the other edges' lines and counts in the canvas; any other chart places
+  // its labels as it always has.
+  const routed = slots.size > 0 || twoWay.size > 0 || edges.some((e) => e.from === e.to);
+  placeEdgeLabels(edges, nodes, labelHomes, routed);
 
   // 9. Subgraph bounding boxes around their members, and around the
   // waypoints of an edge between two of them.
@@ -516,13 +612,13 @@ export function layoutFlowchart(ast, options = {}) {
   // them, so a subgraph holding a node of the first rank (or of the first
   // column) starts above (left of) the canvas: move everything until every
   // drawn frame keeps the canvas margin, as the right and bottom edges do.
-  // The label of an edge through waypoints counts as a frame does: the edge
-  // stepped aside for the nodes, and its label goes with it; so do the
-  // labels of a pair of edges each way, and a self-loop and its label.
-  const bentLabels = () => {
+  // In a chart whose edges bend, pair up or loop, every label counts as a
+  // frame does (it may have stepped aside from the other edges, toward the
+  // canvas's edge), and so does a self-loop.
+  const spills = () => {
     const out = [];
     for (const e of edges) {
-      if (e.points.length <= 2 && !twoWay.has(e.from + '\u0000' + e.to)) continue;
+      if (!routed) continue;
       if (e.labelPos !== null) out.push({ x: e.labelPos.x - e.labelW / 2, y: e.labelPos.y - e.labelH / 2, w: e.labelW, h: e.labelH });
       if (e.from === e.to) {
         // a self-loop reaches out past its node
@@ -537,7 +633,7 @@ export function layoutFlowchart(ast, options = {}) {
   };
   let frameX = Infinity;
   let frameY = Infinity;
-  for (const s of [...subgraphs, ...bentLabels()]) {
+  for (const s of [...subgraphs, ...spills()]) {
     if (s.w === 0) continue;
     frameX = Math.min(frameX, s.x);
     frameY = Math.min(frameY, s.y);
@@ -558,7 +654,7 @@ export function layoutFlowchart(ast, options = {}) {
 
   // Expand canvas for subgraph frames (and those labels) that spill past the
   // content box.
-  for (const s of [...subgraphs, ...bentLabels()]) {
+  for (const s of [...subgraphs, ...spills()]) {
     width = Math.max(width, s.x + s.w + MARGIN);
     height = Math.max(height, s.y + s.h + MARGIN);
   }
@@ -740,6 +836,69 @@ function sizeNode(node, lines, dir) {
     h: Math.max(h, MIN_H),
     lines,
   };
+}
+
+/** The shapes whose outline is an ellipse in their box. */
+const ROUND_SHAPES = new Set(['circle', 'doublecircle', 'statedot', 'sm-circ', 'f-circ', 'fr-circ', 'cross-circ']);
+
+/**
+ * Whether a point lies inside a node's outline: an ellipse, a diamond or a
+ * stadium where the node is drawn so, its box otherwise.
+ * @param {string | undefined} shape
+ * @param {any} box
+ * @param {{x:number,y:number}} p
+ * @returns {boolean}
+ */
+function insideShape(shape, box, p) {
+  const dx = p.x - (box.x + box.w / 2);
+  const dy = p.y - (box.y + box.h / 2);
+  const rx = box.w / 2;
+  const ry = box.h / 2;
+  if (Math.abs(dx) > rx || Math.abs(dy) > ry) return false;
+  if (shape !== undefined && ROUND_SHAPES.has(shape)) return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1;
+  if (shape === 'diamond') return Math.abs(dx) / rx + Math.abs(dy) / ry <= 1;
+  if (shape === 'stadium') {
+    const r = Math.min(rx, ry);
+    const ex = Math.max(0, Math.abs(dx) - (rx - r));
+    const ey = Math.max(0, Math.abs(dy) - (ry - r));
+    return ex * ex + ey * ey <= r * r;
+  }
+  return true;
+}
+
+/**
+ * An edge's end on its node's box, moved on along the line from a point
+ * outside until it meets the node's outline (a round node's, a diamond's):
+ * a spread end off the middle of a side would otherwise stop in the air.
+ * @param {string | undefined} shape
+ * @param {any} box
+ * @param {{x:number,y:number}} end on the box's border
+ * @param {{x:number,y:number}} before a point outside, the way the end comes in from
+ * @returns {{x:number,y:number}}
+ */
+function clipToShape(shape, box, end, before) {
+  if (insideShape(shape, box, end) || (shape !== 'diamond' && shape !== 'stadium' && !(shape !== undefined && ROUND_SHAPES.has(shape)))) return end;
+  const length = Math.hypot(end.x - before.x, end.y - before.y) || 1;
+  const ux = (end.x - before.x) / length;
+  const uy = (end.y - before.y) / length;
+  const reach = box.w + box.h;
+  const at = (/** @type {number} */ t) => ({ x: end.x + ux * t, y: end.y + uy * t });
+  let outside = 0;
+  let inside = -1;
+  for (let t = 0.5; t <= reach; t += 0.5) {
+    if (insideShape(shape, box, at(t))) {
+      inside = t;
+      break;
+    }
+    outside = t;
+  }
+  if (inside < 0) return end;
+  for (let k = 0; k < 24; k++) {
+    const mid = (outside + inside) / 2;
+    if (insideShape(shape, box, at(mid))) inside = mid;
+    else outside = mid;
+  }
+  return at(inside);
 }
 
 /**
@@ -1123,23 +1282,60 @@ function labelsOverlap(a, b) {
  * Deterministic by construction: edges are visited in document order and the
  * candidate list is fixed, so a diagram always lays out the same way.
  * Node boxes are seeded as obstacles too: a label that lands on top of a box
- * it has nothing to do with reads as that box's text.
+ * it has nothing to do with reads as that box's text. With `avoidEdges`, a
+ * label also keeps off the lines of other edges: the first free place that
+ * crosses none, or else the free place that crosses the fewest (its opaque
+ * background would hide a stretch of each line it sits on).
  * @param {any[]} edges positioned edges, mutated in place
  * @param {any[]} nodes positioned nodes, treated as obstacles
+ * @param {Map<any, {x:number,y:number}[]>} homes the segment a label kept room on, tried first
+ * @param {boolean} avoidEdges whether labels keep off other edges' lines
  */
-function placeEdgeLabels(edges, nodes) {
+function placeEdgeLabels(edges, nodes, homes, avoidEdges) {
   const placed = nodes.map((n) => ({
     x: n.x + n.w / 2, y: n.y + n.h / 2, w: n.w, h: n.h,
   }));
+  /** How many segments of other edges a candidate box runs across. */
+  const across = (/** @type {any} */ box, /** @type {any} */ own) => {
+    let count = 0;
+    for (const other of edges) {
+      if (other === own) continue;
+      for (let k = 1; k < other.points.length; k++) {
+        if (segmentInBox(other.points[k - 1], other.points[k], box)) count++;
+      }
+    }
+    return count;
+  };
   for (const e of edges) {
     if (e.labelPos === null || e.points.length < 2) continue;
     let chosen = null;
-    if (e.from === e.to) {
-      // a self-loop's label stays beside the loop where that is free
-      const beside = { x: e.labelPos.x, y: e.labelPos.y, w: e.labelW, h: e.labelH };
-      if (!placed.some((other) => labelsOverlap(beside, other))) chosen = beside;
-    }
-    for (const [p1, p2] of chosen === null ? labelSegments(e.points) : []) {
+    let fallback = null;
+    let fewest = Infinity;
+    /** Take a free box that crosses no other edge; remember the least crossed. */
+    const consider = (/** @type {any} */ candidate) => {
+      if (placed.some((other) => labelsOverlap(candidate, other))) return false;
+      if (!avoidEdges) {
+        chosen = candidate;
+        return true;
+      }
+      const crossed = across(candidate, e);
+      if (crossed === 0) {
+        chosen = candidate;
+        return true;
+      }
+      if (crossed < fewest) {
+        fewest = crossed;
+        fallback = candidate;
+      }
+      return false;
+    };
+    // a self-loop's label stays beside the loop where that is free
+    if (e.from === e.to) consider({ x: e.labelPos.x, y: e.labelPos.y, w: e.labelW, h: e.labelH });
+    // then along each of its segments, stepping sideways: never further, so
+    // a label stays by its own line (crossing the fewest others if it must)
+    const home = homes.get(e);
+    const segments = home === undefined ? labelSegments(e.points) : [home, ...labelSegments(e.points)];
+    search: for (const [p1, p2] of chosen === null ? segments : []) {
       const dx = p2.x - p1.x;
       const dy = p2.y - p1.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -1149,23 +1345,51 @@ function placeEdgeLabels(edges, nodes) {
       for (const off of LABEL_OFFSETS) {
         for (const t of LABEL_SLOTS) {
           const step = off * (e.labelH + 4);
-          const candidate = {
+          if (consider({
             x: p1.x + dx * t + nx * step,
             y: p1.y + dy * t + ny * step,
             w: e.labelW, h: e.labelH,
-          };
-          if (placed.some((other) => labelsOverlap(candidate, other))) continue;
-          chosen = candidate;
-          break;
+          })) break search;
         }
-        if (chosen !== null) break;
       }
-      if (chosen !== null) break;
     }
+    chosen ??= fallback;
     if (chosen === null) continue;   // keep the midpoint; nothing is free
     e.labelPos = { x: chosen.x, y: chosen.y };
     placed.push(chosen);
   }
+}
+
+/**
+ * Whether the segment p→q runs through the inside of a (centered) label box.
+ * @param {{x:number,y:number}} p @param {{x:number,y:number}} q @param {any} box
+ * @returns {boolean}
+ */
+function segmentInBox(p, q, box) {
+  const x0 = box.x - box.w / 2;
+  const x1 = box.x + box.w / 2;
+  const y0 = box.y - box.h / 2;
+  const y1 = box.y + box.h / 2;
+  let t0 = 0;
+  let t1 = 1;
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  for (const [pp, qq] of [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]]) {
+    if (pp === 0) {
+      if (qq <= 0) return false;
+      continue;
+    }
+    const t = qq / pp;
+    if (pp < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    }
+    else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t1 - t0 > 1e-9;
 }
 
 /**
