@@ -507,10 +507,88 @@ function printClass(ast) {
  * @returns {string}
  */
 function printState(ast) {
-  const text = printStateLines(ast, false);
-  if (sameStates(text, ast)) return text;
-  const declared = printStateLines(ast, true);
-  return sameStates(declared, ast) ? declared : text;
+  // a state whose id Mermaid's state lexer cannot read is written by an
+  // alias, its name the alias line's label; the read-back check compares
+  // the states as they print, through those aliases
+  const aliases = stateAliases(ast);
+  const printed = aliases.size === 0 ? ast : aliasedStates(ast, aliases);
+  const text = printStateLines(printed, false, aliases);
+  if (sameStates(text, printed)) return text;
+  const declared = printStateLines(printed, true, aliases);
+  return sameStates(declared, printed) ? declared : text;
+}
+
+/**
+ * What no state id Mermaid's state lexer reads may hold: a `-`, a `:`, a `{`
+ * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which this reader
+ * reads as no part of an id; and what may not open one: a `#` or `%%`, which
+ * open a comment.
+ */
+const RE_STATE_ID_REFUSED = /[-:{\s";]|^#|^%%/g;
+
+/**
+ * A state id Mermaid's lexer reads as a keyword first: one opening with
+ * `click`, `href` or `default` as a word, or one that is a statement's word
+ * (`state`, `note`, `class`, …), which a blank follows where it prints.
+ */
+const RE_STATE_ID_KEYWORD = /^(?:(?:click|href|default)\b|(?:state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr)$)/;
+
+/**
+ * The alias each state id Mermaid cannot read prints as: the id with each
+ * character it refuses as `_` (`run-a` is `run_a`, `t:a` is `t_a`), a `_`
+ * before a keyword's (`default` is `_default`), and `_2`, `_3`, … after it
+ * where that names another state or an earlier alias, in the order the
+ * states are listed. Empty for a diagram whose ids Mermaid reads.
+ * @param {any} ast
+ * @returns {Map<string, string>}
+ */
+function stateAliases(ast) {
+  /** @type {Map<string, string>} */
+  const aliases = new Map();
+  const ids = [...new Set([...ast.states.map((/** @type {any} */ st) => st.id),
+    ...ast.transitions.flatMap((/** @type {any} */ t) => [t.from, t.to])])].filter((id) => id !== '[*]');
+  const taken = new Set(ids);
+  for (const id of ids) {
+    RE_STATE_ID_REFUSED.lastIndex = 0;
+    const refused = RE_STATE_ID_REFUSED.test(id);
+    if (!refused && !RE_STATE_ID_KEYWORD.test(id) && id !== '') continue;
+    const base = (RE_STATE_ID_KEYWORD.test(id) || id === '' ? '_' : '') + id.replace(RE_STATE_ID_REFUSED, '_');
+    let alias = base;
+    for (let n = 2; taken.has(alias); n++) alias = `${base}_${n}`;
+    taken.add(alias);
+    aliases.set(id, alias);
+  }
+  return aliases;
+}
+
+/**
+ * The tree as it prints: each aliased id replaced by its alias, an aliased
+ * state labelled with its own label or, where it has none, its id.
+ * @param {any} ast
+ * @param {Map<string, string>} aliases
+ * @returns {any}
+ */
+function aliasedStates(ast, aliases) {
+  const as = (/** @type {any} */ id) => (id == null ? id : aliases.get(id) ?? id);
+  return {
+    ...ast,
+    states: ast.states.map((/** @type {any} */ st) => {
+      const out = { ...st, id: as(st.id), label: st.label === '' ? st.id : st.label };
+      if (st.parent != null) out.parent = as(st.parent);
+      return out;
+    }),
+    transitions: ast.transitions.map((/** @type {any} */ t) => ({ ...t, from: as(t.from), to: as(t.to), parent: as(t.parent) })),
+  };
+}
+
+/**
+ * An aliased state's line, `state "label" as alias`: its label's `"` written
+ * as `#quot;` and a line break as `<br/>`, which the quoted form cannot hold.
+ * @param {{ id: string, label: string }} st
+ * @returns {string}
+ */
+function stateAliasLine(st) {
+  return `state "${st.label.replaceAll('"', '#quot;').replaceAll('\n', '<br/>')}" as ${st.id}`;
 }
 
 /**
@@ -548,13 +626,17 @@ function transitionLine(t) {
 /**
  * @param {any} ast
  * @param {boolean} declareAll declare every state at the top level first
+ * @param {Map<string, string>} aliases the alias each state id Mermaid cannot read prints as, by that id
  * @returns {string}
  */
-function printStateLines(ast, declareAll) {
+function printStateLines(ast, declareAll, aliases) {
   const out = ['stateDiagram-v2'];
   const nested = ast.states.some((s) => s.parent != null) || ast.transitions.some((t) => t.parent != null);
+  const aliased = new Set(aliases.values());
+  // an aliased state is declared by its alias line before its first use
+  const labelLine = (/** @type {any} */ s) => (aliased.has(s.id) ? stateAliasLine(s) : stateLabelLine(s));
   if (declareAll) {
-    for (const s of ast.states) out.push(s.label !== s.id ? stateLabelLine(s) : stateDeclaration(s.id));
+    for (const s of ast.states) out.push(s.label !== s.id || aliased.has(s.id) ? labelLine(s) : stateDeclaration(s.id));
   }
   if (nested) {
     const states = new Map(ast.states.map((s) => [s.id, s]));
@@ -578,7 +660,8 @@ function printStateLines(ast, declareAll) {
       if (declareAll && s.parent == null) continue;
       scope(s.parent);
       out.push('  '.repeat(opened.length)
-        + (declareAll || s.label === s.id ? stateDeclaration(s.id) : stateLabelLine(s)));
+        + (aliased.has(s.id) && !declareAll ? labelLine(s)
+          : declareAll || s.label === s.id ? stateDeclaration(s.id) : stateLabelLine(s)));
     }
     for (const t of ast.transitions) {
       scope(t.parent);
@@ -598,7 +681,7 @@ function printStateLines(ast, declareAll) {
       mentioned.add(t.to);
     }
     for (const s of ast.states) {
-      if (s.label !== s.id) out.push(stateLabelLine(s));
+      if (s.label !== s.id || aliased.has(s.id)) out.push(labelLine(s));
       else if (!mentioned.has(s.id)) out.push(stateDeclaration(s.id));
     }
   }

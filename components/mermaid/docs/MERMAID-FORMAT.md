@@ -561,7 +561,27 @@ several names on one, `y z`, unless the first is a keyword: `direction LR`), and
 no state, as Mermaid reads it; a state it names is declared where another
 statement names it. `toMermaid` declares a state no transition names by its
 name on a line of its own, which Mermaid reads as that state, and as
-`state "X" as X` where the name alone would read as a keyword.
+`state "X" as X` where the name alone would read as a keyword. A state whose
+id Mermaid's state lexer cannot read — one holding a `-`, `:`, `{` or blank
+(its ids are `[^:\n\s\-{]+`; `run-a --> b` and `t:a --> b` it refuses or
+reads as a description), a `"` or `;` (which this reader reads as no part of
+an id), one opening with `#` or `%%` (a comment), or a keyword's word
+(`default`, `click`, `state`, `note`, …) — prints by an alias:
+`state "<label>" as <alias>`, declared before the alias is first used, its
+label the state's own label or, with none, its id (a `"` in it written as
+`#quot;`), and the alias everywhere else, in transitions and as the composite's
+`state <alias> {`. The alias is the id with each such character as `_` (a `_`
+before a keyword's: `run-a` is `run_a`, `t:a` is `t_a`, `default` is
+`_default`), and `_2`, `_3`, … where that names another state of the
+diagram or an earlier alias, in the order the states are listed. So the text
+reads in Mermaid, where `workflow-to-state`'s `run-<branch>` and `t:<id>`
+states printed text Mermaid refuses (a `t:a` state made `toMermaid` throw).
+Read back, such a state's id is its alias and its label the original name:
+the reader keeps the alias as the id, as Mermaid does, and the printer's
+check that its text reads back as the states it holds compares through the
+aliases. `state-to-workflow.jslt.json` names such a state by its label again
+(§5), so a machine printed and read back keeps its names (`run-a`, not
+`run_a`). A diagram whose ids Mermaid reads prints as before, byte for byte.
 
 These lines are refused (`MermaidParseError` with the line in the source),
 each one Mermaid refuses too: a state line holding `-->` whose pieces are
@@ -968,7 +988,7 @@ plain data documents, no code:
 
 | stylesheet | from → to |
 |---|---|
-| `state-to-workflow.jslt.json` | state DiagramDocument → executable machine (`@jarenjs/flow`'s jaren-fsm superset shape) |
+| `state-to-workflow.jslt.json` | state DiagramDocument → executable machine (`@jarenjs/flow`'s jaren-fsm superset shape); a state whose id is exactly the alias `toMermaid` prints its label by (§4.3: `state "run-a" as run_a`, or with a `_2`, `_3`, … suffix) is named by that label, unless another state's id or name is that label already, so a machine printed and read back keeps its names |
 | `workflow-to-state.jslt.json` | machine document → state AST (print with `toMermaid`) |
 | `state-to-statechart.jslt.json` | compound state DiagramDocument → jaren-fsm 0.2 (`compileStatechart`) |
 | `statechart-to-state.jslt.json` | statechart document → state AST, preserving compound parents, initials and finals |

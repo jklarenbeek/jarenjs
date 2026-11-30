@@ -273,11 +273,15 @@ delete it or fix it.
     `toMermaid` prints a node id as it stands, so one holding what no id holds
     (a blank, `;`, `@`, a bracket, `-->`) prints text that reads otherwise or
     not at all (`dag-to-flowchart` passes a task id through as the node id);
-  - state: a state id holding a `:` cannot be written (`t:a --> t:b` is the
-    state `t` with the description `a --> t:b` to Mermaid, and refused here),
-    so `toMermaid` throws on such a tree (`workflow-to-state` of a machine
-    whose states are `t:a`); a `-` in a state id reads here and Mermaid
-    refuses it (`t-a --> t-b`);
+  - state: the reader reads a state id Mermaid refuses or reads otherwise
+    (`run-a --> b`, `a{b --> c`; `t:a --> t:b`, which Mermaid reads as the
+    state `t` described `a --> t:b`, is refused here), and reads no `"` or
+    `;` in an id where Mermaid does (`a"b --> c`, `a;b --> c`), and cuts a
+    quoted state label at a `%%` (`state "%%a" as _a`; Mermaid reads it);
+    `toMermaid` prints such ids by an alias (`state "run-a" as run_a`), which
+    `state-to-workflow` maps back, but `state-to-statechart` still names
+    those states by their aliases, and a state whose name holds a `"` or a
+    line break does not map back (its label prints coded);
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
     `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a

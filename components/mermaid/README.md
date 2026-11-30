@@ -833,6 +833,18 @@ that reads back; `A&B` is one id (it was a group of `A` and `B`; write
 these lines are refused, as Mermaid refuses them, where they read:
 `A &B`, `A[x]&B`, the runs `A .. B`, `A =- B` and `A .= B`, and a keyword
 after an id's first token (`1end --> b`; `mermaid/flowchart/expected-link`).
+`toMermaid` prints a state whose id Mermaid's state lexer cannot read (a `-`,
+`:`, `{`, blank, `"` or `;` in it, a `#` or `%%` opening it, a keyword's word)
+by an alias, `state "run-a" as run_a`, the alias used everywhere else, so
+`workflow-to-state`'s `run-<branch>` states print text Mermaid reads (it
+printed `ready --> run-a`, which Mermaid refuses) and a `t:a` state prints
+(`toMermaid` threw). Read back, such a state's id is the alias and its label
+the original name; `state-to-workflow` names it by that label again, so a
+workflow printed and read back keeps `run-a`. It does so for any state whose id
+is exactly the printer's alias of its label (a hand-written
+`state "Long name" as Long_name` is now the workflow state `Long name`, where
+it was `Long_name`), unless that name is another state's already. A diagram
+whose ids Mermaid reads prints as before.
 The marks Mermaid draws and this renderer read but drew plain are drawn, by
 Mermaid's shape class: a sequence participant's `type` as Mermaid's glyph for
 it (a boundary, a control and an entity as a circle with a bar, an arrow or a
