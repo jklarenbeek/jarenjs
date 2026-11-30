@@ -69,6 +69,32 @@ describe('renderFormView renders what the standard form rules render', () => {
     assert.deepStrictEqual(renderFormView(empty), viaRules(empty));
   });
 
+  it('over a root that is an array or a scalar, odd consts, a text control holding a structure, flags on every control, and a session tree', () => {
+    /** @type {Array<[any, any]>} */
+    const corpus = [
+      [{ type: 'array', items: { type: 'string' } }, ['a', 'b']],
+      [{ type: 'array', prefixItems: [{ type: 'string' }] }, []],
+      [{ type: 'string', title: 'Alone' }, 'x'],
+      [{ type: 'object', properties: { zero: { const: 0 }, none: { const: null }, yes: { const: true }, obj: { const: { a: 1 } } } }, {}],
+      [{ type: 'object', properties: { t: { type: 'string' }, n: { type: 'number' } } }, { t: { not: 'text' }, n: [1] }],
+      [{
+        type: 'object',
+        required: ['s', 'c', 'a', 'j'],
+        properties: Object.fromEntries(['s', 'c', 'a', 'j'].flatMap((key) => {
+          const base = key === 's' ? { enum: ['x', 'y'] } : key === 'c' ? { type: 'boolean' } : key === 'a' ? { type: 'string', format: 'textarea' } : {};
+          return [[key, base], [`${key}Ro`, { ...base, readOnly: true }], [`${key}Off`, { ...base, 'x-form': { enabled: false } }]];
+        })),
+      }, { c: false, cRo: true, j: [1], jRo: 'q', s: 'y' }],
+    ];
+    for (const [schema, value] of corpus) {
+      const m = buildFormModel(schema);
+      const t = buildFormViewModel(m, value, { rules: compileFormRules(m), validateFields: true });
+      assert.deepStrictEqual(renderFormView(t), viaRules(t), JSON.stringify(schema));
+    }
+    const session = buildFormViewModel(model, data, { rules, validateFields: true, session: { initial: {}, touched: ['/name'], serverErrors: { '/n': 'taken' }, submitted: true } });
+    assert.deepStrictEqual(renderFormView(session), viaRules(session));
+  });
+
   it('under every shared option', () => {
     const options = {
       classPrefix: 'cfg', actions: { input: 'cfg/input', json: 'cfg/json', remove: 'cfg/remove' },

@@ -241,6 +241,10 @@ export function createFormView(options = {}) {
   /** Match any view-model node under `root` with the given control. */
   const ctl = (control) => `${root}..[?@.control == '${control}']`;
 
+  // a write-only control is uncontrolled: it carries no value, so the
+  // view never sets one and the operator's typing stays put (the view
+  // model holds no value for it to show anyway)
+  const shown = { $if: [{ $not: '$.writeOnly' }, '$.value'] };
   const disabled = { $not: '$.enabled' };
   // Selects, checkboxes and collection controls have no readonly mode.
   // Disabling their fieldset also prevents edits through child controls.
@@ -278,7 +282,7 @@ export function createFormView(options = {}) {
   /** A typed `<input>` control with the standard input binding. */
   const textInput = (type, action) => ['input', {
     type,
-    value: '$.value',
+    value: shown,
     placeholder: '$.placeholder',
     readonly: '$.readOnly',
     disabled,
@@ -296,7 +300,7 @@ export function createFormView(options = {}) {
    */
   const dateInput = (type, action) => ['input', {
     type,
-    value: '$.value',
+    value: shown,
     placeholder: '$.placeholder',
     readonly: '$.readOnly',
     disabled,
@@ -372,7 +376,7 @@ export function createFormView(options = {}) {
       match: ctl('checkbox'),
       body: field(['input', {
         type: 'checkbox',
-        checked: '$.value',
+        checked: shown,
         disabled: writeDisabled,
         'aria-required': { $if: ['$.required', 'true'] },
         on: { change: { action: act.check, with: writeWith } },
@@ -384,7 +388,7 @@ export function createFormView(options = {}) {
     {
       match: ctl('textarea'),
       body: field(['textarea', {
-        value: '$.value',
+        value: shown,
         placeholder: '$.placeholder',
         'aria-required': { $if: ['$.required', 'true'] },
         readonly: '$.readOnly',

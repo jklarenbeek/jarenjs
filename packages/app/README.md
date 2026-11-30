@@ -312,7 +312,11 @@ Schema in, live form out: text/email/number/date/color inputs, textareas, checkb
 Nested object and array fields honor `x-form.enabled` through their native
 `fieldset` disablement, including child controls and array buttons. A `readOnly`
 field uses native `readonly` for text inputs and textareas, and `disabled` for
-checkboxes, selects, collection fieldsets, and add/remove buttons.
+checkboxes, selects, collection fieldsets, and add/remove buttons. A
+`writeOnly` field's control is uncontrolled: it carries no `value` (a checkbox
+no `checked`), so it keeps what the operator types through every render and
+never shows the stored value, which its view node does not hold. *Upgrade:
+the control showed the stored value.*
 
 The add/remove buttons' accessible names and the JSON editor's hint speak the
 reader's language when the rule set is built with its compiled pack:

@@ -214,7 +214,10 @@ function makeRenderer(factory, options, intern) {
 
   /** @param {any} node @param {string} type @param {string} action @param {FormBindingKind} kind */
   const textInput = (node, type, action, kind) => {
-    const props = { type, value: node.value, placeholder: node.placeholder, readonly: node.readOnly, disabled: disabled(node) };
+    /** @type {Record<string, any>} */
+    const props = { type };
+    if (node.writeOnly !== true) props.value = node.value;
+    Object.assign(props, { placeholder: node.placeholder, readonly: node.readOnly, disabled: disabled(node) });
     ariaRequired(node, props);
     if (DATE_TYPES.has(type)) {
       const bounds = node.constraints ?? {};
@@ -230,13 +233,15 @@ function makeRenderer(factory, options, intern) {
     if (TEXT_TYPES.has(control) || DATE_TYPES.has(control)) return textInput(node, control, act.input, 'input');
     if (control === 'number') return textInput(node, 'number', act.number, 'number');
     if (control === 'textarea') {
-      const props = ariaRequired(node, { value: node.value, placeholder: node.placeholder });
+      const props = ariaRequired(node, node.writeOnly === true ? { placeholder: node.placeholder } : { value: node.value, placeholder: node.placeholder });
       props.readonly = node.readOnly;
       props.disabled = disabled(node);
       return ['textarea', listen(props, 'input', binding(node, 'input', { action: act.input, with: writeWith(node) }))];
     }
     if (control === 'checkbox') {
-      const props = ariaRequired(node, { type: 'checkbox', checked: node.value, disabled: writeDisabled(node) });
+      const props = ariaRequired(node, node.writeOnly === true
+        ? { type: 'checkbox', disabled: writeDisabled(node) }
+        : { type: 'checkbox', checked: node.value, disabled: writeDisabled(node) });
       return ['input', listen(props, 'change', binding(node, 'check', { action: act.check, with: writeWith(node) }))];
     }
     if (control === 'select') {
