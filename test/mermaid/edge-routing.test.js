@@ -6,9 +6,12 @@
  * aside for; a chart whose edges join neighbouring ranks keeps its straight
  * border-to-border lines; the order within a rank changes only where that
  * removes edge crossings; and the renderer draws an edge through every point
- * it is given, its arrowheads aimed along the end segments.
+ * it is given, its arrowheads aimed along the end segments. Labels that would
+ * overlap stand in rows across the gap between two ranks, each on its own
+ * edge, and edges drawn twice between two nodes run on two lines.
  */
 import { describe, it } from 'node:test';
+import { createHash } from 'node:crypto';
 import * as assert from 'node:assert/strict';
 
 import { parseMermaid, layoutDiagram, renderMermaid } from '@jarenjs/mermaid';
@@ -403,5 +406,170 @@ describe('edges meeting at one node and labels beside other edges', function () 
     const ends = scene.edges.map((/** @type {any} */ e) => e.points[1]);
     const d = nodeOf(scene, 'D');
     for (const p of ends) assert.equal(p.y, d.y);
+  });
+});
+
+describe('labels that would overlap stand in rows, each on its own edge', function () {
+  // ready fans out to three states, twice to one of them, and each of those
+  // three meets both ends: every edge labelled, none spanning more than one rank
+  const SWITCH = 'stateDiagram-v2\nready\nstate "run-stop" as run_stop\nstate "run-continue" as run_continue\n'
+    + 'state "run-invalid" as run_invalid\nmerged\nfailed\n[*] --> ready\n'
+    + 'ready --> run_stop : select […] / run-branch\nready --> run_continue : select […] / run-branch\n'
+    + 'ready --> run_invalid : select […] / run-branch\nready --> run_invalid : select / run-branch\n'
+    + 'run_stop --> merged : branch-committed\nrun_stop --> failed : branch-failed\n'
+    + 'run_continue --> merged : branch-committed\nrun_continue --> failed : branch-failed\n'
+    + 'run_invalid --> merged : branch-committed\nrun_invalid --> failed : branch-failed';
+  const SWITCH_FLOW = 'flowchart TD\n'
+    + '  ready -->|"select […] / run-branch"| run_stop[run-stop]\n'
+    + '  ready -->|"select […] / run-branch"| run_continue[run-continue]\n'
+    + '  ready -->|"select […] / run-branch"| run_invalid[run-invalid]\n'
+    + '  ready -->|"select / run-branch"| run_invalid\n'
+    + '  run_stop -->|branch-committed| merged\n  run_stop -->|branch-failed| failed\n'
+    + '  run_continue -->|branch-committed| merged\n  run_continue -->|branch-failed| failed\n'
+    + '  run_invalid -->|branch-committed| merged\n  run_invalid -->|branch-failed| failed';
+
+  /** @param {any} e */
+  const labelBox = (e) => ({ x: e.labelPos.x - e.labelW / 2, y: e.labelPos.y - e.labelH / 2, w: e.labelW, h: e.labelH });
+  /** @param {any} a @param {any} b */
+  const intersect = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  /** The distance from a point to an edge's drawn polyline. @param {any} p @param {any} edge */
+  const offLine = (p, edge) => {
+    let best = Infinity;
+    for (let k = 1; k < edge.points.length; k++) {
+      const a = edge.points[k - 1];
+      const b = edge.points[k];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)));
+    }
+    return best;
+  };
+  /** @param {any} scene */
+  const assertRows = (scene) => {
+    const labelled = scene.edges.filter((/** @type {any} */ e) => e.labelPos !== null);
+    for (let i = 0; i < labelled.length; i++) {
+      for (let j = i + 1; j < labelled.length; j++) {
+        const [a, b] = [labelled[i], labelled[j]];
+        assert.ok(!intersect(labelBox(a), labelBox(b)),
+          `"${a.label}" (${a.from}→${a.to}) and "${b.label}" (${b.from}→${b.to}) overlap`);
+      }
+    }
+    for (const e of labelled) {
+      const off = offLine(e.labelPos, e);
+      assert.ok(off <= 1, `"${e.label}" (${e.from}→${e.to}) sits ${off} px off its own edge`);
+    }
+  };
+
+  it('keeps the labels between ready and the three runs apart, each on its own edge', () => {
+    const scene = sceneOf(SWITCH);
+    const fan = scene.edges.filter((/** @type {any} */ e) => e.from === 'ready');
+    assert.equal(fan.length, 4);
+    assertRows({ edges: fan });
+    // in rows across the gap, between ready and the runs
+    const ready = nodeOf(scene, 'ready');
+    const run = nodeOf(scene, 'run-stop');
+    for (const e of fan) {
+      const box = labelBox(e);
+      assert.ok(box.y >= ready.y + ready.h && box.y + box.h <= run.y, `"${e.label}" stands in the gap`);
+    }
+  });
+
+  it('keeps the six labels into merged and failed apart, each on its own edge', () => {
+    const scene = sceneOf(SWITCH);
+    const into = scene.edges.filter((/** @type {any} */ e) => e.to === 'merged' || e.to === 'failed');
+    assert.equal(into.length, 6);
+    assertRows({ edges: into });
+    assertRows(scene);
+  });
+
+  it('draws the two edges from ready to run-invalid on two lines', () => {
+    const scene = sceneOf(SWITCH);
+    const twins = scene.edges.filter((/** @type {any} */ e) => e.from === 'ready' && e.to === 'run-invalid');
+    assert.equal(twins.length, 2);
+    const [a, b] = twins;
+    assert.notDeepEqual(a.points, b.points);
+    for (const end of [0, 1]) {
+      const p = a.points[end === 0 ? 0 : a.points.length - 1];
+      const q = b.points[end === 0 ? 0 : b.points.length - 1];
+      assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= 8, `their ${end === 0 ? 'starts' : 'ends'} are apart`);
+    }
+    // each label nearer its own line than its twin's
+    assert.ok(offLine(a.labelPos, a) < offLine(a.labelPos, b), `"${a.label}" sits on its own line`);
+    assert.ok(offLine(b.labelPos, b) < offLine(b.labelPos, a), `"${b.label}" sits on its own line`);
+  });
+
+  it('spreads the three arrowheads into merged and into failed along the top side', () => {
+    const scene = sceneOf(SWITCH);
+    const boxes = scene.edges.filter((/** @type {any} */ e) => e.labelPos !== null).map(labelBox);
+    for (const id of ['merged', 'failed']) {
+      const node = nodeOf(scene, id);
+      const tips = scene.edges.filter((/** @type {any} */ e) => e.to === id).map((/** @type {any} */ e) => e.points[e.points.length - 1]);
+      assert.equal(tips.length, 3);
+      for (const p of tips) {
+        assert.ok(Math.abs(p.y - node.y) <= 0.5 && p.x > node.x && p.x < node.x + node.w,
+          `${JSON.stringify(p)} meets the top side of ${id}`);
+        for (const box of boxes) assert.ok(!intersect({ x: p.x - 4, y: p.y - 10, w: 8, h: 10 }, box), `a label covers an arrowhead into ${id}`);
+      }
+      for (let i = 0; i < tips.length; i++) {
+        for (let j = i + 1; j < tips.length; j++) {
+          assert.ok(Math.abs(tips[i].x - tips[j].x) >= 10, `${id}: ${JSON.stringify(tips)}`);
+        }
+      }
+    }
+  });
+
+  for (const dir of ['TD', 'LR', 'BT', 'RL']) {
+    it(`stands the labels of the same chart drawn as a flowchart in rows (${dir})`, () => {
+      const scene = sceneOf(SWITCH_FLOW.replace('flowchart TD', `flowchart ${dir}`));
+      assertRows(scene);
+      const twins = scene.edges.filter((/** @type {any} */ e) => e.from === 'ready' && e.to === 'run_invalid');
+      assert.notDeepEqual(twins[0].points, twins[1].points);
+      for (const e of scene.edges) assert.deepEqual(nodesCrossed(scene, e), [], `${e.from}→${e.to}`);
+    });
+  }
+
+  it('stands HTML labels in rows the same way', () => {
+    const scene = layoutDiagram(parseMermaid(SWITCH), { htmlLabels: true });
+    assert.equal(scene.htmlLabels, true);
+    assertRows(scene);
+  });
+
+  for (const dir of ['TD', 'LR', 'BT', 'RL']) {
+    it(`draws two edges one way and one back between the same nodes on three lines (${dir})`, () => {
+      const scene = sceneOf(`flowchart ${dir}\n  A -->|first| B\n  A -->|second| B\n  B -->|back| A`);
+      const lines = scene.edges.map((/** @type {any} */ e) => JSON.stringify(e.points));
+      assert.equal(new Set(lines).size, 3, lines.join(' | '));
+      assertRows(scene);
+    });
+  }
+
+  it('keeps no rows in a gap past the bound on its labels', () => {
+    let source = 'flowchart TD\n';
+    for (let i = 0; i < 40; i++) source += `  A -->|label number ${i}| B\n`;
+    const scene = sceneOf(source);
+    const a = nodeOf(scene, 'A');
+    const b = nodeOf(scene, 'B');
+    assert.equal(b.y - (a.y + a.h), 54, 'the gap keeps its depth');
+    assert.equal(new Set(scene.edges.map((/** @type {any} */ e) => JSON.stringify(e.points))).size, 40, 'every edge on its own line');
+  });
+
+  it('leaves a chart whose labels stand apart as it was, to the byte', async () => {
+    const { compileMermaid } = await import('@jarenjs/mermaid');
+    const charts = {
+      // an invisible link beside a drawn one between the same nodes draws no second line
+      '8c20c469ad0ab153': 'flowchart LR\n  A[[sub]] --> B[(db)]\n  B --o C(((two)))\n  C --x D{d}\n  D ~~~ E\n  D <--> E\n  E -.-> F([s])\n  F ==> G>a]',
+      '24e9e163ec77449f': 'stateDiagram-v2\n  [*] --> idle\n  idle --> busy : start\n  busy --> idle : done\n  busy --> [*]',
+      '051a31197791e480': 'flowchart TD\n  A -->|yes| B\n  A -->|no| C\n  A -->|maybe| D\n  B --> E\n  C --> E\n  D --> E',
+      'c179d677734786fe': 'flowchart TD\nobservations([observations])\nembed[[embed]]\nnovelty[[novelty]]\n'
+        + 'contradiction[[contradiction]]\ncrystallize[[crystallize]]\nreport(((report)))\n'
+        + 'observations --> embed\nembed --> novelty\nnovelty --> contradiction\ncontradiction --> crystallize\n'
+        + 'embed -->|embed| report\nnovelty -->|novelty| report\ncontradiction -->|contradiction| report\n'
+        + 'crystallize -->|crystallize| report',
+    };
+    for (const [digest, source] of Object.entries(charts)) {
+      const svg = compileMermaid(source).toSvgString();
+      assert.equal(createHash('sha256').update(svg).digest('hex').slice(0, 16), digest, source.split('\n')[0]);
+    }
   });
 });

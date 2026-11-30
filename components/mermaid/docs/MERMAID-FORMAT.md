@@ -1103,6 +1103,27 @@ to border, its label beside it; the canvas grows to hold both. Not routed
 around anything yet: an edge between neighbouring ranks that cuts the
 corner of a node beside its own (a wide fan-out).
 
+**Labels that would overlap stand in rows.** A flowchart (or state chart)
+keeps the layout above unless two of its edge labels overlap there or two
+of its drawn edges run on one line (an invisible link draws none); then it
+is laid out again, and the second layout is kept where it has fewer of
+both. In it the labels of the edges across the gap between two
+neighbouring ranks (a bent edge's on the stretch it leaves its node by,
+unless its first waypoint keeps it a room) stand in rows across that gap,
+each centred on its own edge's line, no two in one row overlapping: of
+every count of rows the labels fit in, the one whose rows plus the other
+lines the label boxes cross come to the fewest, each label in the row
+where its box crosses the fewest other lines and each row as deep as its
+deepest label (a row can stay empty where leaving it out would cost a
+label more lines). The gap grows to hold its rows and the ranks past it
+move on. The ends at every side of a node that several edges meet spread
+along it, so two edges drawn the same way between the same two nodes run
+on two lines and the arrowheads into one side stay apart; where such a
+pair also has an edge back, each further edge runs 12 px further out.
+Past 32 labels or 96 lines across one gap (diagram text is untrusted),
+that gap keeps no rows: its labels find their places as in a chart
+without them.
+
 **State diagrams lay out through the flowchart engine** via an adapter
 (`layoutState`), not a second algorithm: states become rounded nodes,
 transition `label`s become edge labels verbatim, and the `[*]`

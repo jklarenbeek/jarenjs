@@ -102,7 +102,12 @@ assignment (in a chart with waypoints, each node then set under the nodes
 that feed it), border-clipped edges (straight between neighbouring ranks,
 a polyline through the waypoints past them, so no edge runs through a node
 between; a pair of edges each way drawn side by side; a self-loop as a
-small arc). Sequence layout resolves lifelines (each
+small arc). A chart whose edge labels overlap, or two of whose edges run
+on one line, is laid out a second time with the labels of each gap
+between ranks in rows across it, each centred on its own edge, the gap
+deepened to hold them, and the edge ends at every shared side spread; the
+second layout is kept only where it is less crowded, so any other chart
+lays out exactly as before. Sequence layout resolves lifelines (each
 actor one gap past the last, or further where a message, a self-message or
 a side note between two lifelines needs the room for its text),
 message y-advance, activation bars, notes and nested block frames. All
