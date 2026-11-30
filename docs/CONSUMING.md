@@ -205,7 +205,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->11 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->10 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.22.1 on linux x64<!--/fact--> — while a module count is
@@ -251,7 +251,7 @@ included.
 | `./async-live` | 142 | core 64, db 49, json 23, validate 6 | 8.1 |
 | `./bun` | 134 | core 63, db 42, json 23, validate 6 | 6.7 |
 | `./entity` | 137 | core 63, db 43, json 25, validate 6 | 7.6 |
-| `./model` | 125 | core 63, db 33, json 23, validate 6 | 6.3 |
+| `./model` | 125 | core 63, db 33, json 23, validate 6 | 6.4 |
 | `./node` | 135 | core 63, db 43, json 23, validate 6 | 7.1 |
 | `./node-pool` | 109 | core 62, db 24, json 23 | 5.1 |
 | `./node-process` | 105 | core 62, json 23, db 20 | 5.1 |
@@ -310,7 +310,7 @@ included.
 | `./pointer` | 16 | core 10, json 6 | 0.9 |
 | `./query` | 85 | core 62, json 23 | 3.9 |
 | `./query/calendar` | 36 | core 28, json 8 | 2.0 |
-| `./rules` | 90 | core 62, json 28 | 4.0 |
+| `./rules` | 90 | core 62, json 28 | 4.1 |
 | `./write` | 20 | core 11, json 9 | 1.1 |
 | `./xquery` | 87 | core 62, json 25 | 4.3 |
 <!--/fact-->
