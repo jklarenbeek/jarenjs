@@ -1,8 +1,11 @@
 //@ts-check
 /**
  * @file Flowchart layout: a compact "dagre-lite" — longest-path rank
- * assignment, stable within-rank ordering, banded coordinate
- * assignment, and straight border-clipped edge routing. Pure and
+ * assignment, a waypoint in every rank an edge passes, crossing reduction
+ * within the ranks, banded coordinate assignment, and border-clipped edge
+ * routing: an edge between neighbouring ranks is one straight segment (two
+ * each way between the same nodes side by side), one spanning more ranks a
+ * polyline through its waypoints, a self-loop a small arc. Pure and
  * deterministic (same AST → identical geometry), so the golden-JSON
  * tests catch any drift. Output is a host-free `PositionedDiagram`.
  */
@@ -23,6 +26,27 @@ const NODE_SEP = 40;
 const MARGIN = 12;
 const SUBGRAPH_PAD = 18;
 const SUBGRAPH_LABEL_H = 22;
+/** The gap between two waypoint slots in a rank; a slot and a node keep the
+ * mean of this and NODE_SEP. */
+const EDGE_SEP = 20;
+/** How many barycenter sweeps (alternately down and up) may reorder the ranks. */
+const ORDER_SWEEPS = 8;
+/** The most waypoints one chart lays out: diagram text is untrusted, and ten
+ * thousand edges each spanning a thousand ranks would ask for ten million.
+ * Past it every edge of the chart is drawn straight, as one segment. */
+const MAX_WAYPOINTS = 5000;
+/** How far each of two edges between the same two nodes, one each way,
+ * runs beside the line between their centres. */
+const PAIR_OFFSET = 6;
+/** A self-loop: its radius along the node, how far out it reaches (in
+ * radii), the points it is drawn with, and the gap to its label. */
+const LOOP_RADIUS = 12;
+const LOOP_REACH = 1.4;
+const LOOP_STEPS = 6;
+const LOOP_LABEL_GAP = 4;
+/** The key of an edge's waypoint in a rank (made unlike every node id where
+ * it is used). */
+const waypointKey = (/** @type {number} */ edge, /** @type {number} */ r) => `\u0000${edge}:${r}`;
 /** Mermaid's default `flowchart.wrappingWidth`: the widest an HTML label
  * line grows before it wraps. */
 const WRAPPING_WIDTH = 200;
@@ -85,7 +109,9 @@ export function layoutFlowchart(ast, options = {}) {
   };
   for (const node of ast.nodes) rankOf(node.id);
 
-  // 3. Group by rank, preserve AST order within a rank.
+  // 3. Group by rank in AST order. An edge spanning more than one rank (either
+  // way) gets a waypoint in each rank between: a slot of its own in that
+  // rank's order, so the nodes there step aside for it.
   /** @type {Map<number, string[]>} */
   const ranks = new Map();
   let maxRank = 0;
@@ -95,53 +121,226 @@ export function layoutFlowchart(ast, options = {}) {
     ranks.get(r).push(node.id);
     if (r > maxRank) maxRank = r;
   }
+  /** @type {any[]} the item keys each edge passes, rank by rank, or null */
+  const chains = ast.edges.map((e) => {
+    if (!boxes.has(e.from) || !boxes.has(e.to)) return null;
+    return rank.get(e.from) === rank.get(e.to) ? null : [e.from, e.to];
+  });
+  let wanted = 0;
+  for (const chain of chains) if (chain !== null) wanted += Math.abs(rank.get(chain[1]) - rank.get(chain[0])) - 1;
+  if (wanted > MAX_WAYPOINTS) {
+    chains.forEach((chain, i) => {
+      if (chain !== null && Math.abs(rank.get(chain[1]) - rank.get(chain[0])) > 1) chains[i] = null;
+    });
+  }
+  /** @type {Map<string, any>} a waypoint's box: no extent, a rank of its own */
+  const slots = new Map();
+  chains.forEach((chain, i) => {
+    if (chain === null) return;
+    const from = rank.get(chain[0]);
+    const to = rank.get(chain[1]);
+    const step = to > from ? 1 : -1;
+    for (let r = from + step; r !== to; r += step) {
+      let key = waypointKey(i, r);
+      while (boxes.has(key)) key += '\u0000';
+      slots.set(key, { x: 0, y: 0, w: 0, h: 0, rank: r, edge: i });
+      chain.splice(chain.length - 1, 0, key);
+      // first into its rank where the item before it on the chain stands
+      // in its own: the sweeps below take it from there
+      const before = chain[chain.length - 3];
+      const prev = ranks.get(r - step) ?? [];
+      if (!ranks.has(r)) ranks.set(r, []);
+      const here = ranks.get(r);
+      const at = (prev.indexOf(before) + 0.5) / Math.max(prev.length, 1);
+      here.splice(Math.round(at * here.length), 0, key);
+    }
+  });
+  const itemBox = (/** @type {string} */ key) => boxes.get(key) ?? slots.get(key);
+  const rankOfItem = (/** @type {string} */ key) => slots.get(key)?.rank ?? rank.get(key);
+  const crossExtentOf = (/** @type {any} */ b) => (horizontal ? b.h : b.w);
 
-  // 4. Cross-axis extent per rank and the along-axis band offsets.
+  // 4. Cross-axis extent per rank and the along-axis band offsets. A
+  // waypoint's main-axis extent is none, so the bands are the nodes'.
+  const gapOf = (/** @type {string} */ a, /** @type {string} */ b) =>
+    (slots.has(a) ? EDGE_SEP : NODE_SEP) / 2 + (slots.has(b) ? EDGE_SEP : NODE_SEP) / 2;
+  const sepOf = (/** @type {string[]} */ ids, /** @type {number} */ i) =>
+    i === 0 ? 0 : slots.size === 0 ? NODE_SEP : gapOf(ids[i - 1], ids[i]);
+  // In a chart with waypoints, the gap after a rank also fits the label of
+  // an edge from it to the next rank, as wide as it runs along the flow, so
+  // the label stays on its own line rather than stepping aside onto
+  // another edge's.
+  /** @type {number[]} */
+  const gapAfter = [];
+  if (slots.size > 0) {
+    ast.edges.forEach((e, i) => {
+      const chain = chains[i];
+      if (chain === null || chain.length !== 2 || e.label == null) return;
+      const r = Math.min(rank.get(e.from), rank.get(e.to));
+      const m = measureLines(linesOf(e.label));
+      const along = horizontal ? m.width + LABEL_PAD : m.height + LABEL_PAD / 2;
+      gapAfter[r] = Math.max(gapAfter[r] ?? RANK_SEP, along + 2 * LABEL_PAD);
+    });
+  }
   const bandStart = []; // cumulative main-axis position per rank
   const bandSize = []; // main-axis size (height for TB, width for LR) per rank
   let mainCursor = MARGIN;
-  let maxCross = 0;
   for (let r = 0; r <= maxRank; r++) {
-    const ids = ranks.get(r) ?? [];
     let mainMax = 0;
-    let crossTotal = 0;
-    for (let i = 0; i < ids.length; i++) {
-      const b = boxes.get(ids[i]);
+    for (const id of ranks.get(r) ?? []) {
+      const b = itemBox(id);
       const main = horizontal ? b.w : b.h;
-      const cross = horizontal ? b.h : b.w;
       if (main > mainMax) mainMax = main;
-      crossTotal += cross + (i > 0 ? NODE_SEP : 0);
     }
     bandStart[r] = mainCursor;
     bandSize[r] = mainMax;
-    mainCursor += mainMax + RANK_SEP;
-    if (crossTotal > maxCross) maxCross = crossTotal;
+    mainCursor += mainMax + (r < maxRank ? gapAfter[r] ?? RANK_SEP : RANK_SEP);
   }
   const mainTotal = mainCursor - RANK_SEP + MARGIN;
 
-  // 5. Place nodes: center each rank on the cross axis.
-  for (let r = 0; r <= maxRank; r++) {
-    const ids = ranks.get(r) ?? [];
-    let crossTotal = 0;
-    for (let i = 0; i < ids.length; i++) {
-      const b = boxes.get(ids[i]);
-      crossTotal += (horizontal ? b.h : b.w) + (i > 0 ? NODE_SEP : 0);
+  // 5. Place nodes and waypoints: center each rank on the cross axis. Each
+  // keeps its unflipped main-axis start and cross-axis center, which the
+  // edge routes are drawn from.
+  let maxCross = 0;
+  const place = () => {
+    maxCross = 0;
+    for (let r = 0; r <= maxRank; r++) {
+      const ids = ranks.get(r) ?? [];
+      let crossTotal = 0;
+      for (let i = 0; i < ids.length; i++) crossTotal += crossExtentOf(itemBox(ids[i])) + sepOf(ids, i);
+      if (crossTotal > maxCross) maxCross = crossTotal;
     }
-    let cross = MARGIN + (maxCross - crossTotal) / 2;
-    for (let i = 0; i < ids.length; i++) {
-      const b = boxes.get(ids[i]);
-      const main = horizontal ? b.w : b.h;
-      const crossExtent = horizontal ? b.h : b.w;
-      const mainPos = bandStart[r] + (bandSize[r] - main) / 2;
-      if (horizontal) {
-        b.x = mainPos;
-        b.y = cross;
+    for (let r = 0; r <= maxRank; r++) {
+      const ids = ranks.get(r) ?? [];
+      let crossTotal = 0;
+      for (let i = 0; i < ids.length; i++) crossTotal += crossExtentOf(itemBox(ids[i])) + sepOf(ids, i);
+      let cross = MARGIN + (maxCross - crossTotal) / 2;
+      for (let i = 0; i < ids.length; i++) {
+        const b = itemBox(ids[i]);
+        const main = horizontal ? b.w : b.h;
+        const crossExtent = crossExtentOf(b);
+        const mainPos = bandStart[r] + (bandSize[r] - main) / 2;
+        if (horizontal) {
+          b.x = mainPos;
+          b.y = cross;
+        }
+        else {
+          b.x = cross;
+          b.y = mainPos;
+        }
+        b.main = mainPos;
+        b.cross = cross + crossExtent / 2;
+        cross += crossExtent + (i + 1 < ids.length ? sepOf(ids, i + 1) : NODE_SEP);
       }
-      else {
-        b.x = cross;
-        b.y = mainPos;
+    }
+  };
+  // The sweeps' order is kept only if its frames swallow no more nodes
+  // than the written order's do: each rank keeps a subgraph's members side
+  // by side, but a frame spans its members' ranks and may still reach over
+  // a node another rank centred under it.
+  const written = new Map([...ranks].map(([r, ids]) => [r, ids.slice()]));
+  const reordered = ast.edges.length > 1
+    && reduceCrossings(ranks, maxRank, chains, rankOfItem, clusterPaths(ast, chains, slots));
+  place();
+  if (reordered && ast.subgraphs.length > 0) {
+    const swallowed = () => frameOverlaps(ast, boxes, horizontal);
+    const after = swallowed();
+    const sorted = new Map(ranks);
+    for (const [r, ids] of written) ranks.set(r, ids);
+    place();
+    if (after <= swallowed()) {
+      for (const [r, ids] of sorted) ranks.set(r, ids);
+      place();
+    }
+  }
+
+  // In a chart with waypoints, each node then moves (rank by rank, top
+  // down) onto the mean of the nodes right above that feed it, so a node
+  // with one feeder sits on its feeder's axis and a chain of them on one
+  // line; the nodes of a rank
+  // keep their order and gaps, with room left for the waypoints between
+  // them, which then take the places nearest their own feeders that the
+  // nodes leave. The whole drawing then moves back to the margin. As with
+  // the order, frames may not come to reach over more nodes than before.
+  const centred = slots.size > 0 && ast.subgraphs.length > 0
+    ? { swallowed: frameOverlaps(ast, boxes, horizontal), maxCross, at: [...boxes.values(), ...slots.values()].map((b) => [b, b.x, b.y, b.cross]) }
+    : null;
+  if (slots.size > 0) {
+    /** @type {Map<string, string[]>} */
+    const up = new Map();
+    for (const chain of chains) {
+      if (chain === null) continue;
+      for (let k = 1; k < chain.length; k++) {
+        const [hi, lo] = rankOfItem(chain[k - 1]) < rankOfItem(chain[k]) ? [chain[k - 1], chain[k]] : [chain[k], chain[k - 1]];
+        if (up.has(lo)) up.get(lo).push(hi);
+        else up.set(lo, [hi]);
       }
-      cross += crossExtent + NODE_SEP;
+    }
+    for (let r = 1; r <= maxRank; r++) {
+      const ids = ranks.get(r) ?? [];
+      if (ids.length === 0) continue;
+      const items = ids.map((key) => itemBox(key));
+      // each item's least distance past the first one's center: placed as
+      // `at - offset`, an order that never decreases keeps every gap
+      const offset = [0];
+      for (let i = 1; i < ids.length; i++) {
+        offset.push(offset[i - 1] + crossExtentOf(items[i - 1]) / 2 + gapOf(ids[i - 1], ids[i]) + crossExtentOf(items[i]) / 2);
+      }
+      // a node follows the nodes right above it that feed it, or, fed by
+      // long edges alone, their waypoints; a waypoint the item before it
+      const want = (/** @type {number} */ i) => {
+        const above = up.get(ids[i]) ?? [];
+        const nodesAbove = above.filter((key) => !slots.has(key));
+        const feeders = nodesAbove.length > 0 ? nodesAbove : above;
+        if (feeders.length === 0) return items[i].cross - offset[i];
+        let at = 0;
+        for (const other of feeders) at += itemBox(other).cross;
+        return at / feeders.length - offset[i];
+      };
+      const placed = ids.map(() => 0);
+      const nodeAt = [];
+      for (let i = 0; i < ids.length; i++) if (!slots.has(ids[i])) nodeAt.push(i);
+      fitInOrder(nodeAt.map((i) => ({ at: want(i), weight: 1 }))).forEach((y, k) => { placed[nodeAt[k]] = y; });
+      // the waypoints of each run between two nodes, within the room left
+      for (let i = 0; i < ids.length;) {
+        if (!slots.has(ids[i])) {
+          i++;
+          continue;
+        }
+        let j = i;
+        while (j < ids.length && slots.has(ids[j])) j++;
+        const low = i === 0 ? -Infinity : placed[i - 1];
+        const high = j === ids.length ? Infinity : placed[j];
+        const run = fitInOrder(ids.slice(i, j).map((_, k) => ({ at: want(i + k), weight: 1 })));
+        run.forEach((y, k) => { placed[i + k] = Math.min(Math.max(y, low), high); });
+        i = j;
+      }
+      ids.forEach((_, i) => { items[i].cross = placed[i] + offset[i]; });
+    }
+    let low = Infinity;
+    let high = -Infinity;
+    for (const ids of ranks.values()) {
+      for (const key of ids) {
+        const b = itemBox(key);
+        low = Math.min(low, b.cross - crossExtentOf(b) / 2);
+        high = Math.max(high, b.cross + crossExtentOf(b) / 2);
+      }
+    }
+    maxCross = high - low;
+    for (const ids of ranks.values()) {
+      for (const key of ids) {
+        const b = itemBox(key);
+        b.cross += MARGIN - low;
+        if (horizontal) b.y = b.cross - b.h / 2;
+        else b.x = b.cross - b.w / 2;
+      }
+    }
+    if (centred !== null && frameOverlaps(ast, boxes, horizontal) > centred.swallowed) {
+      maxCross = centred.maxCross;
+      for (const [b, x, y, cross] of centred.at) {
+        b.x = x;
+        b.y = y;
+        b.cross = cross;
+      }
     }
   }
 
@@ -168,19 +367,89 @@ export function layoutFlowchart(ast, options = {}) {
     return box;
   });
 
-  // 8. Edges: straight, clipped to node borders.
-  const edges = ast.edges.map((e) => {
+  // 8. Edges, clipped to node borders: one straight segment between
+  // neighbouring ranks, and a polyline through the waypoints for one spanning
+  // more. That one leaves its node through the side facing the next rank and
+  // runs along the main axis across each rank it passes, inside its slot, so
+  // it crosses no node there.
+  const bandEnd = (/** @type {number} */ r) => bandStart[r] + bandSize[r];
+  /** A point in unflipped (main, cross) coordinates, flipped for BT / RL. */
+  const toPoint = (/** @type {number} */ main, /** @type {number} */ cross) => (horizontal
+    ? { x: dir === 'RL' ? width - main : main, y: cross }
+    : { x: cross, y: dir === 'BT' ? height - main : main });
+  /** @type {Set<string>} the straight edges, as `from NUL to` */
+  const straight = new Set();
+  ast.edges.forEach((e, i) => {
+    const chain = chains[i];
+    if (e.from !== e.to && boxes.has(e.from) && boxes.has(e.to) && (chain === null || chain.length === 2)) {
+      straight.add(e.from + '\u0000' + e.to);
+    }
+  });
+  /** @type {Set<string>} the straight edges with a straight edge back */
+  const twoWay = new Set([...straight].filter((key) => {
+    const [from, to] = key.split('\u0000');
+    return straight.has(to + '\u0000' + from);
+  }));
+  const edges = ast.edges.map((e, i) => {
     const a = boxes.get(e.from);
     const b = boxes.get(e.to);
     if (a === undefined || b === undefined) {
       return { from: e.from, to: e.to, points: [], label: e.label, labelPos: null, stroke: e.stroke, head: e.head, tail: e.tail };
     }
-    const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
-    const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
-    const p1 = clipToBox(bc, ac, a);
-    const p2 = clipToBox(ac, bc, b);
+    const chain = chains[i];
+    let points;
+    if (chain !== null && chain.length > 2) {
+      const forward = rank.get(e.to) > rank.get(e.from);
+      const extent = (/** @type {any} */ box) => (horizontal ? box.w : box.h);
+      const route = [];
+      const pass = (/** @type {number} */ r, /** @type {number} */ cross) => {
+        route.push(forward ? [bandStart[r], cross] : [bandEnd(r), cross]);
+        route.push(forward ? [bandEnd(r), cross] : [bandStart[r], cross]);
+      };
+      route.push([forward ? a.main + extent(a) : a.main, a.cross]);
+      route.push(forward ? [bandEnd(rank.get(e.from)), a.cross] : [bandStart[rank.get(e.from)], a.cross]);
+      for (let k = 1; k < chain.length - 1; k++) {
+        const slot = slots.get(chain[k]);
+        pass(slot.rank, slot.cross);
+      }
+      route.push(forward ? [bandStart[rank.get(e.to)], b.cross] : [bandEnd(rank.get(e.to)), b.cross]);
+      route.push([forward ? b.main : b.main + extent(b), b.cross]);
+      // a stub too short to survive the rounding goes, so each marker keeps
+      // a segment to aim along
+      points = simplify(route).map(([main, cross]) => toPoint(main, cross))
+        .filter((p, k, all) => k === 0 || round(p.x) !== round(all[k - 1].x) || round(p.y) !== round(all[k - 1].y));
+    }
+    else if (e.from === e.to) {
+      // a loop on the node's side away from the flow (its right in TB, its
+      // bottom in LR), from border to border
+      const along = horizontal ? a.w : a.h;
+      const middle = a.main + along / 2;
+      const side = a.cross + crossExtentOf(a) / 2;
+      const radius = Math.min(LOOP_RADIUS, along * 0.35);
+      points = [];
+      for (let k = 0; k <= LOOP_STEPS; k++) {
+        const turn = (Math.PI * k) / LOOP_STEPS;
+        points.push(toPoint(middle - radius * Math.cos(turn), side + LOOP_REACH * radius * Math.sin(turn)));
+      }
+    }
+    else {
+      const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 };
+      const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+      if (twoWay.has(e.to + '\u0000' + e.from)) {
+        // one of a pair of edges each way between two nodes: each runs beside
+        // the line between their centres, on its own right, so the two show
+        const length = Math.hypot(bc.x - ac.x, bc.y - ac.y) || 1;
+        const apart = Math.min(PAIR_OFFSET, 0.4 * Math.min(a.w, a.h, b.w, b.h));
+        const dx = (-(bc.y - ac.y) / length) * apart;
+        const dy = ((bc.x - ac.x) / length) * apart;
+        const from = { x: ac.x + dx, y: ac.y + dy };
+        const to = { x: bc.x + dx, y: bc.y + dy };
+        points = [clipFrom(from, to, a), clipFrom(to, from, b)];
+      }
+      else points = [clipToBox(bc, ac, a), clipToBox(ac, bc, b)];
+    }
     const edge = {
-      from: e.from, to: e.to, points: [p1, p2], label: e.label,
+      from: e.from, to: e.to, points, label: e.label,
       labelPos: null, stroke: e.stroke, head: e.head, tail: e.tail,
     };
     if (e.label != null) {
@@ -191,14 +460,29 @@ export function layoutFlowchart(ast, options = {}) {
       edge.labelW = m.width + LABEL_PAD;
       edge.labelH = m.height + LABEL_PAD / 2;
       if (html) edge.lines = lines;
-      edge.labelPos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      if (e.from === e.to) {
+        // beside the loop, past its outermost point
+        const along = horizontal ? a.w : a.h;
+        const radius = Math.min(LOOP_RADIUS, along * 0.35);
+        const reach = a.cross + crossExtentOf(a) / 2 + LOOP_REACH * radius + LOOP_LABEL_GAP
+          + (horizontal ? edge.labelH : edge.labelW) / 2;
+        edge.labelPos = toPoint(a.main + along / 2, reach);
+      }
+      else {
+        // the middle of its only segment, or of a bent edge's first, where it
+        // leaves its node (several long edges into one node would crowd
+        // their labels where they meet)
+        const [p1, p2] = labelSegments(points)[0];
+        edge.labelPos = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      }
     }
     return edge;
   });
 
   placeEdgeLabels(edges, nodes);
 
-  // 9. Subgraph bounding boxes around their members.
+  // 9. Subgraph bounding boxes around their members, and around the
+  // waypoints of an edge between two of them.
   const subgraphs = ast.subgraphs.map((sg) => {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const id of sg.nodes) {
@@ -206,6 +490,16 @@ export function layoutFlowchart(ast, options = {}) {
       if (b === undefined) continue;
       minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
+    }
+    if (slots.size > 0) {
+      for (const e of edges) {
+        if (e.points.length <= 2 || !sg.nodes.includes(e.from) || !sg.nodes.includes(e.to)) continue;
+        for (let k = 1; k < e.points.length - 1; k++) {
+          const p = e.points[k];
+          minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
+          maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
+        }
+      }
     }
     if (!isFinite(minX)) return { id: sg.id, label: sg.label, x: 0, y: 0, w: 0, h: 0 };
     return {
@@ -222,9 +516,28 @@ export function layoutFlowchart(ast, options = {}) {
   // them, so a subgraph holding a node of the first rank (or of the first
   // column) starts above (left of) the canvas: move everything until every
   // drawn frame keeps the canvas margin, as the right and bottom edges do.
+  // The label of an edge through waypoints counts as a frame does: the edge
+  // stepped aside for the nodes, and its label goes with it; so do the
+  // labels of a pair of edges each way, and a self-loop and its label.
+  const bentLabels = () => {
+    const out = [];
+    for (const e of edges) {
+      if (e.points.length <= 2 && !twoWay.has(e.from + '\u0000' + e.to)) continue;
+      if (e.labelPos !== null) out.push({ x: e.labelPos.x - e.labelW / 2, y: e.labelPos.y - e.labelH / 2, w: e.labelW, h: e.labelH });
+      if (e.from === e.to) {
+        // a self-loop reaches out past its node
+        const xs = e.points.map((/** @type {any} */ p) => p.x);
+        const ys = e.points.map((/** @type {any} */ p) => p.y);
+        const x = Math.min(...xs);
+        const y = Math.min(...ys);
+        out.push({ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y });
+      }
+    }
+    return out;
+  };
   let frameX = Infinity;
   let frameY = Infinity;
-  for (const s of subgraphs) {
+  for (const s of [...subgraphs, ...bentLabels()]) {
     if (s.w === 0) continue;
     frameX = Math.min(frameX, s.x);
     frameY = Math.min(frameY, s.y);
@@ -243,8 +556,9 @@ export function layoutFlowchart(ast, options = {}) {
     height += shiftY;
   }
 
-  // Expand canvas for subgraph frames that spill past the content box.
-  for (const s of subgraphs) {
+  // Expand canvas for subgraph frames (and those labels) that spill past the
+  // content box.
+  for (const s of [...subgraphs, ...bentLabels()]) {
     width = Math.max(width, s.x + s.w + MARGIN);
     height = Math.max(height, s.y + s.h + MARGIN);
   }
@@ -429,6 +743,25 @@ function sizeNode(node, lines, dir) {
 }
 
 /**
+ * Where the segment from a point inside the box toward another point leaves
+ * the box.
+ * @param {{x:number,y:number}} inside
+ * @param {{x:number,y:number}} toward
+ * @param {any} box
+ * @returns {{x:number,y:number}}
+ */
+function clipFrom(inside, toward, box) {
+  const dx = toward.x - inside.x;
+  const dy = toward.y - inside.y;
+  let t = Infinity;
+  if (dx > 0) t = Math.min(t, (box.x + box.w - inside.x) / dx);
+  if (dx < 0) t = Math.min(t, (box.x - inside.x) / dx);
+  if (dy > 0) t = Math.min(t, (box.y + box.h - inside.y) / dy);
+  if (dy < 0) t = Math.min(t, (box.y - inside.y) / dy);
+  return Number.isFinite(t) ? { x: inside.x + dx * t, y: inside.y + dy * t } : { x: inside.x, y: inside.y };
+}
+
+/**
  * Intersect the segment from an external point `from` to the box center
  * with the box border.
  * @param {{x:number,y:number}} from
@@ -448,6 +781,309 @@ function clipToBox(from, to, box) {
   const scaleY = dy === 0 ? Infinity : hh / Math.abs(dy);
   const scale = Math.min(scaleX, scaleY);
   return { x: cx + dx * scale, y: cy + dy * scale };
+}
+
+/**
+ * The values nearest the wanted ones, by weighted squares, that never
+ * decrease: pool adjacent violators.
+ * @param {{ at: number, weight: number }[]} wants
+ * @returns {number[]}
+ */
+function fitInOrder(wants) {
+  /** @type {{ sum: number, weight: number, count: number }[]} */
+  const pools = [];
+  for (const want of wants) {
+    pools.push({ sum: want.at * want.weight, weight: want.weight, count: 1 });
+    while (pools.length > 1) {
+      const last = pools[pools.length - 1];
+      const before = pools[pools.length - 2];
+      if (before.sum / before.weight <= last.sum / last.weight) break;
+      before.sum += last.sum;
+      before.weight += last.weight;
+      before.count += last.count;
+      pools.pop();
+    }
+  }
+  return pools.flatMap((pool) => Array(pool.count).fill(pool.sum / pool.weight));
+}
+
+/**
+ * A route without its repeated points and the points in the middle of a
+ * straight run.
+ * @param {number[][]} route [main, cross] pairs
+ * @returns {number[][]}
+ */
+function simplify(route) {
+  const out = [];
+  for (const p of route) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last[0] === p[0] && last[1] === p[1]) continue;
+    if (out.length >= 2) {
+      const q = out[out.length - 2];
+      const turn = (last[0] - q[0]) * (p[1] - last[1]) - (last[1] - q[1]) * (p[0] - last[0]);
+      const ahead = (last[0] - q[0]) * (p[0] - last[0]) + (last[1] - q[1]) * (p[1] - last[1]);
+      if (Math.abs(turn) < 1e-9 && ahead > 0) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/**
+ * The subgraphs each node and waypoint sits in, outermost first: a node in
+ * the innermost subgraph that lists it and every subgraph around that one, a
+ * waypoint in those its edge's two ends share.
+ * @param {any} ast
+ * @param {(string[] | null)[]} chains
+ * @param {Map<string, any>} slots
+ * @returns {(key: string) => string[]}
+ */
+function clusterPaths(ast, chains, slots) {
+  if (ast.subgraphs.length === 0) return () => [];
+  const ids = new Set(ast.subgraphs.map((/** @type {any} */ sg) => sg.id));
+  /** @type {Map<string, string>} */
+  const parent = new Map();
+  /** @type {Map<string, string>} the innermost subgraph listing a node */
+  const home = new Map();
+  // an inner subgraph comes before the one around it
+  for (const sg of ast.subgraphs) {
+    for (const id of sg.nodes) {
+      if (ids.has(id) && id !== sg.id && !parent.has(id)) parent.set(id, sg.id);
+      else if (!home.has(id)) home.set(id, sg.id);
+    }
+  }
+  /** @type {Map<string, string[]>} */
+  const paths = new Map();
+  const pathOf = (/** @type {string | undefined} */ sg) => {
+    if (sg === undefined) return [];
+    const known = paths.get(sg);
+    if (known !== undefined) return known;
+    const path = [sg];
+    const seen = new Set(path);
+    for (let up = parent.get(sg); up !== undefined && !seen.has(up); up = parent.get(up)) {
+      path.unshift(up);
+      seen.add(up);
+    }
+    paths.set(sg, path);
+    return path;
+  };
+  return (key) => {
+    const slot = slots.get(key);
+    if (slot === undefined) return pathOf(home.get(key));
+    const chain = /** @type {string[]} */ (chains[slot.edge]);
+    const a = pathOf(home.get(chain[0]));
+    const b = pathOf(home.get(chain[chain.length - 1]));
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    return a.slice(0, n);
+  };
+}
+
+/**
+ * Reorder the ranks, in place, to lower the number of edge crossings between
+ * neighbouring ranks: barycenter sweeps, alternately down and up, each item
+ * moving to the mean position of its neighbours in the rank before, the
+ * members of a subgraph moving as one block. The written order (with the
+ * waypoints where step 3 put them) is the start and breaks every tie, and an
+ * order is kept only when it crosses strictly fewer edges than the best so
+ * far: a chart with no crossing, or none the sweeps can remove, keeps its
+ * order.
+ * @param {Map<number, string[]>} ranks the item keys of each rank, reordered in place
+ * @param {number} maxRank
+ * @param {(string[] | null)[]} chains the items each edge passes, rank by rank
+ * @param {(key: string) => number} rankOf
+ * @param {(key: string) => string[]} clusterOf the subgraphs an item sits in, outermost first
+ * @returns {boolean} whether the ranks were reordered
+ */
+function reduceCrossings(ranks, maxRank, chains, rankOf, clusterOf) {
+  /** @type {string[][]} */
+  let order = [];
+  for (let r = 0; r <= maxRank; r++) order.push((ranks.get(r) ?? []).slice());
+  /** @type {[string, string][][]} each segment between rank r and r + 1, upper end first */
+  const segments = order.map(() => []);
+  /** @type {Map<string, string[]>} */
+  const above = new Map();
+  /** @type {Map<string, string[]>} */
+  const below = new Map();
+  const link = (/** @type {Map<string, string[]>} */ map, /** @type {string} */ key, /** @type {string} */ other) => {
+    const list = map.get(key);
+    if (list === undefined) map.set(key, [other]);
+    else list.push(other);
+  };
+  for (const chain of chains) {
+    if (chain === null) continue;
+    for (let k = 1; k < chain.length; k++) {
+      const [u, v] = rankOf(chain[k - 1]) < rankOf(chain[k]) ? [chain[k - 1], chain[k]] : [chain[k], chain[k - 1]];
+      segments[rankOf(u)].push([u, v]);
+      link(below, u, v);
+      link(above, v, u);
+    }
+  }
+  const count = (/** @type {string[][]} */ layers) => {
+    /** @type {Map<string, number>} */
+    const pos = new Map();
+    for (const layer of layers) layer.forEach((key, i) => pos.set(key, i));
+    let total = 0;
+    for (let r = 0; r < maxRank; r++) {
+      const pairs = segments[r].map(([u, v]) => [/** @type {number} */ (pos.get(u)), /** @type {number} */ (pos.get(v))]);
+      if (pairs.length < 2) continue;
+      pairs.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      // a Fenwick tree over the lower rank: the earlier segments that end
+      // to the right of this one cross it
+      const tree = new Array(layers[r + 1].length + 1).fill(0);
+      let seen = 0;
+      for (const [, v] of pairs) {
+        let atOrLeft = 0;
+        for (let i = v + 1; i > 0; i -= i & -i) atOrLeft += tree[i];
+        total += seen - atOrLeft;
+        for (let i = v + 1; i < tree.length; i += i & -i) tree[i]++;
+        seen++;
+      }
+    }
+    return total;
+  };
+  let best = count(order);
+  if (best === 0) return false;
+  /** @type {Map<string, number>} */
+  const written = new Map();
+  for (const layer of order) layer.forEach((key, i) => written.set(key, i));
+  let kept = null;
+  /** @type {string[][] | null} the order a down sweep started from */
+  let started = null;
+  for (let sweep = 0; sweep < ORDER_SWEEPS && best > 0; sweep++) {
+    const down = sweep % 2 === 0;
+    if (down) {
+      // a down and an up sweep that changed nothing will change nothing again
+      if (started !== null && started.every((layer, r) => layer.every((key, i) => key === order[r][i]))) break;
+      started = order;
+    }
+    const next = order.map((layer) => layer.slice());
+    for (let step = 1; step <= maxRank; step++) {
+      const r = down ? step : maxRank - step;
+      const fixed = next[down ? r - 1 : r + 1];
+      /** @type {Map<string, number>} */
+      const pos = new Map();
+      fixed.forEach((key, i) => pos.set(key, i));
+      const neighbours = down ? above : below;
+      const bary = (/** @type {string} */ key) => {
+        const list = neighbours.get(key);
+        if (list === undefined) return null;
+        let sum = 0;
+        for (const other of list) sum += /** @type {number} */ (pos.get(other));
+        return sum / list.length;
+      };
+      next[r] = arrangeRank(next[r], 0, bary, clusterOf, written);
+    }
+    order = next;
+    const crossings = count(order);
+    if (crossings < best) {
+      best = crossings;
+      kept = order;
+    }
+  }
+  if (kept === null) return false;
+  kept.forEach((layer, r) => ranks.set(r, layer));
+  return true;
+}
+
+/**
+ * One rank's items ordered by barycenter, the members of each subgraph (at
+ * this depth) as one block keyed by its members' mean. An item or block with
+ * no neighbour in the rank swept from keeps its place; ties keep the written
+ * order.
+ * @param {string[]} items in their current order
+ * @param {number} depth how many subgraphs deep this block is
+ * @param {(key: string) => number | null} bary
+ * @param {(key: string) => string[]} clusterOf
+ * @param {Map<string, number>} written each item's place in the written order
+ * @returns {string[]}
+ */
+function arrangeRank(items, depth, bary, clusterOf, written) {
+  /** @type {{ items: string[], cluster: string | null, key: number | null, tie: number }[]} */
+  const entries = [];
+  /** @type {Map<string, any>} */
+  const blocks = new Map();
+  for (const key of items) {
+    const cluster = clusterOf(key)[depth];
+    if (cluster === undefined) entries.push({ items: [key], cluster: null, key: null, tie: 0 });
+    else if (blocks.has(cluster)) blocks.get(cluster).items.push(key);
+    else {
+      const block = { items: [key], cluster, key: null, tie: 0 };
+      blocks.set(cluster, block);
+      entries.push(block);
+    }
+  }
+  for (const entry of entries) {
+    if (entry.cluster !== null && entry.items.length > 1) {
+      entry.items = arrangeRank(entry.items, depth + 1, bary, clusterOf, written);
+    }
+    let sum = 0;
+    let n = 0;
+    let tie = Infinity;
+    for (const key of entry.items) {
+      const b = bary(key);
+      if (b !== null) {
+        sum += b;
+        n++;
+      }
+      tie = Math.min(tie, /** @type {number} */ (written.get(key)));
+    }
+    entry.key = n === 0 ? null : sum / n;
+    entry.tie = tie;
+  }
+  const moving = entries.filter((entry) => entry.key !== null)
+    .sort((p, q) => /** @type {number} */ (p.key) - /** @type {number} */ (q.key) || p.tie - q.tie);
+  let m = 0;
+  return entries.flatMap((entry) => (entry.key === null ? entry : moving[m++]).items);
+}
+
+/**
+ * How many times a subgraph frame, drawn around its members, reaches over a
+ * node that is not one of them.
+ * @param {any} ast
+ * @param {Map<string, any>} boxes the placed nodes
+ * @param {boolean} horizontal
+ * @returns {number}
+ */
+function frameOverlaps(ast, boxes, horizontal) {
+  const ids = new Set(ast.subgraphs.map((/** @type {any} */ sg) => sg.id));
+  /** @type {Map<string, Set<string>>} */
+  const members = new Map();
+  const membersOf = (/** @type {string} */ id, /** @type {Set<string>} */ seen) => {
+    const known = members.get(id);
+    if (known !== undefined) return known;
+    const out = new Set();
+    seen.add(id);
+    const sg = ast.subgraphs.find((/** @type {any} */ s) => s.id === id);
+    for (const m of sg?.nodes ?? []) {
+      if (ids.has(m)) {
+        if (!seen.has(m)) for (const n of membersOf(m, seen)) out.add(n);
+      }
+      else out.add(m);
+    }
+    members.set(id, out);
+    return out;
+  };
+  // the title band stands on one side, which the flip decides: count it on both
+  const padX = SUBGRAPH_PAD + (horizontal ? SUBGRAPH_LABEL_H : 0);
+  const padY = SUBGRAPH_PAD + (horizontal ? 0 : SUBGRAPH_LABEL_H);
+  let count = 0;
+  for (const sg of ast.subgraphs) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of sg.nodes) {
+      const b = boxes.get(id);
+      if (b === undefined) continue;
+      minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
+    }
+    if (!isFinite(minX)) continue;
+    const inside = membersOf(sg.id, new Set());
+    for (const [id, b] of boxes) {
+      if (inside.has(id)) continue;
+      if (b.x < maxX + padX && minX - padX < b.x + b.w && b.y < maxY + padY && minY - padY < b.y + b.h) count++;
+    }
+  }
+  return count;
 }
 
 const roundBox = (b) => ({ ...b, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h) });
@@ -471,7 +1107,9 @@ function labelsOverlap(a, b) {
 }
 
 /**
- * Place each edge label so it does not cover one already placed.
+ * Place each edge label so it does not cover one already placed, along the
+ * segment of its edge it sits on (an edge between neighbouring ranks has only
+ * one) or, when nothing there is free, along its other segments.
  *
  * Two edges leaving the same node land their midpoints at the same height, so
  * with any pair of long labels the second one's opaque background covered the
@@ -495,26 +1133,32 @@ function placeEdgeLabels(edges, nodes) {
   }));
   for (const e of edges) {
     if (e.labelPos === null || e.points.length < 2) continue;
-    const [p1, p2] = e.points;
-    const dx = p2.x - p1.x;
-    const dy = p2.y - p1.y;
-    const len = Math.hypot(dx, dy) || 1;
-    // The unit normal: sideways relative to this edge, whichever way it runs.
-    const nx = -dy / len;
-    const ny = dx / len;
-
     let chosen = null;
-    for (const off of LABEL_OFFSETS) {
-      for (const t of LABEL_SLOTS) {
-        const step = off * (e.labelH + 4);
-        const candidate = {
-          x: p1.x + dx * t + nx * step,
-          y: p1.y + dy * t + ny * step,
-          w: e.labelW, h: e.labelH,
-        };
-        if (placed.some((other) => labelsOverlap(candidate, other))) continue;
-        chosen = candidate;
-        break;
+    if (e.from === e.to) {
+      // a self-loop's label stays beside the loop where that is free
+      const beside = { x: e.labelPos.x, y: e.labelPos.y, w: e.labelW, h: e.labelH };
+      if (!placed.some((other) => labelsOverlap(beside, other))) chosen = beside;
+    }
+    for (const [p1, p2] of chosen === null ? labelSegments(e.points) : []) {
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const len = Math.hypot(dx, dy) || 1;
+      // The unit normal: sideways relative to this edge, whichever way it runs.
+      const nx = -dy / len;
+      const ny = dx / len;
+      for (const off of LABEL_OFFSETS) {
+        for (const t of LABEL_SLOTS) {
+          const step = off * (e.labelH + 4);
+          const candidate = {
+            x: p1.x + dx * t + nx * step,
+            y: p1.y + dy * t + ny * step,
+            w: e.labelW, h: e.labelH,
+          };
+          if (placed.some((other) => labelsOverlap(candidate, other))) continue;
+          chosen = candidate;
+          break;
+        }
+        if (chosen !== null) break;
       }
       if (chosen !== null) break;
     }
@@ -523,6 +1167,25 @@ function placeEdgeLabels(edges, nodes) {
     placed.push(chosen);
   }
 }
+
+/**
+ * The segments a label may sit on, in the order they are tried: a bent
+ * edge's first (where it leaves its node), then the others from the longest
+ * down (the first of equals first).
+ * @param {{x:number,y:number}[]} points at least two
+ * @returns {{x:number,y:number}[][]}
+ */
+function labelSegments(points) {
+  if (points.length === 2) return [[points[0], points[1]]];
+  const segments = [];
+  for (let i = 1; i < points.length; i++) segments.push([points[i - 1], points[i]]);
+  const length = (/** @type {{x:number,y:number}[]} */ s) => Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y);
+  const rest = segments.slice(1).map((s, i) => ({ s, i, l: length(s) }))
+    .sort((p, q) => q.l - p.l || p.i - q.i)
+    .map((entry) => entry.s);
+  return [segments[0], ...rest];
+}
+
 const roundEdge = (e) => ({
   ...e,
   points: e.points.map((p) => ({ x: round(p.x), y: round(p.y) })),

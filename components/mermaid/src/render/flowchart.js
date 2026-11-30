@@ -505,8 +505,11 @@ function namedShape(shape, x, y, w, h, common, authoredStroke) {
  * @returns {any}
  */
 function renderEdge(e, t, fontSize, i, html) {
-  const p1 = e.points[0];
-  const p2 = e.points[e.points.length - 1];
+  // the line runs through every point the layout routed it by; each
+  // marker aims along the segment it ends
+  const points = e.points;
+  const p1 = points[0];
+  const p2 = points[points.length - 1];
   // an invisible link (`~~~`) places its ends and draws no line
   const stroke = e.stroke === 'invisible' ? 'none' : t.lineColor;
   const strokeWidth = e.stroke === 'thick' ? 3 : 1.5;
@@ -518,10 +521,12 @@ function renderEdge(e, t, fontSize, i, html) {
   };
   if (dash) lineProps['stroke-dasharray'] = dash;
 
-  const parts = [path(`M${num(p1.x)},${num(p1.y)} L${num(p2.x)},${num(p2.y)}`, lineProps)];
+  let d = `M${num(p1.x)},${num(p1.y)}`;
+  for (let k = 1; k < points.length; k++) d += ` L${num(points[k].x)},${num(points[k].y)}`;
+  const parts = [path(d, lineProps)];
 
-  if (e.head !== 'none') parts.push(marker(p2, p1, e.head, stroke));
-  if (e.tail !== 'none') parts.push(marker(p1, p2, e.tail, stroke));
+  if (e.head !== 'none') parts.push(marker(p2, points[points.length - 2], e.head, stroke));
+  if (e.tail !== 'none') parts.push(marker(p1, points[1], e.tail, stroke));
 
   if (e.label != null && e.labelPos) {
     // The layout measured the label and resolved its position; re-estimating

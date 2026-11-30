@@ -1,0 +1,330 @@
+//@ts-check
+/**
+ * A flowchart or state edge never runs through a node it has nothing to do
+ * with. An edge that spans more than one rank bends through a waypoint in
+ * each rank between, in a slot of its own that the nodes of that rank step
+ * aside for; a chart whose edges join neighbouring ranks keeps its straight
+ * border-to-border lines; the order within a rank changes only where that
+ * removes edge crossings; and the renderer draws an edge through every point
+ * it is given, its arrowheads aimed along the end segments.
+ */
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+
+import { parseMermaid, layoutDiagram, renderMermaid } from '@jarenjs/mermaid';
+import { renderToString } from '@jarenjs/view';
+
+/** @param {string} source */
+const sceneOf = (source) => layoutDiagram(parseMermaid(source));
+
+/**
+ * Whether the segment p→q enters the inside of box b (its border excluded).
+ * @param {{x:number,y:number}} p @param {{x:number,y:number}} q
+ * @param {{x:number,y:number,w:number,h:number}} b
+ */
+function segmentEnters(p, q, b) {
+  const eps = 0.5;
+  const x0 = b.x + eps, x1 = b.x + b.w - eps, y0 = b.y + eps, y1 = b.y + b.h - eps;
+  let t0 = 0, t1 = 1;
+  const dx = q.x - p.x, dy = q.y - p.y;
+  for (const [pp, qq] of [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]]) {
+    if (pp === 0) {
+      if (qq < 0) return false;
+      continue;
+    }
+    const t = qq / pp;
+    if (pp < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    }
+    else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t1 - t0 > 1e-9;
+}
+
+/** The nodes an edge's drawn path runs through, its own two ends aside. @param {any} scene @param {any} edge */
+function nodesCrossed(scene, edge) {
+  const crossed = [];
+  for (const n of scene.nodes) {
+    if (n.id === edge.from || n.id === edge.to) continue;
+    for (let i = 1; i < edge.points.length; i++) {
+      if (segmentEnters(edge.points[i - 1], edge.points[i], n)) {
+        crossed.push(n.id);
+        break;
+      }
+    }
+  }
+  return crossed;
+}
+
+/** @param {any} scene @param {string} from @param {string} to */
+const edgeOf = (scene, from, to) => scene.edges.find((/** @type {any} */ e) => e.from === from && e.to === to);
+/** @param {any} scene @param {string} id */
+const nodeOf = (scene, id) => scene.nodes.find((/** @type {any} */ n) => n.id === id);
+
+describe('an edge spanning ranks runs around the nodes between', function () {
+  for (const dir of ['TD', 'LR', 'BT', 'RL']) {
+    it(`A→C steps around B (${dir})`, () => {
+      const scene = sceneOf(`flowchart ${dir}\n  A-->B\n  B-->C\n  A-->C`);
+      const edge = edgeOf(scene, 'A', 'C');
+      assert.deepEqual(nodesCrossed(scene, edge), []);
+      assert.ok(edge.points.length > 2, 'the long edge bends');
+      for (const e of scene.edges) assert.deepEqual(nodesCrossed(scene, e), [], `${e.from}→${e.to}`);
+    });
+  }
+
+  it('steps around a tall node and a wide one', () => {
+    for (const b of ['B["one<br>two<br>three<br>four"]', 'B["a label far wider than any other node here"]']) {
+      for (const dir of ['TD', 'LR']) {
+        const scene = sceneOf(`flowchart ${dir}\n  A-->${b}\n  B-->C\n  A-->C`);
+        assert.deepEqual(nodesCrossed(scene, edgeOf(scene, 'A', 'C')), [], `${dir} ${b}`);
+      }
+    }
+  });
+
+  it('leaves both ends on the borders of its own nodes', () => {
+    const scene = sceneOf('flowchart TD\n  A-->B\n  B-->C\n  A-->C');
+    const edge = edgeOf(scene, 'A', 'C');
+    const a = nodeOf(scene, 'A');
+    const c = nodeOf(scene, 'C');
+    const first = edge.points[0];
+    const last = edge.points[edge.points.length - 1];
+    assert.equal(first.y, a.y + a.h, 'leaves A through the side facing the next rank');
+    assert.ok(first.x >= a.x && first.x <= a.x + a.w);
+    assert.equal(last.y, c.y, 'enters C through the side facing the previous rank');
+    assert.ok(last.x >= c.x && last.x <= c.x + c.w);
+  });
+
+  it('routes a back edge spanning ranks around the nodes between as well', () => {
+    const scene = sceneOf('flowchart TD\n  A-->B\n  B-->C\n  C-->A');
+    for (const e of scene.edges) assert.deepEqual(nodesCrossed(scene, e), [], `${e.from}→${e.to}`);
+  });
+
+  it('routes a state diagram the same way', () => {
+    const scene = sceneOf('stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy\n  Busy --> Done\n  Idle --> Done\n  Done --> [*]');
+    for (const e of scene.edges) assert.deepEqual(nodesCrossed(scene, e), [], `${e.from}→${e.to}`);
+  });
+
+  it('keeps every waypoint inside the canvas, after the frames shift it', () => {
+    const scene = sceneOf('flowchart BT\n  subgraph S\n    A-->B\n  end\n  B-->C\n  A-->C\n  A-->D\n  D-->E\n  E-->C');
+    for (const e of scene.edges) {
+      for (const p of e.points) {
+        assert.ok(p.x >= 0 && p.x <= scene.width && p.y >= 0 && p.y <= scene.height, JSON.stringify(p));
+      }
+    }
+  });
+
+  it('keeps the waypoints of an edge inside a subgraph inside its frame', () => {
+    const scene = sceneOf('flowchart TD\n  subgraph S\n    A-->B\n    B-->C\n    A-->C\n  end\n  X-->B');
+    const frame = scene.subgraphs[0];
+    for (const p of edgeOf(scene, 'A', 'C').points) {
+      assert.ok(p.x >= frame.x && p.x <= frame.x + frame.w && p.y >= frame.y && p.y <= frame.y + frame.h, JSON.stringify(p));
+    }
+  });
+
+  it('keeps the label of a bent edge on the canvas', () => {
+    const scene = sceneOf('flowchart TD\n  A-->B\n  B-->C\n  A-->|a label far wider than the chart is|C');
+    const e = edgeOf(scene, 'A', 'C');
+    assert.ok(e.labelPos.x - e.labelW / 2 >= 0 && e.labelPos.x + e.labelW / 2 <= scene.width, JSON.stringify(e.labelPos));
+  });
+
+  it('tells a waypoint from a node whose id looks like one', () => {
+    // no reader spells such an id today; a document built by hand can
+    const doc = parseMermaid('flowchart TD\n  A-->X\n  A-->B\n  B-->X');
+    const odd = '\u00000:1';
+    for (const n of doc.ast.nodes) if (n.id === 'X') n.id = odd;
+    for (const e of doc.ast.edges) if (e.to === 'X') e.to = odd;
+    const plain = sceneOf('flowchart TD\n  A-->X\n  A-->B\n  B-->X');
+    assert.deepEqual(layoutDiagram(doc).edges.map((/** @type {any} */ e) => e.points), plain.edges.map((/** @type {any} */ e) => e.points));
+  });
+
+  it('keeps a chain of nodes with one feeder each on one line', () => {
+    const scene = sceneOf('flowchart TD\n  observations([observations]) --> embed[[embed]]\n  embed --> novelty[[novelty]]\n'
+      + '  novelty --> contradiction[[contradiction]]\n  contradiction --> crystallize[[crystallize]]\n  crystallize --> report(((report)))\n'
+      + '  embed -->|embed| report\n  novelty -->|novelty| report\n  contradiction -->|contradiction| report\n  crystallize -->|crystallize| report');
+    const axis = (/** @type {string} */ id) => nodeOf(scene, id).x + nodeOf(scene, id).w / 2;
+    for (const id of ['embed', 'novelty', 'contradiction', 'crystallize', 'report']) {
+      assert.ok(Math.abs(axis(id) - axis('observations')) < 0.05, `${id} at ${axis(id)}, observations at ${axis('observations')}`);
+    }
+    for (const e of scene.edges) assert.deepEqual(nodesCrossed(scene, e), [], `${e.from}→${e.to}`);
+  });
+
+  it('keeps a straight edge on its line, and its label with it, beside a long one', () => {
+    const scene = sceneOf('flowchart LR\n  A -->|request| B\n  B -->|parse| C\n  C -->|store| D\n  A -->|shortcut| D');
+    const centre = (/** @type {string} */ id) => nodeOf(scene, id).y + nodeOf(scene, id).h / 2;
+    assert.ok(Math.abs(centre('A') - centre('B')) < 0.05, `A at ${centre('A')}, B at ${centre('B')}`);
+    const distance = (/** @type {any} */ p, /** @type {any} */ edge) => {
+      let best = Infinity;
+      for (let i = 1; i < edge.points.length; i++) {
+        const a = edge.points[i - 1];
+        const b = edge.points[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy));
+      }
+      return best;
+    };
+    const request = edgeOf(scene, 'A', 'B');
+    assert.ok(distance(request.labelPos, request) < distance(request.labelPos, edgeOf(scene, 'A', 'D')),
+      JSON.stringify(request.labelPos));
+  });
+
+  it('moves the label of a bent edge to another of its segments when its longest is taken', () => {
+    const scene = sceneOf('flowchart TD\n  n2 -->|a rather long label 1| n3\n  n0 -->|a rather long label 2| n2\n  n0 -->|a rather long label 4| n3');
+    const boxes = scene.edges.map((/** @type {any} */ e) => ({ x: e.labelPos.x, y: e.labelPos.y, w: e.labelW, h: e.labelH }));
+    const overlap = (/** @type {any} */ p, /** @type {any} */ q) => Math.abs(p.x - q.x) * 2 < p.w + q.w && Math.abs(p.y - q.y) * 2 < p.h + q.h;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) assert.ok(!overlap(boxes[i], boxes[j]), `labels ${i} and ${j} overlap`);
+    }
+  });
+
+  it('draws every edge straight past a bound on the waypoints', () => {
+    // diagram text is untrusted: a thousand edges each spanning a thousand
+    // ranks would ask for a million waypoints
+    const lines = ['flowchart TD'];
+    for (let i = 0; i < 999; i++) lines.push(`  n${i} --> n${i + 1}`);
+    for (let k = 0; k < 1000; k++) lines.push('  n0 --> n999');
+    const started = performance.now();
+    const scene = sceneOf(lines.join('\n'));
+    assert.ok(performance.now() - started < 2000);
+    for (const e of scene.edges) assert.equal(e.points.length, 2);
+  });
+
+
+  it('lays out the same geometry every time', () => {
+    const source = 'flowchart LR\n  A-->B\n  B-->C\n  C-->D\n  A-->D\n  B-->D\n  A-->C';
+    assert.deepEqual(sceneOf(source), sceneOf(source));
+  });
+});
+
+describe('a chart with nothing to step around keeps its straight edges', function () {
+  it('draws an edge between neighbouring ranks as one clipped segment', () => {
+    const scene = sceneOf('flowchart TD\n  A-->B\n  A-->C\n  B-->D\n  C-->D');
+    for (const e of scene.edges) assert.equal(e.points.length, 2);
+  });
+
+  it('keeps the written order of a rank with no crossing to remove', () => {
+    const scene = sceneOf('flowchart TD\n  A-->C\n  B-->D');
+    assert.ok(nodeOf(scene, 'A').x < nodeOf(scene, 'B').x);
+    assert.ok(nodeOf(scene, 'C').x < nodeOf(scene, 'D').x);
+  });
+
+});
+
+describe('two edges each way and a self-loop show', function () {
+  for (const dir of ['TD', 'LR', 'BT', 'RL']) {
+    it(`draws A→B and B→A as two lines, each label on its own (${dir})`, () => {
+      const scene = sceneOf(`flowchart ${dir}\n  A -->|go| B\n  B -->|back| A`);
+      const [ab, ba] = scene.edges;
+      assert.equal(ab.points.length, 2);
+      assert.equal(ba.points.length, 2);
+      // parallel, apart by twice the offset
+      const across = (/** @type {any} */ p) => (dir === 'TD' || dir === 'BT' ? p.x : p.y);
+      assert.ok(Math.abs(Math.abs(across(ab.points[0]) - across(ba.points[0])) - 12) < 0.05, JSON.stringify([ab.points, ba.points]));
+      assert.ok(Math.abs(across(ab.points[0]) - across(ab.points[1])) < 0.05);
+      // each end on its node's border
+      for (const e of [ab, ba]) {
+        const from = nodeOf(scene, e.from);
+        const p = e.points[0];
+        assert.ok(p.x >= from.x - 0.01 && p.x <= from.x + from.w + 0.01 && p.y >= from.y - 0.01 && p.y <= from.y + from.h + 0.01);
+      }
+      // each label nearer its own line, all on the canvas
+      for (const [own, other] of [[ab, ba], [ba, ab]]) {
+        assert.ok(Math.abs(across(own.labelPos) - across(own.points[0])) <= Math.abs(across(own.labelPos) - across(other.points[0])), `${own.label}`);
+        assert.ok(own.labelPos.x - own.labelW / 2 >= 0 && own.labelPos.y - own.labelH / 2 >= 0
+          && own.labelPos.x + own.labelW / 2 <= scene.width && own.labelPos.y + own.labelH / 2 <= scene.height, `${own.label} on the canvas`);
+      }
+    });
+
+    it(`draws a self-loop on the side away from the flow, ends on the border (${dir})`, () => {
+      const scene = sceneOf(`flowchart ${dir}\n  A --> B\n  B -->|again| B`);
+      const b = nodeOf(scene, 'B');
+      const loop = edgeOf(scene, 'B', 'B');
+      assert.ok(loop.points.length > 3);
+      const horizontal = dir === 'LR' || dir === 'RL';
+      const first = loop.points[0];
+      const last = loop.points[loop.points.length - 1];
+      for (const p of [first, last]) {
+        if (horizontal) assert.equal(p.y, b.y + b.h, 'on the bottom side');
+        else assert.equal(p.x, b.x + b.w, 'on the right side');
+      }
+      for (const p of loop.points) {
+        assert.ok(p.x >= 0 && p.y >= 0 && p.x <= scene.width && p.y <= scene.height, 'on the canvas');
+        if (horizontal) assert.ok(p.y >= b.y + b.h - 0.01);
+        else assert.ok(p.x >= b.x + b.w - 0.01);
+      }
+      const label = { x: loop.labelPos.x - loop.labelW / 2, y: loop.labelPos.y - loop.labelH / 2, w: loop.labelW, h: loop.labelH };
+      assert.ok(label.x >= 0 && label.y >= 0 && label.x + label.w <= scene.width && label.y + label.h <= scene.height, 'label on the canvas');
+      assert.ok(!(label.x < b.x + b.w && b.x < label.x + label.w && label.y < b.y + b.h && b.y < label.y + label.h), 'label off the node');
+    });
+  }
+
+  it('renders a self-loop as a visible polyline with its arrowhead on the node', () => {
+    const svg = renderToString(renderMermaid('flowchart TD\n  A-->A'));
+    const d = /<path d="([^"]+)"/.exec(svg)?.[1] ?? '';
+    assert.ok(d.split('L').length > 3, d);
+  });
+});
+
+describe('the order within a rank removes crossings', function () {
+  it('swaps a rank when that uncrosses two edges', () => {
+    const scene = sceneOf('flowchart TD\n  A\n  B\n  C\n  D\n  A-->D\n  B-->C');
+    const [ad, bc] = scene.edges;
+    const ax = ad.points[0].x, dx = ad.points[1].x, bx = bc.points[0].x, cx = bc.points[1].x;
+    assert.equal(Math.sign(ax - bx), Math.sign(dx - cx), 'the two edges no longer cross');
+  });
+
+  it('keeps the members of a subgraph side by side in their rank', () => {
+    // uncrossing every edge would put R between P and Q; the order that
+    // keeps them together still removes one of the two crossings
+    const scene = sceneOf('flowchart TD\n  subgraph S\n    P\n    Q\n  end\n  R\n  X-->Q\n  Y-->R\n  Z-->P\n  X\n  Y\n  Z');
+    const order = ['P', 'Q', 'R'].sort((a, b) => nodeOf(scene, a).x - nodeOf(scene, b).x);
+    assert.deepEqual(order, ['Q', 'P', 'R']);
+    const frame = scene.subgraphs[0];
+    const r = nodeOf(scene, 'R');
+    const inside = r.x < frame.x + frame.w && frame.x < r.x + r.w && r.y < frame.y + frame.h && frame.y < r.y + r.h;
+    assert.equal(inside, false, 'the frame does not swallow R');
+  });
+
+  it('drops an order whose frame would reach over another node', () => {
+    // swapping n2 and n6 uncrosses the two edges, but S's frame, from n1 in
+    // the first rank to n2 in the second, would then reach over n6 too
+    const scene = sceneOf('flowchart TD\n  subgraph S\n    n2\n    n1\n  end\n  n5 --> n6\n  n0 --> n2');
+    assert.ok(nodeOf(scene, 'n2').x < nodeOf(scene, 'n6').x, 'the written order stays');
+    const frame = scene.subgraphs[0];
+    const n = nodeOf(scene, 'n6');
+    const inside = n.x < frame.x + frame.w && frame.x < n.x + n.w && n.y < frame.y + frame.h && frame.y < n.y + n.h;
+    assert.equal(inside, false, 'the frame does not reach over n6');
+  });
+});
+
+describe('the renderer draws an edge through every point', function () {
+  it('draws the whole polyline and aims the arrowhead along the last segment', () => {
+    const source = 'flowchart TD\n  A-->B\n  B-->C\n  A-->C';
+    const edge = edgeOf(sceneOf(source), 'A', 'C');
+    const svg = renderToString(renderMermaid(source));
+    const group = svg.slice(svg.indexOf('data-edge="2"'));
+    const d = /<path d="([^"]+)"/.exec(group)?.[1] ?? '';
+    assert.equal(d.split('L').length, edge.points.length, `one segment per pair of points: ${d}`);
+    const tip = edge.points[edge.points.length - 1];
+    const before = edge.points[edge.points.length - 2];
+    const polygon = /<polygon points="([^"]+)"/.exec(group)?.[1] ?? '';
+    const [head, ...base] = polygon.trim().split(/\s+/).map((pt) => pt.split(',').map(Number));
+    assert.deepEqual(head, [tip.x, tip.y]);
+    // the base of the head sits back along the last segment, not toward A
+    const mid = { x: (base[0][0] + base[1][0]) / 2, y: (base[0][1] + base[1][1]) / 2 };
+    const along = { x: tip.x - before.x, y: tip.y - before.y };
+    const back = { x: tip.x - mid.x, y: tip.y - mid.y };
+    const cross = along.x * back.y - along.y * back.x;
+    assert.ok(Math.abs(cross) < 0.05 * Math.hypot(along.x, along.y) * Math.hypot(back.x, back.y) + 0.05, polygon);
+  });
+
+  it('draws a two-point edge as it always has', () => {
+    const svg = renderToString(renderMermaid('flowchart TD\n  A-->B'));
+    assert.match(svg, /<path d="M\d+(\.\d+)?,\d+(\.\d+)? L\d+(\.\d+)?,\d+(\.\d+)?"/);
+  });
+});

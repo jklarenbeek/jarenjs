@@ -96,8 +96,13 @@ O(change):
 Text is measured with a per-codepoint advance-width table for a default
 sans-serif at unit em — an approximation, single-pass, no allocation, no
 DOM. Flowchart layout is a compact dagre-lite: longest-path rank
-assignment, stable within-rank ordering, banded coordinate assignment,
-straight border-clipped edges. Sequence layout resolves lifelines (each
+assignment, a waypoint in every rank an edge spans, barycenter sweeps that
+reorder a rank only where that removes edge crossings, banded coordinate
+assignment (in a chart with waypoints, each node then set under the nodes
+that feed it), border-clipped edges (straight between neighbouring ranks,
+a polyline through the waypoints past them, so no edge runs through a node
+between; a pair of edges each way drawn side by side; a self-loop as a
+small arc). Sequence layout resolves lifelines (each
 actor one gap past the last, or further where a message, a self-message or
 a side note between two lifelines needs the room for its text),
 message y-advance, activation bars, notes and nested block frames. All

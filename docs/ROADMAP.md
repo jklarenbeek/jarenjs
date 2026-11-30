@@ -275,12 +275,27 @@ delete it or fix it.
   `link`/`links` line holding a `;`, a class annotation after a `:::style`
   (`class A:::c <<x>>`), and an ER line of a name holding a bracket (`a(b)`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
-- [ ] **Layout/perf workstream** — dagre-lite handles ranks and straight
-  edges; orthogonal edge routing, subgraph clustering and crossing reduction
-  are the next levers. Edge labels now measure themselves and step aside from
-  one another, so the remaining work here is the routing itself: an edge still
-  runs straight from border to border and can cross a node it has nothing to
-  do with.
+- [ ] **Layout/perf workstream** — flowchart and state routing and placement
+  (MERMAID-FORMAT §6 says what the layout does today):
+  - an edge between neighbouring ranks is still one straight segment from
+    border to border, and in a wide fan-out it can cut the corner of a node
+    beside its own (orthogonal routing, or ports spread along a node's
+    side, would fix it);
+  - a self-loop's arc and label, and the second line of a two-way pair, do
+    not make room for themselves among the nodes of their rank;
+  - a subgraph frame is the box around its members across their ranks, so
+    it can reach over a node another rank places under it, and the frame of
+    a subgraph holding another does not enclose the inner one's members
+    (subgraph clustering);
+  - a cycle ranks its first node after the rest (`A --> B --> A` puts `A`
+    below `B` and leaves the first rank empty);
+  - a node follows only the ranks above it (no bottom-up pass), and a long
+    edge's waypoints yield to the nodes: a bundle of long edges into one node
+    wraps around the outside of the chart (real coordinate assignment,
+    Brandes–Köpf or a network simplex, would tighten it);
+  - a label on an edge between neighbouring ranks can still reach past the
+    canvas;
+  - past 5000 waypoints a chart falls back to straight edges throughout.
 - [ ] **More domain projections** — the geometry-free-AST-as-model idea now ships executable arrows for flat FSMs, compound statecharts and DAGs (`stateDiagram ⇄ jaren-fsm` and `flowchart ⇄ jaren-dag`, run by `@jarenjs/flow`; MERMAID-FORMAT §5.1); the remaining follow-ups on the same idea are sequence⇄orchestration/saga and ER⇄JSON-Schema+`@jarenjs/forms`.
 - [ ] **Diagram tooltips on the secondary types** — mindmap, gitGraph, journey
   and timeline render a placeholder and draw nothing to point at, so

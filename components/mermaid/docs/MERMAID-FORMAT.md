@@ -969,8 +969,8 @@ Layout is a separate pure pass (`layoutDiagram`) producing a
 `PositionedDiagram` scene graph. Node/label sizes come from
 `measureText`, a per-codepoint advance-width table for a default
 sans-serif — an approximation, no `getBBox`, no DOM. Flowchart layout is
-a compact dagre-lite (longest-path ranks, banded coordinates, straight
-border-clipped edges); sequence layout resolves lifelines — spaced one gap
+a compact dagre-lite (longest-path ranks, banded coordinates,
+border-clipped edges, below); sequence layout resolves lifelines — spaced one gap
 apart, or as far as a message's, a self-message's or a side note's text
 between them needs, as Mermaid widens an actor gap — message
 y-advance, activation bars, notes and block frames; every actor box is
@@ -980,6 +980,36 @@ name. A flowchart node is sized for its label, save the seven shapes Mermaid
 draws as a mark without one (§4.1), which take a mark's fixed size (a
 `fork`'s turned in an `LR` chart).
 Geometry is deterministic, so golden-JSON tests catch drift.
+
+**A flowchart edge never runs through a node between its ranks.** An edge
+between neighbouring ranks is one straight segment from border to border.
+An edge spanning more ranks (either way: a back edge of a cycle too) gets
+a waypoint in each rank between, a narrow slot of its own in that rank's
+order that the nodes step aside for; its `points` are the polyline from
+its node's side facing the next rank, along each slot, to the far node's
+facing side, and its label sits on its first segment, where it leaves its
+node, or on another (the longest first) where that one has no room (the
+canvas grows to hold it). Past 5000 waypoints in one chart (diagram text
+is untrusted) every edge is drawn straight.
+
+The written order of each rank is kept unless a few barycenter sweeps
+find an order that crosses strictly fewer edges; such an order keeps the
+members of a subgraph side by side in their rank, and one that would let
+a frame reach over more nodes is dropped. In a chart with waypoints each
+node then moves onto the mean of the nodes right above that feed it (a
+node fed only by long edges, onto their waypoints), keeping its rank's
+order and gaps, and the waypoints take the places nearest their own
+feeders that the nodes leave: a chain of nodes with one feeder each stays
+on one line. The gap after a rank there also fits the label of an edge
+from it to the next rank, so the label stays on its own line.
+
+Two edges between the same two nodes, one each way, run 6 px to either
+side of the line between their centres, each on its own right, its label
+on its own line. A self-loop is a small arc on its node's side away from
+the flow (the right in `TB`/`BT`, the bottom in `LR`/`RL`), from border
+to border, its label beside it; the canvas grows to hold both. Not routed
+around anything yet: an edge between neighbouring ranks that cuts the
+corner of a node beside its own (a wide fan-out).
 
 **State diagrams lay out through the flowchart engine** via an adapter
 (`layoutState`), not a second algorithm: states become rounded nodes,
