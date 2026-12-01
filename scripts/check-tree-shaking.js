@@ -1230,6 +1230,13 @@ const formulaPenBytes = formulaPen.outputFiles[0].contents.length;
 if (formulaPenBytes > 32768) throw new Error('Formula authoring exceeds its 32 KiB bundle ceiling');
 if (Object.entries(Object.values(formulaPen.metafile.outputs)[0].inputs).some(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/|packages\/(view|app|db|validate)|components\//.test(file))) throw new Error('Formula authoring pulled an evaluator or component into its output');
 linqBundles.set('formula', formulaPenBytes);
+// The core validator compiles without the query vocabulary, so a bundle that
+// validates and never compiles a `$query` holds no query engine.
+const coreValidator = await build({ stdin: { contents: "import { JarenValidator } from '@jarenjs/validate/core'; export const validate = new JarenValidator().compile({ type: 'string' });", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', minify: true, metafile: true, platform: 'browser' });
+const coreValidatorQuery = Object.entries(Object.values(coreValidator.metafile.outputs)[0].inputs)
+  .filter(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/(?!pointer|errors)|validate\/src\/(query|query-keyword|index)\.js$/.test(file)).map(([file]) => file);
+if (coreValidatorQuery.length) throw new Error(`The core validator pulled the query vocabulary into its output: ${coreValidatorQuery.join(', ')}`);
+console.log(`Tree-shaking passed (the core validator: ${coreValidator.outputFiles[0].contents.length} bytes, no query engine).`);
 console.log(`Formula authoring tree shaking passed (${formulaPenBytes} bytes).`);
 
 // ---- the component rule, measured (docs/workflow/CONVENTIONS.md §1) ----

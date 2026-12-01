@@ -34,7 +34,7 @@ describe('the modules @jarenjs/contract/http loads', () => {
   });
 
   it('loads neither the validator, the normalizer nor the query compiler', () => {
-    const heavy = ['packages/validate/src/index.js', 'packages/validate/src/normalize.js',
+    const heavy = ['packages/validate/src/index.js', 'packages/validate/src/core.js', 'packages/validate/src/normalize.js',
       'packages/json/src/index.js', 'packages/json/src/query/compile.js'];
     assert.deepStrictEqual(loadedAmong(loaded, heavy), []);
   });

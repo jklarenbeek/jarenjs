@@ -51,7 +51,7 @@ describe('@jarenjs/validate/references', () => {
   it('loads neither the validator, the normalizer nor the query compiler', () => {
     const loaded = loadedBy('@jarenjs/validate/references');
     assert.ok(loaded.length <= CEILING, `${loaded.length} modules (ceiling ${CEILING}):\n${listing(loaded)}`);
-    const heavy = ['packages/validate/src/index.js', 'packages/validate/src/normalize.js', 'packages/validate/src/traverse.js',
+    const heavy = ['packages/validate/src/index.js', 'packages/validate/src/core.js', 'packages/validate/src/normalize.js', 'packages/validate/src/traverse.js',
       'packages/json/src/index.js', 'packages/json/src/query/compile.js'];
     assert.deepStrictEqual(loadedAmong(loaded, heavy), []);
   });

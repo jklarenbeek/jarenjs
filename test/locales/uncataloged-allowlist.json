@@ -1989,6 +1989,7 @@
     [" schema references", "developer-facing"],
     ["(an instance nested this deep, or a loop of references that never reads it)", "developer-facing"],
     ["a $recursiveRef read as draft 2019-09 is not \"#\"", "developer-facing"],
+    ["a '$query' is compiled by a validator without the query vocabulary", "developer-facing"],
     ["a draft-07 $ref beside an $id resolves to no schema", "developer-facing"],
     ["a keyword value is not of the shape its draft requires", "developer-facing"],
     ["a loop of references and in-place applicators never reads the instance", "developer-facing"],
@@ -2031,7 +2032,7 @@
     ["for your own), or pass { unknownFormats: 'ignore' } to accept it as an annotation", "developer-facing"],
     ["numberFormats, jsonFormats, geoFormats) rather than the raw testers (formatTesters) — ", "developer-facing"]
   ],
-  "packages/validate/src/index.js": [
+  "packages/validate/src/core.js": [
     ["' and at '", "developer-facing"],
     ["', one under '", "developer-facing"],
     ["one registered under '", "developer-facing"]

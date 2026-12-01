@@ -1,6 +1,6 @@
 //@ts-check
 
-import { boundReference, SchemaCompileError } from './errors.js';
+import { boundReference, SchemaCompileError, queryVocabularyAbsent } from './errors.js';
 import {
   isObjectType,
   getStringType,
@@ -52,7 +52,7 @@ import { compileArraySchema } from './array.js';
 import { compileCombineSchema } from './combine.js';
 import { compileConditionSchema } from './condition.js';
 import { compileDataSchema } from './data.js';
-import { compileQuerySchema } from './query-keyword.js';
+import { QUERY_KEYWORD } from './query-hook.js';
 import { compilePropertyDependencies } from './property-dependencies.js';
 import { compileDollarDataSchema } from './dollar-data.js';
 import { admitKeywordValues } from './keyword-values.js';
@@ -683,7 +683,13 @@ export function compileSchemaObject(schemaObj, jsonSchema) {
   addFunctionToArray(validators, compileConditionSchema(schemaObj, jsonSchema));
   addFunctionToArray(validators, compilePropertyDependencies(schemaObj, jsonSchema));
   addFunctionToArray(validators, compileDataSchema(schemaObj, jsonSchema));
-  addFunctionToArray(validators, compileQuerySchema(schemaObj, jsonSchema));
+  // the validator brings the `$query` vocabulary, or the schema is refused:
+  // a core validator holds no query engine to compile one with
+  if (jsonSchema.$query !== undefined) {
+    const compileQuerySchema = schemaObj.root.owner?.[QUERY_KEYWORD];
+    if (typeof compileQuerySchema !== 'function') throw queryVocabularyAbsent(schemaObj.locationOf('$query'));
+    addFunctionToArray(validators, compileQuerySchema(schemaObj, jsonSchema));
+  }
 
   // Compile $recursiveRef (draft 2019-09) and $dynamicRef (draft 2020-12)
   addFunctionToArray(validators, compileDynamicRef(schemaObj, jsonSchema));

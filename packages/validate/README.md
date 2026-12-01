@@ -804,6 +804,36 @@ not reach the enclosing schema's `$defs`. Register shared schema documents with
 literal is refused at compile time instead of repeatedly opening another root;
 ordinary recursive `$ref` validation remains supported.
 
+### Validating without the query vocabulary — `@jarenjs/validate/core`
+
+`$query` brings the query engine with it: a bundle that imports
+`@jarenjs/validate` holds the compiler of every query a schema could carry,
+about 110 KB minified, even when no schema it compiles spells `$query`.
+`@jarenjs/validate/core` exports the same names, and a `JarenValidator` that
+compiles every keyword but `$query`. A bundle that imports only the core holds
+no query engine. A `$query` the core validator meets is refused where it is
+spelled (`JK0018`), never skipped, so a constraint is not dropped silently.
+The validator of `@jarenjs/validate` is the core validator with the query
+vocabulary added (a subclass), so code typed against the core accepts it.
+
+```javascript
+import assert from 'node:assert/strict';
+import { JarenValidator } from '@jarenjs/validate/core';
+import { JarenValidator as QueryValidator } from '@jarenjs/validate';
+
+const validate = new JarenValidator().compile({
+  type: 'object',
+  required: ['id'],
+  properties: { id: { type: 'string', minLength: 1 } },
+});
+assert.equal(validate({ id: 'a' }), true);
+assert.equal(validate({ id: '' }), false);
+
+const range = { type: 'object', $query: { $gt: ['$.end', '$.start'] } };
+assert.throws(() => new JarenValidator().compile(range), { code: 'JK0018' });
+assert.equal(new QueryValidator().compile(range)({ start: 1, end: 2 }), true);
+```
+
 ### Checking `$query` itself — the Jaren 2020-12 dialect
 
 A schema a model authored is input like any other, and a malformed `$query`
@@ -3111,6 +3141,7 @@ Every subpath a consumer can import, derived from the manifest by
 | Import | Kind | Declarations |
 |---|---|---|
 | `@jarenjs/validate` | JavaScript | declared |
+| `@jarenjs/validate/core` | JavaScript | declared |
 | `@jarenjs/validate/query` | JavaScript | declared |
 | `@jarenjs/validate/normalize` | JavaScript | declared |
 | `@jarenjs/validate/references` | JavaScript | declared |

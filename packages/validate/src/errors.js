@@ -32,7 +32,9 @@
  * name) is refused where the place compiles (`JK0015`). A schema of a
  * dialect whose meta-schema requires (`$vocabulary`, `true`) a vocabulary
  * this package does not implement is refused where a place under that
- * dialect compiles (`JK0016`). A `$query`
+ * dialect compiles (`JK0016`). A `$query` compiled by the validator of
+ * `@jarenjs/validate/core`, which carries no query vocabulary, is refused
+ * where the place compiles (`JK0018`). A `$query`
  * document that does not compile is refused with the query compiler's own
  * code (`JQ0xxx`, `@jarenjs/json/query`), located under the `$query`
  * keyword, its error as the `cause`. A schema `deriveStrictProfile`
@@ -75,6 +77,7 @@ export const VALIDATE_CODES = Object.freeze({
   JK0015: "under unknownFormats: 'error', an asserting format names no registered format",
   JK0016: 'a meta-schema requires a vocabulary the validator does not implement',
   JK0017: 'a schema nests subschemas deeper than the schema depth ceiling',
+  JK0018: "a '$query' is compiled by a validator without the query vocabulary",
   JK0101: 'retired: a schema that accepts any value is carried as JSON text',
   JK0102: 'a strict profile cannot carry an object whose member names are open',
   JK0103: 'a strict profile cannot carry a keyword that applies members, items or branches beside its node',
@@ -141,6 +144,17 @@ export class SchemaRuntimeError extends CodedError {
   constructor(code, reason, location = undefined, options = undefined) {
     super('SchemaRuntimeError', code, reason, location, options);
   }
+}
+
+/**
+ * The refusal of a `$query` by a validator that carries no query vocabulary:
+ * the validator of `@jarenjs/validate/core`.
+ * @param {string} [location] - Where in the schema, as `docPath`
+ * @returns {SchemaCompileError} `JK0018`
+ */
+export function queryVocabularyAbsent(location = undefined) {
+  return new SchemaCompileError('JK0018', "'$query' needs the query vocabulary, which the validator of "
+    + "@jarenjs/validate/core does not carry: compile the schema with the JarenValidator of @jarenjs/validate", location);
 }
 
 /**

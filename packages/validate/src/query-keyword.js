@@ -29,6 +29,9 @@ import { SchemaCompileError } from './errors.js';
 import { createTypeTestCompiler } from './query.js';
 import { undefinedElement } from './tools.js';
 import { encodeJsonPointerPath } from './origin.js';
+import { RecursiveQueryCompileError, isRecursiveQueryCompileError } from './query-hook.js';
+
+export { isRecursiveQueryCompileError };
 
 /** The externals a `$query` is bound to per call. */
 const BOUND_EXTERNALS = Object.freeze(['root', 'path']);
@@ -54,21 +57,6 @@ function queryLocation(schemaObj, docPath) {
 // compilation roots. A recursive query literal therefore re-enters this set
 // before the outer query compiler returns.
 const compilingQueries = new Set();
-class RecursiveQueryCompileError extends Error {}
-
-/** Identify a recursive compile even after both compilers wrap its cause.
- * @param {unknown} error - The thrown value
- * @returns {boolean} Whether a recursive query compile caused this error
- */
-export function isRecursiveQueryCompileError(error) {
-  const seen = new Set();
-  while (error instanceof Error && !seen.has(error)) {
-    if (error instanceof RecursiveQueryCompileError) return true;
-    seen.add(error);
-    error = error.cause;
-  }
-  return false;
-}
 
 // The runtime codes that judge the instance (QUERY-FORMAT.md section 10.3): a
 // type error, a zero divisor, the EBV of several items, a key that is not one

@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import { decodeJSONPointerSegment } from '@jarenjs/json/pointer';
 
 import { JarenValidator, VALIDATE_CODES } from '@jarenjs/validate';
+import { JarenValidator as CoreValidator } from '@jarenjs/validate/core';
 import { compileNormalizer } from '@jarenjs/validate/normalize';
 
 const DRAFTS = {
@@ -103,6 +104,7 @@ const REFUSALS = [
   { label: '$ref to an anchor nothing declares', code: 'JK0009', members: () => ({ a: { $ref: '#nope' } }), about: ['a', '$ref'] },
   { label: 'draft-07 $ref beside an $id', code: 'JK0008', members: () => ({ a: { $id: 'https://x.test/other/', $ref: 'x.json' } }), about: ['a', '$ref'], drafts: ['draft-07'] },
   { label: '$query that does not compile', code: 'JQ0002', members: () => ({ a: { $query: { $bogus: 1 } } }), about: ['a', '$query'] },
+  { label: '$query the core validator compiles', code: 'JK0018', members: () => ({ a: { $query: true } }), about: ['a', '$query'], Validator: CoreValidator },
   { label: '$recursiveRef other than "#"', code: 'JK0011', members: () => ({ a: { $recursiveRef: '#foo' } }), about: ['a', '$recursiveRef'], drafts: ['2019-09'] },
   { label: '$dynamicRef that is no URI', code: 'JK0010', members: () => ({ a: { $dynamicRef: 'http://[' } }), about: ['a', '$dynamicRef'], drafts: ['2020-12'] },
   { label: '$dynamicRef to a document nothing holds (it named no place)', code: 'JK0009', members: () => ({ a: { $dynamicRef: 'https://x.test/missing.json#m' } }), about: ['a', '$dynamicRef'], drafts: ['2020-12'] },
@@ -135,11 +137,12 @@ const NOT_PLACES = {
  * What the compile, or the first call into the place, throws.
  * @param {object} document @param {boolean} held - Whether the validator holds the document and the compile reaches it by its URI
  * @param {string} draft @param {object} options @param {((v: JarenValidator) => void)|undefined} prepare
+ * @param {typeof CoreValidator} [Validator] - The validator to compile with: the one with the query vocabulary unless a case names another
  */
-function refusal(document, held, draft, options, prepare) {
+function refusal(document, held, draft, options, prepare, Validator = JarenValidator) {
   let when = 'compile';
   try {
-    const validator = new JarenValidator(options);
+    const validator = new Validator(options);
     prepare?.(validator);
     if (held) validator.addSchema(document);
     const validate = validator.compile(held ? { $schema: draft, properties: { q: { $ref: ROOT } } } : document);
@@ -157,7 +160,7 @@ describe('a compile refusal names its place by a pointer into its document, ever
   const moments = new Set();
   /** @type {Set<string>} */
   const codes = new Set();
-  for (const { label, code, members, about, drafts, options = {}, prepare, answers } of REFUSALS) {
+  for (const { label, code, members, about, drafts, options = {}, prepare, answers, Validator } of REFUSALS) {
     codes.add(code);
     it(label, () => {
       for (const [draftName, draft] of Object.entries(DRAFTS)) {
@@ -168,7 +171,7 @@ describe('a compile refusal names its place by a pointer into its document, ever
             const cell = `${draftName}, ${reach}, ${held ? 'in a held document' : 'in the compiled document'}`;
             const own = members(self);
             const document = build(own, draft);
-            const got = refusal(document, held, draft, options, prepare);
+            const got = refusal(document, held, draft, options, prepare, Validator);
             if (answers?.(held, reach)) {
               assert.equal(got.when, 'answers', cell);
               continue;

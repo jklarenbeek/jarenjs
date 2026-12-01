@@ -11,6 +11,10 @@
       "types": "./dist/types/index.d.ts",
       "default": "./src/index.js"
     },
+    "./core": {
+      "types": "./dist/types/core.d.ts",
+      "default": "./src/core.js"
+    },
     "./query": {
       "types": "./dist/types/query.d.ts",
       "default": "./src/query.js"

@@ -24,7 +24,9 @@ The validator embraces these architectural principles:
 
 | File | Purpose |
 |------|---------|
-| `packages/validate/src/index.js` | Main validator classes (`JarenValidator`, `ValidationRoot`, `ValidationObject`) |
+| `packages/validate/src/core.js` | Main validator classes (`JarenValidator`, `ValidationRoot`, `ValidationObject`); the `@jarenjs/validate/core` entry, without the query vocabulary |
+| `packages/validate/src/index.js` | The `@jarenjs/validate` entry: everything `core.js` exports, and a `JarenValidator` subclass carrying the `$query` compiler under `QUERY_KEYWORD` |
+| `packages/validate/src/query-hook.js` | The seam between the two: `QUERY_KEYWORD` and the recursive-query refusal, importing nothing |
 | `packages/validate/src/traverse.js` | Schema traversal and ref resolution (`storeSchemaIdsInMap`, `restoreSchemaRefsInMap`) |
 | `packages/validate/src/schema.js` | Schema compilation dispatcher (`compileSchemaObject`) |
 | `packages/validate/src/keyword-values.js` | The admission of keyword values: each keyword a schema object holds and the validator reads there must be of its draft's meta-schema shape (`admitKeywordValues`, `KEYWORD_SHAPES`) |
@@ -452,13 +454,18 @@ The compilation context that:
 
 **Owner threading**: the constructor takes a sixth argument `owner`
 (default `null`), exposed through an `owner` getter, and both construction
-sites in `index.js` pass the owning `JarenValidator` for it. This lets
-`query-keyword.js` hand that instance to `createTypeTestCompiler`, so the
-schema literals inside a `$query` document (`$valid`/`$assert`/`$as`)
-resolve their `$ref`s against the owner's `addSchema` registrations. The
-resulting ESM cycle — `index.js` → `schema.js` → `query-keyword.js` →
-`query.js` → `index.js` — is benign: `query.js` only *reads* the hoisted
-`JarenValidator` declaration at call time, never at module-evaluation time.
+sites in `core.js` pass the owning `JarenValidator` for it. The owner also
+decides whether `$query` compiles at all: `schema.js` reads the compiler the
+owner carries under `QUERY_KEYWORD` (`query-hook.js`), which the
+`JarenValidator` of `index.js` holds and the one of `core.js` does not, so a
+core validator refuses a `$query` (`JK0018`) and a bundle of `core.js` holds
+no query engine. This lets `query-keyword.js` hand that instance to
+`createTypeTestCompiler`, so the schema literals inside a `$query` document
+(`$valid`/`$assert`/`$as`) resolve their `$ref`s against the owner's
+`addSchema` registrations. The resulting ESM cycle — `index.js` →
+`query-keyword.js` → `query.js` → `index.js` — is benign: `query.js` only
+*reads* the hoisted `JarenValidator` declaration at call time, never at
+module-evaluation time.
 
 **Vocabularies per place**: the walk records, for each schema object, the
 nearest `$schema` on the way to it in its own document (`places.dialectUris`),
@@ -1458,7 +1465,7 @@ Map<string, ValidationObject> {
 | `resolveRefSchemaDeep` | traverse.js | Follow ref chain to final schema |
 | `restoreSchemaRefsInMap` | traverse.js | Flatten all ref chains at load time |
 | `isReferenceHop` | traverse.js | Whether a schema a reference reached is a pure `$ref` hop that `resolveRefSchemaDeep` flattens away (no asserting sibling); `#precompileRefs` builds such a hop rather than the end held under its pointer |
-| `placeDraft` / `unwalkedReading` | index.js | The draft a reference target compiles under: its place's, or, for a place no walk recorded, the nearest `$schema` (or recorded place) on the way to it, which names the dialect whose vocabularies `optionsAt` reads there too |
+| `placeDraft` / `unwalkedReading` | core.js | The draft a reference target compiles under: its place's, or, for a place no walk recorded, the nearest `$schema` (or recorded place) on the way to it, which names the dialect whose vocabularies `optionsAt` reads there too |
 | `multipleOfTester` | `@jarenjs/core/math` (decimal.js), through number.js | Whether a value is a whole multiple of a step, decided on the decimals both spell (`shortestDecimal`), exactly at every magnitude; the schema's `multipleOf` and a `$data` step read it, and `@jarenjs/forms`' field check shares it |
 | `createJsonPointer` | traverse.js | Parse URI into components (id, leftUri, fragment), its scheme and host lowered (by the URL standard for `http:` and `https:`, by `caselessUri` for every other scheme); a compile parses each reference once per base and option set (`withParsedPointers`) |
 | `caselessUri` / `heldUriKey` | schema-keywords.js | The one spelling of a URI a schema is held and looked up by: scheme and host in lower case (RFC 3986), the rest as written; `heldUriKey` adds the empty fragment (`addSchema`, `getSchema`, `dialectDraft`, `compileAsync`) |
@@ -1470,13 +1477,13 @@ Map<string, ValidationObject> {
 | `defaultPlace` / `settleFill` / `unfilledDefaults` | normalize.js | The schema objects that may apply at one place of an instance (for certain: beside, through `$ref` and `allOf`; as the instance decides: below a branch; from every parent object), against which the validator decides each default: never filled where a schema applying for certain refuses its copy as the place ends up holding it (`filledValue`, `stepOrder`) or its name, filled per instance where a branch or a count, presence or whole-object keyword could change an answer (`readsPresence`, `placeAnswers`: every entry of the place answers alike), always else. A member's, an item's or the root's place whose objects read its whole value (`readsWholeValue`: an `enum`, `const` or `uniqueItems`, an instance reference below it that climbs back to it, `climbsTo`, or at the root one that may read anywhere, `documentReads`) guards the defaults below it (`guardedStep`): a call that filled one runs the value through the steps compiled without defaults too (built once the document has compiled, `settleDocument`) and keeps the defaults where every entry of the place answers the two alike (`answersChange`, the rule `fillChecked` applies). The checks run on one `JarenValidator` holding the document (`checkerOf`: the host's `createValidator` called with the compile's bounds, else one of those bounds), compiled once, the root checked on the value itself so a pointer from the instance's root reads it; `unfilledDefaults` names the defaults never filled or filled per instance, those below a guarded place among them, for `@jarenjs/emit` |
 | `compileNode` / `openFrame` / `enterAgain` | normalize.js | The normalizer's compile, one frame per object it is building (`ctx.compiling`, the frame held in the memo while it builds): an object nested past the compile's `maxSchemaDepth` (default `SCHEMA_DEPTH_CEILING`) levels from the root or a reference's target is refused `JK0017`; reaching an object still being built closes a loop, refused `JK0001` when every frame from the root applied to the value itself (`$ref`, `allOf`), and otherwise entered through `boundReference` at the compile's `maxReferenceDepth`, weighing the frames between (a frame that only forwards to its `$ref` target weighs none). Both options are read and refused by the validator's `assertDepthOption`, and the checks' validator is built with them. A chain of references compiles one link inside the next, so a host stack that gives out during the compile is refused `JK0017` at the frame being built, the host's error its `cause` (`compileStackRefusal`, recognised by `isStackExhausted`, never by a length); the guard's hooks live in helpers (`guardAt`, `guarding`, `reachedAgain`) so `compileNode`'s own frame, which every link holds, is no larger |
 | `withoutUnreadVocabularies` / `dialectVocabulary` / `holdDialects` | normalize.js, schema-keywords.js | The document as the validator holding its dialects reads it (no validation keyword where the governing dialect leaves that vocabulary out, below a member no walk enters too, under the nearest `$schema` on the way, as `unwalkedReading` reads a reference's target there; `JK0016` for an unimplemented required vocabulary at a walked place, where below such a member the place is left as written), the one reading of a dialect's `$vocabulary`, and the dialect stubs a reader's own validator holds |
-| `documentPlace` / `ValidationObject#place` / `locationOf` | traverse.js, index.js | Where a schema object lies in its document, as every compile refusal names it (`docPath`): a JSON Pointer, every token escaped, alone after `#` in the compiled document (the compile's walks record its places in a map of that compile, `compiledPlacesOf`), after the document's name in a held one (`places.locations`, recorded by the registration walks for each document root and identified object). A subschema's place is its holder's and the step below it; a reference target's is the one recorded for it, else one a key naming it reaches by its pointer (the key it is built under, the reference, any key of the map). The object's `path` stays its key (an embedded resource's `$id`); only refusals read the place, so it is computed when one is thrown |
-| `ValidationRoot#optionsAt` / `dialectVocabularies` | index.js | The options a schema object compiles under: the compilation's, with the vocabularies and draft-defaulted assertions of the dialect governing its place |
-| `JarenValidator.compile` | index.js | Main entry point for schema compilation, draft/vocabulary selection |
-| `JarenValidator.#precompileRefs` | index.js | Pre-create ValidationObjects for the refs a compile reaches |
-| `ValidationObject.compileValidator` | index.js | Compile validator, ref combination, dynamic-anchor registration |
-| `ValidationRoot.resolveObject` | index.js | Resolve ref to ValidationObject (fallback only) |
-| `ValidationRoot.referencedSchema` | index.js | The id and schema a `$ref` leads to, without building it (the location-reader scan follows references with it) |
+| `documentPlace` / `ValidationObject#place` / `locationOf` | traverse.js, core.js | Where a schema object lies in its document, as every compile refusal names it (`docPath`): a JSON Pointer, every token escaped, alone after `#` in the compiled document (the compile's walks record its places in a map of that compile, `compiledPlacesOf`), after the document's name in a held one (`places.locations`, recorded by the registration walks for each document root and identified object). A subschema's place is its holder's and the step below it; a reference target's is the one recorded for it, else one a key naming it reaches by its pointer (the key it is built under, the reference, any key of the map). The object's `path` stays its key (an embedded resource's `$id`); only refusals read the place, so it is computed when one is thrown |
+| `ValidationRoot#optionsAt` / `dialectVocabularies` | core.js | The options a schema object compiles under: the compilation's, with the vocabularies and draft-defaulted assertions of the dialect governing its place |
+| `JarenValidator.compile` | core.js | Main entry point for schema compilation, draft/vocabulary selection |
+| `JarenValidator.#precompileRefs` | core.js | Pre-create ValidationObjects for the refs a compile reaches |
+| `ValidationObject.compileValidator` | core.js | Compile validator, ref combination, dynamic-anchor registration |
+| `ValidationRoot.resolveObject` | core.js | Resolve ref to ValidationObject (fallback only) |
+| `ValidationRoot.referencedSchema` | core.js | The id and schema a `$ref` leads to, without building it (the location-reader scan follows references with it) |
 | `wrapUnevaluated` | unevaluated.js | Final-stage unevaluatedProperties/unevaluatedItems check |
 | `EvalLog` | tools.js | Annotation log with mark/rollback for unevaluated*, and a one-pass index of a long stretch for a check over many members |
 | `collectDynamicAnchorsDeep` | dynamic-ref.js | Gather a resource's $dynamicAnchors for scope entry |
@@ -1634,7 +1641,8 @@ For broader context on how this package fits into the JarenJS ecosystem:
 
 | File | Purpose | Key Exports |
 |------|---------|-------------|
-| `index.js` | Public API | `JarenValidator`, `ValidationOptions`, `ValidatorOptions` |
+| `index.js` | Public API | `JarenValidator` (with `$query`), and everything `core.js` exports |
+| `core.js` | Public API without the query vocabulary (`@jarenjs/validate/core`) | `JarenValidator`, `ValidationOptions`, `ValidatorOptions` |
 | `messages.js` | Error conversion & i18n | `ValidationError`, `convertInternalErrors`, `messagesEn`, `compileMessageTemplate`, `compileMessageCatalog`, `renderErrorMessage`, `localizeErrors`, `compileErrorMessageSpec` |
 | `output.js` | Standard output formats (`@jarenjs/validate/output`) | `flagOutput`, `basicOutput`, `detailedOutput`, `verboseOutput`, `listOutput`, `hierarchicalOutput`, `distinctBasicOutput`, `distinctDetailedOutput`, `distinctListOutput` |
 | `strict-profile.js` | Strict structured-output profiles (`@jarenjs/validate/strict-profile`) | `relaxSchema`, `deriveStrictProfile`, `strictProfileSize` |

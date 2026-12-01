@@ -14,6 +14,6 @@ import { loadedAmong, loadedBy } from '../lib/module-closure.js';
 describe('the modules @jarenjs/forms loads', () => {
   it('loads neither the validator nor the normalizer', () => {
     const loaded = loadedBy('@jarenjs/forms');
-    assert.deepStrictEqual(loadedAmong(loaded, ['packages/validate/src/index.js', 'packages/validate/src/normalize.js']), []);
+    assert.deepStrictEqual(loadedAmong(loaded, ['packages/validate/src/index.js', 'packages/validate/src/core.js', 'packages/validate/src/normalize.js']), []);
   });
 });
