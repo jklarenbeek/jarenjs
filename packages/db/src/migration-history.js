@@ -6,7 +6,7 @@ import { hashContent } from '@jarenjs/core/string';
 import { isJsonObject } from '@jarenjs/core/object';
 import { chain, inOrder, useStatementOnce } from './driver.js';
 import { DbCompileError } from './errors.js';
-import { HISTORY_TABLE, MIGRATION_IDENTITY_TABLE } from './engine-metadata.js';
+import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 import { comparableDeclaredSql } from './schema-sql.js';
 import { checkMigrationDocument, checkMigrationStructure } from './document-steps.js';
 import { modelIdentity } from './migration-identity.js';
@@ -43,8 +43,11 @@ function parseCanonical(text, label) {
 /** The unchanged persisted short checksum, never an exact identity. */
 export function migrationChecksum(migration) { return hashContent(canonicalizeJson(migration)); }
 
-/** Shared dialect builders for original rows and exact side receipts. */
-export function historyStatements(dialect) {
+/** Shared dialect builders for original rows and exact side receipts, over
+ * the history tables `names` gives (the default namespace's when absent).
+ * @param {any} dialect @param {import('./engine-metadata.js').EngineNames} [names] */
+export function historyStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
+  const HISTORY_TABLE = names.history, MIGRATION_IDENTITY_TABLE = names.identity;
   const q = dialect.quoteIdentifier, text = dialect.typeFor('string', 'key');
   const integer = dialect.typeFor('integer', 'key');
   const order = dialect.identityColumn?.name ?? 'rowid';
@@ -117,9 +120,13 @@ function verifyNativeTable(dialect, table, columns, catalog) {
     || indexes[0].metadata.predicate !== null || indexes[0].metadata.expressions !== null) bad();
 }
 
-/** All reads release their temporary statement before taking the next one. */
-export function readMigrationHistory(connection, authority = false) {
-  const dialect = connection.dialect, sql = historyStatements(dialect);
+/** All reads release their temporary statement before taking the next one.
+ * `names` gives the history tables read (the default namespace's when absent).
+ * @param {any} connection @param {boolean} [authority]
+ * @param {import('./engine-metadata.js').EngineNames} [names] */
+export function readMigrationHistory(connection, authority = false, names = DEFAULT_ENGINE_NAMES) {
+  const dialect = connection.dialect, sql = historyStatements(dialect, names);
+  const HISTORY_TABLE = names.history, MIGRATION_IDENTITY_TABLE = names.identity;
   const all = (text, params = []) => useStatementOnce(connection, text, (statement) => statement.all(params));
   return chain(all(dialect.introspect.tables()), (tables) => {
     const present = (name) => {
@@ -301,9 +308,11 @@ export function checkHistoryChain(migrations, applied, header, options = {}, rep
   return { model: expected, shape: fingerprint };
 }
 
-/** Insert only missing NEW authority, always in the caller's link/adoption transaction. */
-export function writeIdentityRows(connection, rows, check) {
-  const sql = historyStatements(connection.dialect);
+/** Insert only missing NEW authority, always in the caller's link/adoption transaction.
+ * @param {any} connection @param {{ key: string, value: string }[]} rows @param {() => void} check
+ * @param {import('./engine-metadata.js').EngineNames} [names] */
+export function writeIdentityRows(connection, rows, check, names = DEFAULT_ENGINE_NAMES) {
+  const sql = historyStatements(connection.dialect, names);
   return inOrder(rows.length, (at) => {
     check();
     return useStatementOnce(connection, sql.insertIdentity, (statement) => statement.run([rows[at].key, rows[at].value]));

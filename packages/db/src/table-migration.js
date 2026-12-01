@@ -8,7 +8,7 @@ import { relationalEmitter, relationalIdentifier as q, sql } from './relational.
 import { sqliteDialect as dialect, sqliteTableMigration } from './dialects/sqlite.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { isKeyword } from './sql.js';
-import { ENGINE_TABLES } from './engine-metadata.js';
+import { isEngineTable } from './engine-metadata.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { chain } from './driver.js';
 import { withMigrationConnection, physicalTargetOf, preservationSchemaOf, checkPhysicalPreservation,
@@ -18,7 +18,7 @@ import { isJsonObject } from '@jarenjs/core/object';
 const refuse = (message) => { throw new DbCompileError('JD0021', message); };
 const fingerprint = (v) => canonicalizeJson(v);
 const schema = (connection) => connection.prepare(sqliteTableMigration.schema()).all([])
-  .filter((v) => !ENGINE_TABLES.has(v.name) && !ENGINE_TABLES.has(v.tbl_name)).map((v) => ({ ...v }));
+  .filter((v) => !isEngineTable(v.name) && !isEngineTable(v.tbl_name)).map((v) => ({ ...v }));
 const createdSql = (text) => text.replace(/^CREATE (TABLE|(?:UNIQUE )?INDEX|TRIGGER) IF NOT EXISTS /i, 'CREATE $1 ');
 const owned = (objects, table) => objects.filter((o) => o.tbl_name === table).map((o) => [o.type, o.name, o.sql]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
 const sync = (connection) => {

@@ -1,19 +1,20 @@
 //@ts-check
 /** Queue SQL vocabulary shared by SQLite and PostgreSQL job execution. */
-import { JOBS_TABLE, JOB_CHECKPOINTS_TABLE } from '../engine-metadata.js';
+import { DEFAULT_ENGINE_NAMES } from '../engine-metadata.js';
 
-/** The index a claim seeks the earliest eligible job through. */
-const CLAIM_INDEX = Object.freeze({ name: `${JOBS_TABLE}_claim`, table: JOBS_TABLE });
-
-/** The schema declaration also supplies upgrade definitions and verification data.
- * @param {any} dialect @returns {any} */
-export function jobSchema(dialect) {
+/** The schema declaration also supplies upgrade definitions and verification data,
+ * over the queue tables `names` gives (the default namespace's when absent).
+ * @param {any} dialect @param {import('../engine-metadata.js').EngineNames} [names] @returns {any} */
+export function jobSchema(dialect, names = DEFAULT_ENGINE_NAMES) {
+  const jobsTable = names.jobs, checkpointsTable = names.jobCheckpoints;
+  // the index a claim seeks the earliest eligible job through
+  const claimIndex = Object.freeze({ name: `${jobsTable}_claim`, table: jobsTable });
   const strategy = dialect.jobs ?? {};
   const numeric = strategy.numericType ?? 'INTEGER';
   const required = 'NOT NULL', zero = 'NOT NULL DEFAULT 0';
   const text = strategy.textType ?? 'TEXT';
   const tables = [
-    { name: JOBS_TABLE, keys: ['id'], columns: [
+    { name: jobsTable, keys: ['id'], columns: [
       ['id', text, 'PRIMARY KEY'], ['kind', text, required], ['payload', text, ''],
       ['state', text, "NOT NULL DEFAULT 'pending'"], ['run_at', numeric, required],
       ['attempts', numeric, zero], ['max_attempts', numeric, required],
@@ -22,7 +23,7 @@ export function jobSchema(dialect) {
       ['last_error', text, ''], ['result', text, ''],
       ['created_at', numeric, required], ['updated_at', numeric, required],
     ] },
-    { name: JOB_CHECKPOINTS_TABLE, keys: ['run_id', 'node_id'], columns: [
+    { name: checkpointsTable, keys: ['run_id', 'node_id'], columns: [
       ['run_id', text, required], ['node_id', text, required],
       ['value', text, required], ['generation', numeric, zero, true],
     ] },
@@ -32,20 +33,20 @@ export function jobSchema(dialect) {
   const create = tables.map((table) => `CREATE TABLE IF NOT EXISTS ${q(table.name)} (`
     + table.columns.map(declaration).join(', ')
     + (table.keys.length > 1 ? `, PRIMARY KEY (${table.keys.map(q).join(', ')})` : '') + ');')
-    .join('\n') + `\nCREATE INDEX IF NOT EXISTS ${q(CLAIM_INDEX.name)} ON ${q(CLAIM_INDEX.table)} (state, run_at);`;
+    .join('\n') + `\nCREATE INDEX IF NOT EXISTS ${q(claimIndex.name)} ON ${q(claimIndex.table)} (state, run_at);`;
   const added = tables.flatMap((table) => table.columns.filter((column) => column[3])
     .map((column) => ({ table: table.name, name: column[0],
       sql: `ALTER TABLE ${q(table.name)} ADD COLUMN ${declaration(column)}` })));
-  return { tables, indexes: [CLAIM_INDEX], create, added };
+  return { tables, indexes: [claimIndex], create, added };
 }
 
 /** All values stay parameters; backend strategies add only trusted SQL vocabulary.
- * @param {any} dialect @returns {any} */
-export function jobStatements(dialect) {
+ * @param {any} dialect @param {import('../engine-metadata.js').EngineNames} [names] @returns {any} */
+export function jobStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
   const strategy = dialect.jobs ?? {};
   const p = (i) => dialect.parameterRef(i, 'job');
-  const jobs = dialect.quoteIdentifier(JOBS_TABLE);
-  const checkpoints = dialect.quoteIdentifier(JOB_CHECKPOINTS_TABLE);
+  const jobs = dialect.quoteIdentifier(names.jobs);
+  const checkpoints = dialect.quoteIdentifier(names.jobCheckpoints);
   // A settling statement always guards the attempt token and its live expiry.
   const fence = (i) => `state='leased' AND lease_token=${p(i)} AND lease_until>${p(i + 1)}`;
   const update = (set, where, returning = '') => `UPDATE ${jobs} SET ${set} WHERE ${where}${returning}`;
@@ -55,7 +56,7 @@ export function jobStatements(dialect) {
   const readCheckpoint = (columns, where) => `SELECT ${columns} FROM ${checkpoints} WHERE run_id=${p(1)} AND ${where}`;
   const checkLease = `SELECT id FROM ${jobs} WHERE id=${p(1)} AND ${fence(2)}${strategy.rowLock ?? ''}`;
   return {
-    schema: jobSchema(dialect),
+    schema: jobSchema(dialect, names),
     enqueue: `INSERT INTO ${jobs} (id,kind,payload,state,run_at,max_attempts,created_at,updated_at) VALUES (${p(1)},${p(2)},${p(3)},'pending',${p(4)},${p(5)},${p(6)},${p(7)}) ON CONFLICT (id) DO NOTHING`,
     get: `SELECT * FROM ${jobs} WHERE id=${p(1)}`,
     getLocked: `SELECT * FROM ${jobs} WHERE id=${p(1)}${strategy.rowLock ?? ''}`,

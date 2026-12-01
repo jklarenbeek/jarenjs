@@ -20,7 +20,7 @@ import { DbCompileError } from './errors.js';
 import { readOptions, readOptionsOrNull } from './options.js';
 import { chain, inOrder, attempt } from './driver.js';
 import { PAGE_LIMIT_DEFAULT } from './cursor.js';
-import { JOB_SCHEDULES_TABLE } from './engine-metadata.js';
+import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 import { scheduleStatements, SCHEDULE_COLUMNS } from './dialects/job-schedules.js';
 import { SCHEDULE_SEAMS } from './job-schedules.js';
 
@@ -559,24 +559,28 @@ function publicSchedule(row) {
  * @param {{ connection: any, prepared: (key: string, text?: string) => any, now: () => number,
  *   bracket: (fn: () => any) => any, writing: (fn: () => any) => any, wake: () => void,
  *   storedJson: (value: unknown, what: string) => string,
- *   adopt: boolean, maxAttempts: number, provider: any }} context
+ *   adopt: boolean, maxAttempts: number, provider: any,
+ *   names?: import('./engine-metadata.js').EngineNames }} context - `names` give the
+ *   schedule table, the store namespace's; the default one when absent
  */
 function attach(context) {
   const { connection, prepared: preparedJob, now, bracket, writing, wake, storedJson, adopt, maxAttempts, provider } = context;
-  const sql = scheduleStatements(connection.dialect);
+  const engineNames = context.names ?? DEFAULT_ENGINE_NAMES;
+  const scheduleTableName = engineNames.jobSchedules;
+  const sql = scheduleStatements(connection.dialect, engineNames);
   /** A schedule statement, prepared once through the queue's own cache and failure wrap. @param {string} key */
   const prepared = (key, text = sql[key]) => preparedJob(key, text);
   const scheduleTable = sql.schema;
   /** Whether the schedule table is known to exist; checked again until it is. */
   let schedulesExist = false;
   const schedulesPresent = () => schedulesExist ? true : chain(
-    prepared('scheduleColumns', connection.dialect.introspect.columns(JOB_SCHEDULES_TABLE)).all([]),
+    prepared('scheduleColumns', connection.dialect.introspect.columns(scheduleTableName)).all([]),
     (/** @type {any[]} */ rows) => {
       if (rows.length === 0) return false;
       const names = new Set(rows.map((row) => row.name));
       const missing = scheduleTable.columns.filter((name) => !names.has(name));
       if (missing.length > 0) {
-        throw new DbCompileError('JD0002', `the schedule table ${JOB_SCHEDULES_TABLE} lacks ${missing.join(', ')}: `
+        throw new DbCompileError('JD0002', `the schedule table ${scheduleTableName} lacks ${missing.join(', ')}: `
           + 'it needs an explicit schema migration', '/jobs/schedule');
       }
       schedulesExist = true;
@@ -586,7 +590,7 @@ function attach(context) {
   const ensureSchedules = () => chain(schedulesPresent(), (present) => {
     if (present) return undefined;
     if (adopt) {
-      throw new DbCompileError('JD0002', `the schedule table ${JOB_SCHEDULES_TABLE} does not exist and an adopted store `
+      throw new DbCompileError('JD0002', `the schedule table ${scheduleTableName} does not exist and an adopted store `
         + '({ adopt: true }) creates nothing: open the store once without adopt to create it', '/jobs/schedule');
     }
     return chain(attempt(() => bracket(() => chain(connection.dialect.jobs?.initialize?.(connection),

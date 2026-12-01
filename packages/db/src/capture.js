@@ -1,6 +1,6 @@
 //@ts-check
 import { utf8ByteLength } from '@jarenjs/core/string';
-import { CHANGES_TABLE, CHANGES_STATE_TABLE } from './engine-metadata.js';
+import { CHANGES_TABLE, CHANGES_STATE_TABLE, DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 export { CHANGES_TABLE, CHANGES_STATE_TABLE };
 /**
  * @file Change capture: committed writes become an observable,
@@ -401,14 +401,18 @@ export function translateOperations(connection, shapes, operations) {
  *   log: boolean, retention: number,
  *   now?: () => number,
  *   bracket?: (fn: () => any) => any,
- *   beforeCommit?: (patch: any[], context: any) => any }} options - `now` is the clock a
+ *   beforeCommit?: (patch: any[], context: any) => any,
+ *   names?: import('./engine-metadata.js').EngineNames }} options - `now` is the clock a
  *   delivery is stamped with (the store's runtime record); the platform's
  *   when absent. `bracket` runs the first-open DDL (the store's immediate
- *   transaction on a writable store); bare when absent
+ *   transaction on a writable store); bare when absent. `names` are the
+ *   change log's tables, the store namespace's; the default ones when absent
  * @returns {any}
  */
 export function createCaptureEngine(options) {
   const { connection, shapes, mode } = options;
+  const names = options.names ?? DEFAULT_ENGINE_NAMES;
+  const changesTable = names.changes, stateTable = names.changesState;
   const clock = options.now ?? Date.now;
   const bracket = options.bracket ?? ((/** @type {() => any} */ fn) => fn());
   const dialect = connection.dialect;
@@ -442,7 +446,7 @@ export function createCaptureEngine(options) {
 
   const logStatements = options.log ? {
     create: dialect.ddl.createPlainTable({
-      table: CHANGES_TABLE,
+      table: changesTable,
       columns: [
         { name: 'seq', type: dialect.typeFor('integer', 'key'), primaryKey: true },
         { name: 'at', type: dialect.typeFor('integer', 'key') },
@@ -453,7 +457,7 @@ export function createCaptureEngine(options) {
     // the durable high watermark: a singleton row the file keeps, so an
     // emptied log still knows the highest sequence it ever allocated
     createState: dialect.ddl.createPlainTable({
-      table: CHANGES_STATE_TABLE,
+      table: stateTable,
       columns: [
         { name: 'id', type: dialect.typeFor('integer', 'key'), primaryKey: true },
         { name: 'high', type: dialect.typeFor('integer', 'key') },
@@ -462,10 +466,10 @@ export function createCaptureEngine(options) {
     // idempotent: an existing file is upgraded ONCE from its surviving
     // maximum (a file that never held a row seeds 0); a second open, or
     // a second store on the same file, changes nothing
-    hasState: `SELECT 1 AS ${q('present')} FROM ${q(CHANGES_STATE_TABLE)} WHERE ${q('id')} = 1`,
-    seedState: `INSERT INTO ${q(CHANGES_STATE_TABLE)} (${q('id')}, ${q('high')}) `
-      + `SELECT 1, (SELECT COALESCE(MAX(${q('seq')}), 0) FROM ${q(CHANGES_TABLE)}) `
-      + `WHERE NOT EXISTS (SELECT 1 FROM ${q(CHANGES_STATE_TABLE)} WHERE ${q('id')} = 1) `
+    hasState: `SELECT 1 AS ${q('present')} FROM ${q(stateTable)} WHERE ${q('id')} = 1`,
+    seedState: `INSERT INTO ${q(stateTable)} (${q('id')}, ${q('high')}) `
+      + `SELECT 1, (SELECT COALESCE(MAX(${q('seq')}), 0) FROM ${q(changesTable)}) `
+      + `WHERE NOT EXISTS (SELECT 1 FROM ${q(stateTable)} WHERE ${q('id')} = 1) `
       + `ON CONFLICT (${q('id')}) DO NOTHING`,
     // the sequence is allocated by ONE statement against the durable
     // row, inside the write's own transaction: the next value is one
@@ -475,30 +479,30 @@ export function createCaptureEngine(options) {
     // process counter seeded once at open collided with another store's
     // writes to the same file; the durable row is the file's fact, so two
     // stores allocate distinct, increasing sequences.
-    allocate: `INSERT INTO ${q(CHANGES_STATE_TABLE)} (${q('id')}, ${q('high')}) `
-      + `VALUES (1, (SELECT COALESCE(MAX(${q('seq')}), 0) + 1 FROM ${q(CHANGES_TABLE)})) `
+    allocate: `INSERT INTO ${q(stateTable)} (${q('id')}, ${q('high')}) `
+      + `VALUES (1, (SELECT COALESCE(MAX(${q('seq')}), 0) + 1 FROM ${q(changesTable)})) `
       + `ON CONFLICT (${q('id')}) DO UPDATE SET ${q('high')} = CASE `
-      + `WHEN ${q(CHANGES_STATE_TABLE)}.${q('high')} + 1 > ${dialect.excludedRef(q('high'))} `
-      + `THEN ${q(CHANGES_STATE_TABLE)}.${q('high')} + 1 ELSE ${dialect.excludedRef(q('high'))} END `
+      + `WHEN ${q(stateTable)}.${q('high')} + 1 > ${dialect.excludedRef(q('high'))} `
+      + `THEN ${q(stateTable)}.${q('high')} + 1 ELSE ${dialect.excludedRef(q('high'))} END `
       + `RETURNING ${q('high')} AS ${q('seq')}`,
-    insert: `INSERT INTO ${q(CHANGES_TABLE)} `
+    insert: `INSERT INTO ${q(changesTable)} `
       + `(${['seq', 'at', 'source', 'patch'].map(q).join(', ')}) `
       + `VALUES (${[1, 2, 3, 4].map((i) => dialect.parameterRef(i, 'v')).join(', ')})`,
-    prune: `DELETE FROM ${q(CHANGES_TABLE)} WHERE ${q('seq')} <= ${dialect.parameterRef(1, 'v')}`,
+    prune: `DELETE FROM ${q(changesTable)} WHERE ${q('seq')} <= ${dialect.parameterRef(1, 'v')}`,
     read: `SELECT ${['seq', 'at', 'source', 'patch'].map(q).join(', ')} `
-      + `FROM ${q(CHANGES_TABLE)} WHERE ${q('seq')} > ${afterSql} `
+      + `FROM ${q(changesTable)} WHERE ${q('seq')} > ${afterSql} `
       + `ORDER BY ${q('seq')}`,
     // the bounded read: a page of records after a cursor, one more than
     // the page so `hasMore` is a fact and not a guess
     readPage: `SELECT ${['seq', 'at', 'source', 'patch'].map(q).join(', ')} `
-      + `FROM ${q(CHANGES_TABLE)} WHERE ${q('seq')} > ${afterSql} `
+      + `FROM ${q(changesTable)} WHERE ${q('seq')} > ${afterSql} `
       + `ORDER BY ${q('seq')} LIMIT ${dialect.parameterRef(2, 'v')}`,
     // the two watermarks are the FILE's facts: the earliest surviving
     // row, and the durable high (falling back to the surviving maximum
     // only for a file whose state row is absent — never to this process)
-    bounds: `SELECT (SELECT MIN(${q('seq')}) FROM ${q(CHANGES_TABLE)}) AS ${q('lo')}, `
-      + `COALESCE((SELECT ${q('high')} FROM ${q(CHANGES_STATE_TABLE)} WHERE ${q('id')} = 1), `
-      + `(SELECT MAX(${q('seq')}) FROM ${q(CHANGES_TABLE)}), 0) AS ${q('hi')}`,
+    bounds: `SELECT (SELECT MIN(${q('seq')}) FROM ${q(changesTable)}) AS ${q('lo')}, `
+      + `COALESCE((SELECT ${q('high')} FROM ${q(stateTable)} WHERE ${q('id')} = 1), `
+      + `(SELECT MAX(${q('seq')}) FROM ${q(changesTable)}), 0) AS ${q('hi')}`,
   } : null;
 
   /**
@@ -511,7 +515,7 @@ export function createCaptureEngine(options) {
     const held = (/** @type {string} */ sql, /** @type {any[]} */ params) =>
       useStatementOnce(connection, sql, (statement) => chain(statement.get(params), (row) => row !== undefined && row !== null), CATALOG_READ);
     const exists = (/** @type {string} */ table) => held(dialect.introspect.tableExists(), [table]);
-    return chain(exists(CHANGES_TABLE), (log) => log && chain(exists(CHANGES_STATE_TABLE), (state) =>
+    return chain(exists(changesTable), (log) => log && chain(exists(stateTable), (state) =>
       state && held(logStatements.hasState, [])));
   };
   const ready = logStatements === null

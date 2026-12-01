@@ -1485,6 +1485,13 @@ export interface OpenStoreOptions {
   /** The store-level safety profile (MODEL-FORMAT §8). */
   profile?: 'safe' | ProfileSpec;
   readOnly?: boolean;
+  /** The store namespace: lower-case ASCII words joined by single
+   * underscores (`'shop'`, `'shop_t1'`; a `TypeError` otherwise). The
+   * store's change log, job queue, schedules and replication tables are
+   * named `<namespace>__<name>`, so stores in different namespaces keep
+   * apart on one file. Absent, every name is the default one. The owner
+   * lease stays one per file. */
+  namespace?: string;
   /** A `createJsltRegistry()` registry (Ring 2/3): the operators a
    * query may use, and the pushable subset. */
   operators?: unknown;
@@ -1648,12 +1655,18 @@ export interface MigrationTarget {
   path?: string;
   /** `PRAGMA busy_timeout` for the run's connection, ms (default 5000). */
   busyTimeout?: number;
+  /** The store namespace whose migration history the run reads and writes:
+   * `<namespace>___jaren_migrations` and its identity table. Absent, the
+   * default history tables. */
+  namespace?: string;
   connection?: never;
 }
 
 /** A caller-owned connection, never closed or reopened by migration entry points. */
 export interface BorrowedMigrationTarget {
   connection: unknown;
+  /** The store namespace whose migration history the run reads and writes. */
+  namespace?: string;
   driver?: never;
   path?: never;
   busyTimeout?: never;

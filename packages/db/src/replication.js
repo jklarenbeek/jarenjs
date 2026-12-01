@@ -10,7 +10,7 @@ import { DbRuntimeError, wrapDriverError } from './errors.js';
 import { CATALOG_READ } from './namespace-catalog.js';
 import { refuseCancelled } from './cancellation.js';
 import { normalizeReplication, normalizeReplicationSnapshot, normalizeFrontier, replicationIdentity, REPLICATION_DEFAULTS } from './replication-format.js';
-import { REPLICATION_TABLES } from './replication-tables.js';
+import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 import { replicationSchema } from './dialects/replication.js';
 import { readOptions, readOptionsOrNull } from './options.js';
 import { compileJsonQuery } from '@jarenjs/json/query';
@@ -327,20 +327,24 @@ export function readReplicationOptions(options) {
   return config;
 }
 
-/** @param {any} options */
+/** `options.names` are the replication tables, the store namespace's; the
+ * default ones when absent.
+ * @param {any} options */
 export function createReplicationEngine(options) {
   const { connection, rows, capture, model, now, bracket, mapping } = options;
+  const names = /** @type {import('./engine-metadata.js').EngineNames} */ (options.names ?? DEFAULT_ENGINE_NAMES);
+  const replicaTables = names.replication;
   const config = readReplicationOptions(options.config);
   const replay = replayOrder(mapping, rows.columnValue, rows.temporalKey, options.expressions);
   const dialect = connection.dialect;
   const p = (i) => dialect.parameterRef(i, 'replica');
-  const schema = replicationSchema(dialect);
+  const schema = replicationSchema(dialect, names);
   const sql = (text, method = 'run', params = []) => useStatementOnce(connection, text, (s) => s[method](params));
-  const state = () => chain(sql(`SELECT value FROM ${REPLICATION_TABLES.state} WHERE id = 1`, 'get'), (row) => JSON.parse(row.value));
-  const saveState = (value) => sql(`UPDATE ${REPLICATION_TABLES.state} SET value = ${p(1)} WHERE id = 1`, 'run', [stableStringify(value)]);
-  const rowState = (table, key) => chain(sql(`SELECT value, frontier FROM ${REPLICATION_TABLES.rows} WHERE name = ${p(1)} AND key = ${p(2)}`, 'get', [table, key]),
+  const state = () => chain(sql(`SELECT value FROM ${replicaTables.state} WHERE id = 1`, 'get'), (row) => JSON.parse(row.value));
+  const saveState = (value) => sql(`UPDATE ${replicaTables.state} SET value = ${p(1)} WHERE id = 1`, 'run', [stableStringify(value)]);
+  const rowState = (table, key) => chain(sql(`SELECT value, frontier FROM ${replicaTables.rows} WHERE name = ${p(1)} AND key = ${p(2)}`, 'get', [table, key]),
     (row) => row === undefined ? { value: null, frontier: {} } : { value: JSON.parse(row.value), frontier: JSON.parse(row.frontier) });
-  const saveRow = (operation, frontier) => sql(`INSERT INTO ${REPLICATION_TABLES.rows} (name, key, value, frontier) VALUES (${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}) `
+  const saveRow = (operation, frontier) => sql(`INSERT INTO ${replicaTables.rows} (name, key, value, frontier) VALUES (${p(1)}, ${p(2)}, ${p(3)}, ${p(4)}) `
     + 'ON CONFLICT(name, key) DO UPDATE SET value = excluded.value, frontier = excluded.frontier', 'run',
   [operation.table, operation.key, stableStringify(operation.after), stableStringify(frontier)]);
   const cancelled = (request) => refuseCancelled(request, now, {
@@ -350,7 +354,7 @@ export function createReplicationEngine(options) {
     if (document.operations.length > config.maxOperations) fail('JD2106', 'replication operation bound exceeded');
     assertItemBytes(utf8ByteLength(stableStringify(document)), config.maxBytes);
   };
-  const receipt = (envelope) => sql(`INSERT INTO ${REPLICATION_TABLES.receipts} (id, payload) VALUES (${p(1)}, ${p(2)})`, 'run',
+  const receipt = (envelope) => sql(`INSERT INTO ${replicaTables.receipts} (id, payload) VALUES (${p(1)}, ${p(2)})`, 'run',
     [replicationIdentity(envelope.replica, envelope.seq), stableStringify(envelope)]);
   // Pull one row at a time and refuse before accumulating beyond shared credits.
   const collectBounded = async (query, params, map, request, credits) => {
@@ -384,7 +388,7 @@ export function createReplicationEngine(options) {
     const held = (text, params) => useStatementOnce(connection, text,
       (statement) => chain(statement.get(params), (row) => row !== undefined && row !== null), CATALOG_READ);
     const tables = (i) => (i === schema.tables.length
-      ? held(`SELECT 1 AS present FROM ${REPLICATION_TABLES.state} WHERE id = 1`, [])
+      ? held(`SELECT 1 AS present FROM ${replicaTables.state} WHERE id = 1`, [])
       : chain(held(dialect.introspect.tableExists(), [schema.tables[i].name]), (present) => present && tables(i + 1)));
     return tables(0);
   };
@@ -392,17 +396,17 @@ export function createReplicationEngine(options) {
   // a lock the bracket could not take is the store's busy failure,
   // retryable, through the one classifier
   const ready = attempt(() => chain(provisioned(), (done) => (done
-    ? chain(verify(), () => chain(sql(`SELECT value FROM ${REPLICATION_TABLES.state} WHERE id = 1`, 'get'), identity))
+    ? chain(verify(), () => chain(sql(`SELECT value FROM ${replicaTables.state} WHERE id = 1`, 'get'), identity))
     : bracket(() => chain(dialect.replication?.initialize?.(connection), () =>
     chain(each(schema.create, (ddl) => connection.exec(ddl)), () =>
     chain(verify(), () =>
-    chain(sql(`SELECT value FROM ${REPLICATION_TABLES.state} WHERE id = 1`, 'get'), (existing) => {
+    chain(sql(`SELECT value FROM ${replicaTables.state} WHERE id = 1`, 'get'), (existing) => {
     if (existing !== undefined) return identity(existing);
     return chain(rows.empty(), (empty) => {
       if (!empty) fail('JD2105', 'initialize replication on an empty store, then import an explicit snapshot');
       return chain(each(schema.tables, (table) => chain(sql(`SELECT 1 AS present FROM ${table.name} LIMIT 1`, 'get'), (row) => {
         if (row !== undefined) fail('JD2104', 'replication metadata exists without its durable identity');
-      })), () => sql(`INSERT INTO ${REPLICATION_TABLES.state} (id, value) VALUES (1, ${p(1)})`, 'run',
+      })), () => sql(`INSERT INTO ${replicaTables.state} (id, value) VALUES (1, ${p(1)})`, 'run',
         [stableStringify({ replica: config.replica, model, frontier: {} })]));
     });
   }))))))), (error) => {
@@ -461,8 +465,8 @@ export function createReplicationEngine(options) {
         bounded(envelope);
         const frontier = joinFrontiers(saved.frontier, { [config.replica]: seq });
         return chain(each(operations, (operation) => saveRow(operation, frontier)), () => chain(receipt(envelope), () =>
-          chain(sql(`INSERT INTO ${REPLICATION_TABLES.outbox} (seq, payload) VALUES (${p(1)}, ${p(2)})`, 'run', [seq, stableStringify(envelope)]), () =>
-            chain(sql(`DELETE FROM ${REPLICATION_TABLES.outbox} WHERE seq <= ${p(1)}`, 'run', [seq - config.retention]), () =>
+          chain(sql(`INSERT INTO ${replicaTables.outbox} (seq, payload) VALUES (${p(1)}, ${p(2)})`, 'run', [seq, stableStringify(envelope)]), () =>
+            chain(sql(`DELETE FROM ${replicaTables.outbox} WHERE seq <= ${p(1)}`, 'run', [seq - config.retention]), () =>
               saveState({ ...saved, frontier })))));
       });
     });
@@ -480,12 +484,12 @@ export function createReplicationEngine(options) {
       capture.setContext({ replication: true });
       cancelled(request);
       const saved = await state();
-      const previous = await sql(`SELECT payload FROM ${REPLICATION_TABLES.receipts} WHERE id = ${p(1)}`, 'get', [identity]);
+      const previous = await sql(`SELECT payload FROM ${replicaTables.receipts} WHERE id = ${p(1)}`, 'get', [identity]);
       if (previous !== undefined) {
         if (previous.payload !== stableStringify(envelope)) fail('JD2101', 'the envelope identity already has a different payload');
         return { status: 'duplicate', frontier: saved.frontier, conflicts: [] };
       }
-      const claim = await sql(`SELECT payload FROM ${REPLICATION_TABLES.claims} WHERE id = ${p(1)}`, 'get', [identity]);
+      const claim = await sql(`SELECT payload FROM ${replicaTables.claims} WHERE id = ${p(1)}`, 'get', [identity]);
       if (claim !== undefined && claim.payload !== stableStringify(envelope))
         fail('JD2101', 'a conflicted envelope identity already has a different payload');
       const seen = position(saved.frontier, envelope.replica);
@@ -530,11 +534,11 @@ export function createReplicationEngine(options) {
       bounded({ ...envelope, operations: chosen });
       assertItemBytes(utf8ByteLength(stableStringify(conflicts)), config.maxBytes);
       for (const conflict of conflicts) {
-        await sql(`INSERT INTO ${REPLICATION_TABLES.conflicts} (id, evidence) VALUES (${p(1)}, ${p(2)}) ON CONFLICT(id) DO UPDATE SET evidence = excluded.evidence`,
+        await sql(`INSERT INTO ${replicaTables.conflicts} (id, evidence) VALUES (${p(1)}, ${p(2)}) ON CONFLICT(id) DO UPDATE SET evidence = excluded.evidence`,
           'run', [JSON.stringify([identity, conflict.table, conflict.key]), stableStringify(conflict)]);
       }
       if (conflicts.length > 0 && !config.resolver) {
-        if (claim === undefined) await sql(`INSERT INTO ${REPLICATION_TABLES.claims} (id, payload) VALUES (${p(1)}, ${p(2)})`, 'run', [identity, stableStringify(envelope)]);
+        if (claim === undefined) await sql(`INSERT INTO ${replicaTables.claims} (id, payload) VALUES (${p(1)}, ${p(2)})`, 'run', [identity, stableStringify(envelope)]);
         return { status: 'conflict', frontier: saved.frontier, conflicts };
       }
       // Canonical capture order is independent of FK topology; defer constraints
@@ -567,14 +571,14 @@ export function createReplicationEngine(options) {
     cancelled(request);
     const saved = await state();
     const highWatermark = position(saved.frontier, config.replica);
-    const floor = await sql(`SELECT min(seq) AS lo FROM ${REPLICATION_TABLES.outbox}`, 'get');
+    const floor = await sql(`SELECT min(seq) AS lo FROM ${replicaTables.outbox}`, 'get');
     const earliestAvailable = floor.lo === null ? null : Number(floor.lo);
     const bounds = { earliestAvailable, highWatermark };
     if (after > highWatermark || after + 1 < (earliestAvailable ?? highWatermark + 1))
       return { items: [], ...bounds, resetRequired: true, hasMore: false };
     cancelled(request);
     const page = await useStatementOnce(connection,
-      `SELECT payload FROM ${REPLICATION_TABLES.outbox} WHERE seq > ${p(1)} ORDER BY seq LIMIT ${p(2)}`, (statement) => {
+      `SELECT payload FROM ${replicaTables.outbox} WHERE seq > ${p(1)} ORDER BY seq LIMIT ${p(2)}`, (statement) => {
         const cursor = createCursor({ streaming: 'row', barrier: null, signal: request.signal, deadline: request.deadline, now,
           open: () => statement.iterate([after, limit + 1]),
           items: (row) => [{ envelope: JSON.parse(row.payload), bytes: utf8ByteLength(row.payload) }] });
@@ -592,9 +596,9 @@ export function createReplicationEngine(options) {
     cancelled(request);
     const saved = await state();
     const credits = { count: 0, bytes: 0 };
-    const values = await collectBounded(`SELECT name, key, value, frontier FROM ${REPLICATION_TABLES.rows} ORDER BY name, key LIMIT ${p(1)}`, [config.maxOperations + 1],
+    const values = await collectBounded(`SELECT name, key, value, frontier FROM ${replicaTables.rows} ORDER BY name, key LIMIT ${p(1)}`, [config.maxOperations + 1],
       (row) => ({ table: row.name, key: row.key, value: JSON.parse(row.value), frontier: JSON.parse(row.frontier) }), request, credits);
-    const receipts = await collectBounded(`SELECT payload FROM ${REPLICATION_TABLES.receipts} ORDER BY id LIMIT ${p(1)}`, [config.maxOperations + 1],
+    const receipts = await collectBounded(`SELECT payload FROM ${replicaTables.receipts} ORDER BY id LIMIT ${p(1)}`, [config.maxOperations + 1],
       (row) => JSON.parse(row.payload), request, credits);
     const document = normalizeReplicationSnapshot({ $replicationSnapshot: '0.1', model, frontier: saved.frontier,
       rows: values, receipts });
@@ -626,11 +630,11 @@ export function createReplicationEngine(options) {
       const saved = await state();
       if (!dominates(document.frontier, saved.frontier)) fail('JD2105', 'reset would discard acknowledged local history');
       const credits = { count: 0, bytes: 0 };
-      const localReceipts = await collectBounded(`SELECT id, payload FROM ${REPLICATION_TABLES.receipts} LIMIT ${p(1)}`, [config.maxOperations + 1],
+      const localReceipts = await collectBounded(`SELECT id, payload FROM ${replicaTables.receipts} LIMIT ${p(1)}`, [config.maxOperations + 1],
         (row) => row, request, credits);
       for (const local of localReceipts) if (stableStringify(receipts.get(local.id)) !== local.payload)
         fail('JD2101', 'snapshot rewrites an acknowledged envelope identity');
-      const localRows = await collectBounded(`SELECT name, key, value FROM ${REPLICATION_TABLES.rows} LIMIT ${p(1)}`, [config.maxOperations + 1],
+      const localRows = await collectBounded(`SELECT name, key, value FROM ${replicaTables.rows} LIMIT ${p(1)}`, [config.maxOperations + 1],
         (row) => row, request, credits);
       const desired = new Map(document.rows.map((row) => [JSON.stringify([row.table, row.key]), row]));
       const operations = new Map(localRows.map((row) => [JSON.stringify([row.name, row.key]),
@@ -649,10 +653,10 @@ export function createReplicationEngine(options) {
       }
       for (const operation of operations.values()) if (!equal(await rows.read(operation.table, operation.key) ?? null, operation.after))
         fail('JD2104', 'reset did not store the requested logical state');
-      await sql(`DELETE FROM ${REPLICATION_TABLES.rows}`);
+      await sql(`DELETE FROM ${replicaTables.rows}`);
       for (const row of document.rows) await saveRow({ ...row, after: row.value }, row.frontier);
       for (const envelope of receipts.values()) if (!localReceipts.some((local) => local.id === replicationIdentity(envelope.replica, envelope.seq))) await receipt(envelope);
-      await sql(`DELETE FROM ${REPLICATION_TABLES.outbox}`);
+      await sql(`DELETE FROM ${replicaTables.outbox}`);
       await saveState({ ...saved, frontier: document.frontier });
       cancelled(request);
       return { status: 'reset', frontier: document.frontier };
@@ -668,7 +672,7 @@ export function createReplicationEngine(options) {
       if (request.maxBytes !== undefined && (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 1))
         throw new TypeError('conflicts.maxBytes must be a positive safe integer');
       cancelled(request);
-      return collectBounded(`SELECT evidence FROM ${REPLICATION_TABLES.conflicts} ORDER BY id LIMIT ${p(1)}`, [Math.min(limit, config.maxOperations)],
+      return collectBounded(`SELECT evidence FROM ${replicaTables.conflicts} ORDER BY id LIMIT ${p(1)}`, [Math.min(limit, config.maxOperations)],
         (row) => JSON.parse(row.evidence), request, { count: 0, bytes: 1 });
     },
   };

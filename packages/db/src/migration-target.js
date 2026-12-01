@@ -4,7 +4,7 @@ import { isThenable } from '@jarenjs/core/function';
 import { chain, toPromise, useStatementOnce } from './driver.js';
 import { DbCompileError } from './errors.js';
 import { readSchema } from './introspect.js';
-import { ENGINE_TABLES } from './engine-metadata.js';
+import { isEngineTable, checkNamespace } from './engine-metadata.js';
 import { comparableDeclaredSql } from './schema-sql.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { isJsonObject } from '@jarenjs/core/object';
@@ -42,9 +42,11 @@ function enforceForeignKeys(connection) {
 }
 
 /** The two ownership forms a migration target takes: owned `{ driver, path?,
- * busyTimeout? }` or borrowed `{ connection }`, never a mix. A target of
- * neither form has no promise boundary to answer through, so it is a
- * `TypeError`, thrown before anything else about the call is read.
+ * busyTimeout? }` or borrowed `{ connection }`, never a mix; either may name
+ * the store `namespace` whose history it reads and writes. A target of
+ * neither form, or with a namespace outside its grammar, has no promise
+ * boundary to answer through, so it is a `TypeError`, thrown before anything
+ * else about the call is read.
  * @param {any} target @returns {void} */
 export function checkMigrationTarget(target) {
   if (!target || typeof target !== 'object' || (target.connection !== undefined
@@ -52,6 +54,7 @@ export function checkMigrationTarget(target) {
       || typeof target.connection?.prepare !== 'function' || typeof target.connection?.transaction !== 'function'
     : typeof target.driver?.open !== 'function'))
     throw new TypeError('migration target needs { driver, path? } or { connection }');
+  checkNamespace(target.namespace, "migration target option 'namespace'");
 }
 
 /** Keep synchronous borrowed work synchronous; close only acquired resources.
@@ -140,7 +143,7 @@ export function physicalTargetOf(target) {
         || ['type', 'name', 'owner'].some((key) => typeof object[key] !== 'string' || !object[key])
         || object.sql !== null && typeof object.sql !== 'string'
         || !isJsonObject(object.metadata)
-        || ENGINE_TABLES.has(object.owner) || ENGINE_TABLES.has(object.name)) fail();
+        || isEngineTable(object.owner) || isEngineTable(object.name)) fail();
       const key = physicalObjectKey(object);
       if (names.has(key)) fail();
       names.add(key);
@@ -154,7 +157,7 @@ export function physicalTargetOf(target) {
   const objects = target.objects.map((object) => {
     if (!object || !['table', 'view', 'index', 'trigger'].includes(object.type)
       || typeof object.name !== 'string' || !object.name || typeof object.owner !== 'string' || !object.owner
-      || typeof object.sql !== 'string' || ENGINE_TABLES.has(object.name) || ENGINE_TABLES.has(object.owner)
+      || typeof object.sql !== 'string' || isEngineTable(object.name) || isEngineTable(object.owner)
       || names.has(`${object.type}:${object.name}`)) fail();
     names.add(`${object.type}:${object.name}`);
     return { type: object.type, name: object.name, owner: object.owner,
@@ -162,7 +165,7 @@ export function physicalTargetOf(target) {
   });
   const tables = target.tables ?? [...new Set(objects.map((o) => o.owner))];
   if (!Array.isArray(tables) || new Set(tables).size !== tables.length
-    || tables.some((t) => typeof t !== 'string' || !t || ENGINE_TABLES.has(t))
+    || tables.some((t) => typeof t !== 'string' || !t || isEngineTable(t))
     || objects.some((o) => !tables.includes(o.owner))) fail();
   if (objects.some((o) => ['index', 'trigger'].includes(o.type)
     && !objects.some((t) => ['table', 'view'].includes(t.type) && t.name === o.owner))) fail();
@@ -233,7 +236,7 @@ export function lockMigration(connection, check = undefined) {
  * @param {any} connection @returns {any} */
 export function preservationSchemaOf(connection) {
   return chain(readSchema(connection), (schema) => (schema.catalog ?? schema.objects)
-    .filter((object) => !ENGINE_TABLES.has(object.name) && !ENGINE_TABLES.has(object.owner)));
+    .filter((object) => !isEngineTable(object.name) && !isEngineTable(object.owner)));
 }
 
 /** Verify source identity before destructive steps, and every preserved object
@@ -299,7 +302,7 @@ export function checkPhysicalPreservation(physical, dialect) {
     const tables = physical.scope?.tables;
     if (!isJsonObject(physical.scope)
       || Object.keys(physical.scope).some((key) => key !== 'tables') || !Array.isArray(tables) || tables.length === 0
-      || new Set(tables).size !== tables.length || tables.some((table) => typeof table !== 'string' || table === '' || ENGINE_TABLES.has(table)))
+      || new Set(tables).size !== tables.length || tables.some((table) => typeof table !== 'string' || table === '' || isEngineTable(table)))
       throw new DbCompileError('JD0027', 'a physical scope is { tables: [...] }, a non-empty list of distinct table names');
     if (physical.dialect !== undefined)
       throw new DbCompileError('JD0021', 'a physical scope is qualified on SQLite; a PostgreSQL plan inventories its schema whole');

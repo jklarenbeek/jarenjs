@@ -38,7 +38,7 @@ import { readPredicate, readIntervalCheck, sqlTokens, SQLITE_PREDICATE, guardsBy
 import { comparableDeclaredSql } from './schema-sql.js';
 import { isKeyword } from './sql.js';
 import { foldIdentifier } from './invariants.js';
-import { MODEL_VERSION, ENGINE_TABLES, IDENTIFIER } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, isEngineTable } from './engine-metadata.js';
 import { registeredName, expressionMembers } from './expression.js';
 import { memberNames, modelPath, readModelPath, readsAsIndex } from './model-path.js';
 import { isJsonObject, setObjectMember } from '@jarenjs/core/object';
@@ -274,13 +274,12 @@ export function namespaceSchema(connection) {
  */
 function readNamespace(connection, wanted) {
   const dialect = connection.dialect;
-  const engine = ENGINE_TABLES;
   return chain(useStatementOnce(connection, dialect.introspect.tables(), (statement) => statement.all([])), (rows) => {
     const views = [];
     const names = [];
     for (const row of rows) {
       const name = String(row.name);
-      if (engine.has(name)) continue;
+      if (isEngineTable(name)) continue;
       if (wanted !== null && !wanted.has(name)) continue;
       if (String(row.type) === 'view') views.push(name);
       else names.push(name);
@@ -289,7 +288,7 @@ function readNamespace(connection, wanted) {
       : useStatementOnce(connection, dialect.introspect.objects(), (s) => s.all([]));
     /** An object of an inspected table, its own or the table itself: never
      * the engine's, and within the requested tables. @param {any} row */
-    const inspected = (row) => !engine.has(String(row.owner))
+    const inspected = (row) => !isEngineTable(String(row.owner))
       && (wanted === null || wanted.has(String(row.owner)) || wanted.has(String(row.name)));
     return chain(readObjects, (catalog) => {
       const complete = [...catalog];

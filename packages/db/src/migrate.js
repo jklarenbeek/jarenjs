@@ -39,7 +39,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, ENGINE_TABLES } from './engine-metadata.js';
+import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable } from './engine-metadata.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
@@ -707,7 +707,7 @@ function physicalScopeOf(scope, dialect, owned) {
   }
   if (!isJsonObject(scope) || Object.keys(scope).some((key) => key !== 'tables')
     || !Array.isArray(scope.tables) || scope.tables.length === 0 || new Set(scope.tables).size !== scope.tables.length
-    || scope.tables.some((/** @type {any} */ table) => typeof table !== 'string' || table === '' || ENGINE_TABLES.has(table)))
+    || scope.tables.some((/** @type {any} */ table) => typeof table !== 'string' || table === '' || isEngineTable(table)))
     throw refuse('JD0027', 'a physical scope is { tables: [...] }, a non-empty list of distinct table names');
   const foreign = scope.tables.find((/** @type {string} */ table) => !owned.has(table));
   if (foreign !== undefined) {
@@ -4148,7 +4148,7 @@ export function schemaShapeOf(connection, options = undefined) {
   return useStatementOnce(connection, dialect.introspect.schemaDump(), (statement) =>
     chain(statement.all([]), (rows) => rows
       // History, change logs, jobs and replication metadata are engine-owned.
-      .filter((row) => !ENGINE_TABLES.has(String(row.name)) && !ENGINE_TABLES.has(String(row.owner)))
+      .filter((row) => !isEngineTable(String(row.name)) && !isEngineTable(String(row.owner)))
       .map((row) => ({
         type: String(row.type),
         name: String(row.name),
@@ -5074,12 +5074,13 @@ function acceptJoinTables(connection, model) {
 
 /** Read every normal receipt field and raw side payload without changing either.
  * Numeric fields are database-produced decimal text, including rowid/rid.
- * @param {{driver?: any, path?: string, connection?: any}} target
+ * @param {{driver?: any, path?: string, connection?: any, namespace?: string}} target
  * @param {{signal?: AbortSignal, deadline?: number, runtime?: any}} [options]
  * @returns {any} Synchronous for borrowed synchronous connections; promised when owned,
  *   every admission refusal included. */
 export function migrationHistory(target, options = {}) {
   checkMigrationTarget(target);
+  const names = engineNames(target.namespace);
   let check;
   try {
     readOptions(options, ['runtime', 'signal', 'deadline'], 'migrationHistory()');
@@ -5092,14 +5093,14 @@ export function migrationHistory(target, options = {}) {
   catch (error) { return admissionRefused(target, error); }
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'history needs an exclusively available connection or its owning transaction scope');
-    return chain(readMigrationHistory(connection), (observed) => { check(); return observed; });
+    return chain(readMigrationHistory(connection, false, names), (observed) => { check(); return observed; });
   }), (error) => runFailure(error, 'the migration history could not be read'));
 }
 
 /** Attest exactly the complete applied legacy prefix and its current model.
  * Only side metadata is written; original history values and artifacts remain
  * unchanged. An identical attestation, including its original observation, is a no-op.
- * @param {{driver?: any, path?: string, connection?: any}} target
+ * @param {{driver?: any, path?: string, connection?: any, namespace?: string}} target
  * @param {any[]} migrations
  * @param {{observed: any, model: any, physicalTarget?: any, shadowDriver?: any,
  * registerFunctions?: Function, compileSchema?: Function, expressions?: any,
@@ -5108,6 +5109,7 @@ export function migrationHistory(target, options = {}) {
  *   owned, every admission refusal included. */
 export function adoptMigrationHistory(target, migrations, options) {
   checkMigrationTarget(target);
+  const names = engineNames(target.namespace);
   let check, header, expected, selectedTarget, batchSize;
   try {
     readOptions(options, ['observed', 'model', 'physicalTarget', 'shadowDriver', 'registerFunctions',
@@ -5150,7 +5152,7 @@ export function adoptMigrationHistory(target, migrations, options) {
     return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () =>
       chain(options.registerFunctions?.(connection), () => connection.transaction((scope) => {
         check();
-        return chain(lockMigration(scope, check), () => chain(readMigrationHistory(scope, true), (current) => {
+        return chain(lockMigration(scope, check), () => chain(readMigrationHistory(scope, true, names), (current) => {
           check();
           if (current.dialect !== options.observed.dialect || current.order !== options.observed.order
             || canonicalizeJson(current.history) !== canonicalizeJson(options.observed.history))
@@ -5172,8 +5174,8 @@ export function adoptMigrationHistory(target, migrations, options) {
           return chain(accepted, () => {
             check();
             if (current.identity.present) return { adopted: 0, unchanged: migrations.length };
-            return chain(scope.exec(historyStatements(scope.dialect).createIdentity), () =>
-              chain(writeIdentityRows(scope, expected, check), () => chain(readMigrationHistory(scope, true), (recorded) => {
+            return chain(scope.exec(historyStatements(scope.dialect, names).createIdentity), () =>
+              chain(writeIdentityRows(scope, expected, check, names), () => chain(readMigrationHistory(scope, true, names), (recorded) => {
                 check();
                 checkHistoryIdentity(recorded, migrations);
                 if (canonicalizeJson(recorded.history) !== canonicalizeJson(current.history)
@@ -5199,9 +5201,11 @@ export function adoptMigrationHistory(target, migrations, options) {
  * @param {any[]} migrations
  * @param {any} model - target model or undefined
  * @param {any} options
+ * @param {any} replay
+ * @param {import('./engine-metadata.js').EngineNames} names - the primary's history tables, which the shadow keeps too
  * @returns {any} value-or-promise
  */
-function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model, options, replay) {
+function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model, options, replay, names) {
   const independent = { ...driver, open: (...args) => chain(driver.open(...args), (shadow) => {
     // An injected opener returning the borrowed primary never transfers its
     // ownership: reject before the cleanup bracket could close that handle.
@@ -5210,7 +5214,7 @@ function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model
     return shadow;
   }) };
   return withMigrationConnection({ driver: independent, path: shadowPath }, (shadow) =>
-    chain(verifyShadowOwnership(primary, shadow, driver, migrations.some((migration) => migration.physical?.dialect === 'postgres')), () => chain(emptyShadowHistory(shadow), () => chain(registerDeriveFunctions(shadow), () => chain(options.registerFunctions?.(shadow), () =>
+    chain(verifyShadowOwnership(primary, shadow, driver, migrations.some((migration) => migration.physical?.dialect === 'postgres')), () => chain(emptyShadowHistory(shadow, names), () => chain(registerDeriveFunctions(shadow), () => chain(options.registerFunctions?.(shadow), () =>
       // the baseline as the earliest release created it: a join table
       // without the index over its second key column, and a collection without
       // the indexes beside its declared ones over a member of several kinds,
@@ -5218,7 +5222,7 @@ function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model
       // (a link this release plans creates them, and acceptance takes the table
       // either way)
       chain(options.shadowFixture === undefined ? createShapeHolding(shadow, baseline, options.expressions, { columns: new Map(), bareJoins: 'all', bareKinds: true })
-        : options.shadowFixture(shadow), () => chain(emptyShadowHistory(shadow), () => runMigration({ connection: shadow }, migrations, {
+        : options.shadowFixture(shadow), () => chain(emptyShadowHistory(shadow, names), () => runMigration({ connection: shadow, namespace: names.namespace }, migrations, {
         batchSize: options.batchSize, assertionBounds: options.assertionBounds,
         onProgress: options.onProgress, onAssertionPlan: options.onAssertionPlan,
         expressions: options.expressions, compileSchema: options.compileSchema,
@@ -5231,9 +5235,10 @@ function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model
       }, replay, true))))))));
 }
 
-/** A fixture can seed application data, never receipts that skip replay. */
-function emptyShadowHistory(connection) {
-  return chain(readMigrationHistory(connection, true), (observed) => {
+/** A fixture can seed application data, never receipts that skip replay.
+ * @param {any} connection @param {import('./engine-metadata.js').EngineNames} names */
+function emptyShadowHistory(connection, names) {
+  return chain(readMigrationHistory(connection, true, names), (observed) => {
     if (observed.history.rows.length || observed.identity.present)
       throw refuse('JD0022', 'shadow replay requires empty migration history and no identity metadata before and after its fixture');
   });
@@ -5255,8 +5260,9 @@ function shadowHosts(hosts) {
  * whether the physical shape DRIFTED from the model (someone changed
  * the database by hand, §12). An owned SQLite target opens its `path`
  * through its driver, which creates a file that does not exist; a
- * PostgreSQL target is the schema its driver names.
- * @param {{ driver?: any, path?: string, connection?: any }} target
+ * PostgreSQL target is the schema its driver names. A target's
+ * `namespace` reads that namespace's history alone.
+ * @param {{ driver?: any, path?: string, connection?: any, namespace?: string }} target
  * @param {any[]} migrations - the full ordered list
  * @param {{ model?: any, physicalTarget?: any, shadowDriver?: any,
  *   registerFunctions?: (connection: any) => any, expressions?: Record<string, any>,
@@ -5272,6 +5278,7 @@ function shadowHosts(hosts) {
  */
 export function migrationStatus(target, migrations, options = {}) {
   checkMigrationTarget(target);
+  const names = engineNames(target.namespace);
   try {
     readOptions(options, ['model', 'physicalTarget', 'shadowDriver', 'registerFunctions', 'expressions', 'runtime', 'signal', 'deadline'], 'migrationStatus()');
     readMigrationControls(options, 'migrationStatus()');
@@ -5289,7 +5296,7 @@ export function migrationStatus(target, migrations, options = {}) {
   // database — is classified as a run's is (JD0023), never the binding's own
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'status needs an exclusively available connection or its owning transaction scope');
-    return chain(registerDeriveFunctions(connection), () => chain(readMigrationHistory(connection, true), (observed) => {
+    return chain(registerDeriveFunctions(connection), () => chain(readMigrationHistory(connection, true, names), (observed) => {
         const rows = observed.history.rows;
         const header = checkHistoryIdentity(observed, migrations);
         checkHistoryChain(migrations, rows.length, header, options, undefined, true);
@@ -5327,9 +5334,12 @@ export function migrationStatus(target, migrations, options = {}) {
  * Each pending migration runs in ONE exclusive transaction with a
  * savepoint per step; a failing step rolls the whole migration back.
  * The whole chain replays on a `:memory:` shadow before the real
- * store is touched.
+ * store is touched. A target's `namespace` names the history the run
+ * reads and writes (`<namespace>___jaren_migrations` and its identity
+ * table), so each namespace on one file migrates its own chain; without
+ * one, the default history tables.
  *
- * @param {{ driver?: any, path?: string, busyTimeout?: number, connection?: any }} target
+ * @param {{ driver?: any, path?: string, busyTimeout?: number, connection?: any, namespace?: string }} target
  * @param {any[]} migrations
  * @param {{ baseline: any, model?: any, compileSchema?: Function,
  *   dryRun?: boolean, batchSize?: number, onProgress?: Function,
@@ -5381,6 +5391,7 @@ function sameCanonical(a, b) {
  * `shadowReplay` marks the shadow's own run, so its refusals say the database ran nothing. */
 function runMigration(target, migrations, options, replay = undefined, shadowReplay = false) {
   checkMigrationTarget(target);
+  const names = engineNames(target.namespace);
   // admission: every refusal before acquisition answers through the target's boundary
   let batchSize, runtime, check, hosts, atomic, runOptions;
   try {
@@ -5423,9 +5434,9 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     if (connection.mustQueue) throw refuse('JD0021', 'migration needs an exclusively available connection or its owning transaction scope');
     return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
-      const dialect = connection.dialect, statements = historyStatements(dialect);
+      const dialect = connection.dialect, statements = historyStatements(dialect, names);
       let historyExists = false;
-      return chain(readMigrationHistory(connection, true), (observed) => {
+      return chain(readMigrationHistory(connection, true, names), (observed) => {
         const appliedRows = observed.history.rows;
         const header = checkHistoryIdentity(observed, migrations, replay);
         const endpoint = checkHistoryChain(migrations, appliedRows.length, header, options, replay);
@@ -5435,7 +5446,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
         // attestation ended, so a link checks only what it adds
         let expectedRows = appliedRows, expectedSide = observed.identity;
         historyExists = observed.history.present;
-        const verifyHistory = (scope, count) => chain(readMigrationHistory(scope, true), (current) => {
+        const verifyHistory = (scope, count) => chain(readMigrationHistory(scope, true, names), (current) => {
           if (current.history.rows.length !== count
             || !sameCanonical(current.history.rows, expectedRows)
             || !sameCanonical(current.identity, expectedSide))
@@ -5482,7 +5493,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           throw refuse('JD0021', 'shadow replay needs an independent driver and disposable path');
         const shadowRun = options.shadow === false ? null : replayOnShadow(connection, referenceDriver,
           options.shadowPath ?? ':memory:', options.baseline, migrations, options.model, runOptions,
-          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) });
+          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names);
         return chain(shadowRun, () => {
           if (options.dryRun === true) {
             const rendered = [], counts = {};
@@ -5557,7 +5568,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           const finalChecks = (scope, migration) => acceptMigrationModel(scope, options.model,
             { compileSchema: options.compileSchema, batchSize, expressions: options.expressions,
               registerFunctions: options.registerFunctions }, referenceDriver, migration.physical, finalTarget);
-          const record = (scope, migration) => chain(readMigrationHistory(scope, true), (current) => {
+          const record = (scope, migration) => chain(readMigrationHistory(scope, true, names), (current) => {
             const rows = current.history.rows, at = expectedRows.length;
             if (rows.length !== at + 1 || rows[at].id !== migration.id
               || !sameCanonical(rows.slice(0, at), expectedRows)
@@ -5574,7 +5585,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             const written = { present: true, rows: [...current.identity.rows, ...entries.map(({ key, value }) => ({ key, value }))]
               .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0) };
             return chain(current.identity.present ? null : scope.exec(statements.createIdentity), () =>
-              chain(writeIdentityRows(scope, entries, check), () => chain(readMigrationHistory(scope, true), (recorded) => {
+              chain(writeIdentityRows(scope, entries, check, names), () => chain(readMigrationHistory(scope, true, names), (recorded) => {
                 // read back as written: the receipts before this link's stand
                 // attested; anything else is checked whole
                 const asWritten = sameCanonical(recorded.history.rows, rows) && sameCanonical(recorded.identity, written);

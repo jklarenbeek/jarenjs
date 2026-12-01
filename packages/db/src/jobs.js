@@ -1,5 +1,5 @@
 //@ts-check
-import { JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE } from './engine-metadata.js';
+import { JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE, DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 export { JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE };
 /**
  * @file The durable job queue (JOBS-FORMAT): enqueue, the
@@ -230,7 +230,10 @@ function isLease(value) {
  *   bracket?: (fn: () => any) => any,
  *   schedules?: any,
  *   defaults?: Partial<typeof JOB_DEFAULTS>,
+ *   names?: import('./engine-metadata.js').EngineNames,
  *   runtime?: Partial<import('@jarenjs/core/runtime').Runtime> }} options
+ *   `names` are the queue's tables, the store namespace's; the default
+ *   ones when absent.
  *   `runtime` is the host's runtime record: its `now` and `random` apply
  *   where the explicit `now` and `random` options are absent, and its
  *   `uuid` mints every job id, lease token and default worker owner.
@@ -241,7 +244,8 @@ function isLease(value) {
  */
 export function createJobEngine(options) {
   const { connection } = options;
-  const sql = jobStatements(connection.dialect);
+  const names = options.names ?? DEFAULT_ENGINE_NAMES;
+  const sql = jobStatements(connection.dialect, names);
   const schema = sql.schema;
   const bracket = options.bracket ?? ((/** @type {() => any} */ fn) => fn());
   const runtime = resolveRuntime(options.runtime);
@@ -264,7 +268,7 @@ export function createJobEngine(options) {
   /** Every queue statement failure rides the store's own wrap (§9):
    * a read-only file, a locked database, a constraint — never the
    * driver's raw error. */
-  const wrapJobs = (error) => wrapDriverError(error, { docPath: '/jobs', collection: JOBS_TABLE });
+  const wrapJobs = (error) => wrapDriverError(error, { docPath: '/jobs', collection: names.jobs });
   /** A transaction whose work reads before it writes takes the write lock
    * up front (`immediate`): a deferred one, upgraded from read to write
    * while another connection holds the write lock, meets the `SQLITE_BUSY`
@@ -502,14 +506,14 @@ export function createJobEngine(options) {
         return new DbRuntimeError('JD2065',
           `${verb} refused: job '${lease.jobId}' is already '${row.state}' — this attempt's `
           + `lease settled it so, and ${verb} does not`,
-          { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+          { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
       }
       if (row === undefined || row.state !== 'leased') {
         return new DbRuntimeError('JD2065',
           `${verb} refused: job '${lease.jobId}' is ${row === undefined
             ? 'unknown' : `'${row.state}'`}, not leased — it was settled by someone else, `
           + 'or never existed',
-          { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+          { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
       }
       if (row.lease_token !== lease.token) {
         return new DbRuntimeError('JD2066',
@@ -517,20 +521,20 @@ export function createJobEngine(options) {
           + `this one is generation ${lease.generation}, the job is on `
           + `generation ${Number(row.lease_generation)}. Another attempt holds it now; `
           + 'stop writing on its behalf',
-          { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+          { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
       }
       if (Number(row.lease_until) <= at) {
         return new DbRuntimeError('JD2067',
           `${verb} refused: the lease on job '${lease.jobId}' expired `
           + `${at - Number(row.lease_until)}ms ago — renew() while a handler runs longer `
           + 'than its lease, or claim it with a longer leaseMs',
-          { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+          { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
       }
       // the row agrees on every guard, so the update matched nothing for
       // a reason this engine does not know: report it rather than retry
       return new DbRuntimeError('JD2065',
         `${verb} refused: job '${lease.jobId}' did not accept the settlement`,
-        { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+        { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
     });
 
   /**
@@ -546,7 +550,7 @@ export function createJobEngine(options) {
       `${verb} takes the lease the claim returned (job.lease), not an id and an owner. `
       + 'An owner is reused by every attempt one worker makes, so it cannot say WHICH '
       + 'attempt is settling; the lease can.',
-      { docPath: '/jobs', collection: JOBS_TABLE });
+      { docPath: '/jobs', collection: names.jobs });
   };
 
   /** Verify current execution authority without renewing or writing a checkpoint.
@@ -597,7 +601,7 @@ export function createJobEngine(options) {
         // a settled job cannot be renewed, whoever settled it
         throw error ?? new DbRuntimeError('JD2065',
           `renew() refused: job '${lease.jobId}' is already settled`,
-          { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+          { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
       })
       : leaseOf(row)));
   };
@@ -640,7 +644,7 @@ export function createJobEngine(options) {
         return chain(refuseSettlement(lease, 'fail()'), (refusal) => {
           throw refusal ?? new DbRuntimeError('JD2065',
             `fail() refused: job '${lease.jobId}' is unknown`,
-            { docPath: '/jobs', collection: JOBS_TABLE, key: lease.jobId });
+            { docPath: '/jobs', collection: names.jobs, key: lease.jobId });
         });
       }
       const terminal = job.attempts >= job.maxAttempts;
@@ -705,7 +709,7 @@ export function createJobEngine(options) {
                   // job is settled is still refused, whoever settled it
                   throw error ?? new DbRuntimeError('JD2065',
                     `checkpoint save() refused: job '${runId}' is already settled`,
-                    { docPath: '/jobs', collection: JOBS_TABLE, key: runId });
+                    { docPath: '/jobs', collection: names.jobs, key: runId });
                 });
             }
             return prepared('cpSave')
@@ -805,7 +809,7 @@ export function createJobEngine(options) {
       attempt.cancelled = true;
       attempt.controller.abort(new DbRuntimeError('JD2065',
         `job '${id}' was cancelled; this attempt no longer speaks for it`,
-        { docPath: '/jobs', collection: JOBS_TABLE, key: id }));
+        { docPath: '/jobs', collection: names.jobs, key: id }));
     };
     if (lease === undefined) {
       return chain(prepared('cancelQueued').run([at, id]), (out) => {
@@ -813,18 +817,18 @@ export function createJobEngine(options) {
         return chain(get(id), (job) => {
           if (job === undefined) {
             throw new DbRuntimeError('JD2065', `cancel() refused: job '${id}' is unknown`,
-              { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+              { docPath: '/jobs', collection: names.jobs, key: id });
           }
           if (job.state === 'cancelled') return false;
           if (job.state === 'leased') {
             throw new DbRuntimeError('JD2068',
               `cancel() refused: job '${id}' is claimed — cancelling a claimed job takes the lease `
               + 'its attempt holds (cancel(id, { lease })), so no stranger settles another\'s work',
-              { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+              { docPath: '/jobs', collection: names.jobs, key: id });
           }
           throw new DbRuntimeError('JD2065',
             `cancel() refused: job '${id}' is '${job.state}', already settled`,
-            { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+            { docPath: '/jobs', collection: names.jobs, key: id });
         });
       });
     }
@@ -872,18 +876,18 @@ export function createJobEngine(options) {
       return chain(get(id), (job) => {
         if (job === undefined) {
           throw new DbRuntimeError('JD2065', `requeue() refused: job '${id}' is unknown`,
-            { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+            { docPath: '/jobs', collection: names.jobs, key: id });
         }
         if (job.state === 'pending') return false;
         if (job.state === 'leased') {
           throw new DbRuntimeError('JD2068',
             `requeue() refused: job '${id}' holds a live lease — requeue is not a steal; cancel the `
             + 'attempt with its lease, or wait for the lease to expire',
-            { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+            { docPath: '/jobs', collection: names.jobs, key: id });
         }
         throw new DbRuntimeError('JD2065',
           `requeue() refused: job '${id}' is '${job.state}' — a completed job is not re-run`,
-          { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+          { docPath: '/jobs', collection: names.jobs, key: id });
       });
     });
   };
@@ -911,7 +915,7 @@ export function createJobEngine(options) {
             : job !== undefined && job.leaseGeneration !== expected ? 'JD2066' : 'JD2065';
           throw new DbRuntimeError(code,
             `reset() refused: job '${id}' is unknown, completed, actively leased, or its generation changed; read it again before resetting`,
-            { docPath: '/jobs', collection: JOBS_TABLE, key: id });
+            { docPath: '/jobs', collection: names.jobs, key: id });
         });
         return chain(prepared('resetCheckpoints').run([id]),
           (removed) => { wakeAll(); return { reset: true, discarded: Number(removed.changes ?? 0), generation: expected + 1 }; });
@@ -946,7 +950,7 @@ export function createJobEngine(options) {
   // The calendar half is `@jarenjs/db/schedules`: a store opened without it
   // carries no calendar, and every schedule call refuses by name.
   const scheduling = options.schedules?.attach({
-    connection, prepared, now, bracket, writing, wake: wakeAll, storedJson,
+    connection, prepared, now, bracket, writing, wake: wakeAll, storedJson, names,
     adopt: options.adopt === true, maxAttempts: defaults.maxAttempts,
     // the zone provider is the runtime's: never a host default
     provider: runtime.zoneProvider ?? null,

@@ -77,7 +77,7 @@ import {
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
 
 /** The model format version this store implements. */
-import { MODEL_VERSION, IDENTIFIER } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace } from './engine-metadata.js';
 export { MODEL_VERSION };
 
 const IDENTITIES = new Set(['uuid', 'integer']);
@@ -2177,7 +2177,7 @@ const OPEN_OPTIONS = new Set([
   'capture', 'replication', 'jobs', 'live', 'adopt', 'transactions',
   'expressions', 'operators', 'functions', 'extensions',
   'profile', 'statementCacheBound', 'zoneProvider', 'runtime', 'holdTimeoutMs',
-  'isolation', 'owner', 'reads', 'sessions', 'temporals',
+  'isolation', 'owner', 'reads', 'sessions', 'temporals', 'namespace',
 ]);
 
 /**
@@ -2637,7 +2637,13 @@ function resolveOperators(options) {
  *   statementCacheBound?: number, profile?: any, operators?: any,
  *   functions?: any, extensions?: any, zoneProvider?: any,
  *   runtime?: Partial<import('@jarenjs/core/runtime').Runtime>,
- *   readOnly?: boolean }} options
+ *   readOnly?: boolean, namespace?: string }} options
+ *   `namespace` names the store's own bookkeeping tables (change log,
+ *   job queue, schedules, replication) `<namespace>__<name>`, so stores
+ *   in different namespaces keep apart on one file; it is lower-case
+ *   ASCII words joined by single underscores (a `TypeError` otherwise).
+ *   Without it every name is the default one. The owner lease stays one
+ *   per file.
  *   `zoneProvider` is the injected clock: a named zone in a temporal
  *   spec (`{ "every": "P1M", "zone": "Europe/Amsterdam" }`) is host code
  *   the database cannot have, so a store that never received one refuses
@@ -2667,6 +2673,8 @@ export function openStore(model, options) {
     throw new TypeError('openStore needs { driver } from @jarenjs/db/node, /bun or /wasm');
   if (options.compileSchema !== undefined && typeof options.compileSchema !== 'function')
     throw new TypeError('openStore: compileSchema must be a function when present');
+  // the store's own bookkeeping tables, named for its namespace
+  const bookkeeping = engineNames(checkNamespace(options.namespace, "openStore option 'namespace'"));
   const operators = resolveOperators(options);
   const runtime = resolveRuntime(options.runtime);
   // the explicit option wins over the record's member, and an explicit
@@ -3916,6 +3924,7 @@ export function openStore(model, options) {
           const captureReady = chain(aligned, () => {
             capture = captureMode === 'none' ? null : createCaptureEngine({
               connection,
+              names: bookkeeping,
               bracket: firstOpen,
               shapes: captureShapes,
               mode: captureMode,
@@ -4005,6 +4014,7 @@ export function openStore(model, options) {
           }
           const jobsEngine = !jobsRequested ? null : createJobEngine({
             connection,
+            names: bookkeeping,
             adopt: options.adopt === true,
             bracket: firstOpen,
             // the WORKER's control-plane I/O (claims, renewals, its
@@ -6083,7 +6093,7 @@ export function openStore(model, options) {
           }
           return chain(jobsEngine === null ? null : jobsEngine.ready, () => {
           if (options.replication !== undefined) {
-            replicationEngine = createReplicationEngine({ connection, capture, mapping,
+            replicationEngine = createReplicationEngine({ connection, capture, mapping, names: bookkeeping,
               managedTables: [...captureShapes.keys()],
               config: options.replication, model: shapeHash(modelDocument), now: runtime.now, bracket: firstOpen, expressions,
               rows: createLogicalRows({ connection, shapes: captureShapes, capture,
