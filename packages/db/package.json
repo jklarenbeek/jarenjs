@@ -98,7 +98,8 @@
     "src/",
     "schemas/",
     "docs/",
-    "ARCHITECTURE.md"
+    "ARCHITECTURE.md",
+    "jaren-db.js"
   ],
   "description": "Document storage for the Jaren suite: a model document declares collections as JSON Schemas with indexes; openStore applies DDL through a dialect and gives transactional, schema-validated reads and writes over SQLite (Node, Bun, or an injected wasm handle) or PostgreSQL 16+ through an injected client",
   "author": "joham",
@@ -136,6 +137,6 @@
     "@jarenjs/validate": "0.255.0"
   },
   "bin": {
-    "jaren-db": "./src/cli.js"
+    "jaren-db": "./jaren-db.js"
   }
 }

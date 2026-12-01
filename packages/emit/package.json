@@ -7,14 +7,15 @@
   "types": "./dist/types/index.d.ts",
   "sideEffects": false,
   "bin": {
-    "jaren-emit": "./src/cli.js"
+    "jaren-emit": "./jaren-emit.js"
   },
   "files": [
     "dist/types/",
     "src/",
     "schemas/",
     "docs/",
-    "ARCHITECTURE.md"
+    "ARCHITECTURE.md",
+    "jaren-emit.js"
   ],
   "description": "Build-time artifacts from JSON documents: JSON Schema to TypeScript declarations and beyond, via JTLT stylesheets",
   "author": "joham",

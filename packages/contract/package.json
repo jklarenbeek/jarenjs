@@ -7,7 +7,7 @@
   "types": "./dist/types/index.d.ts",
   "sideEffects": false,
   "bin": {
-    "jaren-contract": "./src/cli.js"
+    "jaren-contract": "./jaren-contract.js"
   },
   "exports": {
     ".": {
@@ -85,7 +85,8 @@
     "dist/types/",
     "src/",
     "docs/",
-    "schemas/"
+    "schemas/",
+    "jaren-contract.js"
   ],
   "description": "Operation contracts for the Jaren suite: the jaren-contract document declares JSON-in/JSON-out operations with kind, policy and an HTTP binding, compiled once into per-operation validators, transport normalizers and a static-beats-variable path matcher, served over HTTP through a total dispatch pipeline with fetch and node adapters, in-process through the local binding and over MessagePort/Worker/BroadcastChannel through the port binding with collision-free request ids, called through clients that resolve JSON outcomes, bound to @jarenjs/app documents through generated task slots and one effect, and projected to a public subset, OpenAPI 3.1, TypeScript, Markdown and AI tool definitions with a jaren-contract CLI that checks them in CI",
   "author": "joham",
