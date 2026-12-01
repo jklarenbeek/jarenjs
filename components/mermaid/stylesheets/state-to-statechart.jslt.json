@@ -4,164 +4,559 @@
     {
       "match": "$",
       "body": {
-        "$map": [
-          [
-            "$$fsm",
-            "0.2"
-          ],
-          [
-            "initial",
+        "$let": {
+          "named": [
             {
               "$for": {
-                "t": "$.ast.transitions[*]"
+                "s": "$.ast.states[*]"
               },
-              "$where": {
-                "$and": [
-                  {
-                    "$eq": [
-                      "$t.from",
-                      "[*]"
-                    ]
-                  },
-                  {
-                    "$eq": [
-                      "$t.parent",
-                      null
-                    ]
-                  }
-                ]
-              },
-              "$return": "$t.to"
-            }
-          ],
-          [
-            "states",
-            [
-              {
-                "$for": {
-                  "s": "$.ast.states[*]"
-                },
-                "$return": {
-                  "id": "$s.id",
-                  "parent": {
-                    "$if": [
-                      "$s.parent",
-                      "$s.parent"
-                    ]
-                  },
-                  "initial": {
+              "$let": {
+                "found": {
+                  "$head": {
                     "$for": {
-                      "t": "$.ast.transitions[*]"
-                    },
-                    "$where": {
-                      "$and": [
-                        {
-                          "$eq": [
-                            "$t.from",
-                            "[*]"
-                          ]
-                        },
-                        {
-                          "$eq": [
-                            "$t.parent",
-                            "$s.id"
-                          ]
-                        }
-                      ]
-                    },
-                    "$return": "$t.to"
-                  },
-                  "final": {
-                    "$if": [
-                      {
-                        "$exists": {
-                          "$for": {
-                            "t": "$.ast.transitions[*]"
-                          },
-                          "$where": {
-                            "$and": [
+                      "c": {
+                        "$seq": [
+                          "$s.label",
+                          {
+                            "$replace": [
                               {
-                                "$eq": [
-                                  "$t.to",
-                                  "[*]"
+                                "$replace": [
+                                  "$s.label",
+                                  "#quot;",
+                                  "\""
                                 ]
                               },
+                              "<br/>",
+                              "\n"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "$let": {
+                      "lead": {
+                        "$if": [
+                          {
+                            "$starts-with": [
+                              "$c",
+                              "%%"
+                            ]
+                          },
+                          {
+                            "$concat": [
+                              "_",
                               {
-                                "$eq": [
-                                  "$t.from",
-                                  "$s.id"
+                                "$substring": [
+                                  "$c",
+                                  2
                                 ]
                               }
                             ]
                           },
-                          "$return": "$t.from"
-                        }
+                          {
+                            "$if": [
+                              {
+                                "$starts-with": [
+                                  "$c",
+                                  "#"
+                                ]
+                              },
+                              {
+                                "$concat": [
+                                  "_",
+                                  {
+                                    "$substring": [
+                                      "$c",
+                                      1
+                                    ]
+                                  }
+                                ]
+                              },
+                              "$c"
+                            ]
+                          }
+                        ]
                       },
-                      true
-                    ]
-                  }
-                }
-              }
-            ]
-          ],
-          [
-            "transitions",
-            [
-              {
-                "$for": {
-                  "t": "$.ast.transitions[*]"
-                },
-                "$return": {
-                  "from": "$t.from",
-                  "event": "$t.event",
-                  "guard": {
-                    "$if": [
-                      "$t.guard",
-                      "$t.guard"
-                    ]
-                  },
-                  "to": "$t.to",
-                  "effects": {
-                    "$if": [
-                      "$t.effect",
-                      [
-                        {
-                          "run": "$t.effect"
-                        }
-                      ]
-                    ]
-                  }
-                },
-                "$where": {
-                  "$or": [
-                    {
+                      "keyword": {
+                        "$match": [
+                          "$c",
+                          "(click|href|default)([^A-Za-z0-9_](.|\n|\r)*)?|state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr"
+                        ]
+                      },
+                      "base": {
+                        "$concat": [
+                          {
+                            "$if": [
+                              "$keyword",
+                              "_",
+                              ""
+                            ]
+                          },
+                          {
+                            "$replace": [
+                              "$lead",
+                              "[-:{\";\t\n\u000b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]",
+                              "_"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "$where": {
                       "$and": [
                         {
                           "$ne": [
-                            "$t.from",
-                            "[*]"
+                            "$c",
+                            ""
                           ]
                         },
                         {
-                          "$ne": [
-                            "$t.to",
-                            "[*]"
+                          "$or": [
+                            "$keyword",
+                            {
+                              "$ne": [
+                                "$base",
+                                "$c"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "$or": [
+                            {
+                              "$eq": [
+                                "$s.id",
+                                "$base"
+                              ]
+                            },
+                            {
+                              "$and": [
+                                {
+                                  "$starts-with": [
+                                    "$s.id",
+                                    {
+                                      "$concat": [
+                                        "$base",
+                                        "_"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "$match": [
+                                    {
+                                      "$substring": [
+                                        "$s.id",
+                                        {
+                                          "$add": [
+                                            {
+                                              "$string-length": "$base"
+                                            },
+                                            1
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "[2-9]|[1-9][0-9]+"
+                                  ]
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]
                     },
+                    "$return": "$c"
+                  }
+                }
+              },
+              "$return": {
+                "id": "$s.id",
+                "name": {
+                  "$if": [
                     {
-                      "$ne": [
-                        "$t.label",
-                        null
-                      ]
-                    }
+                      "$exists": "$found"
+                    },
+                    "$found",
+                    "$s.id"
                   ]
                 }
               }
-            ]
+            }
           ]
-        ]
+        },
+        "$return": {
+          "$let": {
+            "names": [
+              {
+                "$for": {
+                  "n": "$named[*]"
+                },
+                "$return": {
+                  "id": "$n.id",
+                  "name": {
+                    "$if": [
+                      {
+                        "$and": [
+                          {
+                            "$ne": [
+                              "$n.name",
+                              "$n.id"
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$count": {
+                                  "$for": {
+                                    "o": "$named[*]"
+                                  },
+                                  "$where": {
+                                    "$eq": [
+                                      "$o.name",
+                                      "$n.name"
+                                    ]
+                                  },
+                                  "$return": "$o"
+                                }
+                              },
+                              1
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$count": {
+                                  "$for": {
+                                    "o": "$named[*]"
+                                  },
+                                  "$where": {
+                                    "$eq": [
+                                      "$o.id",
+                                      "$n.name"
+                                    ]
+                                  },
+                                  "$return": "$o"
+                                }
+                              },
+                              0
+                            ]
+                          }
+                        ]
+                      },
+                      "$n.name",
+                      "$n.id"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "$return": {
+            "$map": [
+              [
+                "$$fsm",
+                "0.2"
+              ],
+              [
+                "initial",
+                {
+                  "$for": {
+                    "t": "$.ast.transitions[*]"
+                  },
+                  "$where": {
+                    "$and": [
+                      {
+                        "$eq": [
+                          "$t.from",
+                          "[*]"
+                        ]
+                      },
+                      {
+                        "$eq": [
+                          "$t.parent",
+                          null
+                        ]
+                      }
+                    ]
+                  },
+                  "$return": {
+                    "$let": {
+                      "found": {
+                        "$for": {
+                          "f": "$names[*]"
+                        },
+                        "$where": {
+                          "$eq": [
+                            "$f.id",
+                            "$t.to"
+                          ]
+                        },
+                        "$return": "$f.name"
+                      }
+                    },
+                    "$return": {
+                      "$if": [
+                        {
+                          "$exists": "$found"
+                        },
+                        "$found",
+                        "$t.to"
+                      ]
+                    }
+                  }
+                }
+              ],
+              [
+                "states",
+                [
+                  {
+                    "$for": {
+                      "s": "$.ast.states[*]"
+                    },
+                    "$return": {
+                      "id": {
+                        "$let": {
+                          "found": {
+                            "$for": {
+                              "f": "$names[*]"
+                            },
+                            "$where": {
+                              "$eq": [
+                                "$f.id",
+                                "$s.id"
+                              ]
+                            },
+                            "$return": "$f.name"
+                          }
+                        },
+                        "$return": {
+                          "$if": [
+                            {
+                              "$exists": "$found"
+                            },
+                            "$found",
+                            "$s.id"
+                          ]
+                        }
+                      },
+                      "parent": {
+                        "$if": [
+                          "$s.parent",
+                          {
+                            "$let": {
+                              "found": {
+                                "$for": {
+                                  "f": "$names[*]"
+                                },
+                                "$where": {
+                                  "$eq": [
+                                    "$f.id",
+                                    "$s.parent"
+                                  ]
+                                },
+                                "$return": "$f.name"
+                              }
+                            },
+                            "$return": {
+                              "$if": [
+                                {
+                                  "$exists": "$found"
+                                },
+                                "$found",
+                                "$s.parent"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      "initial": {
+                        "$for": {
+                          "t": "$.ast.transitions[*]"
+                        },
+                        "$where": {
+                          "$and": [
+                            {
+                              "$eq": [
+                                "$t.from",
+                                "[*]"
+                              ]
+                            },
+                            {
+                              "$eq": [
+                                "$t.parent",
+                                "$s.id"
+                              ]
+                            }
+                          ]
+                        },
+                        "$return": {
+                          "$let": {
+                            "found": {
+                              "$for": {
+                                "f": "$names[*]"
+                              },
+                              "$where": {
+                                "$eq": [
+                                  "$f.id",
+                                  "$t.to"
+                                ]
+                              },
+                              "$return": "$f.name"
+                            }
+                          },
+                          "$return": {
+                            "$if": [
+                              {
+                                "$exists": "$found"
+                              },
+                              "$found",
+                              "$t.to"
+                            ]
+                          }
+                        }
+                      },
+                      "final": {
+                        "$if": [
+                          {
+                            "$exists": {
+                              "$for": {
+                                "t": "$.ast.transitions[*]"
+                              },
+                              "$where": {
+                                "$and": [
+                                  {
+                                    "$eq": [
+                                      "$t.to",
+                                      "[*]"
+                                    ]
+                                  },
+                                  {
+                                    "$eq": [
+                                      "$t.from",
+                                      "$s.id"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "$return": "$t.from"
+                            }
+                          },
+                          true
+                        ]
+                      }
+                    }
+                  }
+                ]
+              ],
+              [
+                "transitions",
+                [
+                  {
+                    "$for": {
+                      "t": "$.ast.transitions[*]"
+                    },
+                    "$return": {
+                      "from": {
+                        "$let": {
+                          "found": {
+                            "$for": {
+                              "f": "$names[*]"
+                            },
+                            "$where": {
+                              "$eq": [
+                                "$f.id",
+                                "$t.from"
+                              ]
+                            },
+                            "$return": "$f.name"
+                          }
+                        },
+                        "$return": {
+                          "$if": [
+                            {
+                              "$exists": "$found"
+                            },
+                            "$found",
+                            "$t.from"
+                          ]
+                        }
+                      },
+                      "event": "$t.event",
+                      "guard": {
+                        "$if": [
+                          "$t.guard",
+                          "$t.guard"
+                        ]
+                      },
+                      "to": {
+                        "$let": {
+                          "found": {
+                            "$for": {
+                              "f": "$names[*]"
+                            },
+                            "$where": {
+                              "$eq": [
+                                "$f.id",
+                                "$t.to"
+                              ]
+                            },
+                            "$return": "$f.name"
+                          }
+                        },
+                        "$return": {
+                          "$if": [
+                            {
+                              "$exists": "$found"
+                            },
+                            "$found",
+                            "$t.to"
+                          ]
+                        }
+                      },
+                      "effects": {
+                        "$if": [
+                          "$t.effect",
+                          [
+                            {
+                              "run": "$t.effect"
+                            }
+                          ]
+                        ]
+                      }
+                    },
+                    "$where": {
+                      "$or": [
+                        {
+                          "$and": [
+                            {
+                              "$ne": [
+                                "$t.from",
+                                "[*]"
+                              ]
+                            },
+                            {
+                              "$ne": [
+                                "$t.to",
+                                "[*]"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$t.label",
+                            null
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              ]
+            ]
+          }
+        }
       }
     }
   ]

@@ -7,15 +7,17 @@
  * (`stateAliases`). Read back, that state's id is the alias and its label the
  * name; `stateNames` gives the name back where the id is exactly the alias
  * its label prints by, so a drawing names the state as its source did, and
- * `stylesheets/state-to-workflow.jslt.json` applies the same rule (a test
- * holds the two equal).
+ * `stylesheets/state-to-workflow.jslt.json` and
+ * `stylesheets/state-to-statechart.jslt.json` apply the same rule (a test
+ * holds the three equal).
  */
 
 /**
  * What no state id Mermaid's state lexer reads may hold: a `-`, a `:`, a `{`
- * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which this reader
- * reads as no part of an id; and what may not open one: a `#` or `%%`, which
- * open a comment.
+ * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which an id
+ * holds only past its first character (`a"b`) or between two of its
+ * characters (`a;b`), and which the printer aliases wherever they stand; and
+ * what may not open one: a `#` or `%%`, which open a comment.
  */
 const RE_STATE_ID_REFUSED = /[-:{\s";]|^#|^%%/g;
 
@@ -70,10 +72,23 @@ export function stateAliases(ast) {
 }
 
 /**
+ * The name a label spells as the printer writes an alias's label: its
+ * `#quot;` a `"` and its `<br/>` a line break.
+ * @param {string} label
+ * @returns {string}
+ */
+function uncoded(label) {
+  return label.replaceAll('#quot;', '"').replaceAll('<br/>', '\n');
+}
+
+/**
  * The name of each state whose id is exactly the alias its label prints by
  * (`stateAlias`, or that alias numbered `_2`, `_3`, …): its label, by its id
  * (`run_a` labelled `run-a` is `run-a`, and so is a hand-written
- * `state "run-a" as run_a`). A name another state takes too, as its name or
+ * `state "run-a" as run_a`), or the label with its `#quot;` a `"` and its
+ * `<br/>` a line break where that is the name whose alias the id is (the
+ * label `say #quot;hi#quot;` of `say__hi_` names `say "hi"`), as the printer
+ * writes such a name's label. A name another state takes too, as its name or
  * as its id, is no state's: those states keep their ids. Empty for a diagram
  * with no such state.
  * @param {{ states: { id: string, label?: string }[] }} ast
@@ -84,10 +99,13 @@ export function stateNames(ast) {
   const names = new Map();
   for (const st of ast.states) {
     const label = st.label ?? st.id;
-    const alias = label === '' ? null : stateAlias(label);
-    if (alias === null) continue;
-    if (st.id === alias || (st.id.startsWith(`${alias}_`) && RE_ALIAS_NUMBER.test(st.id.slice(alias.length + 1)))) {
-      names.set(st.id, label);
+    for (const name of [label, uncoded(label)]) {
+      const alias = name === '' ? null : stateAlias(name);
+      if (alias === null) continue;
+      if (st.id === alias || (st.id.startsWith(`${alias}_`) && RE_ALIAS_NUMBER.test(st.id.slice(alias.length + 1)))) {
+        names.set(st.id, name);
+        break;
+      }
     }
   }
   if (names.size === 0) return names;

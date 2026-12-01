@@ -537,11 +537,16 @@ Every line of these types reads as a statement, or is skipped as a
 directive this tree does not model (`direction`, `classDef`, `class`,
 `style`, `click` in a state diagram, `accTitle`, `accDescr`, a note), or is
 refused. A state line splits at a `;` outside an entity code where every
-piece reads as a statement (`A --> B; B --> C` is two transitions, as in
-Mermaid), so a transition label and a description end there, as Mermaid ends
-them (`A --> B : x;` is the label `x`, and `A --> B : x; y` the label `x` and a
-state `y`; Mermaid also reads the `;` itself as a state named `;`, which this
-tree does not); a line that opens with a directive's word (`classDef`,
+piece reads as a statement (`A --> B; B --> C` is two transitions, where
+Mermaid reads the state `B;`), so a transition label and a description end
+there, as Mermaid ends them (`A --> B : x;` is the label `x`, and
+`A --> B : x; y` the label `x` and a state `y`; Mermaid also reads the `;`
+itself as a state named `;`, which this tree does not); a `;` between two
+characters of a name, before any label, is the name's, as Mermaid reads it
+(`a;b --> c` names `a;b`, `A --> B;C` the state `B;C`, and `A --> B;C --> D`
+is refused, as Mermaid refuses it), unless what stands before it is `[*]`, a
+`:::style` or a `<<kind>>`, or on a `state` line a `-->` follows it
+(`A --> [*];B --> C` and `state "x" as y;A --> B` split as before); a line that opens with a directive's word (`classDef`,
 `style`, `accTitle`, …) is that directive whole, its `;`s included, and so is
 a line a piece of which reads as no statement (a quoted `state "a;b" as X`).
 A `;` the line does not split at still ends a statement where the pieces read as
@@ -551,7 +556,21 @@ transition label's `;` as `#59;` and a description holding one in the quoted
 as Mermaid's does: `A --> B C --> D` is two transitions, `A B --> C` a state
 and a transition, a name on a line of its own declares that state (and each of
 several names on one, `y z`, unless the first is a keyword: `direction LR`), and a
-`%%` outside a label starts a comment. A `:::style` after a state name and a
+`%%` outside a label and outside the quoted label of a `state "…"` line starts
+a comment (`state "%%a" as _a` labels `_a` with `%%a`, as Mermaid reads it). A
+line holding `-->` names its states as Mermaid's state lexer reads a name
+(`[^:\n\s\-{]+`): no `-` or `{` in it (`A-->B` is `A`, `B`; `run-a --> b`,
+`a{b --> c` and `a --> b{` are refused, as Mermaid refuses them), a `"` past
+its first character (`a"b --> c"d`; one that opens a name stays refused,
+`"A" --> B`, as Mermaid's reading of it turns on whether another `"` follows
+anywhere later in the text), and a `;` between two of its characters; a line
+that opens with a name and a lone `:` is that state's description, `-->` and
+all, as Mermaid reads it (`t:a --> t:b` describes `t` as `a --> t:b`), where
+the description holds no `::` and does not end at a `:` (`a::b --> a::b` is
+refused, as Mermaid refuses it). A `state X` head names X as before (`state
+run-a {`, `state "x" as run-a`, which Mermaid reads too), and so does a line
+without `-->` (`run-a` and `a{b : c` still read, where Mermaid refuses them),
+which also reads a `"` past a name's first character (`a"b`). A `:::style` after a state name and a
 `<<choice>>`, `<<fork>>` or `<<join>>` kind are not kept. A state note
 (`note` in any case) is `note left of X : text` or `note right of X : text` on one line, a block from
 `note left of X` / `note right of X` up to a line that starts with
@@ -564,12 +583,13 @@ name on a line of its own, which Mermaid reads as that state, and as
 `state "X" as X` where the name alone would read as a keyword. A state whose
 id Mermaid's state lexer cannot read — one holding a `-`, `:`, `{` or blank
 (its ids are `[^:\n\s\-{]+`; `run-a --> b` and `t:a --> b` it refuses or
-reads as a description), a `"` or `;` (which this reader reads as no part of
-an id), one opening with `#` or `%%` (a comment), or a keyword's word
+reads as a description), a `"` or `;` (which a name read back holds only past
+its first character or between two of its characters), one opening with `#`
+or `%%` (a comment), or a keyword's word
 (`default`, `click`, `state`, `note`, …) — prints by an alias:
 `state "<label>" as <alias>`, declared before the alias is first used, its
 label the state's own label or, with none, its id (a `"` in it written as
-`#quot;`), and the alias everywhere else, in transitions and as the composite's
+`#quot;` and a line break as `<br/>`), and the alias everywhere else, in transitions and as the composite's
 `state <alias> {`. The alias is the id with each such character as `_` (a `_`
 before a keyword's: `run-a` is `run_a`, `t:a` is `t_a`, `default` is
 `_default`), and `_2`, `_3`, … where that names another state of the
@@ -579,19 +599,26 @@ states printed text Mermaid refuses (a `t:a` state made `toMermaid` throw).
 Read back, such a state's id is its alias and its label the original name:
 the reader keeps the alias as the id, as Mermaid does, and the printer's
 check that its text reads back as the states it holds compares through the
-aliases. `state-to-workflow.jslt.json` names such a state by its label again
-(§5), so a machine printed and read back keeps its names (`run-a`, not
-`run_a`), and the drawing does too: a state whose id is exactly the alias its
-label prints by (numbered or not) is drawn with that label as its `data-id`
+aliases. `state-to-workflow.jslt.json` and `state-to-statechart.jslt.json`
+name such a state by its label again (§5), so a machine or a statechart
+printed and read back keeps its names (`run-a`, not `run_a`; a statechart's
+parents, initials and transition ends too), and the drawing does too: a state
+whose id is exactly the alias its label prints by (numbered or not), or the
+alias of that label with its `#quot;` a `"` and its `<br/>` a line break, as
+the printer writes them (`state "say #quot;hi#quot;" as say__hi_` is
+`say "hi"`), is drawn with that name as its `data-id`
 and as its transitions' `data-from`/`data-to` (`data-id="run-a"`, and so is a
 hand-written `state "Long name" as Long_name`, `data-id="Long name"`), unless
 another state takes that name too, as its name or its id; its geometry is
-the same. One module (`src/state-names.js`) holds the rule for the printer and
-the drawing, and a test holds the stylesheet's copy equal to it. A diagram whose ids Mermaid reads prints as before, byte for byte.
+the same. A name holding the printer's own code beside the character it
+codes (`a#quot;b"c`) keeps its alias. One module (`src/state-names.js`) holds
+the rule for the printer and the drawing, and a test holds the stylesheets'
+copies equal to it. A diagram whose ids Mermaid reads prints as before, byte for byte.
 
 These lines are refused (`MermaidParseError` with the line in the source),
 each one Mermaid refuses too: a state line holding `-->` whose pieces are
-not transitions and state names (`A --> B --> C`, `A ---> B`, `"A" --> B`),
+not transitions and state names (`A --> B --> C`, `A ---> B`, `"A" --> B`,
+`run-a --> b`, `a{b --> c`),
 a state note in another form (`note over X`), and a block note that no
 `end note` closes (at the note's line); a class line holding a relation
 operator that reads as no relation (`C --> D --> E`, `A ---> B`, two
@@ -994,9 +1021,9 @@ plain data documents, no code:
 
 | stylesheet | from → to |
 |---|---|
-| `state-to-workflow.jslt.json` | state DiagramDocument → executable machine (`@jarenjs/flow`'s jaren-fsm superset shape); a state whose id is exactly the alias `toMermaid` prints its label by (§4.3: `state "run-a" as run_a`, or with a `_2`, `_3`, … suffix) is named by that label, unless another state's id or name is that label already, so a machine printed and read back keeps its names |
+| `state-to-workflow.jslt.json` | state DiagramDocument → executable machine (`@jarenjs/flow`'s jaren-fsm superset shape); a state whose id is exactly the alias `toMermaid` prints its label by (§4.3: `state "run-a" as run_a`, or with a `_2`, `_3`, … suffix; its `#quot;` and `<br/>` read as the `"` and line break they code) is named by that label, unless another state's id or name is that label already, so a machine printed and read back keeps its names |
 | `workflow-to-state.jslt.json` | machine document → state AST (print with `toMermaid`) |
-| `state-to-statechart.jslt.json` | compound state DiagramDocument → jaren-fsm 0.2 (`compileStatechart`) |
+| `state-to-statechart.jslt.json` | compound state DiagramDocument → jaren-fsm 0.2 (`compileStatechart`); names a state printed by an alias by its name, as `state-to-workflow` does, in every place a state is named (ids, parents, initials, transition ends) |
 | `statechart-to-state.jslt.json` | statechart document → state AST, preserving compound parents, initials and finals |
 | `flowchart-to-dag.jslt.json` | flowchart DiagramDocument → jaren-dag **skeleton** (every node a `task` stub named by its id; edge labels become `port`s verbatim) |
 | `dag-to-flowchart.jslt.json` | jaren-dag document → flowchart AST |

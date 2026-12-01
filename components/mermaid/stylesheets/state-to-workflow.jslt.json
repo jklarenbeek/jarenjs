@@ -11,83 +11,102 @@
                 "s": "$.ast.states[*]"
               },
               "$let": {
-                "lead": {
-                  "$if": [
-                    {
-                      "$starts-with": [
-                        "$s.label",
-                        "%%"
-                      ]
+                "found": {
+                  "$head": {
+                    "$for": {
+                      "c": {
+                        "$seq": [
+                          "$s.label",
+                          {
+                            "$replace": [
+                              {
+                                "$replace": [
+                                  "$s.label",
+                                  "#quot;",
+                                  "\""
+                                ]
+                              },
+                              "<br/>",
+                              "\n"
+                            ]
+                          }
+                        ]
+                      }
                     },
-                    {
-                      "$concat": [
-                        "_",
-                        {
-                          "$substring": [
-                            "$s.label",
-                            2
-                          ]
-                        }
-                      ]
+                    "$let": {
+                      "lead": {
+                        "$if": [
+                          {
+                            "$starts-with": [
+                              "$c",
+                              "%%"
+                            ]
+                          },
+                          {
+                            "$concat": [
+                              "_",
+                              {
+                                "$substring": [
+                                  "$c",
+                                  2
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$if": [
+                              {
+                                "$starts-with": [
+                                  "$c",
+                                  "#"
+                                ]
+                              },
+                              {
+                                "$concat": [
+                                  "_",
+                                  {
+                                    "$substring": [
+                                      "$c",
+                                      1
+                                    ]
+                                  }
+                                ]
+                              },
+                              "$c"
+                            ]
+                          }
+                        ]
+                      },
+                      "keyword": {
+                        "$match": [
+                          "$c",
+                          "(click|href|default)([^A-Za-z0-9_](.|\n|\r)*)?|state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr"
+                        ]
+                      },
+                      "base": {
+                        "$concat": [
+                          {
+                            "$if": [
+                              "$keyword",
+                              "_",
+                              ""
+                            ]
+                          },
+                          {
+                            "$replace": [
+                              "$lead",
+                              "[-:{\";\t\n\u000b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]",
+                              "_"
+                            ]
+                          }
+                        ]
+                      }
                     },
-                    {
-                      "$if": [
-                        {
-                          "$starts-with": [
-                            "$s.label",
-                            "#"
-                          ]
-                        },
-                        {
-                          "$concat": [
-                            "_",
-                            {
-                              "$substring": [
-                                "$s.label",
-                                1
-                              ]
-                            }
-                          ]
-                        },
-                        "$s.label"
-                      ]
-                    }
-                  ]
-                },
-                "keyword": {
-                  "$match": [
-                    "$s.label",
-                    "(click|href|default)([^A-Za-z0-9_](.|\n|\r)*)?|state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr"
-                  ]
-                },
-                "base": {
-                  "$concat": [
-                    {
-                      "$if": [
-                        "$keyword",
-                        "_",
-                        ""
-                      ]
-                    },
-                    {
-                      "$replace": [
-                        "$lead",
-                        "[-:{\";\t\n\u000b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]",
-                        "_"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "$return": {
-                "id": "$s.id",
-                "name": {
-                  "$if": [
-                    {
+                    "$where": {
                       "$and": [
                         {
                           "$ne": [
-                            "$s.label",
+                            "$c",
                             ""
                           ]
                         },
@@ -97,7 +116,7 @@
                             {
                               "$ne": [
                                 "$base",
-                                "$s.label"
+                                "$c"
                               ]
                             }
                           ]
@@ -147,7 +166,18 @@
                         }
                       ]
                     },
-                    "$s.label",
+                    "$return": "$c"
+                  }
+                }
+              },
+              "$return": {
+                "id": "$s.id",
+                "name": {
+                  "$if": [
+                    {
+                      "$exists": "$found"
+                    },
+                    "$found",
                     "$s.id"
                   ]
                 }

@@ -273,15 +273,21 @@ delete it or fix it.
     `toMermaid` prints a node id as it stands, so one holding what no id holds
     (a blank, `;`, `@`, a bracket, `-->`) prints text that reads otherwise or
     not at all (`dag-to-flowchart` passes a task id through as the node id);
-  - state: the reader reads a state id Mermaid refuses or reads otherwise
-    (`run-a --> b`, `a{b --> c`; `t:a --> t:b`, which Mermaid reads as the
-    state `t` described `a --> t:b`, is refused here), and reads no `"` or
-    `;` in an id where Mermaid does (`a"b --> c`, `a;b --> c`), and cuts a
-    quoted state label at a `%%` (`state "%%a" as _a`; Mermaid reads it);
-    `toMermaid` prints such ids by an alias (`state "run-a" as run_a`), which
-    `state-to-workflow` and the drawing's `data-id` map back, but
-    `state-to-statechart` still names those states by their aliases, and a state whose name holds a `"` or a
-    line break does not map back (its label prints coded);
+  - state: a name on a line of its own still reads with a `-` or a `{` in it
+    (`run-a`, `a{b : c`; Mermaid refuses both); a `;` that opens or closes a
+    name ends the statement or is refused (`A --> B; C`, `a; --> b`,
+    `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
+    and Mermaid reads the `;` that ends a label as a state `;`; a name that
+    opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
+    unless another `"` follows anywhere later in the text; a `#` that opens a name reads as
+    the name (`#a --> b`; Mermaid: a comment); a one-line composite reads as
+    its words (`state x { y --> z }`; Mermaid: the composite `x`); a name
+    between a transition and a `:` is refused (`[*] --> a b : x`), where
+    Mermaid reads the state `b` described `x`; and a name holding the
+    printer's own code beside the character it codes (`a#quot;b"c`) keeps
+    its alias through `state-to-workflow`, `state-to-statechart` and the
+    drawing; `toMermaid` prints an id holding `<br/>` as it stands, which
+    Mermaid reads as the id `a<br>b`;
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
     `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a
