@@ -5,10 +5,17 @@
  * anything else, or a non-string, is a `TypeError` naming the option). Under a
  * namespace every bookkeeping table but the owner lease is named
  * `<namespace>__<name>`: the migration history and its identity, the change
- * log and its state, the job queue and its checkpoints. So two namespaces each
- * migrate their own chain on one file, read their own status, keep their own
- * change sequence and their own queue. Without a namespace every name is
- * exactly what it was, so a file written before namespaces opens unchanged.
+ * log and its state, the job queue and its checkpoints. So are the model's own
+ * tables, and every index, trigger, rule program, R*Tree and temporary named
+ * from one, while queries, the change log, live queries and introspection keep
+ * the model's names; a run executes its planned statements under the
+ * namespace's names, and a status compares that namespace's objects alone. So
+ * two namespaces each migrate their own chain on one file, a collection name
+ * in each, read their own status, keep their own change sequence and their own
+ * queue. A logical name of a namespace's form (`<ns>__<name>`, case folded) is
+ * `JD0004` in every namespace. Without a namespace every name is exactly what
+ * it was, so a file written before namespaces opens unchanged, and the default
+ * namespace sees no other namespace's objects.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +26,7 @@ import { jobSchedules } from '@jarenjs/db/schedules';
 import { compileRecurrence, floatingValue } from '@jarenjs/core/calendar';
 import { scenarioClock, ZONE } from './schedules-scenario.js';
 import { tempDbPath } from './helpers.js';
+import { physicalSql } from '../../packages/db/src/namespace-sql.js';
 
 /** A keyed collection of plain documents. */
 const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
@@ -221,4 +229,371 @@ describe('store namespaces on one file', () => {
       'index:sqlite_autoindex_items_1', 'index:sqlite_autoindex_tags_1', 'table:tags',
     ]);
   }));
+});
+
+/** A model of every kind of object a namespace's model owns: a collection
+ * with an index, entities with a foreign key, a many-to-many join table and
+ * a database rule. */
+const KINDS0 = {
+  $model: '0.1',
+  collections: { items: { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, n: { type: 'number' } } },
+    key: '/id', indexes: [{ name: 'byN', path: '$.n' }] } },
+  entities: {
+    User: { schema: { type: 'object', required: ['id'], properties: {
+      id: { type: 'string', 'x-entity': { key: true } },
+      name: { type: 'string', 'x-entity': { index: true } },
+      posts: { 'x-entity': { relation: { to: 'Post', many: true, via: 'authorId', onDelete: 'cascade' } } },
+      groups: { 'x-entity': { relation: { to: 'Group', many: true } } },
+    } }, invariants: [{ name: 'named', on: ['insert', 'update'], enforcement: 'database', assert: { $ne: ['$.new.name', ''] } }] },
+    Post: { schema: { type: 'object', required: ['pid'], properties: {
+      pid: { type: 'integer', 'x-entity': { key: true } }, stars: { type: 'integer' }, authorId: { type: 'string' } } } },
+    Group: { schema: { type: 'object', required: ['gid'], properties: { gid: { type: 'string', 'x-entity': { key: true } } } } },
+  },
+};
+/** KINDS0 and a second collection with an index. */
+const KINDS1 = structuredClone(KINDS0);
+/** @type {any} */ (KINDS1.collections).tags = structuredClone(KINDS0.collections.items);
+/** KINDS1 with a retyped column, which rebuilds the entity's table. */
+const KINDS2 = structuredClone(KINDS1);
+KINDS2.entities.Post.schema.properties.stars = { type: 'string' };
+/** A planned link without its draft transforms. @param {any} from @param {any} to @param {string} id */
+const linkOf = (from, to, id) => {
+  const migration = link(from, to, id);
+  migration.steps = migration.steps.filter((/** @type {any} */ step) => !(step.kind === 'jslt' && step.draft));
+  return migration;
+};
+const K1 = linkOf(KINDS0, KINDS1, 'k1'), K2 = linkOf(KINDS1, KINDS2, 'k2');
+
+/** Every `type:name:table` row of the file, the engine's own lease left out, in name order. @param {string} path */
+const catalogOf = (path) => {
+  const db = new DatabaseSync(path);
+  try {
+    return db.prepare("SELECT type, name, tbl_name AS owner FROM sqlite_master WHERE name <> '_jaren_owner' ORDER BY name, type").all()
+      .map((row) => `${row.type}:${row.name}:${row.owner}`);
+  }
+  finally { db.close(); }
+};
+/** The CREATE text of each object of `prefix`, by name. @param {string} path @param {string} prefix */
+const textsOf = (path, prefix) => {
+  const db = new DatabaseSync(path);
+  try {
+    return Object.fromEntries(db.prepare("SELECT name, sql FROM sqlite_master WHERE name LIKE ? ESCAPE '\\' ORDER BY name")
+      .all(`${prefix.replaceAll('_', '\\_')}%`).map((row) => [row.name, row.sql]));
+  }
+  finally { db.close(); }
+};
+
+/** Write one row of each kind, all named for `tag`. @param {any} store @param {string} tag */
+async function seed(store, tag) {
+  await store.collection('items').insert({ id: `${tag}1`, n: 1 });
+  await store.collection('tags').insert({ id: `${tag}2`, n: 2 });
+  await store.entity('User').create({ id: `${tag}-u`, name: 'ada' });
+  await store.entity('Group').create({ gid: `${tag}-g` });
+  await store.entity('Post').create({ pid: 1, stars: 5, authorId: `${tag}-u` });
+  await store.saveChanges();
+  store.entity('User').link(`${tag}-u`, 'groups', `${tag}-g`);
+  await store.saveChanges();
+}
+/** A query's answer as a list: a single item is answered as itself. @param {any} answer */
+const listOf = (answer) => [answer].flat();
+/** What a store reads back of every kind. @param {any} store */
+async function readBack(store) {
+  const all = [{ $for: { it: '$[*]' }, $orderby: ['$it.id'], $return: '$it.id' }];
+  const byN = { $for: { it: '$[*]' }, $where: { $eq: ['$it.n', 1] }, $return: '$it.id' };
+  return {
+    items: await store.collection('items').execute(all), tags: await store.collection('tags').execute(all),
+    byN: await store.collection('items').execute([byN]), byNMode: (await store.collection('items').explain([byN])).mode,
+    users: listOf(await store.execute({ $for: { u: '$.User[*]' }, $return: { id: '$u.id', name: '$u.name' } })),
+    posts: listOf(await store.execute({ $for: { p: '$.Post[*]' }, $return: { pid: '$p.pid', stars: '$p.stars', authorId: '$p.authorId' } })),
+    memberships: listOf(await store.execute({ $for: { j: '$.Group_User[*]' }, $return: '$j' })),
+    joinMode: (await store.explain({ $for: { j: '$.Group_User[*]' }, $where: { $eq: ['$j.User_key', 'x'] }, $return: '$j' })).mode,
+  };
+}
+/** What `readBack` answers for a store seeded with `tag`. @param {string} tag @param {any} [stars] */
+const expected = (tag, stars = 5) => ({
+  items: [`${tag}1`], tags: [`${tag}2`], byN: [`${tag}1`], byNMode: 'native',
+  users: [{ id: `${tag}-u`, name: 'ada' }], posts: [{ pid: 1, stars, authorId: `${tag}-u` }],
+  memberships: [{ Group_key: `${tag}-g`, User_key: `${tag}-u` }], joinMode: 'native',
+});
+
+/** A model of the objects named from a table: an R*Tree and its triggers, container keys and the
+ * indexes beside a unique one, an interval CHECK, and rule programs that probe another table. */
+const RICH = {
+  $model: '0.1',
+  collections: {
+    places: { schema: { type: 'object', properties: { id: { type: 'string' }, at: { type: ['array', 'object'] } } }, key: '/id',
+      indexes: [{ name: 'by_box', path: '$.at', derive: 'bbox', physical: 'rtree' }, { name: 'by_cell', path: '$.at', derive: 'geohash', precision: 6 }] },
+    c: { key: '/id', schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' },
+      q: { type: ['number', 'string'] }, n: { type: ['integer', 'string'] }, k: { type: 'string' } } },
+    indexes: [{ name: 'by_q', path: '$.q' }, { name: 'by_nk', path: ['$.n', '$.k'], unique: true }] },
+    wins: { schema: { type: 'object', properties: { w: { type: 'object', required: ['start', 'end'],
+      properties: { start: { type: 'integer' }, end: { type: 'integer' } } } } }, identity: 'integer',
+    intervals: [{ name: 'w', path: '$.w' }], indexes: [{ name: 'w_start', path: '$.w.start' }, { name: 'w_end', path: '$.w.end' }] },
+  },
+  entities: {
+    P: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, status: { type: 'string' } } } },
+    T: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, n: { type: 'integer' },
+      s: { type: 'string' }, ref: { type: 'integer' } } },
+    invariants: [
+      { name: 'pos', on: ['insert', 'update'], enforcement: 'database', assert: { $gt: ['$.new.n', 0] } },
+      { name: 'str', on: ['update'], when: 'assigned', enforcement: 'database', assert: { $ne: ['$.new.s', ''] } },
+      { name: 'ref', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'P', match: { id: '$.new.ref', status: 'open' } } } },
+    ] },
+  },
+};
+
+describe('the objects of a namespace\'s model', () => {
+  it('names each object as the default namespace does, behind its prefix, with the same text', () => onFile(async (path) => {
+    const { dbPath: other, cleanup } = tempDbPath();
+    try {
+      await (await openStore(RICH, { driver: nodeDriver(), path: other })).close();
+      await (await openStore(RICH, { driver: nodeDriver(), path, namespace: 'a' })).close();
+      const rows = (/** @type {string} */ file) => {
+        const db = new DatabaseSync(file);
+        try { return db.prepare('SELECT type, name, tbl_name AS owner, sql FROM sqlite_master ORDER BY name, type').all(); }
+        finally { db.close(); }
+      };
+      const physical = (/** @type {string} */ name) => (name.startsWith('sqlite_autoindex_') ? `sqlite_autoindex_a__${name.slice(17)}` : `a__${name}`);
+      const wanted = rows(other).map((row) => ({ type: row.type, name: physical(String(row.name)), owner: physical(String(row.owner)),
+        sql: row.sql === null ? null : physicalSql('a', String(row.sql)) })).sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+      const held = rows(path).map((row) => ({ ...row })).sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
+      assert.ok(wanted.some((row) => row.type === 'trigger' && /rtree/.test(String(row.name))), JSON.stringify(wanted.map((row) => row.name)));
+      assert.ok(wanted.some((row) => row.type === 'trigger' && /_jaren_rule_/.test(String(row.name))));
+      assert.ok(wanted.some((row) => /\$container/.test(String(row.name))));
+      assert.deepEqual(held, wanted);
+      // and a link that creates them in another namespace executes the same text behind its own prefix
+      const SEED = { $model: '0.1', collections: { seed: collection() } };
+      const TARGET = { ...RICH, collections: { ...RICH.collections, seed: collection() } };
+      const b = { driver: nodeDriver(), path, namespace: 'b' };
+      await (await openStore(SEED, b)).close();
+      const grow = linkOf(SEED, TARGET, 'grow');
+      assert.deepEqual((await migrate(b, [grow], { baseline: SEED, model: TARGET })).applied, ['grow']);
+      assert.deepEqual((await migrationStatus(b, [grow], { model: TARGET })).drift, null);
+      const of = (/** @type {string} */ namespace) => rows(path).filter((row) => String(row.owner).startsWith(`${namespace}__`)
+        && !/_jaren_migration|__seed/.test(String(row.owner))).map((row) => JSON.stringify(row).replaceAll(`${namespace}__`, ''))
+        .sort();
+      assert.deepEqual(of('b'), of('a'));
+    }
+    finally { cleanup(); }
+  }));
+
+  it('keeps every name of the default namespace as it was, for a model of every kind of object', () => onFile(async (path) => {
+    const target = { driver: nodeDriver(), path };
+    await (await openStore(KINDS0, target)).close();
+    assert.deepEqual((await migrate(target, [K1, K2], { baseline: KINDS0, model: KINDS2 })).applied, ['k1', 'k2']);
+    const store = await openStore(KINDS2, { ...target, capture: { log: true } });
+    try { await seed(store, 'x'); }
+    finally { await store.close(); }
+    assert.deepEqual(catalogOf(path), [
+      'table:Group:Group', 'table:Group_User:Group_User', 'index:Group_User_User_key:Group_User', 'table:Post:Post',
+      'index:Post_authorId:Post', 'table:User:User', 'index:User_name:User', 'table:_jaren_changes:_jaren_changes',
+      'table:_jaren_changes_state:_jaren_changes_state', 'table:_jaren_migration_identity:_jaren_migration_identity',
+      'table:_jaren_migrations:_jaren_migrations', 'trigger:_jaren_rule_4_User_insert:User',
+      'trigger:_jaren_rule_4_User_update:User', 'table:items:items', 'index:items_byN:items',
+      'index:sqlite_autoindex_Group_1:Group', 'index:sqlite_autoindex_Group_User_1:Group_User',
+      'index:sqlite_autoindex_User_1:User', 'index:sqlite_autoindex__jaren_migration_identity_1:_jaren_migration_identity',
+      'index:sqlite_autoindex__jaren_migrations_1:_jaren_migrations', 'index:sqlite_autoindex_items_1:items',
+      'index:sqlite_autoindex_tags_1:tags', 'table:tags:tags', 'index:tags_byN:tags',
+    ]);
+  }));
+
+  it('runs the statements a chain changes a shape with as the default namespace runs them, behind its prefix', () => onFile(async (path) => {
+    const doc = (/** @type {any} */ extra = {}) => ({ schema: { type: 'object', required: ['id'],
+      properties: { id: { type: 'string' }, n: { type: 'number' }, ...extra } }, key: '/id' });
+    const W0 = {
+      $model: '0.1',
+      collections: { places: RICH.collections.places, items: { ...doc(), indexes: [{ name: 'byN', path: '$.n' }] }, docs: doc() },
+      entities: {
+        User: KINDS0.entities.User, Group: KINDS0.entities.Group,
+        Post: { schema: { type: 'object', required: ['pid'], properties: { pid: { type: 'integer', 'x-entity': { key: true } },
+          stars: { type: 'integer' }, authorId: { type: 'string' } } } },
+      },
+    };
+    // a collection and an entity renamed (its rule programs and its join table with it), a
+    // collection with an R*Tree dropped, an index added and an entity column added
+    const W1 = {
+      $model: '0.1',
+      collections: { things: { ...W0.collections.items, 'x-rename': 'items' }, docs: { ...doc(), indexes: [{ name: 'byN', path: '$.n' }] } },
+      entities: {
+        Member: { ...KINDS0.entities.User, 'x-rename': 'User' }, Group: KINDS0.entities.Group,
+        Post: { schema: { type: 'object', required: ['pid'], properties: { ...W0.entities.Post.schema.properties,
+          title: { type: 'string' } } } },
+      },
+    };
+    // and the index dropped again
+    const W2 = { ...W1, collections: { things: W0.collections.items, docs: doc() },
+      entities: { ...W1.entities, Member: KINDS0.entities.User } };
+    const chain = [linkOf(W0, W1, 'w1'), linkOf(W1, W2, 'w2')];
+    const { dbPath: other, cleanup } = tempDbPath();
+    try {
+      for (const target of [{ driver: nodeDriver(), path: other }, { driver: nodeDriver(), path, namespace: 'a' },
+        { driver: nodeDriver(), path, namespace: 'b' }]) {
+        await (await openStore(W0, target)).close();
+        assert.deepEqual((await migrate(target, chain, { baseline: W0, model: W2 })).applied, ['w1', 'w2']);
+        assert.deepEqual((await migrationStatus(target, chain, { model: W2 })).drift, null);
+      }
+      const rows = (/** @type {string} */ file) => {
+        const db = new DatabaseSync(file);
+        try { return db.prepare('SELECT type, name, tbl_name AS owner, sql FROM sqlite_master ORDER BY name, type').all(); }
+        finally { db.close(); }
+      };
+      const named = (/** @type {string} */ namespace, /** @type {string} */ name) => (name.startsWith('sqlite_autoindex_')
+        ? `sqlite_autoindex_${namespace}__${name.slice(17)}` : `${namespace}__${name}`);
+      for (const namespace of ['a', 'b']) {
+        // the migration history is the bookkeeping's, named for the namespace on its own
+        const model = (/** @type {any} */ row) => !/_jaren_migration/.test(String(row.owner));
+        const wanted = rows(other).filter(model).map((row) => JSON.stringify({ type: row.type, name: named(namespace, String(row.name)),
+          owner: named(namespace, String(row.owner)), sql: row.sql === null ? null : physicalSql(namespace, String(row.sql)) })).sort();
+        const held = rows(path).filter((row) => model(row) && String(row.owner).startsWith(`${namespace}__`))
+          .map((row) => JSON.stringify({ type: row.type, name: row.name, owner: row.owner, sql: row.sql })).sort();
+        assert.deepEqual(held, wanted, namespace);
+      }
+      // nothing stays under a name the chain renamed or dropped
+      assert.ok(!rows(path).some((row) => /places|items|(?:^|_)User(?:_|$)/.test(String(row.name))),
+        JSON.stringify(rows(path).map((row) => row.name)));
+    }
+    finally { cleanup(); }
+  }));
+
+  it('names every object of a namespace for it, so two namespaces hold the same names on one file', () => onFile(async (path) => {
+    for (const namespace of ['a', 'b']) {
+      const target = { driver: nodeDriver(), path, namespace };
+      await (await openStore(KINDS0, target)).close();
+      assert.deepEqual((await migrate(target, [K1], { baseline: KINDS0, model: KINDS1 })).applied, ['k1']);
+    }
+    const a = await openStore(KINDS1, { driver: nodeDriver(), path, namespace: 'a' });
+    const b = await openStore(KINDS1, { driver: nodeDriver(), path, namespace: 'b' });
+    try {
+      await seed(a, 'a');
+      await seed(b, 'b');
+      assert.deepEqual(await readBack(a), expected('a'));
+      assert.deepEqual(await readBack(b), expected('b'));
+      // a foreign key and a rule hold within a namespace
+      await assert.rejects(async () => a.entity('Post').create({ pid: 2, authorId: 'b-u' }), { code: 'JD2005' });
+      await assert.rejects(async () => b.entity('User').create({ id: 'b-v', name: '' }));
+    }
+    finally { await a.close(); await b.close(); }
+    const rows = catalogOf(path);
+    const of = (/** @type {string} */ namespace) => rows.filter((row) => row.split(':')[2].startsWith(`${namespace}__`));
+    assert.equal(of('a').length + of('b').length, rows.length, rows.join('\n'));
+    for (const namespace of ['a', 'b']) {
+      for (const row of of(namespace)) {
+        const [, name] = row.split(':');
+        assert.ok(name.startsWith(`${namespace}__`) || name.startsWith(`sqlite_autoindex_${namespace}__`), row);
+      }
+    }
+    // the same objects, each under its own namespace's name
+    assert.deepEqual(of('a').map((row) => row.replaceAll('a__', '')), of('b').map((row) => row.replaceAll('b__', '')));
+    assert.ok(rows.includes('trigger:a___jaren_rule_4_User_insert:a__User'), rows.join('\n'));
+    assert.ok(rows.includes('index:b__Group_User_User_key:b__Group_User'), rows.join('\n'));
+  }));
+
+  it('reads each namespace\'s status and drift alone, and the default namespace sees none of theirs', () => onFile(async (path) => {
+    for (const namespace of ['a', 'b']) {
+      const target = { driver: nodeDriver(), path, namespace };
+      await (await openStore(KINDS0, target)).close();
+      await migrate(target, [K1], { baseline: KINDS0, model: KINDS1 });
+      const store = await openStore(KINDS1, { ...target, capture: { log: true }, jobs: true });
+      try { await seed(store, namespace); }
+      finally { await store.close(); }
+    }
+    for (const namespace of ['a', 'b']) {
+      const status = await migrationStatus({ driver: nodeDriver(), path, namespace }, [K1], { model: KINDS1 });
+      assert.deepEqual([status.applied, status.drift, status.upToDate], [['k1'], null, true], namespace);
+      const store = await openStore(KINDS1, { driver: nodeDriver(), path, namespace });
+      try {
+        const introspected = await store.introspect();
+        assert.deepEqual(Object.keys(introspected.model.collections).sort(), ['items', 'tags'], namespace);
+        assert.deepEqual(Object.keys(introspected.model.entities).sort(), ['Group', 'Post', 'User'], namespace);
+      }
+      finally { await store.close(); }
+    }
+    // the default namespace on the same file: its own model, no drift, none of theirs
+    const NOTES = { $model: '0.1', collections: { notes: collection() } };
+    const plain = { driver: nodeDriver(), path };
+    const store = await openStore(NOTES, plain);
+    try {
+      await store.collection('notes').insert({ id: '1' });
+      const introspected = await store.introspect();
+      assert.deepEqual(Object.keys(introspected.model.collections), ['notes']);
+      assert.equal(introspected.model.entities, undefined);
+    }
+    finally { await store.close(); }
+    const status = await migrationStatus(plain, [], { model: NOTES });
+    assert.deepEqual([status.drift, status.upToDate], [null, true]);
+    // a namespace that never migrated nor kept any table of the engine's is unseen too
+    await (await openStore(B0, { driver: nodeDriver(), path, namespace: 'c' })).close();
+    assert.deepEqual((await migrationStatus(plain, [], { model: NOTES })).drift, null);
+    assert.deepEqual((await migrationStatus({ driver: nodeDriver(), path, namespace: 'a' }, [K1], { model: KINDS1 })).drift, null);
+  }));
+
+  it('reports logical names in its change log and its live queries', () => onFile(async (path) => {
+    const store = await openStore(KINDS1, { driver: nodeDriver(), path, namespace: 'a', capture: { log: true } });
+    try {
+      const live = await store.collection('items').live([{ $for: { it: '$[*]' }, $return: '$it.id' }]);
+      /** @type {any[]} */
+      const events = [];
+      live.subscribe((/** @type {any} */ event) => events.push(event.patch));
+      await seed(store, 'a');
+      assert.deepEqual(live.result.rows, ['a1']);
+      assert.deepEqual(events, [[{ op: 'add', path: '/rows/0', value: 'a1' }]]);
+      live.close();
+      const page = await store.changes.page({ after: 0, limit: 100 });
+      const text = JSON.stringify(page.items);
+      assert.ok(!text.includes('a__'), text);
+      for (const name of ['/items/', '/tags/', '/User/', '/Post/', '/Group/', '/Group_User/'])
+        assert.ok(text.includes(`"${name}`) || text.includes(`"path":"${name}`), `${name} in ${text}`);
+    }
+    finally { await store.close(); }
+    const session = await openStore(KINDS1, { driver: nodeDriver(), path, namespace: 'b', capture: true });
+    try {
+      const live = await session.collection('items').live([{ $for: { it: '$[*]' }, $return: '$it.id' }]);
+      await seed(session, 'b');
+      assert.deepEqual(live.result.rows, ['b1']);
+      live.close();
+    }
+    finally { await session.close(); }
+  }));
+
+  it('rebuilds a table of one namespace, keeping its rows, and leaves the other namespace untouched', () => onFile(async (path) => {
+    for (const namespace of ['a', 'b']) {
+      const target = { driver: nodeDriver(), path, namespace };
+      await (await openStore(KINDS0, target)).close();
+      await migrate(target, [K1], { baseline: KINDS0, model: KINDS1 });
+      const store = await openStore(KINDS1, target);
+      try { await seed(store, namespace); }
+      finally { await store.close(); }
+    }
+    const before = textsOf(path, 'b__');
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    assert.ok(K2.steps.some((/** @type {any} */ step) => step.kind === 'rebuild' && step.table === 'Post'));
+    assert.deepEqual((await migrate(a, [K1, K2], { baseline: KINDS0, model: KINDS2 })).applied, ['k2']);
+    assert.deepEqual(textsOf(path, 'b__'), before);
+    assert.ok(!Object.keys(textsOf(path, '')).some((name) => /rebuild/.test(name)));
+    assert.deepEqual((await migrationStatus(a, [K1, K2], { model: KINDS2 })).drift, null);
+    assert.deepEqual((await migrationStatus({ ...a, namespace: 'b' }, [K1], { model: KINDS1 })).drift, null);
+    const storeA = await openStore(KINDS2, a), storeB = await openStore(KINDS1, { ...a, namespace: 'b' });
+    try {
+      assert.deepEqual(await readBack(storeA), expected('a', '5'));
+      assert.deepEqual(await readBack(storeB), expected('b'));
+    }
+    finally { await storeA.close(); await storeB.close(); }
+  }));
+
+  it('refuses a logical name a namespace would give one of its objects, in every namespace', async () => {
+    const named = (/** @type {string} */ name) => ({ $model: '0.1', collections: { [name]: collection() } });
+    const user = { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string', 'x-entity': { key: true } },
+      groups: { 'x-entity': { relation: { to: 'Group', many: true, through: 'a__members' } } } } } };
+    const group = { schema: { type: 'object', required: ['gid'], properties: { gid: { type: 'string', 'x-entity': { key: true } } } } };
+    for (const namespace of [undefined, 'a', 'b']) {
+      const options = { driver: nodeDriver(), path: ':memory:', ...(namespace === undefined ? {} : { namespace }) };
+      // SQLite compares table names with ASCII case folded: 'A__x' is namespace 'a''s 'x'
+      for (const model of [named('a__x'), named('A__x'), named('Shop_T1__x'), { $model: '0.1', entities: { a__User: group } },
+        { $model: '0.1', entities: { User: user, Group: group } }])
+        await assert.rejects(async () => openStore(model, options), { code: 'JD0004', message: /namespace/ }, `${namespace} ${JSON.stringify(model)}`);
+      // a name of no namespace's form is an ordinary one
+      for (const name of ['a_x', '_a__x', 'x__', 'a1x__', 'a_b'])
+        await (await openStore(named(name), options)).close();
+    }
+  });
 });

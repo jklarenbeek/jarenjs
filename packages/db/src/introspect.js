@@ -38,7 +38,8 @@ import { readPredicate, readIntervalCheck, sqlTokens, SQLITE_PREDICATE, guardsBy
 import { comparableDeclaredSql } from './schema-sql.js';
 import { isKeyword } from './sql.js';
 import { foldIdentifier } from './invariants.js';
-import { MODEL_VERSION, IDENTIFIER, isEngineTable } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, isEngineTable, ownsName, physicalName, logicalName } from './engine-metadata.js';
+import { logicalSql } from './namespace-sql.js';
 import { registeredName, expressionMembers } from './expression.js';
 import { memberNames, modelPath, readModelPath, readsAsIndex } from './model-path.js';
 import { isJsonObject, setObjectMember } from '@jarenjs/core/object';
@@ -217,19 +218,50 @@ function readIntrospectOptions(options) {
  * per view, in catalog order.
  * @param {any} connection
  * @param {{ tables?: readonly string[] }} [options]
+ * @param {string} [namespace] - the store namespace read, under its logical names; the default one's without
  * @returns {any} value-or-promise of `{ tables, views }`
  */
-export function readSchema(connection, options = undefined) {
+export function readSchema(connection, options = undefined, namespace = undefined) {
   readIntrospectOptions(options);
-  const wanted = options?.tables === undefined ? null : new Set(options.tables);
-  return chain(readNamespace(connection, wanted), ({ names, views, objects, inspected }) => {
+  const wanted = options?.tables === undefined ? null : new Set(options.tables.map((table) => physicalName(namespace, table)));
+  // a store namespace's objects alone, and none of another's (the default
+  // namespace's are the names no namespace owns, `ownsName`)
+  const owned = (/** @type {string} */ name) => ownsName(namespace, name);
+  return chain(readNamespace(connection, wanted, owned), ({ names, views, objects, inspected }) => {
     // one read of each catalog for every table it reads
     const reading = withNamespaceCatalog(connection, names);
     const tables = [];
     const read = inOrder(names.length, (i) => chain(readTable(reading, names[i], objects), (table) => { tables.push(table); }));
     return chain(chain(read, () => ({ tables, views, objects })), (schema) => chain(readNativeCatalog(connection, inspected),
-      (catalog) => (catalog === undefined ? schema : { ...schema, catalog })));
+      (catalog) => logicalSchema(catalog === undefined ? schema : { ...schema, catalog }, namespace)));
   });
+}
+
+/**
+ * A namespace's schema as its logical names spell it: every table, index,
+ * trigger and view, every table a foreign key references, and every CREATE
+ * text without the namespace's prefix ({@link logicalSql}), so the model it
+ * reads back is the one its store declares. The default namespace's schema
+ * is its own.
+ * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace
+ * @returns {any}
+ */
+function logicalSchema(schema, namespace) {
+  if (namespace === undefined) return schema;
+  const AUTOINDEX = 'sqlite_autoindex_';
+  const name = (/** @type {string} */ physical) => (physical.startsWith(AUTOINDEX)
+    ? AUTOINDEX + logicalName(namespace, physical.slice(AUTOINDEX.length)) : logicalName(namespace, physical));
+  const text = (/** @type {any} */ sql) => (typeof sql === 'string' ? logicalSql(namespace, sql) : sql);
+  const object = (/** @type {any} */ row) => ({ ...row, name: name(row.name), owner: name(row.owner), sql: text(row.sql) });
+  return {
+    ...schema,
+    tables: schema.tables.map((/** @type {any} */ table) => ({ ...table, name: name(table.name), sql: text(table.sql),
+      indexes: table.indexes.map((/** @type {any} */ index) => ({ ...index, name: name(index.name), sql: text(index.sql) })),
+      foreignKeys: table.foreignKeys.map((/** @type {any} */ fk) => ({ ...fk, target: name(fk.target) })) })),
+    views: schema.views.map(name),
+    objects: schema.objects.map(object),
+    ...(schema.catalog === undefined ? {} : { catalog: schema.catalog.map(object) }),
+  };
 }
 
 /**
@@ -270,16 +302,17 @@ export function namespaceSchema(connection) {
  * admits a catalog row of those tables.
  * @param {any} connection
  * @param {Set<string> | null} wanted
+ * @param {(name: string) => boolean} [owned] - whether a store namespace owns a table: every one by default
  * @returns {any} value-or-promise of `{ names: string[], views: string[], objects: any[], inspected: (row: any) => boolean }`
  */
-function readNamespace(connection, wanted) {
+function readNamespace(connection, wanted, owned = () => true) {
   const dialect = connection.dialect;
   return chain(useStatementOnce(connection, dialect.introspect.tables(), (statement) => statement.all([])), (rows) => {
     const views = [];
     const names = [];
     for (const row of rows) {
       const name = String(row.name);
-      if (isEngineTable(name)) continue;
+      if (isEngineTable(name) || !owned(name)) continue;
       if (wanted !== null && !wanted.has(name)) continue;
       if (String(row.type) === 'view') views.push(name);
       else names.push(name);
@@ -288,7 +321,7 @@ function readNamespace(connection, wanted) {
       : useStatementOnce(connection, dialect.introspect.objects(), (s) => s.all([]));
     /** An object of an inspected table, its own or the table itself: never
      * the engine's, and within the requested tables. @param {any} row */
-    const inspected = (row) => !isEngineTable(String(row.owner))
+    const inspected = (row) => !isEngineTable(String(row.owner)) && owned(String(row.owner))
       && (wanted === null || wanted.has(String(row.owner)) || wanted.has(String(row.name)));
     return chain(readObjects, (catalog) => {
       const complete = [...catalog];
@@ -1437,9 +1470,10 @@ export function introspectModel(connection, options = undefined) {
  * @param {{ collections: Map<string, Set<string>>, entities: Map<string, Map<string, readonly unknown[]>> } | null} declared -
  *   by table: a collection's declared interval CHECK names, an entity's
  *   declared enum values by column (stored spelling); `null` for none
+ * @param {string} [namespace] - the store's namespace: its tables alone, read under their logical names
  * @returns {any} value-or-promise of `{ model, report, inventory }`
  */
-export function introspectDeclared(connection, options, declared) {
+export function introspectDeclared(connection, options, declared, namespace = undefined) {
   readIntrospectOptions(options);
   const dialect = connection.dialect;
   // the engine's function name back to the model's: the registration
@@ -1451,7 +1485,7 @@ export function introspectDeclared(connection, options, declared) {
     byName[registeredName(name)] = name;
     if (typeof declared?.sql === 'string') byName[declared.sql] = name;
   }
-  return chain(readSchema(connection, options), (schema) => {
+  return chain(readSchema(connection, options, namespace), (schema) => {
     /** @type {{ code: string, object: string, detail: string }[]} */
     const report = [];
     const add = (row) => report.push(row);

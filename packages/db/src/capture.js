@@ -191,10 +191,13 @@ const pointerOf = (table, token, path = '') =>
 //#region translation
 
 /**
- * @typedef {{ kind: 'collection' | 'entity' | 'join',
+ * @typedef {{ kind: 'collection' | 'entity' | 'join', table?: string,
  *   columns: { name: string, role: 'key'|'doc'|'scalar'|'fk'|'epoch',
  *     storage?: string, epoch?: boolean }[],
  *   keyIndexes: number[], docIndex: number }} TableShape
+ * A shape is keyed by the collection's, entity's or join table's name, and
+ * `table` names the table its rows live in, where that is another (a store
+ * namespace's, `<namespace>__<name>`).
  * An `epoch` column — a key or a foreign key flagged `epoch` among them —
  * holds the epoch of an instant its document keeps as a string.
  */
@@ -238,12 +241,17 @@ export function translateOperations(connection, shapes, operations) {
 
   /** @type {any[]} */
   const ops = [];
+  /** Each shape's name by the table it lives in. @type {Map<string, string>} */
+  const named = new Map([...shapes].map(([name, shape]) => [shape.table ?? name, name]));
   /** Translate ONE operation, mutating `ops`; value-or-promise. The
    * caller drives ITERATIVELY — a self-recursive walk overflowed the
    * stack on a 10k-row transaction (found by the live-query
    * measurement, fixed here). */
   const translateOne = (operation) => {
-    const shape = shapes.get(operation.table);
+    // a changeset names the table, the patch the collection, entity or join
+    // table it holds (one name in the default namespace)
+    const name = named.get(operation.table) ?? operation.table;
+    const shape = shapes.get(name);
     if (shape === undefined) return null; // an internal table
     const record = operation.newValues ?? operation.oldValues ?? [];
     const keyValues = shape.keyIndexes.map((index) =>
@@ -258,10 +266,10 @@ export function translateOperations(connection, shapes, operations) {
         const value = {};
         for (let c = 0; c < shape.columns.length; c++)
           value[shape.columns[c].name] = record[c];
-        ops.push({ op: 'add', path: pointerOf(operation.table, token), value });
+        ops.push({ op: 'add', path: pointerOf(name, token), value });
       }
       else if (operation.op === 'delete') {
-        ops.push({ op: 'remove', path: pointerOf(operation.table, token) });
+        ops.push({ op: 'remove', path: pointerOf(name, token) });
       }
       return null;
     }
@@ -310,18 +318,18 @@ export function translateOperations(connection, shapes, operations) {
 
     if (operation.op === 'insert') {
       return chain(buildDocument(record), (doc) => {
-        ops.push({ op: 'add', path: pointerOf(operation.table, epochKeyed ? tokenOf(doc) : token), value: doc });
+        ops.push({ op: 'add', path: pointerOf(name, epochKeyed ? tokenOf(doc) : token), value: doc });
         return null;
       });
     }
     if (operation.op === 'delete') {
       if (epochKeyed) {
         return chain(jsonOf(record[shape.docIndex]), (doc) => {
-          ops.push({ op: 'remove', path: pointerOf(operation.table, tokenOf(doc)) });
+          ops.push({ op: 'remove', path: pointerOf(name, tokenOf(doc)) });
           return null;
         });
       }
-      ops.push({ op: 'remove', path: pointerOf(operation.table, token) });
+      ops.push({ op: 'remove', path: pointerOf(name, token) });
       return null;
     }
     // update: property-level ops from the CHANGED columns; the doc
@@ -334,7 +342,7 @@ export function translateOperations(connection, shapes, operations) {
         if (derivedEpoch(column)) continue; // derived; the doc string decides
         if (shape.kind === 'collection' && column.role === 'key') continue;
         const oldValue = operation.oldValues[c];
-        const path = pointerOf(operation.table, rowToken, `/${encodeJSONPointerSegment(column.name)}`);
+        const path = pointerOf(name, rowToken, `/${encodeJSONPointerSegment(column.name)}`);
         if (newValue === null) {
           if (oldValue !== null) ops.push({ op: 'remove', path });
         }
@@ -364,14 +372,14 @@ export function translateOperations(connection, shapes, operations) {
           // stored again under another spelling of its instant: the row goes
           // by another pointer, so it is removed under the one it had and
           // added, whole, under the new one — as journal capture records it
-          ops.push({ op: 'remove', path: pointerOf(operation.table, rowToken) });
+          ops.push({ op: 'remove', path: pointerOf(name, rowToken) });
           return chain(storedRow(), (doc) => {
-            ops.push({ op: 'add', path: pointerOf(operation.table, tokenOf(newDoc)), value: doc });
+            ops.push({ op: 'add', path: pointerOf(name, tokenOf(newDoc)), value: doc });
             return null;
           });
         }
         columnOps(rowToken);
-        const prefix = pointerOf(operation.table, rowToken);
+        const prefix = pointerOf(name, rowToken);
         for (const op of createJSONPatch(oldDoc ?? {}, newDoc ?? {})) {
           ops.push({ ...op, path: `${prefix}${op.path}`,
             ...(op.from !== undefined ? { from: `${prefix}${op.from}` } : {}) });

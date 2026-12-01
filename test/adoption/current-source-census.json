@@ -11,13 +11,14 @@
       "role": "physical discovery and preserve/refuse",
       "matches": [
         "3: * @file Database → model: `introspectModel(connection)` reads a live",
-        "222:export function readSchema(connection, options = undefined) {",
-        "238: * catalog where the dialect reads one, as {@link readSchema} reads them for",
-        "241: * `readSchema`'s shape and holds the one table asked for (none where the",
-        "1426:export function introspectModel(connection, options = undefined) {",
-        "1431: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
-        "1437: * @param {any} options - {@link introspectModel}'s",
-        "1455:  return chain(readSchema(connection, options), (schema) => {"
+        "224:export function readSchema(connection, options = undefined, namespace = undefined) {",
+        "246: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
+        "270: * catalog where the dialect reads one, as {@link readSchema} reads them for",
+        "273: * `readSchema`'s shape and holds the one table asked for (none where the",
+        "1458:export function introspectModel(connection, options = undefined) {",
+        "1463: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
+        "1469: * @param {any} options - {@link introspectModel}'s",
+        "1488:  return chain(readSchema(connection, options, namespace), (schema) => {"
       ],
       "disposition": "retained"
     },

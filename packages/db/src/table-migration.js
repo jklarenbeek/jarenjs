@@ -8,7 +8,7 @@ import { relationalEmitter, relationalIdentifier as q, sql } from './relational.
 import { sqliteDialect as dialect, sqliteTableMigration } from './dialects/sqlite.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { isKeyword } from './sql.js';
-import { isEngineTable } from './engine-metadata.js';
+import { isEngineTable, namespaceOfName, physicalName } from './engine-metadata.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { chain } from './driver.js';
 import { withMigrationConnection, physicalTargetOf, preservationSchemaOf, checkPhysicalPreservation,
@@ -102,7 +102,8 @@ export function planTableMigration(connection, definition, options) {
         target, dispositions: options.dispositions, assertions: options.assertions ?? [] };
       checkPhysicalPreservation(physical, scope.dialect);
       const body = { version: 1, id: options.id, table: options.table, source, after: target.catalog,
-        backend: target.dialect, physical, rebuild: false, temporary: `_jaren_native_${hashContent(options.id)}`,
+        backend: target.dialect, physical, rebuild: false,
+        temporary: physicalName(namespaceOfName(options.table), `_jaren_native_${hashContent(options.id)}`),
         unchanged: [], statements: [...options.statements], finish: [] };
       return { ...body, checksum: fingerprint(body) };
     });
@@ -134,7 +135,8 @@ export function planTableMigration(connection, definition, options) {
   const equal = fingerprint(owned(before, target.name)) === fingerprint(owned(after, target.name));
   const rebuild = !!existing && !equal;
   if (rebuild && options.allowRebuild !== true) refuse('the table differs; review a plan with allowRebuild:true');
-  const temporary = `_jaren_rebuild_${hashContent(fingerprint([options.id, target.name]))}`;
+  // the temporary of a namespace's table is that namespace's, behind its prefix
+  const temporary = physicalName(namespaceOfName(target.name), `_jaren_rebuild_${hashContent(fingerprint([options.id, target.name]))}`);
   if (source.some((o) => o.name === temporary)) refuse('the rebuild temporary name already exists');
   const oldColumns = existing ? connection.prepare(dialect.introspect.columns(target.name)).all([]) : [];
   const oldKey = oldColumns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);

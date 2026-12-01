@@ -17,7 +17,7 @@
 
 import { explainMapping } from './model.js';
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
-import { IDENTIFIER, ENGINE_TABLES } from './engine-metadata.js';
+import { IDENTIFIER, ENGINE_TABLES, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
 import { DbCompileError } from './errors.js';
 import { unseamed } from './temporal-seam.js';
 import { chain, inOrder } from './driver.js';
@@ -114,6 +114,24 @@ export function refuseNameCollisions(objects) {
       `${object.what} would be named '${object.name}', the name of ${first.what}`
       + (first.name === object.name ? '' : ` ('${first.name}': names are compared with ASCII case folded, as SQLite compares them)`)
       + ` — two objects of one database cannot share a name: rename ${object.rename ?? (first.reserved ? 'it' : 'one of them')}`, object.docPath);
+  }
+}
+
+/**
+ * Refuse (`JD0004`) a collection, entity or join table named in a
+ * namespace's form, `<namespace>__<name>` ({@link namespaceOfName}): that is
+ * the physical name a namespace gives its own objects, so a logical name of
+ * that form, in any namespace's model or the default one's, could meet
+ * another namespace's table on the same file.
+ * @param {Iterable<{ name: string, what: string, docPath: string }>} declared
+ * @returns {void}
+ */
+export function refuseNamespacedNames(declared) {
+  for (const { name, what, docPath } of declared) {
+    const namespace = namespaceOfName(name);
+    if (namespace === undefined) continue;
+    throw new DbCompileError('JD0004', `${what} '${name}' is named as the namespace '${namespace}' names its own `
+      + "objects ('<namespace>__<name>'), a name no model of any namespace may take — rename it", docPath);
   }
 }
 
@@ -630,13 +648,15 @@ function deriveColumns(index, context) {
  * `verifyShape` says so rather than papering over it. A
  * `derive: 'vector'` column is the stored shape under BOTH mappings
  * (`derivedMappingFor`), so for it the two agree.
- * @param {string} name - The collection name (also the table name)
+ * @param {string} name - The collection name; its table is named for it,
+ *   behind the `namespace` option's prefix where one is given
+ *   ({@link physicalName}), as is every object named from the table
  * @param {{ schema: any, keySegments: { name: string }[] | null,
  *   identity: string, indexes: { name: string, paths: string[],
  *   unique: boolean, derive?: string | null, precision?: number,
- *   dims?: number, docPath: string }[] }} collection - normalized
+ *   dims?: number, docPath: string }[], storeNamespace?: string }} collection - normalized
  * @param {any} dialect
- * @param {{ derived?: 'virtual' | 'stored', rtree?: boolean }} [options]
+ * @param {{ derived?: 'virtual' | 'stored', rtree?: boolean, namespace?: string }} [options]
  *   - `derived` is the physical mapping for derived columns:
  *   `'virtual'` (a generated column over a registered function) unless
  *   the driver says it cannot index one. `rtree` is whether the driver
@@ -667,6 +687,9 @@ function deriveColumns(index, context) {
  * }}
  */
 export function planCollection(name, collection, dialect, options = undefined) {
+  // the table, and every index, trigger and virtual table named from it
+  // (a collection a namespace's migration normalized carries its namespace)
+  const table = physicalName(options?.namespace ?? collection.storeNamespace, name);
   /** @type {'virtual' | 'stored'} */
   const mapping = options?.derived === 'stored' ? 'stored' : 'virtual';
   const rtreeCapable = options?.rtree !== false;
@@ -748,7 +771,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
           functions: expressionFunctions(index.expression) });
       }
       indexes.push({
-        name: `${name}_${index.name}`,
+        name: `${table}_${index.name}`,
         unique: index.unique,
         columns: [columnName],
         plainOrder: true,
@@ -777,7 +800,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
       }
       if (index.derive) {
         const contributed = deriveColumns(index, {
-          collection, table: name, dialect, mapping, segments, canonical, pathText,
+          collection, table, dialect, mapping, segments, canonical, pathText,
           columnByCanonical, taken, generated, derived, rtreeCapable, virtualTables,
           physicalByKey,
         });
@@ -830,7 +853,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
     const terms = index.derive ? [] : kindKeyTerms(dialect, index.unique, columns, generated);
     const earlier = index.derive ? [] : kindKeyTerms(dialect, index.unique, columns, generated, true);
     indexes.push({
-      name: `${name}_${index.name}`,
+      name: `${table}_${index.name}`,
       unique: index.unique,
       columns,
       ...(terms.length === 0 ? {} : { terms }),
@@ -916,7 +939,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
   });
   // every name the table, its columns and its indexes take, at the member
   // each one comes from (see `refuseLongName`)
-  refuseLongName(dialect, name, `the table for collection '${name}'`, collection.docPath ?? `/collections/${name}`);
+  refuseLongName(dialect, table, `the table for collection '${name}'`, collection.docPath ?? `/collections/${name}`);
   collection.indexes.forEach((index, i) => {
     for (const column of generated.slice(firstColumn[i], firstColumn[i + 1])) {
       const columnPath = `${index.docPath}/${index.expression === undefined ? 'path' : 'expression'}`;
@@ -928,34 +951,34 @@ export function planCollection(name, collection, dialect, options = undefined) {
           + 'engine keeps no CREATE text of and which could not be read back exactly from its catalog', columnPath);
       }
     }
-    if (indexes.some((planned) => planned.name === `${name}_${index.name}`))
-      refuseLongName(dialect, `${name}_${index.name}`, `index '${index.name}'`, `${index.docPath}/name`);
+    if (indexes.some((planned) => planned.name === `${table}_${index.name}`))
+      refuseLongName(dialect, `${table}_${index.name}`, `index '${index.name}'`, `${index.docPath}/name`);
   });
 
   const tableShape = {
-    table: name,
+    table,
     keyColumn: KEY_COLUMN,
     keyType,
     docColumn: DOC_COLUMN,
     generated,
     checks: declaredChecks(intervals, temporals),
   };
-  const containers = containerKeysOf(dialect, name, indexes, generated);
+  const containers = containerKeysOf(dialect, table, indexes, generated);
   const kindIndexes = [...kindIndexesOf(collection.schema, dialect, indexes, generated), ...containers.indexes];
   const containerKeys = containers.keys;
   const createSql = [
     dialect.ddl.createTable({ ...tableShape, plain: containerKeys.map((key) => ({ name: key.column, type: key.type })) }),
     ...indexes.map((index) => dialect.ddl.createIndex({
       name: index.name,
-      table: name,
+      table,
       columns: index.columns,
       unique: index.unique,
       ...(index.where === undefined ? {} : { where: index.where }),
       ...(index.terms === undefined ? {} : { terms: index.terms }),
       ...(index.ordered === true ? { ordered: true } : {}),
     })),
-    ...orderIndexes.map((index) => orderIndexSql(dialect, name, index)),
-    ...kindIndexes.map((index) => kindIndexSql(dialect, name, index)),
+    ...orderIndexes.map((index) => orderIndexSql(dialect, table, index)),
+    ...kindIndexes.map((index) => kindIndexSql(dialect, table, index)),
     ...containerKeys.flatMap((key) => key.triggers.map((trigger) => trigger.sql)),
     ...virtualTables.flatMap((virtual) =>
       [virtual.createSql, ...virtual.triggers.map((trigger) => trigger.sql)]),
@@ -963,8 +986,8 @@ export function planCollection(name, collection, dialect, options = undefined) {
   // the table, the relations the engine gives it, its indexes, and the
   // virtual tables and triggers named from a column stem: one namespace
   const objects = [
-    { name, what: `the table for collection '${name}'`, docPath: collectionPath, rename: 'the collection' },
-    ...ownObjects(dialect, name, [{ name: KEY_COLUMN, type: keyType }, { name: DOC_COLUMN, type: dialect.docColumnType }, ...generated,
+    { name: table, what: `the table for collection '${name}'`, docPath: collectionPath, rename: 'the collection' },
+    ...ownObjects(dialect, table, [{ name: KEY_COLUMN, type: keyType }, { name: DOC_COLUMN, type: dialect.docColumnType }, ...generated,
       ...containerKeys.map((key) => ({ name: key.column, type: key.type }))], collectionPath),
     ...indexes.map((index) => ({ name: index.name, what: `index '${index.declared.name}'`, docPath: `${index.declared.docPath}/name`, rename: 'the index' })),
     ...kindIndexes.map((index) => ({ name: index.name, what: `the ${index.kind} index beside '${index.declared.name}'`,
@@ -983,7 +1006,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
   for (const column of generated) if (column.unreadable === true) columnByCanonical.delete(column.canonical);
 
   const plan = {
-    table: name,
+    table,
     keyColumn: KEY_COLUMN,
     docColumn: DOC_COLUMN,
     keyType,
@@ -1733,7 +1756,7 @@ function verifyDeclaredSql(connection, plan, disagree) {
           disagree(`the model declares '${name}', which the database does not have`);
         if (have !== wanted && !(earlier.get(name) ?? []).some((spelling) => spelling.sql === have)) {
           // a store-owned rule program names the reviewed link that reinstalls it
-          const program = name.startsWith('_jaren_rule_') && /^CREATE TRIGGER\b/i.test(wanted)
+          const program = logicalName(namespaceOfName(name), name).startsWith('_jaren_rule_') && /^CREATE TRIGGER\b/i.test(wanted)
             ? `; ${repairRoute(plan.table, name)}` : '';
           disagree(`'${name}' is declared as\n  ${have}\nand the model declares\n  ${wanted}${program}`);
         }
@@ -2567,10 +2590,13 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   // every name the table, its columns and its indexes take, at the member
   // each one comes from, before any SQL names one (see `refuseLongName`)
   const entityPath = `/entities/${name}`;
+  // the table, and every index, CHECK and program named from it, behind the
+  // namespace's prefix where the mapping is a namespace's
+  const table = physicalName(entities.namespace, name);
   const memberPath = (/** @type {string} */ column) => (entityMapping.columns.some((/** @type {any} */ c) => c.name === column)
     ? `${entityPath}/schema/properties/${column}` : entityPath);
   const viaColumns = entityMapping.foreignKeys.map((/** @type {any} */ fk) => fk.column);
-  refuseLongName(dialect, name, `the table for entity '${name}'`, entityPath);
+  refuseLongName(dialect, table, `the table for entity '${name}'`, entityPath);
   for (const column of [...entityMapping.columns.map((/** @type {any} */ c) => c.name), ...viaColumns])
     refuseLongName(dialect, column, `the column for '${column}'`, memberPath(column));
   // a member's column is its own: not the table's document or row identity
@@ -2589,12 +2615,12 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     taken.set(compare(column), { name: column, what: `the column for '${column}'` });
   }
   for (const column of [...entityMapping.indexes.map((/** @type {any} */ index) => index.property), ...viaColumns])
-    refuseLongName(dialect, `${name}_${column}`, `the index over '${column}'`, memberPath(column));
+    refuseLongName(dialect, `${table}_${column}`, `the index over '${column}'`, memberPath(column));
   // the declared calendar members (`x-entity.temporal`), planned by the seam
   const declaredTemporals = entityMapping.temporals ?? [];
   if (declaredTemporals.length > 0 && options.temporalHooks === undefined) throw unseamed(declaredTemporals[0].docPath);
   const temporalPlan = declaredTemporals.length === 0 ? null
-    : options.temporalHooks.planEntity(declaredTemporals, dialect, { name, entityPath, docColumn: DOC_COLUMN, taken, compare, refuseLongName });
+    : options.temporalHooks.planEntity(declaredTemporals, dialect, { name: table, entityPath, docColumn: DOC_COLUMN, taken, compare, refuseLongName });
   const storageType = (storage) => dialect.typeFor(storage, 'generated');
   /** @type {Map<string, string>} */
   const legacyTypes = new Map();
@@ -2627,7 +2653,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
       notNull: column.key && !singleKey,
       // an enum's list admits no NaN, so it is the column's whole CHECK
       check: column.check !== undefined ? renderCheck(column.name, column.check) : numberCheckOf(dialect, column.name, type),
-      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, options.named ?? name, column.name) }),
+      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, physicalName(entities.namespace, options.named ?? name), column.name) }),
     });
   }
   for (const fk of entityMapping.foreignKeys) {
@@ -2638,8 +2664,8 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
       name: fk.column,
       type,
       check: numberCheckOf(dialect, fk.column, type),
-      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, options.named ?? name, fk.column) }),
-      references: { table: fk.references, column: fk.referencesKey, onDelete: fk.onDelete },
+      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, physicalName(entities.namespace, options.named ?? name), fk.column) }),
+      references: { table: physicalName(entities.namespace, fk.references), column: fk.referencesKey, onDelete: fk.onDelete },
     });
   }
   columns.push({ name: DOC_COLUMN, type: dialect.docColumnType, notNull: true });
@@ -2651,7 +2677,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     ? new Set(entityMapping.foreignKeys.filter((/** @type {any} */ fk) => closesCycle(name, fk.references, entities)).map((/** @type {any} */ fk) => fk.column))
     : new Set();
   const createSql = [dialect.ddl.createRelationalTable({
-    table: name,
+    table,
     columns: deferred.size === 0 ? columns
       : columns.map((column) => (deferred.has(column.name) ? { ...column, references: undefined } : column)),
     compositeKey: singleKey ? undefined : entityMapping.keys,
@@ -2674,8 +2700,8 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   }
   const expectedIndexes = [];
   // the table, the relations the engine gives it, and every index: one namespace
-  const objects = [{ name, what: `the table for entity '${name}'`, docPath: entityPath, rename: 'the entity' },
-    ...ownObjects(dialect, name, columns, entityPath)];
+  const objects = [{ name: table, what: `the table for entity '${name}'`, docPath: entityPath, rename: 'the entity' },
+    ...ownObjects(dialect, table, columns, entityPath)];
   temporalPlan?.flag(indexUnique);
   // a number column holds the digits a writer spelled, and is ordered as its double;
   // a foreign key's holds a key's, and an epoch column's member is ordered by its
@@ -2692,14 +2718,14 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   /** The declared indexes that declare `doubleOrder`. @type {any[]} */
   const doubled = [];
   for (const [column, unique] of indexUnique) {
-    const indexName = `${name}_${column}`;
+    const indexName = `${table}_${column}`;
     const keyed = temporalPlan?.indexColumns(column, { name: indexName, unique }) ?? null;
     const indexed = keyed ?? [column];
     objects.push({ name: indexName, what: `the index over '${column}'`, docPath: memberPath(column), rename: `the member '${column}'` });
     // an index over a calendar member's key columns orders no statement
     const ordered = keyed === null && orderedIndex({ unique, columns: indexed }) ? { ordered: true } : {};
     createSql.push(dialect.ddl.createIndex({
-      name: indexName, table: name, columns: indexed, unique, ...ordered,
+      name: indexName, table, columns: indexed, unique, ...ordered,
     }));
     expectedIndexes.push({ name: indexName, unique, columns: indexed, ...ordered });
   }
@@ -2719,7 +2745,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   const declaredCalls = new Map();
   (entityMapping.entityIndexes ?? []).forEach((/** @type {any} */ index, /** @type {number} */ i) => {
     const indexPath = `${entityPath}/indexes/${i}`;
-    const indexName = `${name}_${index.name}`;
+    const indexName = `${table}_${index.name}`;
     refuseLongName(dialect, indexName, `index '${index.name}'`, `${indexPath}/name`);
     const terms = index.expression === undefined ? undefined
       : [entityIndexTerm(index, dialect, options.expressions, `${indexPath}/expression`)];
@@ -2735,18 +2761,18 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
       doubled.push(declared);
     }
     objects.push({ name: indexName, what: `index '${index.name}'`, docPath: `${indexPath}/name`, rename: 'the index' });
-    createSql.push(dialect.ddl.createIndex({ ...declared, table: name }));
+    createSql.push(dialect.ddl.createIndex({ ...declared, table }));
     if (terms !== undefined) declaredCalls.set(createSql[createSql.length - 1], { index: index.name, term: terms[0], docPath: `${indexPath}/expression` });
     expectedIndexes.push(declared);
   });
   const orderIndexes = orderIndexesOf(dialect, doubled, numberColumns);
   for (const index of orderIndexes) {
     objects.push({ name: index.name, what: `the double index beside '${index.of}'`, docPath: `${entityPath}/indexes`, rename: 'the index' });
-    createSql.push(orderIndexSql(dialect, name, index));
+    createSql.push(orderIndexSql(dialect, table, index));
   }
   // the database rules' programs, created with the table and verified with it
   const programs = (entityMapping.invariants ?? []).some((/** @type {any} */ rule) => rule.enforcement === 'database')
-    ? rulePrograms(name, entityMapping, entities, dialect, columns, conditionColumns) : [];
+    ? rulePrograms(table, entityMapping, entities, dialect, columns, conditionColumns) : [];
   for (const program of programs) createSql.push(program.sql);
   for (const program of new Set(programs.map((/** @type {any} */ item) => item.name)))
     objects.push({ name: program, what: `the rule program '${program}'`, docPath: `${entityPath}/invariants`, rename: 'the entity' });
@@ -2759,7 +2785,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     ? entityMapping.columns.find((/** @type {any} */ column) => column.key && column.auto === true) : undefined;
 
   return {
-    table: name,
+    table,
     createSql,
     columnNames: new Set(columns.map((column) => column.name)),
     ...(autoColumn === undefined ? {} : { autoKey: autoColumn.name }),
@@ -2775,7 +2801,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     orderIndexes,
     /** The statements that add the cycle's foreign keys, run after every table of the cycle exists. */
     deferredForeignKeys: columns.filter((column) => deferred.has(column.name))
-      .map((column) => dialect.ddl.addForeignKey({ table: name, column: column.name, references: column.references })),
+      .map((column) => dialect.ddl.addForeignKey({ table, column: column.name, references: column.references })),
     objects,
     /** The CREATE of each index over a declared expression, by its SQL: what a
      * server that has no function the declaration names for those arguments refuses. */
@@ -2784,7 +2810,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     programs,
     /** The same programs as an earlier release planned them (`program-spellings.js`), which the open recognizes. */
     programsAt: (/** @type {number} */ spelling) => (programs.length === 0 ? []
-      : rulePrograms(name, entityMapping, entities, dialect, columns, conditionColumns, spelling)),
+      : rulePrograms(table, entityMapping, entities, dialect, columns, conditionColumns, spelling)),
     /** The members an index condition may read, by their columns. */
     conditionColumns,
     // the declared calendar members: each one's kind, key columns and CHECK,
@@ -2881,7 +2907,7 @@ function rulePrograms(name, entityMapping, entities, dialect, declared, readable
 
 /**
  * Plan a many-to-many join table.
- * @param {string} tableName
+ * @param {string} logical - the join table's name in the model
  * @param {any} join - `explainMapping(model).joinTables[tableName]`
  * @param {any} entities - the full mapping
  * @param {any} dialect
@@ -2890,9 +2916,11 @@ function rulePrograms(name, entityMapping, entities, dialect, declared, readable
  *   objects: { name: string, what: string, docPath: string }[],
  *   numberChecks: { column: string, check: string }[], keyChecks: { column: string, check: string }[], keys: string[] }}
  */
-export function planJoinTable(tableName, join, entities, dialect, named = tableName) {
+export function planJoinTable(logical, join, entities, dialect, named = logical) {
   // the join table and its columns are named from the two entities
-  // (see `refuseLongName`)
+  // (see `refuseLongName`), the table behind the namespace's prefix where
+  // the mapping is a namespace's
+  const tableName = physicalName(entities.namespace, logical);
   refuseLongName(dialect, tableName, `the join table of '${join.left.entity}' and '${join.right.entity}'`, `/entities/${join.left.entity}`);
   for (const side of [join.left, join.right])
     refuseLongName(dialect, side.column, `the join column for '${side.entity}'`, `/entities/${side.entity}`);
@@ -2908,8 +2936,8 @@ export function planJoinTable(tableName, join, entities, dialect, named = tableN
       name: side.column,
       type,
       check: numberCheckOf(dialect, side.column, type),
-      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, named, side.column) }),
-      references: { table: side.entity, column: side.referencesKey, onDelete: 'cascade' },
+      ...(keyCheck === undefined ? {} : { keyCheck, keyCheckName: keyCheckName(dialect, physicalName(entities.namespace, named), side.column) }),
+      references: { table: physicalName(entities.namespace, side.entity), column: side.referencesKey, onDelete: 'cascade' },
     };
   };
   const columns = [endpoint(join.left), endpoint(join.right)];

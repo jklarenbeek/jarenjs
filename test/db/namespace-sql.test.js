@@ -1,0 +1,42 @@
+//@ts-check
+/**
+ * @file The text a namespace runs for a migration step: every schema object
+ * the planner's quoted text names moves behind the namespace's prefix, and
+ * text whose objects cannot be moved is refused (`JD0021`) rather than run,
+ * because it would reach the default namespace's objects of those names: a
+ * bare word where an object is named, and text the scanner cannot read.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { physicalSql, logicalSql } from '../../packages/db/src/namespace-sql.js';
+
+describe('the text a namespace runs', () => {
+  it('moves each quoted object name behind the prefix, and leaves columns, qualifiers and clauses alone', () => {
+    const cases = [
+      ['CREATE TABLE IF NOT EXISTS "items" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT',
+        'CREATE TABLE IF NOT EXISTS "a__items" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT'],
+      ['CREATE INDEX "items_by_s" ON "items" ("gx_s")', 'CREATE INDEX "a__items_by_s" ON "a__items" ("gx_s")'],
+      ['CREATE TABLE "lines" ("id" INTEGER, "order" INTEGER REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE NO ACTION)',
+        'CREATE TABLE "lines" ("id" INTEGER, "order" INTEGER REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE NO ACTION)'
+          .replace('"lines"', '"a__lines"').replace('"orders"', '"a__orders"')],
+      ['INSERT INTO "items" ("key", "doc") SELECT "key", "doc" FROM "old" ON CONFLICT DO NOTHING',
+        'INSERT INTO "a__items" ("key", "doc") SELECT "key", "doc" FROM "a__old" ON CONFLICT DO NOTHING'],
+      ['SELECT "name" FROM sqlite_master WHERE "type" = \'table\'', 'SELECT "name" FROM sqlite_master WHERE "type" = \'table\''],
+      ['SELECT "j"."value" FROM "items", json_each("items"."doc") AS "j"', 'SELECT "j"."value" FROM "a__items", json_each("items"."doc") AS "j"'],
+    ];
+    for (const [logical, physical] of cases) {
+      assert.equal(physicalSql('a', logical), physical, logical);
+      assert.equal(logicalSql('a', physical), logical, physical);
+      assert.equal(physicalSql(undefined, logical), logical);
+    }
+  });
+
+  it('refuses a bare word where an object is named, and text it cannot read: both would reach the default namespace', () => {
+    for (const sql of ['CREATE INDEX "by_s" ON items ("s")', 'DROP TABLE items', 'UPDATE items SET "a" = 1', 'DELETE FROM items',
+      'INSERT INTO items VALUES (1)', 'SELECT 1 FROM items JOIN "b" ON 1'])
+      assert.throws(() => physicalSql('a', sql), (/** @type {any} */ error) => error.code === 'JD0021' && /without quotes/.test(error.message), sql);
+    assert.throws(() => physicalSql('a', 'SELECT \'unterminated'), { code: 'JD0021', message: /cannot be read/ });
+    // the default namespace runs its text as it is
+    assert.equal(physicalSql(undefined, 'DROP TABLE items'), 'DROP TABLE items');
+  });
+});

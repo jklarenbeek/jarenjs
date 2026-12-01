@@ -1486,11 +1486,16 @@ export interface OpenStoreOptions {
   profile?: 'safe' | ProfileSpec;
   readOnly?: boolean;
   /** The store namespace: lower-case ASCII words joined by single
-   * underscores (`'shop'`, `'shop_t1'`; a `TypeError` otherwise). The
-   * store's change log, job queue, schedules and replication tables are
-   * named `<namespace>__<name>`, so stores in different namespaces keep
-   * apart on one file. Absent, every name is the default one. The owner
-   * lease stays one per file. */
+   * underscores (`'shop'`, `'shop_t1'`; a `TypeError` otherwise). Every
+   * table of the model — its collections, entities and join tables, and
+   * each index, trigger and rule program named from one — and the store's
+   * change log, job queue, schedules and replication tables are named
+   * `<namespace>__<name>`, so stores in different namespaces keep apart on
+   * one file, a collection name in each. Queries, the change log and
+   * introspection keep the model's names. Absent, every name is the
+   * default one. The owner lease stays one per file. SQLite only (a
+   * `TypeError` on PostgreSQL), and a model with a physical layout opens
+   * without one. */
   namespace?: string;
   /** A `createJsltRegistry()` registry (Ring 2/3): the operators a
    * query may use, and the pushable subset. */
@@ -1605,10 +1610,15 @@ export declare const MAINTENANCE_OPERATIONS: readonly string[];
 export interface EntityModelOptions {
   temporals?: import('./temporals.js').StoreTemporals;
 }
+/** The options of a mapping: a model read's, and `namespace`, the store
+ * namespace whose tables it names (`<namespace>__<name>`). */
+export interface EntityMappingOptions extends EntityModelOptions {
+  namespace?: string;
+}
 export declare function normalizeEntities(model: unknown, options?: EntityModelOptions): Map<string, unknown>;
-export declare function explainMapping(model: unknown, options?: EntityModelOptions): unknown;
+export declare function explainMapping(model: unknown, options?: EntityMappingOptions): unknown;
 /** One normalization shared by the entity engine and its physical mapping. */
-export declare function compileEntityModel(model: unknown, options?: EntityModelOptions): { entities: Map<string, unknown>; mapping: unknown };
+export declare function compileEntityModel(model: unknown, options?: EntityMappingOptions): { entities: Map<string, unknown>; mapping: unknown };
 /** The relation tables of normalized entities, keyed by entity name
  * then by relation member (MODEL-FORMAT §10.1) — what every entity set
  * exposes as `relations` and every scope carries for all its roots. */
@@ -1656,8 +1666,9 @@ export interface MigrationTarget {
   /** `PRAGMA busy_timeout` for the run's connection, ms (default 5000). */
   busyTimeout?: number;
   /** The store namespace whose migration history the run reads and writes:
-   * `<namespace>___jaren_migrations` and its identity table. Absent, the
-   * default history tables. */
+   * `<namespace>___jaren_migrations` and its identity table. Its steps run
+   * over that namespace's tables (`<namespace>__<name>`), and its status
+   * compares them alone. Absent, the default history tables. */
   namespace?: string;
   connection?: never;
 }
@@ -2200,8 +2211,9 @@ export declare function adoptMigrationHistory(target: BorrowedMigrationTarget, m
   options: AdoptMigrationHistoryOptions): AdoptMigrationHistoryResult | Promise<AdoptMigrationHistoryResult>;
 /** Create a model's whole physical shape on a connection. */
 export declare function createModelShape(connection: unknown, model: unknown): unknown;
-/** The declared schema, preserving physical column order unless explicitly relaxed. */
-export declare function schemaShapeOf(connection: unknown, options?: DeclaredSqlOptions):
+/** The declared schema, preserving physical column order unless explicitly relaxed:
+ * one store namespace's objects, the default one's unless `namespace` names another. */
+export declare function schemaShapeOf(connection: unknown, options?: DeclaredSqlOptions, namespace?: string):
   Promise<Array<{ type: string; name: string; owner: string; sql: string }>>
   | Array<{ type: string; name: string; owner: string; sql: string }>;
 /** Null when the database's shape equals a fresh build of the model, or a

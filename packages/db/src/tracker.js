@@ -41,6 +41,7 @@ import { parseJSONPointer } from '@jarenjs/json/pointer';
 import { DbCompileError, DbRuntimeError, wrapDriverError } from './errors.js';
 import { chain, attempt, isThenable, useStatementOnce } from './driver.js';
 import { translatePatch } from './patch-sql.js';
+import { physicalName } from './engine-metadata.js';
 
 /** Rows per batched INSERT: bounded by the portable parameter budget. */
 export const BATCH_PARAM_BUDGET = 900;
@@ -526,6 +527,8 @@ export function createTracker(context) {
       entity: entityName,
       member,
       joinTable: relation.joinTable,
+      // the table its rows live in: the namespace's, where the mapping is one's
+      joinSql: dialect.quoteIdentifier(physicalName(mapping.namespace, relation.joinTable)),
       ownColumn: own.column,
       targetColumn: target.column,
       tableColumns: [join.left.column, join.right.column],
@@ -715,7 +718,7 @@ export function createTracker(context) {
     const resolveJoins = () => inOrder(joinOps.length, (i) => {
       const op = joinOps[i];
       if (op.beforeKeys !== null) return undefined;
-      const sql = `SELECT ${q(op.targetColumn)} AS ${q('t')} FROM ${q(op.joinTable)} `
+      const sql = `SELECT ${q(op.targetColumn)} AS ${q('t')} FROM ${op.joinSql} `
         + `WHERE ${q(op.ownColumn)} = ${parameterAt(1)}`;
       return chain(useStatementOnce(connection, sql, (statement) => statement.all([op.ownKey])), (rows) => {
         op.beforeKeys = rows.map((row) => op.targetValue(row.t));
@@ -1005,7 +1008,7 @@ export function createTracker(context) {
       // 3. join-table rows: after both endpoints exist, before deletes
       for (const op of joinOps) {
         if (op.added.length > 0) {
-          const sql = `INSERT INTO ${q(op.joinTable)} `
+          const sql = `INSERT INTO ${op.joinSql} `
             + `(${q(op.ownColumn)}, ${q(op.targetColumn)}) VALUES `
             + op.added.map((_, i) => `(${parameterAt(i * 2 + 1)}, ${parameterAt(i * 2 + 2)})`).join(', ');
           statements.push({
@@ -1023,7 +1026,7 @@ export function createTracker(context) {
         for (const key of op.removed) {
           statements.push({
             kind: 'join-delete', entity: op.joinTable, tableColumns: op.tableColumns,
-            sql: `DELETE FROM ${q(op.joinTable)} WHERE ${q(op.ownColumn)} = ${parameterAt(1)} `
+            sql: `DELETE FROM ${op.joinSql} WHERE ${q(op.ownColumn)} = ${parameterAt(1)} `
               + `AND ${q(op.targetColumn)} = ${parameterAt(2)}`,
             params: [op.ownKey, key],
             joinRows: [{ own: op.ownKey, target: key,

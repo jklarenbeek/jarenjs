@@ -38,7 +38,7 @@ export function createLogicalRows({ connection, shapes, collectionCore, entityCo
     const shape = shapeOf(table);
     if (shape.kind === 'collection') return collectionCore(table).get(key);
     if (shape.kind === 'entity') return entityCore(table).get(entityKey(shape, key));
-    return chain(statement(`SELECT ${keyColumns(shape).map(q).join(', ')} FROM ${q(table)} WHERE ${where(keyColumns(shape))}`, 'get', partsOf(shape, key)),
+    return chain(statement(`SELECT ${keyColumns(shape).map(q).join(', ')} FROM ${q(shape.table ?? table)} WHERE ${where(keyColumns(shape))}`, 'get', partsOf(shape, key)),
       (row) => row === undefined ? undefined : { ...row });
   };
   const write = (operation) => {
@@ -71,9 +71,11 @@ export function createLogicalRows({ connection, shapes, collectionCore, entityCo
         expressions = keys.map((_, i) => p(i + 1));
       }
     }
-    const sql = after === null ? `DELETE FROM ${q(table)} WHERE ${where(keys)}`
-      : before === null ? `INSERT INTO ${q(table)} (${names.map(q).join(', ')}) VALUES (${expressions.join(', ')})`
-        : `UPDATE ${q(table)} SET ${names.map((name, i) => `${q(name)} = ${expressions[i]}`).join(', ')} WHERE ${where(keys, params.length)}`;
+    // the table the shape's rows live in (a namespace's, where the store is one's)
+    const tableSql = q(shape.table ?? table);
+    const sql = after === null ? `DELETE FROM ${tableSql} WHERE ${where(keys)}`
+      : before === null ? `INSERT INTO ${tableSql} (${names.map(q).join(', ')}) VALUES (${expressions.join(', ')})`
+        : `UPDATE ${tableSql} SET ${names.map((name, i) => `${q(name)} = ${expressions[i]}`).join(', ')} WHERE ${where(keys, params.length)}`;
     return chain(after === null && shape.kind === 'entity' ? captureCascade?.(table, partsOf(shape, key)) : null,
       (closure) => chain(statement(sql, 'run', after === null ? boundKey(shape, table, key)
       : before === null ? params : [...params, ...boundKey(shape, table, key)]), (result) => {
@@ -92,14 +94,14 @@ export function createLogicalRows({ connection, shapes, collectionCore, entityCo
       const shape = shapeOf(table);
       // the identity no column of the table shadows, as the statements that order the table's rows read it
       const identity = dialect.rowIdentity(shape.columns.map((column) => column.name)) ?? dialect.rowIdentity();
-      return chain(statement(`SELECT ${identity} AS position FROM ${q(table)} WHERE ${where(keyColumns(shape))}`, 'get', partsOf(shape, key)),
+      return chain(statement(`SELECT ${identity} AS position FROM ${q(shape.table ?? table)} WHERE ${where(keyColumns(shape))}`, 'get', partsOf(shape, key)),
         (row) => row?.position);
     },
     empty: () => {
       let result = true;
       const entries = [...shapes.keys()];
       return chain(inOrder(entries.length, (i) => chain(
-        statement(`SELECT 1 AS present FROM ${q(entries[i])} LIMIT 1`, 'get'),
+        statement(`SELECT 1 AS present FROM ${q(shapes.get(entries[i]).table ?? entries[i])} LIMIT 1`, 'get'),
         (row) => { result &&= row === undefined; })), () => result);
     },
   };

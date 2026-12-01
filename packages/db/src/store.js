@@ -36,7 +36,7 @@ import { chain, inOrder, toPromise, isThenable, attempt, abortReason, createStat
 import { createSessionRouter } from './sessions.js';
 import { isPlainOptions, refuseUnknownMembers, refuseUnknownModelMembers, readOptions, readControls, refuseYieldEvery } from './options.js';
 import { canonicalKeyText, namesNoNumber, noNumberKeyReason, numericKeyValue } from './key-text.js';
-import { planCollection, planEntity, planJoinTable, refuseNameCollisions, verifyShape, indexesAddedInPlace, entityIndexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
+import { planCollection, planEntity, planJoinTable, refuseNameCollisions, refuseNamespacedNames, verifyShape, indexesAddedInPlace, entityIndexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
 import { guardsByColumn } from './dialects/check-read.js';
 import { translatePatch } from './patch-sql.js';
 import { createQueryEngine, createQueryState, createEntityQueryEngine, createLoadEngine, refuseNonDocument, refuseOpaqueValues, refuseOpaqueExternals, liveComparedExternals, profileComparedExternals } from './query.js';
@@ -77,7 +77,7 @@ import {
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
 
 /** The model format version this store implements. */
-import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace, physicalName } from './engine-metadata.js';
 export { MODEL_VERSION };
 
 const IDENTITIES = new Set(['uuid', 'integer']);
@@ -1077,7 +1077,7 @@ function ensureShape(connection, collections, plans, createsNothing, refuse = un
       const name = names[i];
       const collection = collections.get(name);
       const plan = plans.get(name);
-      return chain(catalogRows(reading, 'tableExists', name), ([row]) => {
+      return chain(catalogRows(reading, 'tableExists', plan.table), ([row]) => {
         if (row === undefined) {
           if (createsNothing !== null) {
             if (refuse !== undefined) return absentIsOpen ? null : refuse(`collection '${name}': the table does not exist`);
@@ -1088,12 +1088,12 @@ function ensureShape(connection, collections, plans, createsNothing, refuse = un
           if (!creates) throw MUST_CREATE;
           // the server numbers a key name another relation holds, so the
           // name is read back from the table just created
-          return chain(runCreate(connection, plan), () => chain(catalogRows(connection, 'tableExists', name), ([created]) => {
+          return chain(runCreate(connection, plan), () => chain(catalogRows(connection, 'tableExists', plan.table), ([created]) => {
             recordKeyConstraint(plan, created);
           }));
         }
         recordKeyConstraint(plan, row);
-        const verified = () => againOnDifference(reading, connection, name, (on) =>
+        const verified = () => againOnDifference(reading, connection, plan.table, (on) =>
           verifyShape(on, plan, name, collection.docPath, 'collection', refuse, programs));
         if (!creates) return verified();
         // a derived index the plan realizes as a virtual table or a vector column has no index of its name
@@ -1228,8 +1228,10 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
   const dialect = connection.dialect;
   // a table is created after the tables it references: PostgreSQL has no
   // forward references, so a child declared before its parent would not open
+  // (a foreign key references a table, the plans are keyed by entity or join table name)
+  const byTable = new Map([...entityPlans].map(([name, plan]) => [plan.table, name]));
   const names = creationOrder([...entityPlans.keys()],
-    (name) => (entityPlans.get(name).expectedForeignKeys ?? []).map((/** @type {any} */ fk) => fk.references));
+    (name) => (entityPlans.get(name).expectedForeignKeys ?? []).map((/** @type {any} */ fk) => byTable.get(fk.references) ?? fk.references));
   /** The tables this open created: a cycle's foreign keys are added once they all exist. */
   const created = [];
   const addDeferred = () => {
@@ -1269,7 +1271,7 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
       if (plan.physical) return chain(verifiedPhysical(plan.physical), (schema) => {
         plan.keyConstraint = physicalKeyConstraint(schema, plan.physical.table);
       });
-      return chain(catalogRows(reading, 'tableExists', name), ([row]) => {
+      return chain(catalogRows(reading, 'tableExists', plan.table), ([row]) => {
           if (row === undefined) {
             if (createsNothing !== null) {
               if (refuse !== undefined) return absentIsOpen ? null : refuse(`entity '${name}': the table does not exist`);
@@ -1279,7 +1281,7 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
             }
             if (!creates) throw MUST_CREATE;
             // the text encoding its rule programs compare by is checked when the store opens
-            return chain(runCreate(connection, plan), () => chain(catalogRows(connection, 'tableExists', name), ([made]) => {
+            return chain(runCreate(connection, plan), () => chain(catalogRows(connection, 'tableExists', plan.table), ([made]) => {
               created.push(name);
               // a table this open created holds each column as the plan declares it
               plan.heldTypes = new Map(plan.expected.columns.map((/** @type {any} */ column) =>
@@ -1295,7 +1297,7 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
           const verifyTable = (on, shape) =>
             chain(verifyShape(on, shape, name, docPath, 'entity', refuse, programs), () =>
             chain(readKeyChecks(on, shape), () =>
-            chain(catalogRows(on, 'foreignKeyList', name), (fkRows) => {
+            chain(catalogRows(on, 'foreignKeyList', plan.table), (fkRows) => {
                 // the whole TUPLE, not the count: a key that changed
                 // `ON DELETE SET NULL` to `ON DELETE CASCADE`, or that now
                 // points at a different table or column, keeps the count
@@ -1328,7 +1330,7 @@ function ensureEntityShape(connection, entityPlans, entities, createsNothing, re
                 }
                 return null;
               })));
-          const verified = () => againOnDifference(reading, connection, name, (on) => verifyTable(on, plan));
+          const verified = () => againOnDifference(reading, connection, plan.table, (on) => verifyTable(on, plan));
           if (!creates) return verified();
           return recovered(verified, (error) => addIndexesInPlace(connection, plan, error, {
             adding: (heldNames) => entityIndexesAddedInPlace(dialect, plan, heldNames),
@@ -1389,14 +1391,15 @@ const IN_TRANSACTION = new WeakSet();
 export function declaredChecksOf(plans, entityPlans, mapping) {
   /** @type {Map<string, Set<string>>} */
   const collections = new Map();
-  for (const plan of plans.values())
-    collections.set(plan.table, new Set((plan.intervals ?? []).map((/** @type {any} */ interval) => interval.constraint)));
+  // by the collection's and entity's own names, as introspection reads a namespace's tables back
+  for (const [name, plan] of plans)
+    collections.set(name, new Set((plan.intervals ?? []).map((/** @type {any} */ interval) => interval.constraint)));
   /** @type {Map<string, Map<string, readonly unknown[]>>} */
   const entities = new Map();
   for (const [name, entity] of Object.entries(mapping?.entities ?? {})) {
     const plan = entityPlans.get(name);
     if (plan === undefined || plan.physical !== undefined) continue;
-    entities.set(plan.table, new Map(entity.columns.filter((/** @type {any} */ column) => column.check !== undefined)
+    entities.set(name, new Map(entity.columns.filter((/** @type {any} */ column) => column.check !== undefined)
       .map((/** @type {any} */ column) => [column.name,
         column.check.map((/** @type {unknown} */ value) => (typeof value === 'boolean' ? Number(value) : value))])));
   }
@@ -2738,9 +2741,21 @@ export function openStore(model, options) {
     else collections = normalizeModel(model, expressions, options.temporals?.hooks ?? null);
     // an entity's invariants and `{ query }` defaults compile with the
     // store's calendar seam, as its queries do
-    const compiled = compileEntityModel(modelDocument, options.temporals === undefined ? undefined : { temporals: options.temporals });
+    const compiled = compileEntityModel(modelDocument, { ...(options.temporals === undefined ? {} : { temporals: options.temporals }),
+      ...(bookkeeping.namespace === undefined ? {} : { namespace: bookkeeping.namespace }) });
     entities = compiled.entities;
     mapping = entities.size > 0 ? compiled.mapping : null;
+    // no logical name of any namespace's model takes a namespace's physical form
+    refuseNamespacedNames([
+      ...[...collections.values()].map((collection) => ({ name: collection.name, what: 'the collection', docPath: collection.docPath })),
+      ...[...entities.values()].map((entity) => ({ name: entity.name, what: 'the entity', docPath: entity.docPath })),
+      // a join table the model names (`through`); an implicit one is named from its two entities
+      ...[...entities.values()].flatMap((entity) => entity.relations
+        .filter(({ relation }) => typeof relation.through === 'string')
+        .map(({ relation, docPath }) => ({ name: relation.through, what: 'the join table', docPath: `${docPath}/x-entity/relation/through` }))),
+    ]);
+    if (bookkeeping.namespace !== undefined && [...entities.values()].some((entity) => entity.physical !== null))
+      throw new TypeError("openStore option 'namespace' names a store-owned model's tables; a model with a physical layout is opened without one");
     if ([...entities.values()].some((e) => e.physical !== null) && (options.capture || options.replication))
       throw new DbCompileError('JD0051', 'column adoption preserves application triggers; complete capture is not qualified');
     if (options.adopt === true && (options.capture || options.replication))
@@ -3671,10 +3686,14 @@ export function openStore(model, options) {
       // driver that opened the connection. It is inside the boundary
       // for that reason: the refusal is raised after acquisition.
       try {
+        // a namespace names its model's tables on SQLite; PostgreSQL's
+        // catalog reads and rule programs are not namespaced yet
+        if (bookkeeping.namespace !== undefined && dialect.name !== 'sqlite')
+          throw new TypeError(`openStore option 'namespace' is supported on SQLite only, not on ${dialect.name}`);
         for (const [name, collection] of collections)
           plans.set(name, planCollection(name, collection, dialect,
             { derived: derivedMapping, rtree: rtreeCapable,
-              expressions, registered: registersFunctions }));
+              expressions, registered: registersFunctions, namespace: bookkeeping.namespace }));
         if (mapping !== null) {
           for (const name of Object.keys(mapping.entities))
             entityPlans.set(name, planEntity(name, mapping.entities[name], mapping, dialect,
@@ -3833,8 +3852,11 @@ export function openStore(model, options) {
           const captureShapes = new Map();
           if (captureMode !== 'none') {
             for (const [collectionName, plan] of plans) {
-              captureShapes.set(plan.table ?? collectionName, {
+              // each shape by the collection's, entity's or join table's
+              // name, which the change log reports, with the table it lives in
+              captureShapes.set(collectionName, {
                 kind: 'collection',
+                table: plan.table ?? collectionName,
                 columns: [
                   { name: plan.keyColumn, role: 'key' },
                   { name: plan.docColumn, role: 'doc' },
@@ -3866,6 +3888,7 @@ export function openStore(model, options) {
               columns.push({ name: 'doc', role: 'doc' });
               captureShapes.set(entityName, {
                 kind: 'entity',
+                table: em.table,
                 columns,
                 keyIndexes: em.keys.map((key) =>
                   columns.findIndex((column) => column.name === key)),
@@ -3880,7 +3903,7 @@ export function openStore(model, options) {
               const columns = [join.left, join.right]
                 .map((side) => ({ name: side.column, role: 'key' }));
               captureShapes.set(joinName, {
-                kind: 'join', columns,
+                kind: 'join', table: physicalName(mapping.namespace, joinName), columns,
                 keyIndexes: columns.map((_, i) => i), docIndex: -1,
               });
             }
@@ -3890,8 +3913,8 @@ export function openStore(model, options) {
           // `doc`, so the planned order misread every later value. Align
           // each entity shape to the table as it stands (a shape the
           // table does not match by name keeps the planned order)
-          const alignShapes = (names, reading = withNamespaceCatalog(connection, names), i = 0) => (i >= names.length ? null
-            : chain(catalogRows(reading, 'columns', names[i]), (rows) => {
+          const alignShapes = (names, reading = withNamespaceCatalog(connection, names.map((name) => captureShapes.get(name).table)), i = 0) => (i >= names.length ? null
+            : chain(catalogRows(reading, 'columns', captureShapes.get(names[i]).table), (rows) => {
                 const shape = captureShapes.get(names[i]);
                 const byName = new Map(shape.columns.map((column) => [column.name, column]));
                 const physical = rows.filter((row) => Number(row.hidden) === 0)
@@ -4523,7 +4546,7 @@ export function openStore(model, options) {
               const ownKey = core.plan.keyValues([made[mapping.entities[name].keys[0]]])[0];
               const next = (/** @type {number} */ i) => {
                 const { table, join, own, target, keys } = memberships[i];
-                const sql = `INSERT INTO ${dialect.quoteIdentifier(table)} `
+                const sql = `INSERT INTO ${dialect.quoteIdentifier(physicalName(mapping.namespace, table))} `
                   + `(${dialect.quoteIdentifier(own.column)}, ${dialect.quoteIdentifier(target.column)}) `
                   + `VALUES (${dialect.parameterRef(1, 'v')}, ${dialect.parameterRef(2, 'v')})`;
                 return useStatementOnce(connection, sql, (statement) => inOrder(keys.length, (j) => {
@@ -5182,7 +5205,7 @@ export function openStore(model, options) {
             // derived model is an ANSWER, and applying it is the
             // migration planner's job and the operator's decision
             introspect: lift((introspectOptions) =>
-              gated(() => introspectDeclared(connection, withTemporals(introspectOptions), declaredChecksOf(plans, entityPlans, mapping)))),
+              gated(() => introspectDeclared(connection, withTemporals(introspectOptions), declaredChecksOf(plans, entityPlans, mapping), bookkeeping.namespace))),
             // the maintenance surface: each operation holds the store
             // gate for its own extent, so a checkpoint can never
             // interleave an in-flight write; none takes a transaction
@@ -5818,7 +5841,7 @@ export function openStore(model, options) {
               // takes the gate, which from inside the transaction is a
               // wait for itself (JD0012 at queueTimeout, then a rollback)
               introspect: lift((/** @type {any} */ introspectOptions) => runScoped(identity,
-                () => introspectDeclared(connection, withTemporals(introspectOptions), declaredChecksOf(plans, entityPlans, mapping)))),
+                () => introspectDeclared(connection, withTemporals(introspectOptions), declaredChecksOf(plans, entityPlans, mapping), bookkeeping.namespace))),
               dataVersion: lift(() => runScoped(identity, () => readDataVersion())),
               // a transaction view does not own the store lifetime: the
               // member is ABSENT rather than a second way to close the

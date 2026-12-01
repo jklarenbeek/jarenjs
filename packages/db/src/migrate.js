@@ -39,7 +39,8 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable } from './engine-metadata.js';
+import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName } from './engine-metadata.js';
+import { physicalSql } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
@@ -69,14 +70,43 @@ import {
   compileStepQuery, compileStepJslt,
 } from './document-steps.js';
 
+/** The store namespace a run, a status or an adoption reads a model in. @type {WeakMap<object, string>} */
+const MODEL_NAMESPACES = new WeakMap();
+
+/**
+ * `model` as a run in `namespace` plans and verifies it: every table its
+ * store owns, and every object named from one, behind the namespace's prefix
+ * ({@link physicalName}), as that namespace's store names them. The document
+ * is the same (a shallow copy, its canonical text and hash unchanged); the
+ * default namespace's model is the model itself.
+ * @param {any} model @param {string | undefined} namespace @returns {any}
+ */
+function inNamespace(model, namespace) {
+  if (namespace === undefined || model === null || typeof model !== 'object' || MODEL_NAMESPACES.get(model) === namespace) return model;
+  const copy = { ...model };
+  MODEL_NAMESPACES.set(copy, namespace);
+  return copy;
+}
+
+/** The namespace a model is read in ({@link inNamespace}), `undefined` for the default one. @param {any} model */
+const namespaceOfModel = (model) => (model !== null && typeof model === 'object' ? MODEL_NAMESPACES.get(model) : undefined);
+
 /**
  * A model normalized as a migration reads it: with the temporal seam's
  * hooks always, so a model declaring a temporal member plans — as history
- * too — whether or not the host installed the seam on a store.
+ * too — whether or not the host installed the seam on a store. A model read
+ * in a namespace gives each collection that namespace, which its plan names
+ * its table for.
  * @param {any} model @param {Record<string, any>} [expressions]
  * @returns {Map<string, any>}
  */
-const normalizeModel = (model, expressions = undefined) => normalizeStoreModel(model, expressions, TEMPORAL_HOOKS);
+const normalizeModel = (model, expressions = undefined) => {
+  const collections = normalizeStoreModel(model, expressions, TEMPORAL_HOOKS);
+  const namespace = namespaceOfModel(model);
+  if (namespace === undefined) return collections;
+  return new Map([...collections].map(([name, collection]) => [name, Object.isFrozen(collection)
+    ? { ...collection, storeNamespace: namespace } : Object.assign(collection, { storeNamespace: namespace })]));
+};
 
 /** @type {{ temporals: any } | undefined} */
 let planningSeam;
@@ -100,8 +130,11 @@ const normalizeEntities = (model) => normalizeModelEntities(model, planning());
  */
 const planEntity = (name, entityMapping, mapping, dialect, options = {}) =>
   planEntityTable(name, entityMapping, mapping, dialect, { ...options, temporalHooks: TEMPORAL_HOOKS });
-/** @param {any} model @returns {any} */
-const explainMapping = (model) => explainModelMapping(model, planning());
+/** The mapping a migration reads, naming a namespace's tables for a model read in one. @param {any} model @returns {any} */
+const explainMapping = (model) => {
+  const namespace = namespaceOfModel(model);
+  return explainModelMapping(model, namespace === undefined ? planning() : { ...planning(), namespace });
+};
 
 export { MIGRATION_VERSION, isPerDocumentAssertion, ASSERTION_BOUNDS_DEFAULT };
 
@@ -427,12 +460,13 @@ function derivedValuesOf(columns, stored) {
  * @returns {any} value-or-promise of the column entries
  */
 function storedDerivedColumns(connection, table, step, options) {
-  const model = step?.model ?? options.model;
+  const model = inNamespace(step?.model, options.namespace) ?? options.model;
   const collection = model === undefined ? undefined : normalizeModel(model, options.expressions).get(table);
   if (collection === undefined) return [];
-  const { derived } = planCollection(table, collection, connection.dialect, mappingFor(connection, options.expressions));
+  const plan = planCollection(table, collection, connection.dialect, mappingFor(connection, options.expressions));
+  const { derived } = plan;
   if (derived.length === 0) return [];
-  return useStatementOnce(connection, connection.dialect.introspect.columns(table), (statement) => chain(statement.all([]),
+  return useStatementOnce(connection, connection.dialect.introspect.columns(plan.table), (statement) => chain(statement.all([]),
     (/** @type {any[]} */ columns) => {
       const ordinary = new Set(columns.filter((column) => Number(column.hidden) === 0).map((column) => column.name));
       return derived.filter((/** @type {any} */ column) => ordinary.has(column.name));
@@ -454,6 +488,8 @@ function storedDerivedColumns(connection, table, step, options) {
 function documentWriter(connection, table, step, stepEntity, options, use) {
   const dialect = connection.dialect;
   const q = dialect.quoteIdentifier;
+  // the table a namespace's rows live in
+  const tableSql = q(physicalName(options.namespace, table));
   if (stepEntity !== null) {
     const core = entityCore(connection, stepEntity.entity, stepEntity.mapping, null, options.runtime, undefined, true,
       options.zoneProvider ?? options.runtime?.zoneProvider ?? null);
@@ -464,7 +500,7 @@ function documentWriter(connection, table, step, stepEntity, options, use) {
       ...columns.map((column, i) => `${q(column)} = ${dialect.parameterRef(i + 1, 'v')}`),
       `${q('doc')} = ${dialect.jsonEncode(dialect.parameterRef(columns.length + 1, 'doc'))}`,
     ];
-    return useStatementOnce(connection, `UPDATE ${q(table)} SET ${assignments.join(', ')} `
+    return useStatementOnce(connection, `UPDATE ${tableSql} SET ${assignments.join(', ')} `
       + `WHERE ${entityRowIdentity(dialect, stepEntity.mapping)} = ${dialect.parameterRef(columns.length + 2, 'rid')}`, (update) =>
       use((/** @type {any} */ next, /** @type {any} */ rid) => {
         const { values, rest } = core.plan.split(next);
@@ -475,7 +511,7 @@ function documentWriter(connection, table, step, stepEntity, options, use) {
   return chain(storedDerivedColumns(connection, table, step, options), (/** @type {any[]} */ derived) => {
     const assignments = [`${q('doc')} = ${dialect.jsonEncode(dialect.parameterRef(1, 'doc'))}`,
       ...derived.map((column, at) => `${q(column.name)} = ${dialect.parameterRef(at + 2, column.name)}`)];
-    return useStatementOnce(connection, `UPDATE ${q(table)} SET ${assignments.join(', ')} `
+    return useStatementOnce(connection, `UPDATE ${tableSql} SET ${assignments.join(', ')} `
       + `WHERE ${dialect.rowIdentity()} = ${dialect.parameterRef(derived.length + 2, 'rid')}`, (update) =>
       use((/** @type {any} */ next, /** @type {any} */ rid) => {
         const text = JSON.stringify(next);
@@ -943,12 +979,13 @@ function entityTemporalPreconditionsOf(fromModel, toModel, dialect, renamed) {
  * and the first keys, with nothing changed. Nothing is dropped, rewritten or
  * skipped on the operator's behalf; a writer that lands between this count
  * and the DDL makes the DDL fail instead, still a refusal.
- * @param {any} connection @param {any} migration @param {{ expressions?: any }} options
+ * @param {any} connection @param {any} migration @param {{ expressions?: any, namespace?: string }} options
  * @returns {any} value-or-promise
  */
 function intervalPreconditions(connection, migration, options) {
   const checks = intervalPreconditionsOf(migration, connection.dialect, mappingFor(connection, options.expressions));
-  return sequentially(checks, (check) => chain(useStatementOnce(connection, check.sql, (statement) => statement.all([])), (rows) => {
+  // planned over the link's logical models, read over a namespace's own tables
+  return sequentially(checks, (check) => chain(useStatementOnce(connection, physicalSql(options.namespace, check.sql), (statement) => statement.all([])), (rows) => {
     if (rows.length === 0) return;
     const keys = rows.map((/** @type {any} */ row) => `'${String(row.k)}'`).join(', ');
     throw refuse('JD0021', `${check.kind ?? 'collection'} '${check.collection}': ${Number(rows[0].n)} stored document(s) violate ${check.what ?? 'interval'} `
@@ -4082,11 +4119,13 @@ function createShapeHolding(connection, model, expressions, legacy) {
   /** @type {string[]} */
   const statements = [];
   for (const collection of normalizeModel(model, expressions).values()) {
+    // what a table holds is read by its name: a namespace's behind its prefix
+    const table = physicalName(collection.storeNamespace, collection.name);
     const planned = planCollection(collection.name, collection, dialect,
-      { ...mappingFor(connection, expressions), legacyColumns: legacy.columns.get(collection.name) });
+      { ...mappingFor(connection, expressions), legacyColumns: legacy.columns.get(table) });
     const plan = withoutContainerKeys(dialect, planned, legacy.bareKinds === true
       ? new Set((planned.containerKeys ?? []).map((/** @type {any} */ key) => key.column))
-      : legacy.containers?.get(collection.name) ?? new Set());
+      : legacy.containers?.get(table) ?? new Set());
     const beside = new Set(legacy.bareKinds === true ? plan.kindIndexes.map((/** @type {any} */ index) => kindIndexSql(dialect, plan.table, index)) : []);
     for (const sql of legacy.bareKinds === true ? earlierOrders(dialect, plan).beside : []) beside.add(sql);
     const earlierKeys = legacy.earlierKeys?.get(plan.table);
@@ -4109,8 +4148,8 @@ function createShapeHolding(connection, model, expressions, legacy) {
       statements.push(...plan.createSql.filter((/** @type {string} */ sql) => !earlier.beside.has(sql)).map((/** @type {string} */ sql) => spelled.get(sql) ?? sql));
     }
     for (const name of Object.keys(mapping.joinTables)) {
-      const created = planJoinTable(name, mapping.joinTables[name], mapping, dialect).createSql;
-      statements.push(...(legacy.bareJoins === 'all' || legacy.bareJoins.has(name) ? created.slice(0, 1) : created));
+      const plan = planJoinTable(name, mapping.joinTables[name], mapping, dialect), created = plan.createSql;
+      statements.push(...(legacy.bareJoins === 'all' || legacy.bareJoins.has(plan.table) ? created.slice(0, 1) : created));
     }
     for (const plan of plans) statements.push(...plan.deferredForeignKeys ?? []);
   }
@@ -4138,17 +4177,20 @@ function earlierOrders(dialect, plan) {
  * The declared schema of a database, normalized through the SQL comparison
  * owner. Physical column order is preserved by default; managed named-column
  * parity may explicitly request `columnOrder: 'ignore'`. Engine-owned objects
- * are excluded, and catalog object order is stable.
+ * are excluded, and catalog object order is stable. The objects are one store
+ * namespace's: the default namespace's, or `namespace`'s, by their tables'
+ * names ({@link ownsName}); another namespace's on the same file are not.
  * @param {any} connection
  * @param {import('./schema-sql.js').DeclaredSqlOptions} [options]
+ * @param {string} [namespace]
  * @returns {any} value-or-promise of `{ type, name, owner, sql }[]`
  */
-export function schemaShapeOf(connection, options = undefined) {
+export function schemaShapeOf(connection, options = undefined, namespace = undefined) {
   const dialect = connection.dialect;
   return useStatementOnce(connection, dialect.introspect.schemaDump(), (statement) =>
     chain(statement.all([]), (rows) => rows
       // History, change logs, jobs and replication metadata are engine-owned.
-      .filter((row) => !isEngineTable(String(row.name)) && !isEngineTable(String(row.owner)))
+      .filter((row) => !isEngineTable(String(row.name)) && !isEngineTable(String(row.owner)) && ownsName(namespace, String(row.owner)))
       .map((row) => ({
         type: String(row.type),
         name: String(row.name),
@@ -4194,8 +4236,8 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
       chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
       : chain(legacyShapeOf(connection, model, expressions), (legacy) =>
         chain(createShapeHolding(reference, model, expressions, legacy), () =>
-          chain(schemaShapeOf(reference, { columnOrder: 'ignore' }), (planned) =>
-            chain(schemaShapeOf(connection, { columnOrder: 'ignore' }), (held) => {
+          chain(schemaShapeOf(reference, { columnOrder: 'ignore' }, namespaceOfModel(model)), (planned) =>
+            chain(schemaShapeOf(connection, { columnOrder: 'ignore' }, namespaceOfModel(model)), (held) => {
               const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name);
               const wanted = planned.filter(layout), actual = held.filter(layout);
               const wantedText = JSON.stringify(wanted);
@@ -4392,7 +4434,7 @@ function entityColumnsOf(entityMapping) {
  * @returns {{ entity: any, mapping: any } | null}
  */
 function entityStepMapping(options, table, step, dialect) {
-  const model = step?.model ?? options.model;
+  const model = inNamespace(step?.model, options.namespace) ?? options.model;
   if (model === undefined) return null;
   // a step's own model is history; the options' model is the declaration
   const read = step?.model === undefined ? (/** @type {() => any} */ fn) => fn() : asHistory;
@@ -4412,15 +4454,18 @@ function entityStepMapping(options, table, step, dialect) {
  * The database's foreign-key violations now, as plain rows — `null` where
  * the dialect has no check to run (the engine enforces every reference,
  * or offers no check).
- * @param {any} connection @returns {any} value-or-promise of `any[] | null`
+ * @param {any} connection @param {string} [namespace] - the store namespace whose tables are read
+ * @returns {any} value-or-promise of `any[] | null`
  */
-function foreignKeyViolations(connection) {
+function foreignKeyViolations(connection, namespace = undefined) {
   const dialect = connection.dialect;
   if (dialect.capabilities.foreignKeysAlwaysOn === true || typeof dialect.pragma?.foreignKeyCheck !== 'function') return null;
+  // a namespace's run reads its own tables' violations, under the names its steps give them
   return useStatementOnce(connection, dialect.pragma.foreignKeyCheck(), (statement) => chain(statement.all([]),
-    (rows) => rows.map((/** @type {any} */ row) => ({ table: row.table,
-      rowid: row.rowid === null || row.rowid === undefined ? null : String(row.rowid),
-      parent: row.parent, fkid: row.fkid }))));
+    (rows) => rows.filter((/** @type {any} */ row) => namespace === undefined || ownsName(namespace, String(row.table)))
+      .map((/** @type {any} */ row) => ({ table: namespace === undefined ? row.table : logicalName(namespace, String(row.table)),
+        rowid: row.rowid === null || row.rowid === undefined ? null : String(row.rowid),
+        parent: namespace === undefined ? row.parent : logicalName(namespace, String(row.parent)), fkid: row.fkid }))));
 }
 
 /** A name as SQLite matches a table name: without regard to ASCII case. @param {string} name */
@@ -4517,12 +4562,17 @@ function introducedViolations(before, after, names) {
  * Run one migration's steps against a connection.
  * @param {any} connection
  * @param {any} migration
- * @param {{ batchSize: number, onProgress?: Function }} options
+ * @param {{ batchSize: number, onProgress?: Function, namespace?: string }} options - `namespace`: the store namespace whose tables the steps run over
  * @returns {any} value-or-promise
  */
 function runSteps(connection, migration, options) {
   const dialect = connection.dialect;
   const q = dialect.quoteIdentifier;
+  // a namespace's run executes each step under its own tables' names: the
+  // text the planner rendered, each object it names behind the prefix
+  const namespace = options.namespace;
+  const executed = (/** @type {string} */ sql) => physicalSql(namespace, sql);
+  const tableOf = (/** @type {string} */ name) => physicalName(namespace, name);
   /** The references a rebuild left broken for a table a later rebuild of the
    * link spells anew (a retyped key's referencing table): the violations read
    * before that rebuild, and its step, against which a later rebuild's
@@ -4548,7 +4598,7 @@ function runSteps(connection, migration, options) {
         // as ddl, distinct on purpose — dry-run always shows it, and a
         // reviewer reads intent from the kind
         try {
-          return connection.exec(current.sql);
+          return connection.exec(executed(current.sql));
         }
         catch (cause) {
           return fail(/** @type {Error} */ (cause).message, /** @type {Error} */ (cause));
@@ -4563,14 +4613,14 @@ function runSteps(connection, migration, options) {
         // neither is a parent an earlier step renamed, which the rebuilt
         // REFERENCES clause names by its new name. PostgreSQL has no such
         // check and names the primary key afterwards (nameRebuiltKey)
-        const temporary = `${current.table}__rebuild`;
+        const temporary = tableOf(`${current.table}__rebuild`), table = tableOf(current.table);
         const renamedSoFar = renamesOf(migration.steps.slice(0, i));
         const statements = [
-          ...current.create,
-          current.copy,
-          dialect.ddl.dropTable(current.table),
-          dialect.ddl.renameTable(temporary, current.table),
-          ...current.indexes,
+          ...current.create.map(executed),
+          executed(current.copy),
+          dialect.ddl.dropTable(table),
+          dialect.ddl.renameTable(temporary, table),
+          ...current.indexes.map(executed),
         ];
         const dropAt = current.create.length + 1;
         // PostgreSQL refuses to drop a table another object depends on, and a
@@ -4595,7 +4645,7 @@ function runSteps(connection, migration, options) {
         const runNext = (j) => {
           if (j >= statements.length) {
             if (before === null) return dialect.name === 'postgres' ? nameRebuiltKey(connection, current.table) : null;
-            return chain(foreignKeyViolations(connection), (after) => {
+            return chain(foreignKeyViolations(connection, namespace), (after) => {
               const introduced = introducedViolations(before, /** @type {any[]} */ (after), since === null
                 ? { parent: renamedSoFar } : { table: renamesOf(migration.steps.slice(since.at, i)), parent: renamedSoFar, byTable: true });
               const violations = introduced.filter((/** @type {any} */ row) => !later.has(tableNameKey(String(row.table))));
@@ -4624,7 +4674,7 @@ function runSteps(connection, migration, options) {
           before = since.before;
           return runNext(0);
         }
-        return chain(foreignKeyViolations(connection), (rows) => { before = rows; return runNext(0); });
+        return chain(foreignKeyViolations(connection, namespace), (rows) => { before = rows; return runNext(0); });
       }
       if (current.kind === 'derive') {
         // recompute stored derived columns from the documents already
@@ -4634,11 +4684,11 @@ function runSteps(connection, migration, options) {
         const columns = current.columns;
         const assignments = columns.map((column, at) =>
           `${q(column.name)} = ${dialect.parameterRef(at + 1, column.name)}`);
-        const updateSql = `UPDATE ${q(current.collection)} SET ${assignments.join(', ')} `
+        const updateSql = `UPDATE ${q(tableOf(current.collection))} SET ${assignments.join(', ')} `
           + `WHERE ${dialect.rowIdentity()} = ${dialect.parameterRef(columns.length + 1, 'rid')}`;
         let derivedRows = 0;
         return useStatementOnce(connection, updateSql, (update) =>
-          chain(walkRows(connection, current.collection, options.batchSize, (rows) =>
+          chain(walkRows(connection, tableOf(current.collection), options.batchSize, (rows) =>
             chain(sequentially(rows, (row) =>
               chain(update.run([...derivedValuesOf(columns, JSON.parse(row.doc)), row.rid]), () => { derivedRows++; })),
             () => { options.onProgress?.({
@@ -4666,7 +4716,7 @@ function runSteps(connection, migration, options) {
         const mapping = stepEntity?.mapping ?? null;
         let transformed = 0;
         return documentWriter(connection, current.collection, current, stepEntity, options, (write) =>
-          chain(walkRows(connection, current.collection, options.batchSize, (rows) =>
+          chain(walkRows(connection, tableOf(current.collection), options.batchSize, (rows) =>
             chain(sequentially(rows, (row) => {
               const doc = mapping === null ? JSON.parse(row.doc) : mergeEntityRow(mapping, row, 'doc');
               return chain(write(operation.apply(doc, row.rid), row.rid), () => { transformed++; });
@@ -4703,7 +4753,7 @@ function runSteps(connection, migration, options) {
             connection: { ...connection, prepare: (sql, metadata) => temporaryStatement(connection, sql, metadata) },
             state: createQueryState(),
             collection: { name: current.collection, schema: { type: 'object' }, docPath: '' },
-            physicalPlan: { table: current.collection, keyColumn: 'key', docColumn: 'doc', columnByCanonical: new Map() },
+            physicalPlan: { table: tableOf(current.collection), keyColumn: 'key', docColumn: 'doc', columnByCanonical: new Map() },
           });
           return chain(engine.execute(provider, { strict: true }), operation.accept);
         }
@@ -4713,7 +4763,7 @@ function runSteps(connection, migration, options) {
           // shared state: regrouping floating-point batch totals is unsound.
           let accumulated = operation.fold.start();
           let folded = 0;
-          return chain(walkRows(connection, current.collection, options.batchSize, (rows) => {
+          return chain(walkRows(connection, tableOf(current.collection), options.batchSize, (rows) => {
             accumulated = operation.fold.combine(accumulated, rows.map(readDoc));
             folded += rows.length;
             options.onProgress?.({
@@ -4731,7 +4781,7 @@ function runSteps(connection, migration, options) {
           const guard = createAssertionBoundGuard(options.assertionBounds, current.collection,
             `the assertion of migration '${migration.id}' step ${i}`);
           const gathered = [];
-          return chain(walkRows(connection, current.collection, options.batchSize, (rows) => {
+          return chain(walkRows(connection, tableOf(current.collection), options.batchSize, (rows) => {
             for (const row of rows) {
               const doc = readDoc(row);
               guard.admit(doc, typeof row.doc === 'string' ? row.doc : undefined);
@@ -4742,7 +4792,7 @@ function runSteps(connection, migration, options) {
         // per-document: walk in keyset batches like every other step,
         // failing fast at the first batch that violates
         let asserted = 0;
-        return walkRows(connection, current.collection, options.batchSize, (rows) => {
+        return walkRows(connection, tableOf(current.collection), options.batchSize, (rows) => {
           const docs = rows.map(readDoc);
           assertOver(docs);
           asserted += docs.length;
@@ -4813,7 +4863,7 @@ function validateTargetState(connection, model, options) {
       : null;
     return chain(verifyShape({ ...connection, prepare: (sql, metadata) => temporaryStatement(connection, sql, metadata) },
       plan, collection.name, collection.docPath), () =>
-      walkRows(connection, collection.name, options.batchSize, (rows) => {
+      walkRows(connection, plan.table, options.batchSize, (rows) => {
         for (const row of rows) {
           const doc = JSON.parse(row.doc);
           if (validate !== null) {
@@ -4904,14 +4954,16 @@ function acceptTables(connection, model, expressions) {
  * @param {Record<string, any> | undefined} expressions
  * @returns {any} value-or-promise of `boolean | 'other steps'`
  */
-function heldByStore(connection, migration, expressions) {
-  const planned = migration.steps.filter((/** @type {any} */ step) => step.kind === 'ddl');
+function heldByStore(connection, migration, expressions, namespace = undefined) {
+  // a namespace's link executes, and is held by, the text under its own names
+  const planned = migration.steps.filter((/** @type {any} */ step) => step.kind === 'ddl')
+    .map((/** @type {any} */ step) => ({ ...step, sql: physicalSql(namespace, step.sql) }));
   // an open of a link's own from-model reaches nothing ahead of a link to that model
   if (planned.length === 0 || migration.physical || migration.$migration !== '0.2'
     || typeof migration.identity?.to !== 'string' || migration.identity.from === migration.identity.to) return false;
   const dialect = connection.dialect;
   let tables;
-  try { tables = ownedTablesOf(connection, JSON.parse(migration.identity.to), expressions); }
+  try { tables = ownedTablesOf(connection, inNamespace(JSON.parse(migration.identity.to), namespace), expressions); }
   catch (error) {
     if (error instanceof DbCompileError) return false;
     throw error;
@@ -5149,6 +5201,7 @@ export function adoptMigrationHistory(target, migrations, options) {
   catch (error) { return admissionRefused(target, error); }
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'adoption needs an exclusively available connection or its owning transaction scope');
+    refuseNamespaceDialect(connection, names);
     return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () =>
       chain(options.registerFunctions?.(connection), () => connection.transaction((scope) => {
         check();
@@ -5166,7 +5219,7 @@ export function adoptMigrationHistory(target, migrations, options) {
           }
           else if (options.observed.identity.present)
             throw refuse('JD0022', 'migration identity changed since the supplied observation');
-          const accepted = chain(acceptMigrationModel(scope, options.model, { ...options, batchSize },
+          const accepted = chain(acceptMigrationModel(scope, inNamespace(options.model, names.namespace), { ...options, batchSize },
             options.shadowDriver ?? target.driver, migrations.at(-1).physical, selectedTarget), () => selectedTarget === undefined ? null
             : chain(comparePhysicalTarget(scope, selectedTarget), (difference) => {
               if (difference !== null) throw refuse('JD0023', `the adopted physical target differs: ${difference}`);
@@ -5296,6 +5349,7 @@ export function migrationStatus(target, migrations, options = {}) {
   // database — is classified as a run's is (JD0023), never the binding's own
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'status needs an exclusively available connection or its owning transaction scope');
+    refuseNamespaceDialect(connection, names);
     return chain(registerDeriveFunctions(connection), () => chain(readMigrationHistory(connection, true, names), (observed) => {
         const rows = observed.history.rows;
         const header = checkHistoryIdentity(observed, migrations);
@@ -5318,10 +5372,42 @@ export function migrationStatus(target, migrations, options = {}) {
         if (physicalTarget === undefined && typeof driver?.open !== 'function')
           throw refuse('JD0021', 'borrowed model comparison requires shadowDriver or a complete physicalTarget');
         return chain(physicalTarget !== undefined ? comparePhysicalTarget(connection, physicalTarget)
-          : compareShapeToModel(driver, connection, options.model, options.registerFunctions, options.expressions),
+          : compareShapeToModel(driver, connection, inNamespace(options.model, names.namespace), options.registerFunctions, options.expressions),
         (difference) => ({ applied, pending, drift: difference, upToDate: difference === null, baseline }));
       }));
   }), (error) => runFailure(error, 'the migration status could not be read'));
+}
+
+/**
+ * Refuse (`JD0021`) a namespace's run, status or adoption on an engine other
+ * than SQLite: its tables' names are rendered and read back as SQLite holds
+ * them, which PostgreSQL's catalog reads and rule programs are not yet.
+ * @param {any} connection @param {import('./engine-metadata.js').EngineNames} names
+ */
+function refuseNamespaceDialect(connection, names) {
+  if (names.namespace !== undefined && connection.dialect?.name !== 'sqlite')
+    throw refuse('JD0021', `a store namespace's tables are named on SQLite only, not on ${connection.dialect?.name}`);
+}
+
+/**
+ * Refuse (`JD0021`) what a run in a namespace cannot execute under that
+ * namespace's names yet: a `host` step, whose code is the application's and
+ * names its tables its own way, a guarded `table` step and a physical
+ * preservation plan, which name an application's own tables.
+ * @param {any[]} migrations @param {any} options
+ */
+function refuseInNamespace(migrations, options) {
+  if (options.physicalTarget !== undefined)
+    throw refuse('JD0021', 'a run in a namespace verifies the model its store owns; a physical target is not one');
+  for (const migration of migrations) {
+    if (migration?.physical !== undefined)
+      throw refuse('JD0021', `migration '${migration.id}' is a physical preservation plan, which a run in a namespace does not execute`);
+    const step = (Array.isArray(migration?.steps) ? migration.steps : []).find((/** @type {any} */ candidate) =>
+      candidate?.kind === 'host' || candidate?.kind === 'table');
+    if (step !== undefined)
+      throw refuse('JD0021', `migration '${migration.id}' holds a ${step.kind} step, which a run in a namespace does not execute: `
+        + "a namespace's chain is the planner's steps (ddl, sql, rebuild, derive) and jslt and query steps");
+  }
 }
 
 /**
@@ -5406,6 +5492,11 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new TypeError('batchSize must be a positive safe integer');
     [migrations, options] = snapshotMigrationInputs(migrations, options);
     refuseRepeatedIds(migrations, 'migrate()');
+    // a namespace's run plans and verifies its models under its own tables' names
+    if (names.namespace !== undefined) {
+      refuseInNamespace(migrations, options);
+      options = { ...options, baseline: inNamespace(options.baseline, names.namespace), model: inNamespace(options.model, names.namespace) };
+    }
     runtime = resolveRuntime(options.runtime);
     check = () => refuseCancelled({ signal: options.signal, deadline: options.deadline }, runtime.now, {
       abortCode: 'JD2080', aborted: 'its next step', passed: 'its next step',
@@ -5422,7 +5513,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
       registerFunctions: options.registerFunctions, expressions: options.expressions,
       compileSchema: options.compileSchema, physicalTarget: options.physicalTarget,
       shadowFixture: options.shadowFixture, model: options.model, hosts,
-      signal: options.signal, deadline: options.deadline, runtime, check };
+      signal: options.signal, deadline: options.deadline, runtime, check, namespace: names.namespace };
     check();
     if (options.physicalTarget !== undefined) physicalTargetOf(options.physicalTarget);
   }
@@ -5432,6 +5523,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
   // JD0023 with its class, never the binding's own error
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'migration needs an exclusively available connection or its owning transaction scope');
+    refuseNamespaceDialect(connection, names);
     return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
       const dialect = connection.dialect, statements = historyStatements(dialect, names);
@@ -5505,14 +5597,17 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               // no table's rows against a CHECK
               for (const check of intervalPreconditionsOf(migration, dialect, mappingFor(connection, runOptions.expressions)))
                 rendered.push(`-- precondition: ${check.what ?? 'interval'} '${check.interval}' on '${check.collection}'`);
+              // a namespace's run shows the text it executes
+              const executed = (/** @type {string} */ sql) => physicalSql(names.namespace, sql);
               for (const migrationStep of migration.steps) {
-                if (migrationStep.kind === 'ddl') rendered.push(migrationStep.sql);
-                else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, migrationStep.sql);
+                if (migrationStep.kind === 'ddl') rendered.push(executed(migrationStep.sql));
+                else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, executed(migrationStep.sql));
                 else if (migrationStep.kind === 'table') rendered.push(`-- guarded table '${migrationStep.plan.table}'`, ...migrationStep.plan.statements, ...migrationStep.plan.finish);
                 else if (migrationStep.kind === 'rebuild') {
-                  rendered.push(`-- rebuild '${migrationStep.table}' (§10 procedure)`, ...migrationStep.create,
-                    migrationStep.copy, dialect.ddl.dropTable(migrationStep.table),
-                    dialect.ddl.renameTable(`${migrationStep.table}__rebuild`, migrationStep.table), ...migrationStep.indexes);
+                  const table = physicalName(names.namespace, migrationStep.table);
+                  rendered.push(`-- rebuild '${migrationStep.table}' (§10 procedure)`, ...migrationStep.create.map(executed),
+                    executed(migrationStep.copy), dialect.ddl.dropTable(table),
+                    dialect.ddl.renameTable(physicalName(names.namespace, `${migrationStep.table}__rebuild`), table), ...migrationStep.indexes.map(executed));
                   if (dialect.capabilities.foreignKeysAlwaysOn !== true) rendered.push(dialect.pragma.foreignKeyCheck());
                   if (dialect.name === 'postgres') {
                     rendered.push(`-- the primary key is renamed to ${dialect.quoteIdentifier(postgresKeyName(migrationStep.table,
@@ -5537,7 +5632,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               const transforms = migration.steps.filter((s) => s.kind === 'jslt');
               const count = (/** @type {number} */ j) => {
                 const current = transforms[j], mapping = entityStepMapping(runOptions, current.collection, current, dialect);
-                const table = mapping?.mapping.table ?? current.collection;
+                const table = mapping?.mapping.table ?? physicalName(names.namespace, current.collection);
                 // Preview reads current relations; earlier planned SQL may create
                 // this table/view or change its rows, but is not executed here.
                 return chain(useStatementOnce(connection, dialect.introspect.tables(), (catalog) => catalog.all([])), (relations) => {
@@ -5601,7 +5696,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           // orphan written while enforcement was off) is not the link's doing,
           // under the name the link's renames leave its table and parent
           const foreignKeyCheck = (scope, migration, before) => (before === null ? null
-            : chain(foreignKeyViolations(scope), (after) => {
+            : chain(foreignKeyViolations(scope, names.namespace), (after) => {
               const renamed = renamesOf(migration.steps);
               const violations = introducedViolations(before, /** @type {any[]} */ (after), { table: renamed, parent: renamed });
               if (violations.length === 0) return null;
@@ -5619,14 +5714,14 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             let allocations;
             /** @type {any[] | null} */
             let violationsBefore = null;
-            let work = chain(foreignKeyViolations(scope), (rows) => { violationsBefore = rows; });
+            let work = chain(foreignKeyViolations(scope, names.namespace), (rows) => { violationsBefore = rows; });
             work = chain(work, () => (migration.physical
               ? chain(verifyPreservation(scope, migration.physical, false), (state) => { allocations = state; }) : null));
             work = chain(work, () => historyExists ? null : chain(scope.exec(statements.create), () => { historyExists = true; }));
             // a link whose target the database already holds is recorded without running its steps
             /** @type {boolean | 'other steps'} */
             let holds = false;
-            work = chain(work, () => chain(heldByStore(scope, migration, runOptions.expressions), (held) => {
+            work = chain(work, () => chain(heldByStore(scope, migration, runOptions.expressions, names.namespace), (held) => {
               holds = held;
               if (holds === true) heldLinks.add(migration.id);
             }));
@@ -5640,7 +5735,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             if (replay !== undefined && expectedRows.length + 1 === header.legacyCount) {
               const legacyTarget = header.legacyTarget === null ? undefined : JSON.parse(header.legacyTarget);
               work = chain(work, () => chain(acceptTarget(scope, legacyTarget), () =>
-                acceptMigrationModel(scope, JSON.parse(header.legacyModelSource), runOptions, referenceDriver, migration.physical, legacyTarget)));
+                acceptMigrationModel(scope, inNamespace(JSON.parse(header.legacyModelSource), names.namespace), runOptions, referenceDriver, migration.physical, legacyTarget)));
             }
             return chain(work, () => {
               // the receipt's own stamp, admitted before its insert: a clock

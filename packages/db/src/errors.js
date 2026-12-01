@@ -164,7 +164,8 @@ export const DB_CODES = Object.freeze({
  *    refused when the model is planned — before any statement — at the
  *    model member the name comes from; SQLite holds a name of any length.
  *    So is a collection, entity or join table named like one of the
- *    engine's own tables (`_jaren_migrations`, `_jaren_jobs`, …), and an
+ *    engine's own tables (`_jaren_migrations`, `_jaren_jobs`, …), or in a
+ *    store namespace's physical form (`<namespace>__<name>`), and an
  *    index the plan would name as the engine names one of the
  *    table's own objects (`dialect.ownRelationNames`: PostgreSQL's
  *    `<table>_pkey` and `<table>_<column>_seq`), which the open would skip

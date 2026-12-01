@@ -8,6 +8,7 @@ import { hashContent } from '@jarenjs/core/string';
 import { DbCompileError, INVARIANT_MARKER } from '../errors.js';
 import { existsRowSql, keyColumnsOnly, probeKeys, probeTarget, sameTable } from '../invariants.js';
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './program-spellings.js';
+import { logicalName, physicalName } from '../engine-metadata.js';
 import { rowPredicate, rulePaths, safeRange } from './row-predicate.js';
 
 /** SQLite's flavor of the row-predicate lowering. SQLite spells types by
@@ -192,7 +193,9 @@ export function sqliteInvariantTriggers(mapping, all, dialect, spelling = CURREN
       ...program.audits.map((audit) => `INSERT INTO ${audit.table} (${audit.names.join(', ')}) SELECT ${audit.values.join(', ')}${audit.when ? ` WHERE ${audit.when}` : ''};`),
       ...program.increments.map((increment) => `UPDATE ${q(mapping.table)} SET ${q(increment.column)} = OLD.${q(increment.column)} + 1 `
         + `WHERE ${row()} AND NEW.${q(increment.column)} IS OLD.${q(increment.column)}${increment.when ? ` AND ${increment.when}` : ''};`)];
-    const name = `_jaren_rule_${mapping.table.length}_${mapping.table}_${program.name}`;
+    // named for the table's logical name, behind its namespace's prefix
+    const logical = logicalName(all.namespace, mapping.table);
+    const name = physicalName(all.namespace, `_jaren_rule_${logical.length}_${logical}_${program.name}`);
     const event = `${program.op.toUpperCase()}${program.columns.length ? ` OF ${program.columns.map(q).join(', ')}` : ''}`;
     return { type: 'trigger', name, owner: mapping.table, rule: program.rules.join(','),
       ...(program.increments.length ? { selfUpdate: true } : {}),

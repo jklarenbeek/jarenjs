@@ -101,3 +101,50 @@ export function isEngineTable(name) {
   return NAMESPACED.some((base) => name.length > base.length + 2 && name.endsWith(`__${base}`)
     && NAMESPACE.test(name.slice(0, -base.length - 2)));
 }
+
+/**
+ * The physical name of an object a namespace owns: `<namespace>__<name>`,
+ * or `name` itself in the default namespace. Every table, index, trigger and
+ * temporary of a namespace's model takes it, as its bookkeeping does.
+ * @param {string | undefined} namespace @param {string} name @returns {string}
+ */
+export function physicalName(namespace, name) {
+  return namespace === undefined ? name : `${namespace}__${name}`;
+}
+
+/**
+ * The namespace a physical name is of: the text before its first `__`, ASCII
+ * case folded as SQLite compares table names, where that is a namespace id
+ * ({@link NAMESPACE}) and a name follows; `undefined` for a name of the
+ * default namespace. A namespace id has no `__` of its own, so the first one
+ * ends it.
+ * @param {string} name @returns {string | undefined}
+ */
+export function namespaceOfName(name) {
+  const at = name.indexOf('__');
+  if (at <= 0 || at + 2 >= name.length) return undefined;
+  const prefix = name.slice(0, at).replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  return NAMESPACE.test(prefix) ? prefix : undefined;
+}
+
+/**
+ * The logical name of a physical one in `namespace`: the name without its
+ * `<namespace>__` prefix (a name of no such prefix is its own).
+ * @param {string | undefined} namespace @param {string} name @returns {string}
+ */
+export function logicalName(namespace, name) {
+  return namespace !== undefined && namespaceOfName(name) === namespace ? name.slice(namespace.length + 2) : name;
+}
+
+/**
+ * Whether a catalog name is one `namespace` owns. A named namespace owns the
+ * names behind its own prefix. The default namespace owns every name that is
+ * no namespace's ({@link namespaceOfName}): a model of any namespace is
+ * refused a logical name of that form (`JD0004`), so no object of the default
+ * namespace is ever named so, and an object named so is another namespace's
+ * even before that namespace keeps a table of the engine's.
+ * @param {string | undefined} namespace @param {string} name @returns {boolean}
+ */
+export function ownsName(namespace, name) {
+  return namespaceOfName(name) === namespace;
+}

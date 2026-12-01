@@ -21,6 +21,7 @@
 import { utf8ByteLength } from '@jarenjs/core/string';
 import { chain, isThenable, useStatementOnce } from './driver.js';
 import { DbRuntimeError } from './errors.js';
+import { physicalName } from './engine-metadata.js';
 
 /** The most keys one closure statement binds. */
 const CHUNK = 500;
@@ -153,7 +154,8 @@ export function createCascadeClosure({ connection, mapping, entityCoreFor, bound
   /** The membership rows of a join edge whose own column holds one of `values`.
    * @param {JoinEdge} edge @param {any[]} values @param {number | undefined} limit */
   const memberships = (edge, values, limit) => {
-    const sql = `SELECT ${edge.columns.map(q).join(', ')} FROM ${q(edge.table)} `
+    // the edge names the join table as the model does; its rows live in the namespace's table
+    const sql = `SELECT ${edge.columns.map(q).join(', ')} FROM ${q(physicalName(mapping.namespace, edge.table))} `
       + `WHERE ${q(edge.own.column)} IN (${values.map((_, i) => parameter(i + 1)).join(', ')})`
       + `${limit === undefined ? '' : ` LIMIT ${parameter(values.length + 1)}`}${dialect.rowLockSuffix}`;
     return useStatementOnce(connection, sql, (statement) =>

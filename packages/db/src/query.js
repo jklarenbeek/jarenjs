@@ -3214,6 +3214,7 @@ function refuseBuffered(options, classified, docPath) {
 import { mergeEntityRow, parseGraphRow } from './graph.js';
 import { decimalEdge, decimalIntervals, intervalEdge } from './double-interval.js';
 import { relationTables, joinTableRoots } from './model.js';
+import { physicalName } from './engine-metadata.js';
 
 /** The default include depth bound (printed, never silent). */
 export const INCLUDE_DEPTH_DEFAULT = 3;
@@ -4485,11 +4486,11 @@ export function createLoadEngine(context, entityName) {
         // the links alone say how many there are; the child's rows are
         // read only to hold them to the predicate
         if (include.countWhere === null) {
-          return `(SELECT COUNT(*) FROM ${q(relation.joinTable)} AS ${q(childAlias)} `
+          return `(SELECT COUNT(*) FROM ${q(physicalName(mapping.namespace, relation.joinTable))} AS ${q(childAlias)} `
             + `WHERE ${q(childAlias)}.${q(own.column)} = ${q(parentAlias)}.${q(parentKey)})`;
         }
         return `(SELECT COUNT(*) FROM ${q(childTable)} AS ${q(childAlias)} `
-          + `JOIN ${q(relation.joinTable)} AS ${q(`${childAlias}_j`)} `
+          + `JOIN ${q(physicalName(mapping.namespace, relation.joinTable))} AS ${q(`${childAlias}_j`)} `
           + `ON ${q(`${childAlias}_j`)}.${q(`${relation.to}_key`)} = ${q(childAlias)}.${q(childKey)} `
           + `WHERE ${q(`${childAlias}_j`)}.${q(`${parentNode.entity.name}_key`)} = ${q(parentAlias)}.${q(parentKey)}${profiled})`;
       }
@@ -4532,7 +4533,7 @@ export function createLoadEngine(context, entityName) {
     orderSql.push(`${rendered.aliasSql}.${rowIdentityOf(dialect, child.entityMapping)}`);
     const inner = relation.kind === 'manyToMany'
       ? `SELECT ${rendered.aliasSql}.* FROM ${q(childTable)} AS ${q(childAlias)} `
-        + `JOIN ${q(relation.joinTable)} AS ${q(`${childAlias}_j`)} `
+        + `JOIN ${q(physicalName(mapping.namespace, relation.joinTable))} AS ${q(`${childAlias}_j`)} `
         + `ON ${q(`${childAlias}_j`)}.${q(`${relation.to}_key`)} = ${q(childAlias)}.${q(childKey)} `
         + `WHERE ${q(`${childAlias}_j`)}.${q(`${parentNode.entity.name}_key`)} = ${q(parentAlias)}.${q(parentKey)}`
         + (filter !== null ? ` AND ${filter}` : '')

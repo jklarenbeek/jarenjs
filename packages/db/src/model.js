@@ -20,7 +20,7 @@ import { compileJsonQuery } from '@jarenjs/json/query';
 import { isJsonObject, isJsonContainer, setObjectMember } from '@jarenjs/core/object';
 
 import { DbCompileError } from './errors.js';
-import { IDENTIFIER } from './engine-metadata.js';
+import { IDENTIFIER, checkNamespace, physicalName } from './engine-metadata.js';
 import { SCALAR_TYPES } from './scalar-types.js';
 import { refuseUnknownModelMembers, readOptions } from './options.js';
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
@@ -847,11 +847,28 @@ export function relationTables(entities) {
  * the checks, the foreign keys, the indexes, and which properties
  * live in the JSONB document.
  * @param {any} model - a model document with `entities`
- * @param {{ temporals?: any }} [options] - as `normalizeEntities` takes them
+ * @param {{ temporals?: any, namespace?: string }} [options] - `temporals` as
+ *   `normalizeEntities` takes it; `namespace`, the store namespace whose
+ *   tables the mapping names: each entity's `table` (and the table a foreign
+ *   key references, a join table and its rule programs, as a plan names them)
+ *   is then `<namespace>__<name>`, and the mapping carries the `namespace`
  * @returns {any}
  */
 export function explainMapping(model, options = undefined) {
-  return mappingOf(model, entitiesOf(model, entityQueryOptions(options, 'explainMapping()'), temporalHooksOf(options)));
+  const [namespace, rest] = namespaceOption(options, 'explainMapping()');
+  return mappingOf(model, entitiesOf(model, entityQueryOptions(rest, 'explainMapping()'), temporalHooksOf(rest)), namespace);
+}
+
+/**
+ * The `namespace` option of a mapping, checked, and the options without it.
+ * @param {any} options @param {string} owner
+ * @returns {[string | undefined, any]}
+ */
+function namespaceOption(options, owner) {
+  if (options === undefined || options === null || typeof options !== 'object' || !Object.hasOwn(options, 'namespace'))
+    return [undefined, options];
+  const { namespace, ...rest } = options;
+  return [checkNamespace(namespace, `${owner} option 'namespace'`), Object.keys(rest).length === 0 ? undefined : rest];
 }
 
 /** Normalize and map once for lightweight engines sharing model metadata.
@@ -860,7 +877,8 @@ export function explainMapping(model, options = undefined) {
  *   `normalizeEntities` takes them
  * @returns {{entities:Map<string,any>,mapping:any}} */
 export function compileEntityModel(model, options = undefined) {
-  const entities = entitiesOf(model, entityQueryOptions(options, 'compileEntityModel()'), temporalHooksOf(options));
+  const [namespace, rest] = namespaceOption(options, 'compileEntityModel()');
+  const entities = entitiesOf(model, entityQueryOptions(rest, 'compileEntityModel()'), temporalHooksOf(rest));
   // a join table is named by a string; anything else stood for the implicit
   // `<A>_<B>` name without a word. Refused where a store opens or prepares
   // its declaration, not where a plan reads a model, so a history that
@@ -871,7 +889,7 @@ export function compileEntityModel(model, options = undefined) {
         throw modelError('through names the join table, as a string', `${docPath}/x-entity/relation/through`);
     }
   }
-  return { entities, mapping: mappingOf(model, entities) };
+  return { entities, mapping: mappingOf(model, entities, namespace) };
 }
 
 /**
@@ -948,10 +966,10 @@ function storageOf(property) {
 }
 
 
-/** @param {any} model @param {Map<string,any>} entities @returns {any} */
-function mappingOf(model, entities) {
+/** @param {any} model @param {Map<string,any>} entities @param {string} [namespace] - whose tables it names @returns {any} */
+function mappingOf(model, entities, namespace = undefined) {
   /** @type {any} */
-  const mapping = { entities: {}, joinTables: {} };
+  const mapping = { entities: {}, joinTables: {}, ...(namespace === undefined ? {} : { namespace }) };
 
   for (const entity of entities.values()) {
     if (entity.physical !== null) {
@@ -1042,7 +1060,7 @@ function mappingOf(model, entities) {
     // an own member, whatever the entity is named: `__proto__` assigned would
     // rewrite the map's prototype and leave the entity no table
     setObjectMember(mapping.entities, entity.name, {
-      table: entity.name,
+      table: physicalName(namespace, entity.name),
       keys: entity.keys,
       columns,
       foreignKeys,
@@ -1128,7 +1146,7 @@ export function joinTableRoots(entities, mapping) {
       joinTable: true,
     });
     setObjectMember(mappings, name, {
-      table: name,
+      table: physicalName(mapping.namespace, name),
       columns,
       foreignKeys: [],
       indexes: [],
