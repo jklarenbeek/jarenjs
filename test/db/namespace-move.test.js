@@ -310,6 +310,29 @@ describe('moveIntoNamespace', () => {
     assert.equal(report.namespace, 'a');
   }));
 
+  it('removes a target file the refused move created, and keeps a target that was there, empty or not', () => onFiles(async ({ dir, source, target }) => {
+    await seedProduct(source);
+    const running = await openStore(PRODUCT, { driver: nodeDriver(), path: source, owner: { id: 'product', leaseMs: 30000 } });
+    const move = () => moveIntoNamespace({ driver: nodeDriver(), path: source }, { driver: nodeDriver(), path: target },
+      { namespace: 'a', migration: GENESIS, baseline: PRODUCT });
+    try {
+      const before = filesIn(dir);
+      assert.ok(!fs.existsSync(target));
+      await assert.rejects(move(), { code: 'JD0021', message: /holds the source's owner lease/ });
+      assert.ok(!fs.existsSync(target), 'the refused move left the target file it created');
+      assert.deepEqual(filesIn(dir), before);
+      // a target that was there stays, even one that holds nothing
+      new DatabaseSync(target).close();
+      await assert.rejects(move(), { code: 'JD0021' });
+      assert.ok(fs.existsSync(target), 'the refused move removed a target it did not create');
+    }
+    finally { await running.close(); }
+    fs.rmSync(target);
+    // a move that succeeds into a missing target creates it
+    assert.equal((await move()).namespace, 'a');
+    assert.deepEqual(rows(target, "SELECT name FROM sqlite_master WHERE name = 'a__items'"), [{ name: 'a__items' }]);
+  }));
+
   it('rolls the copy back when a table\'s foreign keys do not hold, and when a row count differs', () => onFiles(async ({ dir, source, target }) => {
     await seedProduct(source);
     await seedShared(target);

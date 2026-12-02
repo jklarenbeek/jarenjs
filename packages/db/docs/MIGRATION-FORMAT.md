@@ -1361,7 +1361,10 @@ outside the namespace. A later change to such a model runs in the
 namespace as a guarded `table` step or a physical plan of such steps,
 above; a `host` step stays refused there (`JD0021`), and so does an
 upgrade planned from a database's held definitions (`planColumnUpgrade`,
-`planProgramUpgrade`), which take no namespace.
+`planProgramUpgrade`), which take no namespace. A file an earlier release
+wrote takes those upgrades in its own default namespace, before it moves
+into a namespace (§6.3), so what moves holds the definitions this release
+creates.
 
 ### 6.3 Moving a file into a namespace
 
@@ -1427,7 +1430,9 @@ open is copied with the rows its write-ahead log holds, and neither its
 file nor its log is written; reading a WAL-mode source no writer holds
 may leave its empty log and its index beside it, as any reader does, and
 so may the kept backup, which the move reads to make the working copy.
-The target file is created when it does not exist.
+The target file is created when it does not exist, and a refused or
+failed move removes that file again while it holds no object; a target
+that was there stays, empty or not.
 
 A source is refused (`JD0021`) where SQLite cannot rename it: an object
 already named in a namespace's form (`x__name`), a view or trigger whose

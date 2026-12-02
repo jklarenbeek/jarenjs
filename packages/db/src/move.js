@@ -356,9 +356,13 @@ export async function moveIntoNamespace(source, target, options) {
   let backupWritten = false, workWritten = false, committed = false;
   /** @type {any} */ let remover = null;
   /** @type {any} */ let targetConnection = null;
+  /** Whether the target file was there before the move opened it, which creates it; and whether to remove it again. */
+  let targetCreated = false, removeTarget = false;
   /** What the move was doing, for a failure that is not one of its refusals. */
   let phase = 'opening the target';
   try {
+    try { await (await target.driver.open(target.path, { readOnly: true })).close(); }
+    catch { targetCreated = true; }
     targetConnection = await openSqlite(target);
     await refuseOccupied(targetConnection, namespace);
     phase = 'reading the source';
@@ -478,11 +482,18 @@ export async function moveIntoNamespace(source, target, options) {
       catch (dropError) { throw new AggregateError([failure, dropError], `the move failed after its copy, and dropping namespace '${namespace}' failed too`, { cause: failure }); }
     }
     if (backupWritten) await remover.remove(backupPath);
+    // a target file the move created, and that still holds nothing, goes with it
+    if (targetCreated && !committed && targetConnection !== null) {
+      try { removeTarget = (await rowsOf(targetConnection, statements.catalog('main'))).length === 0; }
+      catch { removeTarget = false; }
+    }
     throw failure;
   }
   finally {
+    const files = targetConnection?.backup;
     await targetConnection?.close();
     if (workWritten && remover !== null) await remover.remove(workPath);
+    if (removeTarget && files) await files.remove(target.path);
   }
 }
 
