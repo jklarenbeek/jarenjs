@@ -1,7 +1,8 @@
 //@ts-check
 /**
- * @file A first run starts where its baseline's store left the database.
- * A chain's first link is recorded only when the database holds every table
+ * @file A first run that verifies its end against a model starts where its
+ * baseline's store left the database: the first link is recorded only when
+ * the database holds every table
  * its baseline model owns: a file no store on that model ever opened is
  * `JD0020`, with no history written, in the default namespace and in a named
  * one alike. A chain that starts at today's model (one zero-step document

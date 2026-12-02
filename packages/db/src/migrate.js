@@ -5678,7 +5678,7 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
   }
   const tables = [...plans.values(), ...entityPlans.values()].map((plan) => plan.table);
   if (tables.length === 0) return null;
-  return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) => {
+  return useStatementOnce(connection, connection.dialect.introspect.tableExists(), (exists) => {
     const next = (/** @type {number} */ i) => (i === tables.length ? null
       : chain(exists.get([tables[i]]), (row) => {
         if (row === undefined) {
@@ -5807,10 +5807,12 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           || options.shadowPath !== undefined && options.shadowPath !== ':memory:'
             && target.path !== undefined && options.shadowPath === target.path))
           throw refuse('JD0021', 'shadow replay needs an independent driver and disposable path');
-        // a first run starts where its baseline's store left the database: each
-        // table the baseline model owns exists, or no link is recorded at all
+        // a first run that verifies its end against a model starts where its
+        // baseline's store left the database: each table the baseline model
+        // owns exists, or no link is recorded at all (the run could only end
+        // refused, its links already standing)
         const baselineHeld = appliedRows.length === 0 && header.legacyCount === 0 && !shadowReplay
-          && options.physicalTarget === undefined && !pending.some((m) => m.physical)
+          && options.model !== undefined && options.physicalTarget === undefined && !pending.some((m) => m.physical)
           ? refuseAbsentBaseline(connection, options.baseline, options.expressions, names.namespace) : null;
         const shadowRun = chain(baselineHeld, () => options.shadow === false ? null : replayOnShadow(connection, referenceDriver,
           options.shadowPath ?? ':memory:', options.baseline, migrations, options.model, runOptions,
