@@ -80,6 +80,11 @@ rewrites names without changing the model, so both endpoints are equal.
   for compatibility and display. They MUST agree with `identity`, but a
   fingerprint match is not exact authority. A wrong baseline, adjacent
   endpoint or supplied final model refuses `JD0020`, including a no-op run.
+- A first run (no history yet) starts where a store on its baseline left
+  the database: every table the baseline model owns exists. A file no store
+  on that model opened refuses `JD0020` before any link is recorded. So a
+  fresh database begins with a store opened on today's model, then a chain
+  whose first document is the zero-step one from that model to itself.
 - A 0.1 artifact has no `identity`. Keep its applied bytes unchanged;
   adding an identity or changing its version is not an upgrade procedure.
 - `kind: "ddl"` executes one rendered statement. The planner produces

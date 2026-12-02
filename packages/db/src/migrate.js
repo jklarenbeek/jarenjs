@@ -5661,6 +5661,37 @@ function sameCanonical(a, b) {
   return canonicalizeJson(a) === canonicalizeJson(b);
 }
 
+/**
+ * Refuse (`JD0020`) a first run on a database that does not hold its
+ * baseline: a table the baseline model owns is absent, so no store on that
+ * model ever opened here. Recording a link there would leave a history whose
+ * endpoint the database never reached.
+ * @param {any} connection @param {any} baseline @param {any} expressions @param {string | undefined} namespace
+ */
+function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
+  let plans, entityPlans;
+  // a baseline the planner cannot read (an empty one among them) owns no table to look for
+  try { ({ plans, entityPlans } = ownedTablesOf(connection, baseline, expressions)); }
+  catch (error) {
+    if (error instanceof DbCompileError) return null;
+    throw error;
+  }
+  const tables = [...plans.values(), ...entityPlans.values()].map((plan) => plan.table);
+  if (tables.length === 0) return null;
+  return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) => {
+    const next = (/** @type {number} */ i) => (i === tables.length ? null
+      : chain(exists.get([tables[i]]), (row) => {
+        if (row === undefined) {
+          throw refuse('JD0020', `the database does not hold its baseline: the baseline model's table `
+            + `'${logicalName(namespace, /** @type {string} */ (tables[i]))}' does not exist, so no store on that model opened here; `
+            + 'open a store on the baseline model first, which creates its tables, then run the chain; no step ran');
+        }
+        return next(i + 1);
+      }));
+    return next(0);
+  });
+}
+
 /** The replay authority is created only after primary exact receipt verification.
  * `shadowReplay` marks the shadow's own run, so its refusals say the database ran nothing. */
 function runMigration(target, migrations, options, replay = undefined, shadowReplay = false) {
@@ -5776,9 +5807,14 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           || options.shadowPath !== undefined && options.shadowPath !== ':memory:'
             && target.path !== undefined && options.shadowPath === target.path))
           throw refuse('JD0021', 'shadow replay needs an independent driver and disposable path');
-        const shadowRun = options.shadow === false ? null : replayOnShadow(connection, referenceDriver,
+        // a first run starts where its baseline's store left the database: each
+        // table the baseline model owns exists, or no link is recorded at all
+        const baselineHeld = appliedRows.length === 0 && header.legacyCount === 0 && !shadowReplay
+          && options.physicalTarget === undefined && !pending.some((m) => m.physical)
+          ? refuseAbsentBaseline(connection, options.baseline, options.expressions, names.namespace) : null;
+        const shadowRun = chain(baselineHeld, () => options.shadow === false ? null : replayOnShadow(connection, referenceDriver,
           options.shadowPath ?? ':memory:', options.baseline, migrations, options.model, runOptions,
-          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names);
+          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names));
         return chain(shadowRun, () => {
           if (options.dryRun === true) {
             const rendered = [], counts = {};
