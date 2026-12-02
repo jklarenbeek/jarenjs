@@ -292,6 +292,23 @@ export function sameCatalogSql(namespace, saved, held, normalize = (sql) => sql)
 }
 
 /**
+ * The first name of the namespace's objects that `held`, catalog text of one
+ * of its objects, qualifies a column with (`"a__item".id`), or `null`. Its
+ * logical text spells that qualifier `"item"`, and {@link physicalSql} never
+ * moves a qualifier behind the prefix (it may be an alias), so that text
+ * created again in the namespace would read the default namespace's `item`.
+ * @param {string} namespace @param {string} held @returns {string | null}
+ */
+export function qualifiedOwnName(namespace, held) {
+  const tokens = sqlTokens(held);
+  for (const [i, kind] of catalogNames(tokens)) {
+    const name = /** @type {{ value: string }} */ (tokens[i]).value;
+    if (kind === 'qualifier' && namespaceOfName(name) === namespace) return name;
+  }
+  return null;
+}
+
+/**
  * The first name of `held`, catalog text of a namespace's object, that its
  * logical text cannot spell ({@link logicalSql}), or `null`: an object it
  * names outside the namespace (neither behind its prefix nor SQLite's or the

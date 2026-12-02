@@ -173,11 +173,15 @@ export declare function planTable(definition: TableDefinition): TablePlan;
 export interface TableMigrationOptions {
   readonly id: string; readonly allowRebuild?: boolean; readonly copy?: Readonly<Record<string, SqlInput>>;
   readonly dropColumns?: readonly string[]; readonly dropObjects?: readonly string[];
+  /** Plan over this store namespace's objects (SQLite), under their logical names; the plan records `definition` and `options`. */
+  readonly namespace?: string;
 }
 export interface TableMigrationPlan {
   readonly version: 1; readonly id: string; readonly table: string; readonly checksum: string;
   readonly source: readonly unknown[]; readonly after: readonly unknown[]; readonly rebuild: boolean;
   readonly temporary: string; readonly unchanged: readonly string[]; readonly statements: readonly string[]; readonly finish: readonly string[];
+  /** A plan made in a store namespace: the definition and the options (id and namespace aside) a run plans it again from. */
+  readonly definition?: TableDefinition; readonly options?: Omit<TableMigrationOptions, 'id' | 'namespace'>;
 }
 export interface PostgresTableMigrationOptions {
   readonly id: string; readonly table: string; readonly statements: readonly string[];
@@ -191,7 +195,7 @@ export interface PostgresTableMigrationPlan extends TableMigrationPlan {
 export declare function planTableMigration(connection: unknown, target: PostgresPhysicalMigrationTarget, options: PostgresTableMigrationOptions): Promise<PostgresTableMigrationPlan>;
 export declare function planTableMigration(connection: unknown, definition: TableDefinition, options: TableMigrationOptions): TableMigrationPlan;
 export declare function applyTableMigration(connection: unknown, plan: PostgresTableMigrationPlan): Promise<{ changed: number }>;
-export declare function applyTableMigration(connection: unknown, plan: TableMigrationPlan): { changed: number };
+export declare function applyTableMigration(connection: unknown, plan: TableMigrationPlan, options?: { readonly namespace?: string }): { changed: number };
 export declare function withForeignKeysSuspended<T>(connection: unknown, fn: () => T): T;
 export type SchemaChange =
   | { readonly op: 'addColumn'; readonly table: string; readonly column: TableColumn }

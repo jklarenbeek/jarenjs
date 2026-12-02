@@ -1482,6 +1482,85 @@ rules.
 from a lambda: `expressionIndex({ call: 'lower', args: [(d) => d.email] },
 { unique: true })`.
 
+## One file for several applications — namespaces
+
+Several applications can keep their stores in one SQLite file, each in a
+namespace of its own. `openStore(model, { driver, path, namespace })`
+names every object the model owns `<namespace>__<name>` — tables,
+indexes, triggers, the migration history, the change log, the job queue
+— while queries, the change log's records and `introspect()` keep the
+model's names. Each namespace migrates its own chain, and a chain run in a
+namespace holds only declared steps: the planner's own for each document's
+endpoints, a guarded `table` step that `planTableMigration(connection, definition,
+{ id, namespace })` planned there and renders again before it runs,
+`jslt` and `query`; a `host` step or hand-written SQL is refused `JD0021` ([MIGRATION-FORMAT §6.2](docs/MIGRATION-FORMAT.md)). Without a
+namespace every name is what it always was, so a file written before
+namespaces opens unchanged as the default namespace.
+
+A fresh namespace starts at today's model: a store opens on it, which
+creates its tables, and the chain's first document is the zero-step one
+from that model to itself. `moveIntoNamespace(source, target, { namespace,
+migration, baseline })` brings an application's standalone file into the
+shared one without writing it: a kept backup, SQLite's own renames on a
+working copy, one immediate transaction that copies and verifies every
+table, and a report as data. `dropNamespace(target, namespace)` undoes
+it. A host that owns the whole file opens each namespace with `owner: {
+held: true, id }` ([HOSTS](docs/HOSTS.md)).
+
+Namespaces in one file, end to end — every printed value is what the
+example answers when it runs:
+
+```js
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { migrate, migrationStatus, moveIntoNamespace, openStore, planModelMigration, sqliteDialect } from '@jarenjs/db';
+import { nodeDriver } from '@jarenjs/db/node';
+
+const keyed = (properties) => ({
+  schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, ...properties } },
+  key: '/id',
+});
+const invoicing = { $model: '0.1', collections: { invoices: keyed({ total: { type: 'number' } }) } };
+const stock = { $model: '0.1', collections: { items: keyed({ count: { type: 'integer' } }) } };
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-file-'));
+const shared = path.join(dir, 'suite.db');
+const standalone = path.join(dir, 'stock.db');
+const host = { held: true, id: `host-${process.pid}` };
+
+// a fresh namespace: open at today's model, then record the zero-step document
+const start = planModelMigration(invoicing, invoicing, { dialect: sqliteDialect, id: '0000-start' }).migration;
+const invoices = await openStore(invoicing, { driver: nodeDriver(), path: shared, namespace: 'invoicing', owner: host });
+await invoices.collection('invoices').insert({ id: 'inv-1', total: 120 });
+const started = (await migrate({ driver: nodeDriver(), path: shared, namespace: 'invoicing' }, [start],
+  { baseline: invoicing, model: invoicing })).applied;
+// → [ '0000-start' ]
+
+// an application's own file, moved into a namespace of the shared one
+const own = await openStore(stock, { driver: nodeDriver(), path: standalone });
+await own.collection('items').insert({ id: 'bolt', count: 40 });
+await own.close();
+const baseline = planModelMigration(stock, stock, { dialect: sqliteDialect, id: '0000-moved' }).migration;
+const report = await moveIntoNamespace({ driver: nodeDriver(), path: standalone },
+  { driver: nodeDriver(), path: shared }, { namespace: 'stock', migration: baseline, baseline: stock });
+const moved = report.tables.map(({ table, sourceRows, targetRows }) => ({ table, sourceRows, targetRows }));
+// → [ { table: 'stock__items', sourceRows: 1, targetRows: 1 } ]
+
+// each namespace reads its own rows under its model's names
+const items = await openStore(stock, { driver: nodeDriver(), path: shared, namespace: 'stock', owner: host });
+const both = {
+  invoices: await invoices.collection('invoices').execute([{ $for: { it: '$[*]' }, $return: '$it.id' }]),
+  items: await items.collection('items').execute([{ $for: { it: '$[*]' }, $return: '$it.id' }]),
+};
+// → { invoices: [ 'inv-1' ], items: [ 'bolt' ] }
+const status = await migrationStatus({ driver: nodeDriver(), path: shared, namespace: 'stock' }, [baseline], { model: stock });
+const clean = { applied: status.applied, upToDate: status.upToDate, drift: status.drift };
+// → { applied: [ '0000-moved' ], upToDate: true, drift: null }
+await invoices.close();
+await items.close();
+```
+
 ## Reading a database back into a model
 
 `store.introspect()` answers the `jaren-model` document a live

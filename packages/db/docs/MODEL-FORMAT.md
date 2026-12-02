@@ -1623,7 +1623,12 @@ text compares however it quotes a name the namespace moved, its letters
 folded, and is otherwise the planned text. An index the layout declares
 that still carries its default name is missing (`JD0002`). Adopting such
 tables into the namespace's history is a zero-step physical baseline
-receipt planned with the `namespace` option (MIGRATION-FORMAT §6.2).
+receipt planned with the `namespace` option (MIGRATION-FORMAT §6.2), and
+a later change to such a layout is a guarded table plan made in the
+namespace (`planTableMigration(connection, definition, { id, namespace })`)
+or a physical plan of such steps: the plan names the table by its declared
+name and records what it was planned from, the run plans it again there
+and executes it behind the prefix (MIGRATION-FORMAT §6.2).
 `moveIntoNamespace` moves a whole standalone file into a namespace that
 way, and `dropNamespace` drops a namespace again (MIGRATION-FORMAT §6.3).
 

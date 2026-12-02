@@ -232,12 +232,12 @@ describe('the zero-step baseline receipt in a namespace', () => {
     assert.equal((await migrationStatus(target, [reviewed], { model: MODEL })).drift, null);
   }));
 
-  it('still refuses a physical plan that runs steps in a namespace, and plans no receipt over an object it cannot name', () => onFile(async (path) => {
+  it('refuses a hand-written step of a physical plan in a namespace, and plans no receipt over an object it cannot name', () => onFile(async (path) => {
     spell(path, 'a', HAND);
     const baseline = await baselineOf(path, 'a');
     const stepped = { ...baseline, steps: [{ kind: 'ddl', sql: 'CREATE INDEX "item_extra" ON "item" ("id")' }] };
     await assert.rejects(migrate({ driver: nodeDriver(), path, namespace: 'a' }, [stepped], { baseline: MODEL, model: MODEL, shadow: false }),
-      { code: 'JD0021', message: /^JD0021: migration '0000-baseline' is a physical preservation plan of 1 step\(s\), which a run in namespace 'a' does not execute/ });
+      { code: 'JD0021', message: /^JD0021: migration '0000-baseline' step 0 \(ddl\) is not the planner's rendering of the document's endpoints, which namespace 'a' does not run/ });
     // `b`'s table keeps an index under the default namespace's name, and `c`'s view reads the default namespace's table
     spell(path, 'c', HAND);
     spell(path, 'b', HAND, { recreate: false });

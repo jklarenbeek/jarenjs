@@ -621,8 +621,8 @@ describe('the contract-only chain of a namespace', () => {
         code: 'JD0021',
         message: "JD0021: migration 'a-001' step 1 (ddl) is not the planner's rendering of the document's endpoints, which "
           + "namespace 'a' does not run: in a namespace a chain holds only declared steps: the planner's own ddl, sql, rebuild "
-          + "and derive steps for each document's endpoints (identity.from -> identity.to), and jslt and query steps; "
-          + 'host, table and hand-written ddl or sql steps are refused',
+          + "and derive steps for each document's endpoints (identity.from -> identity.to), table steps planTableMigration "
+          + 'renders again in the namespace, and jslt and query steps; host steps and hand-written ddl, sql or table steps are refused',
       });
     }
     assert.deepEqual(objectsOf(path), before);
@@ -648,7 +648,7 @@ describe('the contract-only chain of a namespace', () => {
     const before = objectsOf(path);
     const touch = { kind: 'sql', sql: 'UPDATE "a_items" SET "doc" = "doc"', note: 'touch every row' };
     await assert.rejects(migrate(a, [withSteps(touch)], { baseline: A0, model: A1 }),
-      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 \(sql\) is not the planner's rendering .*hand-written ddl or sql steps are refused$/ });
+      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 \(sql\) is not the planner's rendering .*hand-written ddl, sql or table steps are refused$/ });
     const host = { kind: 'host', run: 'fill', version: '1' };
     const hosts = { fill: { version: '1', run: () => undefined } };
     await assert.rejects(migrate(a, [withSteps(host)], { baseline: A0, model: A1, hosts }),

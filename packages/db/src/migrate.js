@@ -39,7 +39,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace } from './engine-metadata.js';
+import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -55,7 +55,7 @@ import { sqlTokens, readIntervalGuards, readsConforming } from './dialects/check
 import { isKeyword } from './sql.js';
 import { MEMBER_WHEN } from './dialect.js';
 import { comparableDeclaredSql } from './schema-sql.js';
-import { applyTableMigration } from './table-migration.js';
+import { applyTableMigration, tablePlanDifference } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { withMigrationConnection, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
@@ -4562,7 +4562,9 @@ function introducedViolations(before, after, names) {
  * Run one migration's steps against a connection.
  * @param {any} connection
  * @param {any} migration
- * @param {{ batchSize: number, onProgress?: Function, namespace?: string }} options - `namespace`: the store namespace whose tables the steps run over
+ * @param {{ batchSize: number, onProgress?: Function, namespace?: string, replanTables?: boolean }} options - `namespace`: the store
+ *   namespace whose tables the steps run over; `replanTables: false` (the shadow's replay) runs a namespace's table plans without
+ *   rendering them again, as the primary's run does before each
  * @returns {any} value-or-promise
  */
 function runSteps(connection, migration, options) {
@@ -4592,7 +4594,17 @@ function runSteps(connection, migration, options) {
     // every step is its own savepoint inside the migration transaction, and
     // whatever it meets leaves it classified (stepFailed)
     return attempt(() => connection.transaction(() => {
-      if (current.kind === 'table') return applyTableMigration(connection, current.plan);
+      if (current.kind === 'table') {
+        if (namespace === undefined) return applyTableMigration(connection, current.plan);
+        // a namespace runs the plan planTableMigration renders again there, from
+        // the definition and options it records, over the source it holds
+        const difference = options.replanTables === false ? null : tablePlanDifference(connection, current.plan, namespace);
+        if (difference !== null) {
+          throw refuse('JD0021', `migration '${migration.id}' step ${i} (table) ${difference}, which namespace '${namespace}' `
+            + `does not run: ${NAMESPACE_CHAIN_RULE}`);
+        }
+        return applyTableMigration(connection, current.plan, { namespace });
+      }
       if (current.kind === 'host') return runHostStep(connection, migration, i, current, options);
       if (current.kind === 'ddl' || current.kind === 'sql') {
         // 'sql' is a DATA step spelled directly (§9.4): same execution
@@ -5392,29 +5404,25 @@ function refuseNamespaceDialect(connection, names) {
 
 /** The contract a namespace's chain keeps (MIGRATION-FORMAT §6.2), the tail of each of its refusals. */
 const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: the planner's own ddl, sql, "
-  + 'rebuild and derive steps for each document\'s endpoints (identity.from -> identity.to), and jslt and query '
-  + 'steps; host, table and hand-written ddl or sql steps are refused';
+  + 'rebuild and derive steps for each document\'s endpoints (identity.from -> identity.to), table steps '
+  + 'planTableMigration renders again in the namespace, and jslt and query steps; host steps and hand-written '
+  + 'ddl, sql or table steps are refused';
 
 /**
  * Refuse (`JD0021`) what a run in a namespace cannot execute under that
  * namespace's names: a `host` step, whose code is the application's and
- * names its tables its own way, a guarded `table` step, which names an
- * application's own tables, and a physical preservation plan that runs any
- * step. A physical plan of no steps — the baseline receipt that adopts the
- * namespace's tables as they stand — runs nothing: its source and target
- * are the namespace's logical objects, compared with what the namespace
- * holds (`verifyPreservation`, `comparePhysicalTarget`), as a
- * `physicalTarget` is. Every document is read, applied ones too: the shadow
- * replays the whole chain.
+ * names its tables its own way. Every other step is the planner's
+ * (`refuseUnplannedSteps`, and a table step's plan rendered again before it
+ * runs), so a physical plan runs in a namespace, its source, target and
+ * dispositions the namespace's logical objects (`verifyPreservation`,
+ * `comparePhysicalTarget`). Every document is read, applied ones too: the
+ * shadow replays the whole chain.
  * @param {any[]} migrations @param {string} namespace
  */
 function refuseInNamespace(migrations, namespace) {
   for (const migration of migrations) {
     const steps = Array.isArray(migration?.steps) ? migration.steps : [];
-    if (migration?.physical !== undefined && steps.length > 0)
-      throw refuse('JD0021', `migration '${migration.id}' is a physical preservation plan of ${steps.length} step(s), which a run in `
-        + `namespace '${namespace}' does not execute: only a physical plan of no steps, which adopts the namespace's tables as they stand`);
-    const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host' || candidate?.kind === 'table');
+    const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host');
     if (at >= 0)
       throw refuse('JD0021', `migration '${migration.id}' step ${at} is a ${steps[at].kind} step, which namespace '${namespace}' `
         + `does not run: ${NAMESPACE_CHAIN_RULE}`);
@@ -5503,7 +5511,12 @@ function plannedEndpoints(migration, reorder = true) {
  * steps as a whole set — each the planner's step, as many times as the
  * planner renders it — and the shadow replay and the model acceptance after
  * each link check the order's outcome. Applied documents are bound to their
- * receipts and are not rendered again.
+ * receipts and are not rendered again. Endpoints that hold a physical layout
+ * are planned by no ddl, sql, rebuild or derive step: the planner renders
+ * none for them, and leaves their change to guarded `table` steps. Each such
+ * step must be planned in a namespace, recording the definition and options
+ * its run renders it again from ({@link tablePlanDifference}), over a table
+ * the endpoints map, every name it holds a logical one.
  * @param {any} migration @param {any} dialect @param {string} namespace @param {any} expressions
  * @param {{ derived: 'virtual' | 'stored', rtree: boolean }} mapping - the running connection's
  */
@@ -5518,6 +5531,29 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
     + `'${namespace}' does not run: ${NAMESPACE_CHAIN_RULE}`);
   const held = migration.steps.map((/** @type {any} */ step, /** @type {number} */ index) => ({ step, index }))
     .filter(({ step }) => declared.has(step?.kind));
+  /** @type {any[]} */
+  let endpoints;
+  try { endpoints = [JSON.parse(migration.identity.from), JSON.parse(migration.identity.to)]; }
+  catch { endpoints = [null, null]; }
+  const layouts = endpoints.some((model) => isJsonObject(model?.entities)
+    && Object.values(model.entities).some((/** @type {any} */ entity) => entity?.physical !== undefined));
+  migration.steps.forEach((/** @type {any} */ step, /** @type {number} */ index) => {
+    if (step?.kind !== 'table') return;
+    const plan = step.plan;
+    if (!isJsonObject(plan.definition) || !isJsonObject(plan.options))
+      throw cannot(`step ${index} (table) was not planned in the namespace: planTableMigration with { namespace } records the `
+        + 'definition and options a run renders it again from');
+    const names = [plan.table, plan.temporary, ...[...plan.source, ...plan.after].flatMap((/** @type {any} */ object) => [object.name, object.tbl_name])];
+    const physical = names.find((name) => typeof name === 'string' && namespaceOfName(name) !== undefined);
+    if (physical !== undefined)
+      throw cannot(`step ${index} (table) names '${physical}', a namespace's own name, where a plan made in a namespace names its logical one`);
+    let tables;
+    try { tables = ownedTables(endpoints[0], endpoints[1], []); }
+    catch { tables = new Set(); }
+    const fold = (/** @type {string} */ name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+    if (![...tables].some((table) => fold(String(table)) === fold(plan.table)))
+      throw cannot(`step ${index} (table) plans table '${plan.table}', which the document's endpoints do not map`);
+  });
   /** How the document differs from one rendering, or `null`. @param {any[]} planned @returns {string | null} */
   const differs = (planned) => {
     const wanted = new Map();
@@ -5547,7 +5583,7 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
     let planned;
     try {
       const { from, to } = plannedEndpoints(migration, reorder);
-      planned = planMigration(from, to, { dialect, expressions, derived, rtree }).migration.steps
+      planned = layouts ? [] : planMigration(from, to, { dialect, expressions, derived, rtree }).migration.steps
         .filter((/** @type {any} */ step) => declared.has(step.kind));
     }
     catch (error) {
@@ -5736,7 +5772,9 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
       registerFunctions: options.registerFunctions, expressions: options.expressions,
       compileSchema: options.compileSchema, physicalTarget: options.physicalTarget,
       shadowFixture: options.shadowFixture, model: options.model, hosts,
-      signal: options.signal, deadline: options.deadline, runtime, check, namespace: names.namespace };
+      signal: options.signal, deadline: options.deadline, runtime, check, namespace: names.namespace,
+      // the primary renders a namespace's table plans again; the shadow replays what it admitted
+      replanTables: !shadowReplay };
     check();
     if (options.physicalTarget !== undefined) physicalTargetOf(options.physicalTarget);
   }
@@ -5837,7 +5875,10 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               for (const migrationStep of migration.steps) {
                 if (migrationStep.kind === 'ddl') rendered.push(executed(migrationStep.sql));
                 else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, executed(migrationStep.sql));
-                else if (migrationStep.kind === 'table') rendered.push(`-- guarded table '${migrationStep.plan.table}'`, ...migrationStep.plan.statements, ...migrationStep.plan.finish);
+                else if (migrationStep.kind === 'table') {
+                  rendered.push(`-- guarded table '${migrationStep.plan.table}'`, ...[...migrationStep.plan.statements, ...migrationStep.plan.finish]
+                    .map((/** @type {string} */ sql) => physicalSql(names.namespace, sql)));
+                }
                 else if (migrationStep.kind === 'rebuild') {
                   const table = physicalName(names.namespace, migrationStep.table);
                   rendered.push(`-- rebuild '${migrationStep.table}' (§10 procedure)`, ...migrationStep.create.map(executed),

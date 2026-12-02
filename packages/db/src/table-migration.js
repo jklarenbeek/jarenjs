@@ -8,7 +8,8 @@ import { relationalEmitter, relationalIdentifier as q, sql } from './relational.
 import { sqliteDialect as dialect, sqliteTableMigration } from './dialects/sqlite.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { isKeyword } from './sql.js';
-import { isEngineTable, namespaceOfName, physicalName } from './engine-metadata.js';
+import { isEngineTable, namespaceOfName, physicalName, logicalName, ownsName, checkNamespace } from './engine-metadata.js';
+import { logicalSql, physicalSql, unspelledName, qualifiedOwnName } from './namespace-sql.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { chain } from './driver.js';
 import { withMigrationConnection, physicalTargetOf, preservationSchemaOf, checkPhysicalPreservation,
@@ -24,6 +25,47 @@ const owned = (objects, table) => objects.filter((o) => o.tbl_name === table).ma
 const sync = (connection) => {
   if (connection.dialect.name !== 'sqlite' || !connection.synchronous || connection.mustQueue) refuse('table migration requires an available synchronous SQLite connection');
 };
+
+/** Refuse a store namespace on an engine whose names it does not move. @param {any} connection @param {string | undefined} namespace */
+const sqliteNamespace = (connection, namespace) => {
+  if (namespace !== undefined && connection.dialect.name !== 'sqlite')
+    refuse(`a store namespace's tables are named on SQLite only, not on ${connection.dialect.name}`);
+};
+
+/**
+ * A store namespace's own catalog rows, in the shape {@link schema} reads
+ * them, under their logical names: each object of a table behind the
+ * namespace's prefix, named without it, its text as {@link logicalSql}
+ * spells it, so a plan names no namespace and two namespaces holding the
+ * same tables plan the same one. An object of such a table that is not
+ * itself named behind the prefix, and text naming an object outside the
+ * namespace, cannot be read so and are refused. `held` keeps each row's
+ * catalog text by its logical `type:name`.
+ * @param {any} connection @param {string} namespace
+ * @returns {{ rows: any[], held: Map<string, string> }}
+ */
+function namespaceSchema(connection, namespace) {
+  const rows = [], held = new Map();
+  const unread = (/** @type {string} */ why) => refuse(`the namespace's source cannot be read under its logical names: ${why}`);
+  for (const row of schema(connection)) {
+    if (!ownsName(namespace, row.tbl_name)) continue;
+    const table = logicalName(namespace, row.tbl_name);
+    if (!ownsName(namespace, row.name))
+      unread(`${row.type}:${row.name} of table '${table}' is not named behind namespace '${namespace}' ('${physicalName(namespace, row.name)}')`);
+    const name = logicalName(namespace, row.name), unspelled = unspelledName(namespace, row.sql);
+    if (unspelled !== null) {
+      unread(`${row.type}:${name} names '${unspelled}', ${unspelled === '(unreadable)' ? 'text the scanner cannot read'
+        : `which namespace '${namespace}' does not spell as one of its objects`}`);
+    }
+    rows.push({ type: row.type, name, tbl_name: table, sql: logicalSql(namespace, row.sql) });
+    held.set(`${row.type}:${name}`, row.sql);
+  }
+  return { rows, held };
+}
+
+/** The planner's own inputs a namespace's plan records beside it, the id and the namespace aside. @param {any} options */
+const inputsOf = (options) => Object.fromEntries(Object.entries(options)
+  .filter(([key, value]) => key !== 'id' && key !== 'namespace' && value !== undefined).map(([key, value]) => [key, structuredClone(value)]));
 
 /** Connection settings that govern the meaning of an additive/drop/rename plan. */
 function schemaSettings(connection) {
@@ -85,6 +127,7 @@ export function applySchemaChange(connection, plan) {
  * @param {any} connection @param {any} definition
  * @param {any} options */
 export function planTableMigration(connection, definition, options) {
+  sqliteNamespace(connection, options?.namespace);
   if (connection.dialect.migration) return withMigrationConnection({ connection }, (scope) => {
     const target = physicalTargetOf(definition);
     if (!options || typeof options.id !== 'string' || !options.id || typeof options.table !== 'string'
@@ -110,13 +153,19 @@ export function planTableMigration(connection, definition, options) {
   });
   sync(connection);
   if (!options || typeof options.id !== 'string' || !options.id) refuse('table migration requires an id');
-  for (const key of Object.keys(options)) if (!['id', 'allowRebuild', 'copy', 'dropColumns', 'dropObjects'].includes(key)) refuse(`unknown table migration option '${key}'`);
+  for (const key of Object.keys(options)) if (!['id', 'allowRebuild', 'copy', 'dropColumns', 'dropObjects', 'namespace'].includes(key)) refuse(`unknown table migration option '${key}'`);
+  const namespace = checkNamespace(options.namespace, "planTableMigration() option 'namespace'");
   if (options.allowRebuild !== undefined && typeof options.allowRebuild !== 'boolean') refuse('allowRebuild must be boolean');
   if (options.dropColumns !== undefined && (!Array.isArray(options.dropColumns)
     || options.dropColumns.some((name) => typeof name !== 'string')
     || new Set(options.dropColumns).size !== options.dropColumns.length)) refuse('dropColumns must be a distinct list of names');
   const target = defineTable(definition);
-  const source = schema(connection);
+  // a namespace's plan names its table, and every object, by its logical name
+  if (namespace !== undefined && namespaceOfName(target.name) !== undefined)
+    refuse(`a plan in namespace '${namespace}' names its table by its logical name, not '${target.name}'`);
+  const { rows: source, held } = namespace === undefined ? { rows: schema(connection), held: null } : namespaceSchema(connection, namespace);
+  // the table as the catalog names it
+  const table = physicalName(namespace, target.name);
   const before = source.filter((o) => o.tbl_name === target.name);
   const existing = before.find((o) => o.type === 'table');
   if (!existing && source.some((o) => o.name === target.name)) refuse('the target name belongs to a non-table schema object');
@@ -138,7 +187,17 @@ export function planTableMigration(connection, definition, options) {
   // the temporary of a namespace's table is that namespace's, behind its prefix
   const temporary = physicalName(namespaceOfName(target.name), `_jaren_rebuild_${hashContent(fingerprint([options.id, target.name]))}`);
   if (source.some((o) => o.name === temporary)) refuse('the rebuild temporary name already exists');
-  const oldColumns = existing ? connection.prepare(dialect.introspect.columns(target.name)).all([]) : [];
+  if (rebuild && held !== null) {
+    // a preserved object is created again from its logical text, in which a qualifier stays outside the namespace
+    for (const object of preserved) {
+      const qualifier = qualifiedOwnName(/** @type {string} */ (namespace), /** @type {string} */ (held.get(`${object.type}:${object.name}`)));
+      if (qualifier !== null) {
+        refuse(`${object.type}:${object.name} qualifies a column with '${qualifier}', which a rebuild in namespace '${namespace}' `
+          + 'would create again naming the default namespace\'s table; spell the object without the qualifier before planning');
+      }
+    }
+  }
+  const oldColumns = existing ? connection.prepare(dialect.introspect.columns(table)).all([]) : [];
   const oldKey = oldColumns.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
   if (rebuild && sqlTokens(existing.sql).some((t) => isKeyword(t, 'AUTOINCREMENT'))
     && !target.columns.some((c) => c.identity === 'autoincrement')) refuse('rebuild must preserve AUTOINCREMENT allocation');
@@ -156,13 +215,13 @@ export function planTableMigration(connection, definition, options) {
   const expressions = writable.map((c) => Object.hasOwn(copy, c.name) ? copy[c.name] : sql.column(c.name));
   const unchanged = writable.filter((c) => !Object.hasOwn(copy, c.name)).map((c) => c.name);
   // Preserve hidden rowids too, including text/composite-key rowid tables.
-  const tableInfo = existing ? connection.prepare(sqliteTableMigration.tableList()).all([]).find((t) => t.schema === 'main' && t.name === target.name) : null;
+  const tableInfo = existing ? connection.prepare(sqliteTableMigration.tableList()).all([]).find((t) => t.schema === 'main' && t.name === table) : null;
   if (rebuild && !!tableInfo.wr !== !!target.withoutRowid) refuse('rebuild cannot change rowid ownership');
   // INTEGER PRIMARY KEY DESC has a separate primary-key index and a hidden
   // rowid. The declared type alone cannot establish rowid ownership.
   const sourceAlias = rebuild && !tableInfo.wr && oldKey.length === 1
     && oldColumns.find((c) => c.name === oldKey[0]).type.toUpperCase() === 'INTEGER'
-    && !connection.prepare(dialect.introspect.indexes(target.name)).all([]).some((index) => index.origin === 'pk');
+    && !connection.prepare(dialect.introspect.indexes(table)).all([]).some((index) => index.origin === 'pk');
   const targetAlias = !target.withoutRowid && target.primaryKey?.length === 1
     && target.columns.find((c) => c.name.toLowerCase() === target.primaryKey[0].toLowerCase()).type === 'INTEGER';
   if (rebuild && sourceAlias !== !!targetAlias) refuse('rebuild cannot change rowid ownership');
@@ -179,15 +238,47 @@ export function planTableMigration(connection, definition, options) {
   ];
   const finish = rebuild ? [`DROP TABLE ${q(target.name)}`, `ALTER TABLE ${q(temporary)} RENAME TO ${q(target.name)}`,
     ...plan.createSql.slice(1), ...preserved.map((o) => o.sql)] : [];
-  const body = { version: 1, id: options.id, table: target.name, source, after, rebuild, temporary, unchanged, statements, finish };
+  // a namespace's plan records what it was planned from, so a run renders it again ({@link tablePlanDifference})
+  const body = { version: 1, id: options.id, table: target.name, source, after, rebuild, temporary, unchanged, statements, finish,
+    ...(namespace === undefined ? {} : { definition: target, options: inputsOf(options) }) };
   return { ...body, checksum: fingerprint(body) };
+}
+
+/**
+ * Why a guarded table plan is not the one {@link planTableMigration} renders
+ * in a store namespace for the definition and options it records, over the
+ * catalog the namespace holds; `null` when it is, and when the namespace no
+ * longer holds the plan's source (applying it then finds it done, or refuses
+ * the changed source). A plan made without the namespace records neither.
+ * Reads only.
+ * @param {any} connection @param {any} plan @param {string} namespace @returns {string | null}
+ */
+export function tablePlanDifference(connection, plan, namespace) {
+  if (!isJsonObject(plan?.definition) || !isJsonObject(plan?.options))
+    return 'was not planned in a namespace: planTableMigration with { namespace } records the definition and options a run renders again';
+  if (fingerprint(namespaceSchema(connection, namespace).rows) !== fingerprint(plan.source)) return null;
+  let again;
+  try { again = planTableMigration(connection, plan.definition, { ...plan.options, id: plan.id, namespace }); }
+  catch (error) { return `cannot be planned again from its definition and options (${error?.message ?? error})`; }
+  if (fingerprint(again) === fingerprint(plan)) return null;
+  const member = [...new Set([...Object.keys(again), ...Object.keys(plan)])]
+    .find((key) => key !== 'checksum' && fingerprint(again[key] ?? null) !== fingerprint(plan[key] ?? null)) ?? 'checksum';
+  return `is not what planTableMigration renders for its definition and options (its ${member} differs)`;
 }
 
 /** Run a generated plan atomically. A repeated completed plan changes nothing.
  * A rebuild with enabled foreign keys must start outside a transaction; call
  * withForeignKeysSuspended for an outer scope containing nested rebuilds.
- * @param {any} connection @param {ReturnType<typeof planTableMigration>} plan */
-export function applyTableMigration(connection, plan) {
+ * `namespace` runs a plan made in a store namespace over that namespace's
+ * objects: it reads them under their logical names, and executes each
+ * statement, its temporary's included, behind the namespace's prefix.
+ * @param {any} connection @param {ReturnType<typeof planTableMigration>} plan
+ * @param {{ namespace?: string }} [options] */
+export function applyTableMigration(connection, plan, options = undefined) {
+  if (options !== undefined && (!isJsonObject(options) || Object.keys(options).some((key) => key !== 'namespace')))
+    refuse('applyTableMigration options are { namespace }');
+  const namespace = checkNamespace(options?.namespace, "applyTableMigration() option 'namespace'");
+  sqliteNamespace(connection, namespace);
   const native = !!connection.dialect.migration;
   if (native && typeof connection.exclusively === 'function')
     return withMigrationConnection({ connection }, (scope) => applyTableMigration(scope, plan));
@@ -203,10 +294,12 @@ export function applyTableMigration(connection, plan) {
     for (const text of plan.statements) connection.dialect.migration.checkSql(text);
   }
   else if (plan.backend !== undefined) refuse('table plan belongs to another backend');
-  const read = (scope) => native ? preservationSchemaOf(scope) : schema(scope);
+  const read = (scope) => native ? preservationSchemaOf(scope) : namespace === undefined ? schema(scope) : namespaceSchema(scope, namespace).rows;
+  // a table and a statement as the namespace holds and runs them
+  const named = (/** @type {string} */ name) => physicalName(namespace, name);
   const same = (objects) => fingerprint(native ? objects : owned(objects, plan.table))
     === fingerprint(native ? plan.after : owned(plan.after, plan.table));
-  const execute = (scope, statements) => statements.reduce((work, text) => chain(work, () => scope.exec(text)), null);
+  const execute = (scope, statements) => statements.reduce((work, text) => chain(work, () => scope.exec(physicalSql(namespace, text))), null);
   const run = () => connection.transaction((transaction) => {
     // Synchronous SQLite retains the caller's instrumented connection. Native
     // async work must use the admitted scope rather than queue behind itself.
@@ -215,13 +308,13 @@ export function applyTableMigration(connection, plan) {
     if (same(actual)) return { changed: 0 };
     if (fingerprint(actual) !== fingerprint(plan.source)) refuse('source schema changed after planning');
     const sequenceExists = native ? false : scope.prepare(sqliteTableMigration.sequenceExists()).get([]);
-    const sequence = sequenceExists ? scope.prepare(sqliteTableMigration.sequence()).get([plan.table]) : null;
+    const sequence = sequenceExists ? scope.prepare(sqliteTableMigration.sequence()).get([named(plan.table)]) : null;
     let allocations;
     let work = native ? chain(verifyPreservation(scope, plan.physical, false), (state) => { allocations = state; }) : null;
     work = chain(work, () => execute(scope, plan.statements));
     work = chain(work, () => {
       if (!plan.rebuild) return;
-      const from = q(plan.table), to = q(plan.temporary);
+      const from = q(named(plan.table)), to = q(named(plan.temporary));
       const counts = scope.prepare(`SELECT (SELECT count(*) FROM ${from}) AS a,(SELECT count(*) FROM ${to}) AS b`).get([]);
       if (counts.a !== counts.b) refuse('rebuild changed the row count');
       if (plan.unchanged.length) {
@@ -234,8 +327,8 @@ export function applyTableMigration(connection, plan) {
     work = chain(work, () => execute(scope, plan.finish));
     work = chain(work, () => {
       if (sequence && plan.rebuild) {
-        scope.prepare(sqliteTableMigration.raiseSequence()).run([sequence.seq, plan.table]);
-        scope.prepare(sqliteTableMigration.seedSequence()).run([plan.table, sequence.seq, plan.table]);
+        scope.prepare(sqliteTableMigration.raiseSequence()).run([sequence.seq, named(plan.table)]);
+        scope.prepare(sqliteTableMigration.seedSequence()).run([named(plan.table), sequence.seq, named(plan.table)]);
       }
       if (!native && scope.prepare(dialect.pragma.foreignKeyCheck()).get([])) refuse('migration violates foreign-key references');
       return native ? verifyPreservation(scope, plan.physical, true, allocations) : null;

@@ -91,6 +91,17 @@ describe("the db README's runnable examples", () => {
       ran.refusal, ran.ran, ran.reopened]);
   });
 
+  it('namespaces in one file run as written and answer what they print', async () => {
+    const example = exampleAfter('Namespaces in one file, end to end');
+    assert.ok(example !== null, 'packages/db/README.md no longer carries the namespaces example');
+    const ran = await run(example.code, ['started', 'moved', 'both', 'clean']);
+    assert.deepEqual(ran.started, ['0000-start'], 'the fresh namespace records its zero-step document');
+    assert.deepEqual(ran.moved, [{ table: 'stock__items', sourceRows: 1, targetRows: 1 }], 'the move copied every row');
+    assert.deepEqual(ran.both, { invoices: ['inv-1'], items: ['bolt'] }, 'each namespace reads its own rows');
+    assert.deepEqual(ran.clean, { applied: ['0000-moved'], upToDate: true, drift: null });
+    printed(example.section, [ran.started, ran.moved, ran.both, ran.clean]);
+  });
+
   it('compare-and-set and all() (Operating a store) run as written and answer what they print', async () => {
     const example = exampleAfter('Compare-and-set on a plain collection, and every document as an array');
     assert.ok(example !== null, 'packages/db/README.md no longer carries the compare-and-set example');

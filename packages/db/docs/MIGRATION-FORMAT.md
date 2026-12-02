@@ -1248,7 +1248,8 @@ the tables of one namespace among several on one file.
 |---|---|
 | `jslt`, `query` | runs |
 | `ddl`, `sql`, `rebuild`, `derive` | runs when it is the planner's own rendering of the document's endpoints |
-| `host`, `table` | refused, in every document of the chain |
+| `table` | runs when `planTableMigration` renders it again in the namespace, from the definition and options it records |
+| `host` | refused, in every document of the chain |
 
 A document's `ddl`, `sql`, `rebuild` and `derive` steps must be exactly
 what `planModelMigration` renders for its `identity.from` → `identity.to`
@@ -1265,8 +1266,45 @@ upgrade planned from a database's held definitions (`planColumnUpgrade`,
 any step runs on the shadow or the database, naming the migration, the
 step and its kind, and ending with the rule: *in a namespace a chain holds
 only declared steps: the planner's own ddl, sql, rebuild and derive steps
-for each document's endpoints (identity.from -> identity.to), and jslt and
-query steps; host, table and hand-written ddl or sql steps are refused*.
+for each document's endpoints (identity.from -> identity.to), table steps
+planTableMigration renders again in the namespace, and jslt and query
+steps; host steps and hand-written ddl, sql or table steps are refused*.
+
+Endpoints that hold a physical layout (MODEL-FORMAT §12) are planned by
+no `ddl`, `sql`, `rebuild` or `derive` step: the planner renders none for
+them and leaves a changed layout to a guarded `table` step, so such a
+step in their document is refused as hand-written. A `table` step in a
+namespace is planned there: `planTableMigration(connection, definition, {
+id, allowRebuild, copy, dropColumns, dropObjects, namespace })` reads the
+namespace's own objects under their logical names — its `source`, its
+`after`, its `table` and its rebuild temporary name no namespace — and
+records the `definition` and the options it was planned from in the plan,
+under its checksum, so two namespaces holding the same table plan the same
+step. A pending document's table step is admitted when it records them,
+names only logical names and plans a table the document's endpoints map;
+otherwise it is refused before anything runs (`step 0 (table) was not
+planned in the namespace: …`). Before the step runs, on the primary, it is
+planned again from what it records over the source the namespace holds,
+and runs only when that is the step exactly: a statement added, left out
+or changed, even under a checksum sealed again, is refused (`JD0021`,
+`step 0 (table) is not what planTableMigration renders for its definition
+and options (its finish differs)`) and the link rolls back whole. The run
+then executes the plan's statements, its rebuild temporary and its
+`finish` behind the namespace's prefix, and checks its source and its
+`after` against the namespace's objects under their logical names. A
+rebuild creates the objects it preserves again from their logical text,
+in which a column qualified by one of the namespace's tables (`"a__item".id`)
+would name the default namespace's: planning such a rebuild is refused,
+naming the object and the qualifier, until the object is spelled without
+it. The shadow replays the admitted plan as it stands.
+
+A physical plan with steps runs in a namespace the same way:
+`planPhysicalMigration(connection, from, to, { id, steps, dispositions,
+scope, physicalTarget, namespace })`, its steps such `table` steps (and
+`jslt` or `query` ones), plans the same document in every namespace; its
+source and preserved objects are compared with the namespace's before and
+after the steps, and its saved target under the namespace's logical names,
+as the zero-step receipt below is.
 
 The identity holds each model as canonical text — members sorted, rename
 hints dropped — while the planner renders declaration order (an entity's
@@ -1319,11 +1357,11 @@ namespace's table still named without the prefix is no object of the
 namespace (`index:item_name of table 'item' is not named behind namespace
 'a' ('a__item_name')`). Planning refuses (`JD0021`) a source it cannot
 read under logical names: such an object, and text naming an object
-outside the namespace. A physical plan that runs a step, a guarded
-`table` step and a `host` step stay refused in a namespace (`JD0021`), so
-a later change to a model holding a physical layout — which the planner
-leaves to `planTableMigration` or a physical plan of steps — does not run
-in a namespace yet.
+outside the namespace. A later change to such a model runs in the
+namespace as a guarded `table` step or a physical plan of such steps,
+above; a `host` step stays refused there (`JD0021`), and so does an
+upgrade planned from a database's held definitions (`planColumnUpgrade`,
+`planProgramUpgrade`), which take no namespace.
 
 ### 6.3 Moving a file into a namespace
 
@@ -1428,7 +1466,7 @@ stays, without the namespace's rows. A call without a namespace is a
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones or a physical plan that runs a step (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, a ddl, sql, rebuild or derive step the planner does not render for the document's endpoints, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`), or a move into a namespace failed or its copy did not verify, rolled back (§6.3) |
 | `JD0024` | a document source or target could not be read or written |
