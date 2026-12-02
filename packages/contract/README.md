@@ -170,6 +170,26 @@ template form — each is a `ContractCompileError` with a stable code and
 the JSON Pointer of the member at fault, at compile, never at request
 time.
 
+A schema in a contract may spell `$query`, which brings the query engine
+with it. `@jarenjs/contract/core` exports the same `compileContract` with
+its schemas compiled through `@jarenjs/validate/core`: a bundle whose
+contracts spell no `$query` holds no query engine. A `$query` such a
+contract spells, in the document or in a
+schema `options.schemas` registers, is refused at compile (`JC0007`, the
+validator's `JK0018` its cause), not at the first value a reference meets;
+hand it `options.validator`, a `JarenValidator` of `@jarenjs/validate`, to
+compile one:
+
+```js
+import { compileContract } from '@jarenjs/contract/core';
+import { JarenValidator } from '@jarenjs/validate';
+
+const ranged = { $contract: '0.1', operations: { 'span.set': { kind: 'command', output: true,
+  input: { type: 'object', $query: { $gt: ['$.end', '$.start'] } } } } };
+compileContract(ranged);                           // ContractCompileError JC0007 at /operations/span.set/input/$query
+compileContract(ranged, { validator: new JarenValidator({ collectErrors: true, skipErrors: false }) });   // compiles
+```
+
 ## Serve it over HTTP
 
 ```js
@@ -992,6 +1012,7 @@ Every subpath a consumer can import, derived from the manifest by
 | Import | Kind | Declarations |
 |---|---|---|
 | `@jarenjs/contract` | JavaScript | declared |
+| `@jarenjs/contract/core` | JavaScript | declared |
 | `@jarenjs/contract/http` | JavaScript | declared |
 | `@jarenjs/contract/fetch` | JavaScript | declared |
 | `@jarenjs/contract/node` | JavaScript | declared |

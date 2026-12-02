@@ -20,6 +20,10 @@
       "default": "./src/query.js"
     },
     "./normalize": {
+      "types": "./dist/types/normalize-query.d.ts",
+      "default": "./src/normalize-query.js"
+    },
+    "./normalize/core": {
       "types": "./dist/types/normalize.d.ts",
       "default": "./src/normalize.js"
     },

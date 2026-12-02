@@ -185,6 +185,19 @@ removed — a host sharing one validator across many compiles keeps them
 all; a host that compiles many documents passes a validator per compile
 or accepts the growth.
 
+The compiler of `@jarenjs/contract` builds its validator, and the one a
+default is checked with, from `@jarenjs/validate`, which compiles `$query`;
+the compiler of `@jarenjs/contract/core` builds them from
+`@jarenjs/validate/core`, which holds no query engine. A validator without
+the query vocabulary (`hasQueryVocabulary` false) would compile a `$query`
+behind a `$ref` when the reference is first applied, so the compile reads
+the document and every schema `schemas` registers for one first: the first
+`$query` spelled as a keyword — outside `const`, `enum`, `examples`,
+`default` and `x-*` members, and not as a member name of `properties`,
+`patternProperties`, `$defs`, `definitions` or `dependentSchemas` — is
+`JC0007` at its `docPath` (a registered schema's is `''`, the reason naming
+its `$id` and the place), the validator's `JK0018` its cause.
+
 ### §2.4 The naming grammars
 
 Every name a document declares follows one grammar. `CONTRACT_GRAMMARS`

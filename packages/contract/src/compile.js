@@ -28,11 +28,13 @@
 
 import { isJsonObject, setObjectMember, deepFreeze } from '@jarenjs/core/object';
 import { splitNullable, ANNOTATION_KEYWORDS } from '@jarenjs/core/schema';
-import { JarenValidator } from '@jarenjs/validate';
+// the core validator: this module holds no query engine; `./compile-query.js`
+// hands it the validator that also compiles `$query`
+import { JarenValidator } from '@jarenjs/validate/core';
 import {
   compileNormalizer, collectSameDocumentAnchors, resolveSameDocumentRef,
   indexSchemaResources, resolveSchemaReference,
-} from '@jarenjs/validate/normalize';
+} from '@jarenjs/validate/normalize/core';
 import { encodeJSONPointerSegment, parseJSONPointer } from '@jarenjs/json/pointer';
 
 import { ContractCompileError } from './errors.js';
@@ -163,6 +165,50 @@ function asCause(v) {
  */
 function at(base, key) {
   return `${base}/${encodeJSONPointerSegment(key)}`;
+}
+
+/** Keywords whose value maps names to schemas: a key there is a name, its value a schema. */
+const NAMED_SCHEMAS = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas']);
+
+/**
+ * The first `$query` the document spells as a keyword, in document order:
+ * its value and where it sits, or `null`. Data (`const`, `enum`, `examples`,
+ * `default`, an `x-*` annotation) is not read, and a key of a map from names
+ * to schemas is a name, not a keyword.
+ * @param {unknown} doc
+ * @returns {{ value: unknown, docPath: string } | null}
+ */
+function firstQueryKeyword(doc) {
+  const seen = new Set();
+  /** @type {{ node: unknown, docPath: string, named: boolean }[]} */
+  const stack = [{ node: doc, docPath: '', named: false }];
+  while (stack.length > 0) {
+    const { node, docPath, named } = /** @type {{ node: unknown, docPath: string, named: boolean }} */ (stack.pop());
+    if (node === null || typeof node !== 'object' || seen.has(node)) continue;
+    seen.add(node);
+    const entries = Array.isArray(node) ? node.map((value, index) => [index, value]) : Object.entries(node);
+    /** @type {{ node: unknown, docPath: string, named: boolean }[]} */
+    const next = [];
+    for (const [key, value] of entries) {
+      if (!named && key === '$query') return { value, docPath: at(docPath, key) };
+      if (!named && typeof key === 'string' && (DATA_KEYWORDS.has(key) || key.startsWith('x-'))) continue;
+      next.push({ node: value, docPath: at(docPath, key), named: !named && typeof key === 'string' && NAMED_SCHEMAS.has(key) });
+    }
+    for (let i = next.length - 1; i >= 0; i--) stack.push(next[i]);
+  }
+  return null;
+}
+
+/**
+ * The validator's own refusal of a `$query` it cannot compile (`JK0018`),
+ * as the cause a contract's refusal carries; `undefined` where it compiles one.
+ * @param {any} validator @param {unknown} value
+ * @returns {Error | undefined}
+ */
+function queryRefusal(validator, value) {
+  try { validator.compile({ $query: value }); }
+  catch (err) { return asCause(err); }
+  return undefined;
 }
 
 /**
@@ -663,7 +709,9 @@ function checkRefs(node, docPath, scope, isRoot) {
 /**
  * @typedef {Object} CompileContractOptions
  * @property {JarenValidator<any>} [validator] - the validator every schema
- *   compiles through; default `new JarenValidator({ collectErrors: true, skipErrors: false })`
+ *   compiles through; default `new JarenValidator({ collectErrors: true, skipErrors: false })`, of
+ *   `@jarenjs/validate` from `@jarenjs/contract` (a schema may spell `$query`) and of
+ *   `@jarenjs/validate/core` from `@jarenjs/contract/core` (a `$query` refuses, `JK0018`)
  * @property {Record<string, any>[]} [schemas] - schemas registered by `$id` before compile, so
  *   an absolute `$ref` resolves
  */
@@ -1160,6 +1208,9 @@ function checkHttp(http, id, kind, members, base) {
  *
  * @param {unknown} doc - the contract document
  * @param {CompileContractOptions} [options]
+ * @param {typeof JarenValidator} [Validator] - the validator class a schema compiles through where
+ *   `options.validator` names none, and a default is checked with: the core validator here, the one that
+ *   compiles `$query` from `@jarenjs/contract`
  * @returns {Contract}
  * @throws {ContractCompileError} when the document violates the format (`JC0001–JC0017`)
  * @example
@@ -1171,8 +1222,8 @@ function checkHttp(http, id, kind, members, base) {
  * });
  * contract.match('GET', '/api/catalog').op.id; // 'catalog.load'
  */
-export function compileContract(doc, options = {}) {
-  const validator = options.validator ?? new JarenValidator({ collectErrors: true, skipErrors: false });
+export function compileContract(doc, options = {}, Validator = JarenValidator) {
+  const validator = options.validator ?? new Validator({ collectErrors: true, skipErrors: false });
   if (options.schemas !== undefined) {
     if (!Array.isArray(options.schemas)) throw new TypeError('compileContract: options.schemas must be an array of schemas with $id');
     for (let i = 0; i < options.schemas.length; i++) {
@@ -1181,6 +1232,19 @@ export function compileContract(doc, options = {}) {
         throw new TypeError(`compileContract: options.schemas[${i}] must be a schema object with a string $id`);
       }
       validator.addSchema(s);
+    }
+  }
+  // a validator without the query vocabulary compiles a schema behind a $ref when it is first applied:
+  // a $query a schema spells refuses here, where it sits, and not at the first value it meets
+  if (validator.hasQueryVocabulary !== true) {
+    const given = Array.isArray(options.schemas) ? options.schemas : [];
+    for (let i = 0; i < given.length; i++) {
+      const spelled = firstQueryKeyword(given[i]);
+      const cause = spelled === null ? undefined : queryRefusal(validator, spelled.value);
+      if (spelled !== null && cause !== undefined) {
+        throw refuse('JC0007', `the schema '${given[i].$id}' of options.schemas[${i}] failed to compile at `
+          + `${spelled.docPath === '' ? '#' : `#${spelled.docPath}`}: ${cause.message}`, '', cause);
+      }
     }
   }
 
@@ -1281,6 +1345,15 @@ export function compileContract(doc, options = {}) {
     });
   }
 
+  // a validator without the query vocabulary compiles a schema behind a $ref when it is first applied:
+  // a $query the document spells refuses here, where it sits, and not at the first value it meets
+  if (validator.hasQueryVocabulary !== true) {
+    const spelled = firstQueryKeyword(src);
+    const cause = spelled === null ? undefined : queryRefusal(validator, spelled.value);
+    if (spelled !== null && cause !== undefined)
+      throw refuse('JC0007', `the schema failed to compile: ${cause.message}`, spelled.docPath, cause);
+  }
+
   // ——— references: the validator's whole-document probe ———
   const synthetic = `urn:jaren:contract:${++compileSequence}`;
   validator.addSchema({ ...src, $id: synthetic });
@@ -1368,7 +1441,7 @@ export function compileContract(doc, options = {}) {
         // body: validate them verbatim, never coerce their descendants.
         const scalarPick = Object.fromEntries(Object.entries(decodePick).filter(([name]) => !queryJson.includes(name)));
         const sub = { ...src, ...heldDefinitions(scope), type: 'object', properties: scalarPick };
-        const normalize = compileNormalizer(sub, { coerceTypes: true });
+        const normalize = compileNormalizer(sub, { coerceTypes: true }, Validator);
         const declaredRequired = Array.isArray(p.inputEffective.required) ? p.inputEffective.required : [];
         transport = {
           normalize,

@@ -17,7 +17,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { compileContract } from './compile.js';
+import { compileContract } from './compile-query.js';
 import { ContractCompileError, ContractHostError } from './errors.js';
 import { diffContracts } from './diff.js';
 import { lintContract, LINT_RULES } from './lint.js';

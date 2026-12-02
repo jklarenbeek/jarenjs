@@ -55,7 +55,9 @@ import {
   REFERENCE_DEPTH_CEILING, SCHEMA_DEPTH_CEILING, SchemaCompileError, SchemaRuntimeError, assertDepthOption, boundReference,
   schemaTooDeep, unimplementedVocabulary,
 } from './errors.js';
-import { JarenValidator } from './index.js';
+// the core validator: this module holds no query engine; `./normalize-query.js`
+// (`@jarenjs/validate/normalize`) hands it the validator that compiles `$query`
+import { JarenValidator } from './core.js';
 import { RefCycleError } from './traverse.js';
 import { indexSchemaResources, readsRefAlone, resolveSchemaReference, schemaPlace } from './references.js';
 
@@ -999,7 +1001,7 @@ function checkerOf(ctx) {
   if (ctx.fills.checker !== undefined) return ctx.fills.checker;
   const bounds = { maxReferenceDepth: ctx.options.maxReferenceDepth, maxSchemaDepth: ctx.options.maxSchemaDepth };
   const create = ctx.options.createValidator;
-  if (create === undefined) return ctx.fills.checker = new JarenValidator(bounds);
+  if (create === undefined) return ctx.fills.checker = new ctx.options.Validator(bounds);
   const validator = create(bounds);
   if (!(validator instanceof JarenValidator))
     throw new TypeError("compileNormalizer: 'createValidator' must return a new JarenValidator");
@@ -2207,9 +2209,10 @@ function unwalkedTargets(resources) {
  * root ({@link defaultPlace}).
  * @param {object|boolean} schema
  * @param {NormalizeOptions} options
+ * @param {typeof JarenValidator} Validator - the class a check runs on where `createValidator` is not given
  * @returns {any}
  */
-function normalizerContext(schema, options) {
+function normalizerContext(schema, options, Validator) {
   admitNormalizeOptions(options);
   // the validator's bounds, read and refused as its compile reads and refuses them
   const maxReferenceDepth = options.maxReferenceDepth ?? REFERENCE_DEPTH_CEILING;
@@ -2240,6 +2243,8 @@ function normalizerContext(schema, options) {
     maxReferenceDepth,
     maxSchemaDepth,
     createValidator: options.createValidator,
+    /** The validator class a check runs on where `createValidator` is not given */
+    Validator,
   };
   const ctx = {
     options: resolved,
@@ -2326,11 +2331,12 @@ function normalizerContext(schema, options) {
  * which is the document itself unless `dialects` drops a validation keyword.
  * @param {object|boolean} schema - The schema a normalizer is compiled from
  * @param {NormalizeOptions} [options] - Its options (`useDefaults`, `dialects`, `createValidator` and the two depth bounds decide)
+ * @param {typeof JarenValidator} [Validator] - The validator class a default is checked with where `createValidator` is not given: the core validator here, the one that compiles `$query` from `@jarenjs/validate/normalize`
  * @returns {Map<object, Set<string>>} The member names, by the schema object whose `properties` declares them
  * @throws {TypeError|SchemaCompileError} As {@link compileNormalizer} does
  */
-export function unfilledDefaults(schema, options = {}) {
-  const ctx = normalizerContext(schema, options);
+export function unfilledDefaults(schema, options = {}, Validator = JarenValidator) {
+  const ctx = normalizerContext(schema, options, Validator);
   // compiled here, as in {@link compileNormalizer}, so the host's stack holds no frame more
   try {
     compileNode(ctx.document, ctx, FROM_ROOT);
@@ -2461,6 +2467,7 @@ function admitNormalizeOptions(options) {
  * @template [Out=In]
  * @param {object|boolean} schema - The schema to compile
  * @param {NormalizeOptions} [options] - Which normalizations to apply
+ * @param {typeof JarenValidator} [Validator] - The validator class a default is checked with where `createValidator` is not given: the core validator here, the one that compiles `$query` from `@jarenjs/validate/normalize`
  * @returns {Normalizer<In, Out>} The compiled normalizer
  * @throws {TypeError} When `options` is not a plain object, names a member
  *   outside `NormalizeOptions`, or gives one a value of the wrong type - a
@@ -2493,8 +2500,8 @@ function admitNormalizeOptions(options) {
  * normalize(input);  // { name: 'jaren', port: 9000 }
  * input;             // { name: '  jaren  ', port: '9000', stray: 1 } - untouched
  */
-export function compileNormalizer(schema, options = {}) {
-  const ctx = normalizerContext(schema, options);
+export function compileNormalizer(schema, options = {}, Validator = JarenValidator) {
+  const ctx = normalizerContext(schema, options, Validator);
   const resolved = ctx.options;
   schema = ctx.document;
   let compiled;

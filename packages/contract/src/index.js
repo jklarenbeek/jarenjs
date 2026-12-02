@@ -10,7 +10,9 @@
  * and `contract.allowed`.
  */
 
-export { compileContract, CONTRACT_GRAMMARS } from './compile.js';
+export { CONTRACT_GRAMMARS } from './compile.js';
+// the compiler whose default validator also compiles `$query` (`./core` exports the core one)
+export { compileContract } from './compile-query.js';
 export { lintContract, LINT_RULES } from './lint.js';
 export {
   ContractCompileError, ContractRuntimeError, ContractHostError,

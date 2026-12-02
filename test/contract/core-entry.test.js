@@ -1,0 +1,71 @@
+//@ts-check
+/**
+ * @file The two contract compilers: `@jarenjs/contract/core` compiles a
+ * contract's schemas through `@jarenjs/validate/core` and refuses a `$query`
+ * the document spells at compile time (`JC0007`, the validator's `JK0018` its
+ * cause), where the reference that reaches it would otherwise compile it at
+ * the first value; `@jarenjs/contract` compiles the same document with the
+ * validator that carries the query vocabulary, and either compiles it given
+ * that validator. Every other export of the core entry is the binding
+ * `@jarenjs/contract` exports.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import * as full from '@jarenjs/contract';
+import * as core from '@jarenjs/contract/core';
+import { JarenValidator } from '@jarenjs/validate';
+
+/** A contract whose input reaches a `$query` through a reference, beside a member and an example named `$query`. */
+const PRICED = {
+  $contract: '0.1',
+  $defs: { Price: { type: 'number', $query: { $ge: ['$', 0] } } },
+  operations: { 'price.set': { kind: 'command', output: true, input: { type: 'object',
+    properties: { $query: { type: 'string' }, price: { $ref: '#/$defs/Price' } }, examples: [{ $query: 'a', price: 1 }] } } },
+};
+/** The same contract without the keyword: a member and an example named `$query` stay. */
+const PLAIN = { ...PRICED, $defs: { Price: { type: 'number', minimum: 0 } } };
+
+describe('the core contract compiler and the one with the query vocabulary', () => {
+  it('both compile a contract that spells no $query, and apply its schemas alike', () => {
+    for (const compile of [core.compileContract, full.compileContract]) {
+      const { input } = /** @type {any} */ (compile(PLAIN).operations['price.set']);
+      assert.equal(input.validate({ price: 1 }).valid, true);
+      assert.equal(input.validate({ price: -1 }).valid, false);
+    }
+  });
+
+  it('the core compiler refuses a $query where the document spells it, at compile time', () => {
+    assert.throws(() => core.compileContract(PRICED), (/** @type {any} */ error) => error instanceof core.ContractCompileError
+      && error.code === 'JC0007' && error.docPath === '/$defs/Price/$query' && error.cause?.code === 'JK0018');
+  });
+
+  it('the core compiler refuses a $query in a branch of an applicator, and in a schema handed it by options.schemas', () => {
+    const branched = { $contract: '0.1', operations: { 'a.b': { kind: 'command', output: true,
+      input: { type: 'object', allOf: [{ required: ['start'] }, { $query: { $gt: ['$.end', '$.start'] } }] } } } };
+    assert.throws(() => core.compileContract(branched), (/** @type {any} */ error) => error.code === 'JC0007'
+      && error.docPath === '/operations/a.b/input/allOf/1/$query' && error.cause?.code === 'JK0018');
+    assert.ok(full.compileContract(branched));
+    const schemas = [{ $id: 'https://example.test/price', type: 'number', $query: { $ge: ['$', 0] } }];
+    const referring = { $contract: '0.1', operations: { 'a.b': { kind: 'command', output: true,
+      input: { type: 'object', properties: { price: { $ref: 'https://example.test/price' } } } } } };
+    assert.throws(() => core.compileContract(referring, { schemas }),
+      { code: 'JC0007', message: /'https:\/\/example\.test\/price' of options\.schemas\[0\] failed to compile at #\/\$query/ });
+    assert.equal(/** @type {any} */ (full.compileContract(referring, { schemas }).operations['a.b']).input.validate({ price: -1 }).valid, false);
+  });
+
+  it('the full compiler compiles it, and so does the core one given the validator that carries the vocabulary', () => {
+    const fromFull = /** @type {any} */ (full.compileContract(PRICED).operations['price.set']).input;
+    assert.equal(fromFull.validate({ price: -1 }).valid, false);
+    assert.equal(fromFull.validate({ price: 2 }).valid, true);
+    const validator = new JarenValidator({ collectErrors: true, skipErrors: false });
+    const fromCore = /** @type {any} */ (core.compileContract(PRICED, { validator }).operations['price.set']).input;
+    assert.equal(fromCore.validate({ price: -1 }).valid, false);
+  });
+
+  it('the core entry exports the compiler and the bindings the full entry exports, lint aside', () => {
+    assert.notEqual(core.compileContract, full.compileContract);
+    const shared = Object.keys(core).filter((name) => name !== 'compileContract');
+    for (const name of shared) assert.equal(/** @type {any} */ (full)[name], /** @type {any} */ (core)[name], name);
+    assert.deepEqual(Object.keys(full).filter((name) => !shared.includes(name)).sort(), ['LINT_RULES', 'compileContract', 'lintContract']);
+  });
+});

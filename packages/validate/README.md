@@ -832,7 +832,19 @@ assert.equal(validate({ id: '' }), false);
 const range = { type: 'object', $query: { $gt: ['$.end', '$.start'] } };
 assert.throws(() => new JarenValidator().compile(range), { code: 'JK0018' });
 assert.equal(new QueryValidator().compile(range)({ start: 1, end: 2 }), true);
+assert.equal(new JarenValidator().hasQueryVocabulary, false);
+assert.equal(new QueryValidator().hasQueryVocabulary, true);
 ```
+
+`hasQueryVocabulary` says which of the two a validator is. A `$query` behind
+a `$ref` compiles when the reference is first applied, so a host holding a
+document whose schemas may spell one reads it to refuse that `$query` up
+front. The normalizer has the same pair: `@jarenjs/validate/normalize` checks a
+default on the validator that compiles `$query`, and
+`@jarenjs/validate/normalize/core` checks it on the core validator, which
+cannot judge a `$query` and fills the default. Both entries export the same
+names, and `compileNormalizer` and `unfilledDefaults` take the validator
+class to check on as a third argument.
 
 ### Checking `$query` itself — the Jaren 2020-12 dialect
 
@@ -3144,6 +3156,7 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/validate/core` | JavaScript | declared |
 | `@jarenjs/validate/query` | JavaScript | declared |
 | `@jarenjs/validate/normalize` | JavaScript | declared |
+| `@jarenjs/validate/normalize/core` | JavaScript | declared |
 | `@jarenjs/validate/references` | JavaScript | declared |
 | `@jarenjs/validate/output` | JavaScript | declared |
 | `@jarenjs/validate/load` | JavaScript | declared |

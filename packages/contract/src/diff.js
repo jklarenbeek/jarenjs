@@ -83,7 +83,8 @@ import { shortestDecimal } from '@jarenjs/core/math';
 import { JarenValidator } from '@jarenjs/validate';
 import { collectSameDocumentAnchors, createSchemaPatternTester, detectSchemaDraft, resolveSameDocumentRef } from '@jarenjs/validate/references';
 
-import { compileContract, followRef, fragment } from './compile.js';
+import { followRef, fragment } from './compile.js';
+import { compileContract } from './compile-query.js';
 import { patternMatchesNothing, stringsHeld } from './pattern.js';
 import { contractScope, heldUri } from './held.js';
 import { ContractHostError } from './errors.js';

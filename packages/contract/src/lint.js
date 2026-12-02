@@ -31,7 +31,8 @@
 
 import { isJsonObject } from '@jarenjs/core/object';
 
-import { compileContract, followRef } from './compile.js';
+import { followRef } from './compile.js';
+import { compileContract } from './compile-query.js';
 import { contractScope } from './held.js';
 import { CONTRACT_CODES, ContractHostError } from './errors.js';
 import { isCompiledContract } from './public.js';

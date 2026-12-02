@@ -909,7 +909,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,216,500 (measured 1216408): an entity's declared non-unique index added at a writable open, and migrate recording a planned link the store already holds as held (store, migrate, ddl 1005).
 // Raised to 1,217,000 (measured 1216847): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 439).
 // Raised to 1,227,200 (measured 1227178): store namespaces in one SQLite file, every object a model owns named behind its namespace's prefix and read under its logical name above SQL, with the host-held owner and each namespace's own bookkeeping (namespace-sql 4032, engine-metadata 1302, store 1213, owner 636, introspect 589, sqlite 575, ddl 481, model 460, query 107, jobs 103, about 400 across physical, emit, replication, logical-rows, tracker and the dialects), and the validator's query vocabulary behind core's hook (core and index net +49, errors 289, query-hook 189, schema 103, query-keyword -151).
-if (clientBytes > 1227200)
+// Raised to 1,227,300 (measured 1227228): the validator saying whether it carries the query vocabulary, which a contract compiled through the core validator reads to refuse a $query at compile (core 50).
+if (clientBytes > 1227300)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
@@ -1238,6 +1239,14 @@ const coreValidatorQuery = Object.entries(Object.values(coreValidator.metafile.o
   .filter(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/(?!pointer|errors)|validate\/src\/(query|query-keyword|index)\.js$/.test(file)).map(([file]) => file);
 if (coreValidatorQuery.length) throw new Error(`The core validator pulled the query vocabulary into its output: ${coreValidatorQuery.join(', ')}`);
 console.log(`Tree-shaking passed (the core validator: ${coreValidator.outputFiles[0].contents.length} bytes, no query engine).`);
+// The core contract compiler compiles a contract's schemas, and checks its
+// defaults, on the core validator, so a bundle that compiles contracts whose
+// schemas spell no `$query` holds no query engine either.
+const coreContract = await build({ stdin: { contents: "import { compileContract } from '@jarenjs/contract/core'; export const contract = compileContract({ $contract: '0.1', operations: {} });", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', minify: true, metafile: true, platform: 'browser' });
+const coreContractQuery = Object.entries(Object.values(coreContract.metafile.outputs)[0].inputs)
+  .filter(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/(?!pointer|errors)|validate\/src\/(query|query-keyword|index|normalize-query)\.js$/.test(file)).map(([file]) => file);
+if (coreContractQuery.length) throw new Error(`The core contract compiler pulled the query vocabulary into its output: ${coreContractQuery.join(', ')}`);
+console.log(`Tree-shaking passed (the core contract compiler: ${coreContract.outputFiles[0].contents.length} bytes, no query engine).`);
 console.log(`Formula authoring tree shaking passed (${formulaPenBytes} bytes).`);
 
 // ---- the component rule, measured (docs/workflow/CONVENTIONS.md §1) ----

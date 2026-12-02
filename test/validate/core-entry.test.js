@@ -36,6 +36,8 @@ describe('the core validator and the validator with the query vocabulary', () =>
 
   it('the full validator is a core validator, and both entries share every other export', () => {
     assert.ok(new full.JarenValidator() instanceof core.JarenValidator);
+    assert.equal(new full.JarenValidator().hasQueryVocabulary, true);
+    assert.equal(new core.JarenValidator().hasQueryVocabulary, false);
     assert.notEqual(full.JarenValidator, core.JarenValidator);
     const shared = Object.keys(core).filter((name) => name !== 'JarenValidator');
     assert.deepEqual(Object.keys(full).filter((name) => name !== 'JarenValidator').sort(), [...shared].sort());

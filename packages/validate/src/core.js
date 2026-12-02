@@ -61,7 +61,7 @@ import { registerFormatCompiler, registerFormatCompilers } from './format.js';
 import { equalsDeep, equalsJson, mergeMap } from '@jarenjs/core/object';
 import { isStringWhiteSpace } from '@jarenjs/core/string';
 import { hasRecursiveAnchor, getDynamicAnchorName, collectDynamicAnchors, collectDynamicAnchorsDeep, appliesRefSiblings } from './dynamic-ref.js';
-import { isRecursiveQueryCompileError } from './query-hook.js';
+import { isRecursiveQueryCompileError, QUERY_KEYWORD } from './query-hook.js';
 import { openReferences, referencesTooDeep, referenceUnwound, assertDepthOption, assertOutputFormat, schemaTooDeep, unimplementedVocabulary, REFERENCE_DEPTH_CEILING, SCHEMA_DEPTH_CEILING } from './errors.js';
 import { TRAVERSE_SCHEMA_OBJECTS, TRAVERSE_SCHEMA_MAPS, TRAVERSE_SCHEMA_MAP_MAPS, detectSchemaDraft, dialectVocabulary, caselessUri, heldUriKey, heldDialect, identifierKeyword, identifierText, dialectDraft } from './schema-keywords.js';
 import { VALIDATOR_STATE } from './validator-state.js';
@@ -2681,6 +2681,16 @@ export class JarenValidator {
   #documents = new WeakSet();
   /** @type {WeakMap<object, object>} The caller's own document of each copy `addSchema` holds with a resolved root `$id` */
   #originals = new WeakMap();
+
+  /**
+   * Whether this validator compiles `$query`: `false` for the validator of
+   * `@jarenjs/validate/core`, which refuses one (`JK0018`), `true` for the
+   * one of `@jarenjs/validate`. A `$query` behind a `$ref` compiles when the
+   * reference is first applied, so a caller holding a document whose
+   * schemas may spell one reads this to refuse it before that.
+   * @returns {boolean}
+   */
+  get hasQueryVocabulary() { return /** @type {any} */ (this)[QUERY_KEYWORD] !== undefined; }
 
   /**
    * Creates a new JarenValidator instance.
