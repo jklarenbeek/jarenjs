@@ -908,7 +908,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,215,500 (measured 1215403): a writable open adding a declared non-unique path index to a managed collection in place, verified as the open verifies it, and collection.list (ddl, store, query).
 // Raised to 1,216,500 (measured 1216408): an entity's declared non-unique index added at a writable open, and migrate recording a planned link the store already holds as held (store, migrate, ddl 1005).
 // Raised to 1,217,000 (measured 1216847): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 439).
-if (clientBytes > 1217000)
+// Raised to 1,227,200 (measured 1227178): store namespaces in one SQLite file, every object a model owns named behind its namespace's prefix and read under its logical name above SQL, with the host-held owner and each namespace's own bookkeeping (namespace-sql 4032, engine-metadata 1302, store 1213, owner 636, introspect 589, sqlite 575, ddl 481, model 460, query 107, jobs 103, about 400 across physical, emit, replication, logical-rows, tracker and the dialects), and the validator's query vocabulary behind core's hook (core and index net +49, errors 289, query-hook 189, schema 103, query-keyword -151).
+if (clientBytes > 1227200)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

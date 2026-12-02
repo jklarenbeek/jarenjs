@@ -5,7 +5,7 @@
     "model": 60765,
     "jslt": 29388,
     "migration": 36945,
-    "db": 1216847,
+    "db": 1227178,
     "contract": 61966,
     "flow": 31124,
     "app": 64469,
@@ -23,6 +23,6 @@
   },
   "components": {
     "md": 92855,
-    "mermaid": 182835
+    "mermaid": 183975
   }
 }

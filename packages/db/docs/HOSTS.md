@@ -805,11 +805,11 @@ On pool-3-readers, `reads: 'parallel'` runs the Store-level mixed work 2.47× fa
 
 | Bun 1.4.4 executable | Rows written | Rows streamed | Long read ms | Event-loop max ms |
 |---|---:|---:|---:|---:|
-| worker | 20001 | 20001 | 295.18 | 2.07 |
-| pool | 20001 | 20001 | 366.98 | 6.31 |
-| in-thread | 20001 | 20001 | 84.88 | 84.73 |
+| worker | 20001 | 20001 | 280.02 | 1.53 |
+| pool | 20001 | 20001 | 364.00 | 5.83 |
+| in-thread | 20001 | 20001 | 82.13 | 81.96 |
 
-Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 2.07 ms against the 50 ms bound and took 3.48× as long as the in-thread binding, which held the loop 84.73 ms. The pool host held the event loop at most 6.31 ms against the 50 ms bound and took 4.32× as long as the in-thread binding, which held the loop 84.73 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 537573 bytes with Bun, 606581 with esbuild.
+Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 1.53 ms against the 50 ms bound and took 3.41× as long as the in-thread binding, which held the loop 81.96 ms. The pool host held the event loop at most 5.83 ms against the 50 ms bound and took 4.43× as long as the in-thread binding, which held the loop 81.96 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 541374 bytes with Bun, 610318 with esbuild.
 
 | Include accounting | Encoded bytes | Time p50 ms | Uncollected heap growth p50 MiB |
 |---|---:|---:|---:|
