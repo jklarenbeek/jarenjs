@@ -139,6 +139,21 @@ const POUCHDB = 'uuid pinned inside the pouchdb benchmark rival family (db suite
 const ZOD3 = 'zod 3.x under the zod3 alias, the contracts benchmark\'s Zod 3 rival column; every 3.x release is in the '
   + 'vulnerable range and the zod 4 column measures the patched line; absent from published package closures';
 
+// cross-spawn under eslint and c8 (foreground-child), which spawn the linter's
+// and the test runner's own node processes, never a batch file named by
+// input; the command injection needs a Windows batch file spawned with
+// attacker-chosen arguments. The patched 7.1 line was first published on
+// 2026-11-28, three releases in nine hours after two years without one, so
+// the lockfile takes it by a refresh once it has aged, not in a hurry.
+const CROSS_SPAWN = 'cross-spawn under eslint and c8, which spawn node, never a batch file named by input; '
+  + 'build tooling only, cleared by a lockfile refresh onto the 7.1 line once it has aged';
+
+// the RxDB and TinyBase benchmark rivals (db suite): RxDB 17 pins ws 8.21.0
+// exactly and TinyBase shares it, so the patched 8.23 is outside the rival's
+// own graph; the benchmark opens no WebSocket server.
+const WS_RIVALS = 'ws pinned exactly by the RxDB benchmark rival and shared by TinyBase (benchmark workspace only); '
+  + 'no benchmark opens a WebSocket server, and overriding it would change the artifact we benchmark against';
+
 /**
  * Advisories known to live in build tooling or a benchmark rival only, keyed
  * by advisory id, each with the package it is filed against, the severity it
@@ -162,6 +177,10 @@ export const KNOWN_TOOLING_ADVISORIES = Object.freeze({
   'GHSA-238p-pmpm-9mq7': { package: 'katex', severity: 'low', reason: KATEX },
   'GHSA-w5hq-g745-h8pq': { package: 'uuid', severity: 'moderate', reason: POUCHDB },
   'GHSA-mrhx-c7xc-m3w5': { package: 'zod', severity: 'high', reason: ZOD3 },
+  'GHSA-ghv9-86vm-4v8m': { package: 'cross-spawn', severity: 'critical', reason: CROSS_SPAWN },
+  'GHSA-qxr8-q827-836c': { package: 'glob', severity: 'moderate', reason: GLOB_TOOLING },
+  'GHSA-c859-jr93-m5j4': { package: 'minimatch', severity: 'moderate', reason: GLOB_TOOLING },
+  'GHSA-37g9-w4hg-h9qr': { package: 'ws', severity: 'high', reason: WS_RIVALS },
 });
 
 /*
