@@ -597,3 +597,138 @@ describe('the objects of a namespace\'s model', () => {
     }
   });
 });
+
+/** The tables, history included, a namespace keeps on the file. @param {string} path @param {string} namespace */
+const tablesOf = (path, namespace) => objectsOf(path).filter((object) => object.startsWith(`table:${namespace}__`));
+/** The ids of a collection's documents, in id order. @param {any} store @param {string} name */
+const idsOf = (store, name) => store.collection(name).execute([{ $for: { it: '$[*]' }, $orderby: ['$it.id'], $return: '$it.id' }]);
+
+describe('the contract-only chain of a namespace', () => {
+  /** A link that also carries `steps` after the planner's own. @param {any[]} steps */
+  const withSteps = (...steps) => {
+    const migration = link(A0, A1, 'a-001');
+    migration.steps.push(...steps);
+    return migration;
+  };
+  const extraDdl = { kind: 'ddl', sql: 'CREATE TABLE IF NOT EXISTS "a_tags" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT', note: 'by hand' };
+
+  it('refuses a hand-written ddl step before anything runs, and the default namespace still runs it', () => onFile(async (path) => {
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    await (await openStore(A0, a)).close();
+    const before = objectsOf(path);
+    for (const dryRun of [false, true]) {
+      await assert.rejects(migrate(a, [withSteps(extraDdl)], { baseline: A0, model: A1, dryRun }), {
+        code: 'JD0021',
+        message: "JD0021: migration 'a-001' step 1 (ddl) is not the planner's rendering of the document's endpoints, which "
+          + "namespace 'a' does not run: in a namespace a chain holds only declared steps: the planner's own ddl, sql, rebuild "
+          + "and derive steps for each document's endpoints (identity.from -> identity.to), and jslt and query steps; "
+          + 'host, table and hand-written ddl or sql steps are refused',
+      });
+    }
+    assert.deepEqual(objectsOf(path), before);
+    // a planner step left out is refused too
+    const lacking = link(A0, A1, 'a-001');
+    lacking.steps = [];
+    await assert.rejects(migrate(a, [lacking], { baseline: A0, model: A1 }),
+      { code: 'JD0021', message: /^JD0021: migration 'a-001' leaves out the planner's ddl step for its endpoints \(CREATE TABLE "a_tags"/ });
+    assert.deepEqual(objectsOf(path), before);
+    // outside a namespace nothing changed: the same chain runs
+    const { dbPath: other, cleanup } = tempDbPath();
+    try {
+      const target = { driver: nodeDriver(), path: other };
+      await (await openStore(A0, target)).close();
+      assert.deepEqual((await migrate(target, [withSteps(extraDdl)], { baseline: A0, model: A1 })).applied, ['a-001']);
+    }
+    finally { cleanup(); }
+  }));
+
+  it('refuses a sql step and a host step in a namespace, naming the step and the rule', () => onFile(async (path) => {
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    await (await openStore(A0, a)).close();
+    const before = objectsOf(path);
+    const touch = { kind: 'sql', sql: 'UPDATE "a_items" SET "doc" = "doc"', note: 'touch every row' };
+    await assert.rejects(migrate(a, [withSteps(touch)], { baseline: A0, model: A1 }),
+      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 \(sql\) is not the planner's rendering .*hand-written ddl or sql steps are refused$/ });
+    const host = { kind: 'host', run: 'fill', version: '1' };
+    const hosts = { fill: { version: '1', run: () => undefined } };
+    await assert.rejects(migrate(a, [withSteps(host)], { baseline: A0, model: A1, hosts }),
+      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 is a host step, which namespace 'a' does not run: in a namespace a chain holds only declared steps/ });
+    assert.deepEqual(objectsOf(path), before);
+  }));
+
+  it('runs a planner chain with jslt and query steps in a namespace, from a zero-step baseline', () => onFile(async (path) => {
+    const named = (/** @type {string[]} */ required) => ({ schema: { type: 'object', required,
+      properties: { id: { type: 'string' }, name: { type: 'string' } } }, key: '/id' });
+    const N0 = { $model: '0.1', collections: { people: named(['id']) } };
+    const N1 = { $model: '0.1', collections: { people: named(['id', 'name']), teams: collection() } };
+    const baseline = planModelMigration(N0, N0, { dialect: sqliteDialect, id: 'a-000' }).migration;
+    assert.deepEqual(baseline.steps, []);
+    const grow = link(N0, N1, 'a-001');
+    const draft = grow.steps.findIndex((/** @type {any} */ step) => step.kind === 'jslt' && step.draft === true);
+    assert.ok(draft >= 0 && grow.steps.some((/** @type {any} */ step) => step.kind === 'ddl'), JSON.stringify(grow.steps));
+    grow.steps.splice(draft, 1,
+      { kind: 'jslt', collection: 'people', stylesheet: [{ match: '$', body: { id: '$.id', name: { $concat: [{ $default: ['$.name', 'nobody'] }, '!'] } } }] },
+      { kind: 'query', collection: 'people', assert: { $for: { it: '$[*]' }, $where: { $empty: '$it.name' }, $return: '$it.id' } });
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    const first = await openStore(N0, a);
+    try {
+      await first.collection('people').insert({ id: 'p1', name: 'ada' });
+      await first.collection('people').insert({ id: 'p2' });
+    }
+    finally { await first.close(); }
+    assert.deepEqual((await migrate(a, [baseline], { baseline: N0, model: N0 })).applied, ['a-000']);
+    assert.equal((await migrationStatus(a, [baseline])).baseline, 'a-000');
+    assert.deepEqual((await migrate(a, [baseline, grow], { baseline: N0, model: N1 })).applied, ['a-001']);
+    assert.deepEqual((await migrationStatus(a, [baseline, grow], { model: N1 })).drift, null);
+    const store = await openStore(N1, a);
+    try {
+      assert.deepEqual(await store.collection('people').execute([{ $for: { it: '$[*]' }, $orderby: ['$it.id'], $return: '$it.name' }]), ['ada!', 'nobody!']);
+      await store.collection('teams').insert({ id: 't1' });
+      assert.deepEqual(await idsOf(store, 'teams'), ['t1']);
+    }
+    finally { await store.close(); }
+    assert.deepEqual(tablesOf(path, 'a').filter((name) => !/_jaren_/.test(name)), ['table:a__people', 'table:a__teams']);
+  }));
+
+  it('runs the planner\'s own rebuild and rename steps in a namespace, its columns in the order the model declares them', () => onFile(async (path) => {
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    await (await openStore(KINDS0, a)).close();
+    assert.deepEqual((await migrate(a, [K1, K2], { baseline: KINDS0, model: KINDS2 })).applied, ['k1', 'k2']);
+    // an entity whose members are declared out of name order, added and then renamed
+    const zed = { schema: { type: 'object', required: ['zid'], properties: { zid: { type: 'string', 'x-entity': { key: true } },
+      name: { type: 'string', 'x-entity': { index: true } }, age: { type: 'integer' } } } };
+    const Z1 = { ...KINDS2, entities: { ...KINDS2.entities, Zed: zed } };
+    const Z2 = { ...KINDS2, entities: { ...KINDS2.entities, Zee: { ...zed, 'x-rename': 'Zed' } } };
+    const chain = [K1, K2, link(KINDS2, Z1, 'z1'), link(Z1, Z2, 'z2')];
+    assert.match(chain[2].steps[0].sql, /\("zid" TEXT PRIMARY KEY, "name" TEXT, "age" INTEGER/);
+    assert.deepEqual((await migrate(a, chain, { baseline: KINDS0, model: Z2 })).applied, ['z1', 'z2']);
+    assert.deepEqual((await migrationStatus(a, chain, { model: Z2 })).drift, null);
+  }));
+});
+
+describe('the rebuild temporary', () => {
+  it('runs a default-namespace rebuild beside a namespace whose table its old temporary name would take', () => onFile(async (path) => {
+    // namespace 'post' keeps a table 'rebuild': `post__rebuild`, the name SQLite compares 'Post__rebuild' to
+    const other = { driver: nodeDriver(), path, namespace: 'post' };
+    const kept = await openStore({ $model: '0.1', collections: { rebuild: collection() } }, other);
+    try { await kept.collection('rebuild').insert({ id: 'stays' }); }
+    finally { await kept.close(); }
+    const plain = { driver: nodeDriver(), path };
+    const store = await openStore(KINDS1, plain);
+    try { await seed(store, 'x'); }
+    finally { await store.close(); }
+    assert.ok(K2.steps.some((/** @type {any} */ step) => step.kind === 'rebuild' && step.table === 'Post' && step.create[0].includes('"Post__rebuild"')));
+    const dry = await migrate(plain, [K2], { baseline: KINDS1, model: KINDS2, dryRun: true });
+    assert.ok(dry.statements.includes('ALTER TABLE "_jaren_rebuild_Post" RENAME TO "Post"'), dry.statements.join('\n'));
+    assert.ok(!dry.statements.some((/** @type {string} */ sql) => sql.includes('Post__rebuild')), dry.statements.join('\n'));
+    assert.deepEqual((await migrate(plain, [K2], { baseline: KINDS1, model: KINDS2 })).applied, ['k2']);
+    assert.deepEqual((await migrationStatus(plain, [K2], { model: KINDS2 })).drift, null);
+    const after = await openStore(KINDS2, plain);
+    try { assert.deepEqual(await readBack(after), expected('x', '5')); }
+    finally { await after.close(); }
+    const again = await openStore({ $model: '0.1', collections: { rebuild: collection() } }, other);
+    try { assert.deepEqual(await idsOf(again, 'rebuild'), ['stays']); }
+    finally { await again.close(); }
+    assert.ok(!objectsOf(path).some((object) => /_jaren_rebuild/.test(object)), objectsOf(path).join(', '));
+  }));
+});

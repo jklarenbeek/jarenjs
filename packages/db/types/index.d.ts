@@ -583,9 +583,10 @@ export interface StoreCapabilities {
    * (SQLite: `serializable` alone). */
   readonly isolation: readonly IsolationLevel[];
   /** How the store owns its database: `'none'` (opened without `owner`),
-   * `'lease'` (SQLite's renewed engine-table row) or `'session'`
-   * (PostgreSQL's session lock). */
-  readonly owner: 'none' | 'lease' | 'session';
+   * `'lease'` (SQLite's renewed engine-table row), `'session'`
+   * (PostgreSQL's session lock) or `'held'` (`owner: { held: true, id }`:
+   * the host's word, no lease and no lock). */
+  readonly owner: 'none' | 'lease' | 'session' | 'held';
   /** How classified root reads are admitted (MODEL-FORMAT §5.1):
    * `'parallel'` on the pool's readers, each in a committed snapshot of
    * its own (`reads: 'parallel'`), or `'serialized'` through the one gate
@@ -1372,13 +1373,30 @@ export interface LiveBounds {
   maxMaintained?: number;
 }
 
+/** How a Store owns its database (MODEL-FORMAT §5.1): a lease
+ * ({@link StoreOwnerLease}) or the host's word ({@link StoreOwnerHeld}). */
+export type StoreOwner = StoreOwnerLease | StoreOwnerHeld;
+
 /** The owner lease a Store opens under: `id` names the owner in every
  * refusal; `leaseMs` (1,000 to 2^31 − 1, default 30,000) is how long the
  * lease outlives its last renewal — on SQLite it must exceed the longest
  * transaction the host allows plus a third of itself. */
-export interface StoreOwner {
+export interface StoreOwnerLease {
   id: string;
   leaseMs?: number;
+  held?: undefined;
+}
+
+/** A host-held owner: the host vouches that its process owns the
+ * database, so the Store takes no lease, writes no lease row, starts no
+ * renewal and holds no lock, and opens from any thread. On SQLite the open
+ * refuses `JD2061` while a live lease of another id is held; a lease asked
+ * for later cannot see a host-held store, which the host keeps away. */
+export interface StoreOwnerHeld {
+  held: true;
+  id: string;
+  /** A host-held owner takes no lease (`JD0009`). */
+  leaseMs?: never;
 }
 
 export interface OpenStoreOptions {
@@ -1493,7 +1511,9 @@ export interface OpenStoreOptions {
    * `<namespace>__<name>`, so stores in different namespaces keep apart on
    * one file, a collection name in each. Queries, the change log and
    * introspection keep the model's names. Absent, every name is the
-   * default one. The owner lease stays one per file. SQLite only (a
+   * default one. The owner lease stays one per file, so the stores of
+   * several namespaces in one process open under a host-held owner
+   * (`owner: { held: true, id }`). SQLite only (a
    * `TypeError` on PostgreSQL), and a model with a physical layout opens
    * without one. */
   namespace?: string;

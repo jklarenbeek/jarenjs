@@ -359,7 +359,7 @@ describe('sqlite: a rebuild statement a driver refuses with its own code', () =>
     /** A connection whose copy statement throws a coded error, as a driver's own refusal does. @param {any} target @returns {any} */
     const refusing = (target) => Object.freeze({ ...target,
       exec: (/** @type {string} */ sql) => {
-        if (String(sql).startsWith('INSERT INTO "T__rebuild"')) throw Object.assign(new Error('the driver refused the copy'), { code: 'JD2005' });
+        if (/^INSERT INTO "(?:_jaren_rebuild_T|T__rebuild)"/.test(String(sql))) throw Object.assign(new Error('the driver refused the copy'), { code: 'JD2005' });
         return target.exec(sql);
       },
       transaction: (/** @type {any} */ fn, /** @type {any[]} */ ...rest) => target.transaction((/** @type {any} */ scope) => fn(refusing(scope)), ...rest) });

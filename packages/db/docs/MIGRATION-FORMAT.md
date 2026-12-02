@@ -1231,6 +1231,61 @@ Two limits are the single pass's, and are stated rather than hidden:
   it can name the later one. Both refuse, with the same code and the
   same words; only which step is named can differ.
 
+### 6.2 A chain in a store namespace
+
+A target that names a `namespace` (`migrate({ driver, path, namespace },
+…)`, MODEL-FORMAT §5.1) runs a **contract-only** chain: it holds only
+declared steps, so nothing a reviewer did not get from the planner reaches
+the tables of one namespace among several on one file.
+
+| Step kind | In a namespace |
+|---|---|
+| `jslt`, `query` | runs |
+| `ddl`, `sql`, `rebuild`, `derive` | runs when it is the planner's own rendering of the document's endpoints |
+| `host`, `table` | refused, in every document of the chain |
+
+A document's `ddl`, `sql`, `rebuild` and `derive` steps must be exactly
+what `planModelMigration` renders for its `identity.from` → `identity.to`
+on the run's dialect, with the run's `expressions` and the derived-column
+and R*Tree mapping of the connection that runs it or the dialect's own —
+every step the planner renders, each as many times as it renders it,
+`note` aside. The document stays in the default namespace's logical
+names; the run executes each statement with every object behind the
+namespace's prefix. A hand-written statement, a planner step left out, a
+free `sql` step and a document the planner rendered under options it does
+not record — a `derived` or `rtree` mapping other than those two, an
+upgrade planned from a database's held definitions (`planColumnUpgrade`,
+`planProgramUpgrade`) — are refused. Each refusal is `JD0021`, before
+any step runs on the shadow or the database, naming the migration, the
+step and its kind, and ending with the rule: *in a namespace a chain holds
+only declared steps: the planner's own ddl, sql, rebuild and derive steps
+for each document's endpoints (identity.from -> identity.to), and jslt and
+query steps; host, table and hand-written ddl or sql steps are refused*.
+
+The identity holds each model as canonical text — members sorted, rename
+hints dropped — while the planner renders declaration order (an entity's
+columns) and plans a rename from its hint. So the check rebuilds the
+planner's input from the document: an `ALTER TABLE "a" RENAME TO "b"` it
+holds from a table the from-model declares to one the to-model declares
+gives `b` its `x-rename` back, collections and entities take the order the
+document first names them in, and an entity's members the order of the
+statement over its table that names the most of them (its `CREATE`, or a
+rule program that compares every column), the canonical order being tried
+too. Neither changes the identity; what it plans must still equal the
+document, so a member order neither restores is refused, never let through. The steps are
+compared as a whole set, not in order: the shadow replay and the model
+acceptance after each link check what the order produces.
+
+The rule reads **pending** documents. An applied one is bound to its
+receipt (§5) and is not rendered again, so a release whose planner spells
+a statement differently never refuses a chain already run. A zero-step
+baseline (`planModelMigration(model, model)`, `steps: []`) passes it as
+it stands, and the chain after it is the namespace's history. A physical
+preservation plan, a physical target and a `table` step are refused in a
+namespace for now (`JD0021`): they name an application's own tables, which
+the namespace's prefix does not yet reach — the baseline receipt of
+"Adopting history on an existing populated schema" included.
+
 ## 7. Non-goals
 
 - **Down migrations are not shipped.** A JSLT transform is not
@@ -1251,7 +1306,7 @@ Two limits are the single pass's, and are stated rather than hidden:
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), or a PostgreSQL writer scope is not READ COMMITTED |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones (§6.2) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`) |
 | `JD0024` | a document source or target could not be read or written |
@@ -1401,7 +1456,14 @@ literally, as one implementation used by every rebuilding strategy:
 
 The step is SELF-CONTAINED rendered SQL — reviewable in the migration
 document, mechanical to run: create the new shape under the temporary
-name, copy (the planner renders the column mapping: surviving columns
+name (on SQLite the run executes the document's `<table>__rebuild` as
+`_jaren_rebuild_<table>`, and a join table the planner rebuilds beside
+itself the same way, so the temporary never takes the name of a store
+namespace's table — `Items__rebuild` is namespace `items`' table
+`rebuild` as SQLite compares names; the document, its checksum and the
+table it leaves are unchanged, a dry run prints the name that runs, and a
+temporary a document spells other than as a quoted object name keeps its
+spelling), copy (the planner renders the column mapping: surviving columns
 verbatim, a column whose type changes through `CAST(<column> AS <type>)` —
 the type's name alone, the target column carries its own collation — new
 ones from the document read as the JSON type their column holds, dropped

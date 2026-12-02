@@ -40,7 +40,7 @@ import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
 import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName } from './engine-metadata.js';
-import { physicalSql } from './namespace-sql.js';
+import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
@@ -4571,7 +4571,8 @@ function runSteps(connection, migration, options) {
   // a namespace's run executes each step under its own tables' names: the
   // text the planner rendered, each object it names behind the prefix
   const namespace = options.namespace;
-  const executed = (/** @type {string} */ sql) => physicalSql(namespace, sql);
+  const link = linkStatements(migration, dialect, namespace);
+  const executed = link.sql;
   const tableOf = (/** @type {string} */ name) => physicalName(namespace, name);
   /** The references a rebuild left broken for a table a later rebuild of the
    * link spells anew (a retyped key's referencing table): the violations read
@@ -4613,7 +4614,7 @@ function runSteps(connection, migration, options) {
         // neither is a parent an earlier step renamed, which the rebuilt
         // REFERENCES clause names by its new name. PostgreSQL has no such
         // check and names the primary key afterwards (nameRebuiltKey)
-        const temporary = tableOf(`${current.table}__rebuild`), table = tableOf(current.table);
+        const temporary = link.temporary(current.table), table = tableOf(current.table);
         const renamedSoFar = renamesOf(migration.steps.slice(0, i));
         const statements = [
           ...current.create.map(executed),
@@ -5389,25 +5390,212 @@ function refuseNamespaceDialect(connection, names) {
     throw refuse('JD0021', `a store namespace's tables are named on SQLite only, not on ${connection.dialect?.name}`);
 }
 
+/** The contract a namespace's chain keeps (MIGRATION-FORMAT §6.2), the tail of each of its refusals. */
+const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: the planner's own ddl, sql, "
+  + 'rebuild and derive steps for each document\'s endpoints (identity.from -> identity.to), and jslt and query '
+  + 'steps; host, table and hand-written ddl or sql steps are refused';
+
 /**
  * Refuse (`JD0021`) what a run in a namespace cannot execute under that
- * namespace's names yet: a `host` step, whose code is the application's and
+ * namespace's names: a `host` step, whose code is the application's and
  * names its tables its own way, a guarded `table` step and a physical
- * preservation plan, which name an application's own tables.
- * @param {any[]} migrations @param {any} options
+ * preservation plan, which name an application's own tables. Every
+ * document is read, applied ones too: the shadow replays the whole chain.
+ * @param {any[]} migrations @param {any} options @param {string} namespace
  */
-function refuseInNamespace(migrations, options) {
+function refuseInNamespace(migrations, options, namespace) {
   if (options.physicalTarget !== undefined)
     throw refuse('JD0021', 'a run in a namespace verifies the model its store owns; a physical target is not one');
   for (const migration of migrations) {
     if (migration?.physical !== undefined)
       throw refuse('JD0021', `migration '${migration.id}' is a physical preservation plan, which a run in a namespace does not execute`);
-    const step = (Array.isArray(migration?.steps) ? migration.steps : []).find((/** @type {any} */ candidate) =>
-      candidate?.kind === 'host' || candidate?.kind === 'table');
-    if (step !== undefined)
-      throw refuse('JD0021', `migration '${migration.id}' holds a ${step.kind} step, which a run in a namespace does not execute: `
-        + "a namespace's chain is the planner's steps (ddl, sql, rebuild, derive) and jslt and query steps");
+    const steps = Array.isArray(migration?.steps) ? migration.steps : [];
+    const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host' || candidate?.kind === 'table');
+    if (at >= 0)
+      throw refuse('JD0021', `migration '${migration.id}' step ${at} is a ${steps[at].kind} step, which namespace '${namespace}' `
+        + `does not run: ${NAMESPACE_CHAIN_RULE}`);
   }
+}
+
+/** A `ALTER TABLE "a" RENAME TO "b"` statement as the dialects render one. */
+const RENAME_TABLE = /^ALTER TABLE "((?:[^"]|"")+)" RENAME TO "((?:[^"]|"")+)"$/;
+/** @param {string} quoted */
+const unquoted = (quoted) => quoted.replaceAll('""', '"');
+
+/** The text a step executes, one string per statement: what a namespace's run renames and a re-render compares.
+ * @param {any} step @returns {string[]} */
+const stepTexts = (step) => (step?.kind === 'rebuild' ? [...step.create, step.copy, ...step.indexes]
+  : (step?.kind === 'ddl' || step?.kind === 'sql') && typeof step.sql === 'string' ? [step.sql] : []);
+
+/**
+ * The endpoint models of a document as its planner read them, rebuilt from
+ * its exact identity: the identity holds each model's canonical text, which
+ * sorts members and drops the rename hints, while the planner renders
+ * declaration order (an entity's columns, the order of the tables it
+ * creates) and plans a rename from its hint. So each `ALTER TABLE … RENAME
+ * TO …` the document holds from a table the from-model declares to one the
+ * to-model declares gives that declaration its hint back, and the
+ * collections, entities and entity members are put in the order the
+ * document first names them. Neither changes the identity, and the result
+ * is only a candidate: what it plans must equal the document's steps.
+ * `reorder: false` keeps the canonical order, the other candidate.
+ * @param {any} migration @param {boolean} [reorder] @returns {{ from: any, to: any }}
+ */
+function plannedEndpoints(migration, reorder = true) {
+  const from = JSON.parse(migration.identity.from), to = JSON.parse(migration.identity.to);
+  const texts = migration.steps.flatMap(stepTexts);
+  const all = texts.join('\n');
+  const quoted = (/** @type {string} */ name) => `"${name.replaceAll('"', '""')}"`;
+  /** Members in the order `text` first names them, the rest after, in canonical order.
+   * @param {any} members @param {string} text */
+  const ordered = (members, text) => {
+    if (!isJsonObject(members)) return members;
+    const at = (/** @type {string} */ name) => { const found = text.indexOf(quoted(name)); return found < 0 ? Infinity : found; };
+    return Object.fromEntries(Object.entries(members).map((entry, index) => ({ entry, index, at: at(entry[0]) }))
+      .sort((x, y) => (x.at === y.at ? x.index - y.index : x.at < y.at ? -1 : 1)).map(({ entry }) => entry));
+  };
+  for (const model of reorder ? [from, to] : []) {
+    if (!isJsonObject(model)) continue;
+    if (isJsonObject(model.collections)) model.collections = ordered(model.collections, all);
+    if (!isJsonObject(model.entities)) continue;
+    model.entities = ordered(model.entities, all);
+    for (const [name, entity] of Object.entries(model.entities)) {
+      if (!isJsonObject(entity?.schema?.properties)) continue;
+      // the statements over the entity's table and its rebuild temporary; the
+      // one that names the most of its members — the CREATE's column list, a
+      // rule program's comparison of every column — orders them, and the rest
+      // follow as the others first name them
+      const over = texts.filter((sql) => sql.includes(quoted(name)) || sql.includes(quoted(`${name}__rebuild`)));
+      const members = Object.keys(entity.schema.properties);
+      const named = (/** @type {string} */ sql) => members.filter((member) => sql.includes(quoted(member))).length;
+      const richest = over.reduce((best, sql) => (named(sql) > named(best) ? sql : best), '');
+      entity.schema.properties = ordered(entity.schema.properties, `${richest}\n${over.join('\n')}`);
+    }
+  }
+  for (const sql of texts) {
+    const match = RENAME_TABLE.exec(sql);
+    if (match === null) continue;
+    const source = unquoted(/** @type {string} */ (match[1])), target = unquoted(/** @type {string} */ (match[2]));
+    for (const kind of ['collections', 'entities']) {
+      // own members only: a name such as `__proto__` reaches no prototype
+      const own = (/** @type {any} */ model, /** @type {string} */ name) => (isJsonObject(model?.[kind]) && Object.hasOwn(model[kind], name)
+        ? model[kind][name] : undefined);
+      const declaration = own(to, target);
+      if (isJsonObject(declaration) && isJsonObject(own(from, source)) && own(to, source) === undefined
+        && !Object.hasOwn(declaration, 'x-rename')) declaration['x-rename'] = source;
+    }
+  }
+  return { from, to };
+}
+
+/**
+ * Refuse (`JD0021`) a pending document of a namespace's chain whose ddl,
+ * sql, rebuild and derive steps are not exactly the planner's own rendering
+ * of its endpoints (`identity.from` -> `identity.to`): hand-written text, a
+ * planner step left out, or a document the planner rendered under options it
+ * does not record (a `derived` or `rtree` mapping that is neither the
+ * running connection's nor the dialect's own, or an upgrade planned from
+ * held definitions rather than from its models). The comparison is of the
+ * steps as a whole set — each the planner's step, as many times as the
+ * planner renders it — and the shadow replay and the model acceptance after
+ * each link check the order's outcome. Applied documents are bound to their
+ * receipts and are not rendered again.
+ * @param {any} migration @param {any} dialect @param {string} namespace @param {any} expressions
+ * @param {{ derived: 'virtual' | 'stored', rtree: boolean }} mapping - the running connection's
+ */
+function refuseUnplannedSteps(migration, dialect, namespace, expressions, mapping) {
+  const declared = new Set(['ddl', 'sql', 'rebuild', 'derive']);
+  // a step as the comparison reads it: its JSON members but its note
+  const keyOf = (/** @type {any} */ step) => {
+    const { note: _note, ...rest } = JSON.parse(JSON.stringify(step));
+    return canonicalizeJson(rest);
+  };
+  const cannot = (/** @type {string} */ what) => refuse('JD0021', `migration '${migration.id}' ${what}, which namespace `
+    + `'${namespace}' does not run: ${NAMESPACE_CHAIN_RULE}`);
+  const held = migration.steps.map((/** @type {any} */ step, /** @type {number} */ index) => ({ step, index }))
+    .filter(({ step }) => declared.has(step?.kind));
+  /** How the document differs from one rendering, or `null`. @param {any[]} planned @returns {string | null} */
+  const differs = (planned) => {
+    const wanted = new Map();
+    for (const step of planned) {
+      const key = keyOf(step);
+      wanted.set(key, [...(wanted.get(key) ?? []), step]);
+    }
+    for (const { step, index } of held) {
+      const left = wanted.get(keyOf(step));
+      if (left === undefined || left.length === 0) return `step ${index} (${step.kind}) is not the planner's rendering of the document's endpoints`;
+      left.pop();
+    }
+    const missing = [...wanted.values()].flat()[0];
+    if (missing === undefined) return null;
+    const text = stepTexts(missing)[0] ?? missing.collection ?? '';
+    return `leaves out the planner's ${missing.kind} step for its endpoints (${text.length > 100 ? `${text.slice(0, 97)}...` : text})`;
+  };
+  // the mapping the running connection plans, then the dialect's own, each
+  // over the order the document names its members in and then the canonical
+  // one: every candidate is a rendering the planner gives for the endpoints
+  const mappings = [{ derived: mapping.derived, rtree: mapping.rtree }];
+  const engine = dialectMapping(dialect);
+  if (engine.derived !== mapping.derived || engine.rtree !== mapping.rtree) mappings.push(engine);
+  /** @type {string | null} */
+  let first = null;
+  for (const { derived, rtree, reorder } of mappings.flatMap((each) => [{ ...each, reorder: true }, { ...each, reorder: false }])) {
+    let planned;
+    try {
+      const { from, to } = plannedEndpoints(migration, reorder);
+      planned = planMigration(from, to, { dialect, expressions, derived, rtree }).migration.steps
+        .filter((/** @type {any} */ step) => declared.has(step.kind));
+    }
+    catch (error) {
+      throw cannot(`cannot be rendered again by the planner from its endpoints (${/** @type {Error} */ (error)?.message ?? error})`);
+    }
+    const difference = differs(planned);
+    if (difference === null) return;
+    first ??= difference;
+  }
+  throw cannot(/** @type {string} */ (first));
+}
+
+/** The name a rebuild temporary runs under on SQLite. @param {string} table */
+const rebuildTemporary = (table) => `_jaren_rebuild_${table}`;
+/** A name as SQLite compares it. @param {string} name */
+const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/**
+ * The statements a link executes: on SQLite each rebuild temporary its
+ * documents spell `<table>__rebuild` — a rebuild step's, and a join table's
+ * rebuilt beside itself and renamed to its own name by a later step — runs
+ * as `_jaren_rebuild_<table>` ({@link rebuildTemporary}), a name no namespace
+ * gives one of its tables, which `<table>__rebuild` is when `<table>` reads
+ * as a namespace id (`Items__rebuild` is namespace `items`' table
+ * `rebuild`). A temporary spelled anywhere other than as a quoted object
+ * name keeps its spelling. Then, in a namespace, every object behind its
+ * prefix ({@link physicalSql}). The document is not changed, nor its checksum.
+ * @param {any} migration @param {any} dialect @param {string | undefined} namespace
+ * @returns {{ sql: (text: string) => string, temporary: (table: string) => string }}
+ */
+function linkStatements(migration, dialect, namespace) {
+  /** @type {Map<string, string>} */
+  const renamed = new Map();
+  if (dialect?.name === 'sqlite') {
+    const steps = Array.isArray(migration?.steps) ? migration.steps : [];
+    const candidates = new Map();
+    for (const step of steps) {
+      if (step?.kind === 'rebuild' && typeof step.table === 'string') candidates.set(`${step.table}__rebuild`, step.table);
+      const match = step?.kind === 'ddl' && typeof step.sql === 'string' ? RENAME_TABLE.exec(step.sql) : null;
+      if (match !== null && unquoted(/** @type {string} */ (match[1])) === `${unquoted(/** @type {string} */ (match[2]))}__rebuild`)
+        candidates.set(unquoted(/** @type {string} */ (match[1])), unquoted(/** @type {string} */ (match[2])));
+    }
+    const texts = steps.flatMap(stepTexts);
+    for (const [name, table] of candidates)
+      if (texts.every((sql) => namesOnlyAsObject(sql, name))) renamed.set(foldedName(name), rebuildTemporary(table));
+  }
+  const local = renamed.size === 0 ? (/** @type {string} */ sql) => sql
+    : (/** @type {string} */ sql) => renameObjects(sql, (name) => renamed.get(foldedName(name)) ?? name);
+  return {
+    sql: (text) => physicalSql(namespace, local(text)),
+    temporary: (table) => physicalName(namespace, renamed.get(foldedName(`${table}__rebuild`)) ?? `${table}__rebuild`),
+  };
 }
 
 /**
@@ -5494,7 +5682,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     refuseRepeatedIds(migrations, 'migrate()');
     // a namespace's run plans and verifies its models under its own tables' names
     if (names.namespace !== undefined) {
-      refuseInNamespace(migrations, options);
+      refuseInNamespace(migrations, options, names.namespace);
       options = { ...options, baseline: inNamespace(options.baseline, names.namespace), model: inNamespace(options.model, names.namespace) };
     }
     runtime = resolveRuntime(options.runtime);
@@ -5547,6 +5735,11 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
         });
         const pending = migrations.slice(appliedRows.length);
         for (const migration of pending) checkPreservationPlan(migration, dialect);
+        // a namespace's pending documents are the planner's own, checked once
+        // on the primary (the shadow replays what the primary admitted)
+        if (names.namespace !== undefined && !shadowReplay)
+          for (const migration of pending)
+            refuseUnplannedSteps(migration, dialect, names.namespace, options.expressions, mappingFor(connection, options.expressions));
         const finalTarget = options.physicalTarget ?? migrations.at(-1)?.physical?.target
           ?? (migrations.length === header.legacyCount && header.legacyTarget !== null ? JSON.parse(header.legacyTarget) : undefined);
         const acceptTarget = (scope, targetShape) => targetShape === undefined ? null
@@ -5598,7 +5791,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               for (const check of intervalPreconditionsOf(migration, dialect, mappingFor(connection, runOptions.expressions)))
                 rendered.push(`-- precondition: ${check.what ?? 'interval'} '${check.interval}' on '${check.collection}'`);
               // a namespace's run shows the text it executes
-              const executed = (/** @type {string} */ sql) => physicalSql(names.namespace, sql);
+              const linked = linkStatements(migration, dialect, names.namespace), executed = linked.sql;
               for (const migrationStep of migration.steps) {
                 if (migrationStep.kind === 'ddl') rendered.push(executed(migrationStep.sql));
                 else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, executed(migrationStep.sql));
@@ -5607,7 +5800,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                   const table = physicalName(names.namespace, migrationStep.table);
                   rendered.push(`-- rebuild '${migrationStep.table}' (§10 procedure)`, ...migrationStep.create.map(executed),
                     executed(migrationStep.copy), dialect.ddl.dropTable(table),
-                    dialect.ddl.renameTable(physicalName(names.namespace, `${migrationStep.table}__rebuild`), table), ...migrationStep.indexes.map(executed));
+                    dialect.ddl.renameTable(linked.temporary(migrationStep.table), table), ...migrationStep.indexes.map(executed));
                   if (dialect.capabilities.foreignKeysAlwaysOn !== true) rendered.push(dialect.pragma.foreignKeyCheck());
                   if (dialect.name === 'postgres') {
                     rendered.push(`-- the primary key is renamed to ${dialect.quoteIdentifier(postgresKeyName(migrationStep.table,

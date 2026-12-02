@@ -1084,7 +1084,7 @@ the collation the dialect spells (§10.5), so it has no such check.
 `jobs`, `live`, `adopt`, `transactions`, `expressions`, `operators`,
 `functions`, `extensions`, `profile`, `statementCacheBound`,
 `zoneProvider`, `runtime`, `holdTimeoutMs`, `isolation`, `owner`,
-`reads` and `sessions`, beside the pragmas above — anything else
+`reads`, `sessions`, `temporals` and `namespace`, beside the pragmas above — anything else
 is `JD0009`, named and with the nearest option suggested, before the
 driver opens. A misspelt option is otherwise dropped in silence, and
 `{ captur: true }` opened a store with no capture at all, which the
@@ -1578,6 +1578,38 @@ owner, and a call after `close()` refuses `JD2063` however long after.
 `capabilities.owner` says which mode is in force; [HOSTS.md](HOSTS.md#the-owner-lease)
 has the constraint on `leaseMs`, the table statement and the platform
 status.
+
+**A host can hold its database itself.** `owner: { held: true, id }` is
+the host's word that its process owns the database: the store takes no
+lease — it writes no `_jaren_owner` row, starts no renewal timer and holds
+no session lock — and is the owner everywhere ownership matters (every
+admission admits it; its jobs, schedules, capture and replication run as
+they run under a lease), so one process can open as many stores of one
+file as it needs — each namespace of the file in a store of its own
+(`namespace`, below), a worker thread's store among them — where a second
+lease is refused `JD2061`. `capabilities.owner` is `'held'`. On SQLite the
+open reads the lease once and refuses `JD2061` (busy, retryable, naming
+the holder) while a live lease of another id holds the file; a lease of the
+host's own id is the host's. A lease asked for later cannot see a
+host-held store — there is nothing to see — so keeping lease holders off a
+host-held file is the host's responsibility, as one owner id per process
+is. `held` is `true` or absent, takes no `leaseMs`, and, like a lease,
+needs a writable store: each is `JD0009` before the driver opens. On
+PostgreSQL a host-held store takes and reads no session lock.
+
+**A store namespace keeps one product's objects apart on a shared
+SQLite file.** `openStore(model, { namespace })` (lower-case ASCII words
+joined by single underscores; a `TypeError` otherwise) names every table
+of the model — its collections, entities and join tables, each index,
+trigger and rule program named from one — and the store's own change log,
+job queue, schedules and replication tables `<namespace>__<name>`; queries,
+the change log and introspection keep the model's names, and a store of
+one namespace sees no other's objects. The owner lease stays one per file
+(`_jaren_owner`), which is why stores of several namespaces in one process
+open under a host-held owner. A namespace's migrations are its own chain,
+restricted to declared steps (MIGRATION-FORMAT §6.2). Without a namespace
+every name is the default one, so a file written before namespaces opens
+unchanged.
 
 **`retry` re-runs a transaction as a whole — explicitly, boundedly, and
 only when that is safe.** `store.transaction(fn, { retry: { attempts,

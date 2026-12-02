@@ -83,6 +83,26 @@ export function renameObjects(sql, rename) {
   return from === 0 ? sql : out + sql.slice(from);
 }
 
+/** A name as SQLite compares it: ASCII letters case folded. @param {string} name */
+const folded = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+
+/**
+ * Whether every spelling of `name` in `sql` (ASCII case folded, as SQLite
+ * compares names) is a quoted identifier where a schema object is named,
+ * so {@link renameObjects} renames each one: a bare word, a qualifier or a
+ * column of that name is not, and neither is text the scanner cannot read.
+ * @param {string} sql @param {string} name @returns {boolean}
+ */
+export function namesOnlyAsObject(sql, name) {
+  const tokens = sqlTokens(sql);
+  if (tokens.length === 0 && sql.trim() !== '') return false;
+  const wanted = folded(name), local = commonTableNames(tokens);
+  return tokens.every((token, i) => {
+    if ((token.kind !== 'identifier' && token.kind !== 'word') || folded(token.value) !== wanted) return true;
+    return token.kind === 'identifier' && !local.has(token.value) && namesObject(tokens, i);
+  });
+}
+
 /**
  * The text a namespace executes for planner-rendered `sql`: every object it
  * names behind the namespace's prefix (the engine's own tables keep theirs).

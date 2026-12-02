@@ -55,17 +55,26 @@ function storedObjects(dbPath) {
 const CURRENT = 'CREATE TABLE item(id INTEGER PRIMARY KEY, name TEXT); CREATE INDEX item_name ON item(name);';
 
 describe('adopting a database through a baseline receipt', () => {
-  it('refuses a database of an older shape than the reviewed one, and records nothing', async () => {
+  it('refuses a database of an older shape than the reviewed one, naming the object that differs, and records nothing', async () => {
     const reference = database(CURRENT);
-    const older = database('CREATE TABLE item(id INTEGER PRIMARY KEY, name TEXT);');
     try {
       const baseline = await baselineOf(reference.dbPath);
-      const before = storedObjects(older.dbPath);
-      await assert.rejects(migrate({ driver: nodeDriver(), path: older.dbPath }, [baseline], { baseline: MODEL, model: MODEL, shadow: false }),
-        { code: 'JD0020', message: /physical source schema changed/ });
-      assert.deepEqual(storedObjects(older.dbPath), before);
+      for (const [sql, named] of [
+        ['CREATE TABLE item(id INTEGER PRIMARY KEY, name TEXT);', 'index:item_name is missing'],
+        ['CREATE TABLE item(id INTEGER PRIMARY KEY, name TEXT NOT NULL); CREATE INDEX item_name ON item(name);', 'table:item differs'],
+        [`${CURRENT} CREATE INDEX item_extra ON item(id, name);`, 'index:item_extra is not in the plan'],
+      ]) {
+        const other = database(sql);
+        try {
+          const before = storedObjects(other.dbPath);
+          await assert.rejects(migrate({ driver: nodeDriver(), path: other.dbPath }, [baseline], { baseline: MODEL, model: MODEL, shadow: false }),
+            { code: 'JD0020', message: `JD0020: the physical source schema changed after the plan was prepared: ${named}` });
+          assert.deepEqual(storedObjects(other.dbPath), before);
+        }
+        finally { other.cleanup(); }
+      }
     }
-    finally { reference.cleanup(); older.cleanup(); }
+    finally { reference.cleanup(); }
   });
 
   it('keeps an adopted table in the spelling its database stored: an unrelated change plans no step for it and is no drift', async () => {

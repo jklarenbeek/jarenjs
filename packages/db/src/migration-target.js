@@ -239,6 +239,26 @@ export function preservationSchemaOf(connection) {
     .filter((object) => !isEngineTable(object.name) && !isEngineTable(object.owner)));
 }
 
+/**
+ * The first object by which a schema read differs from a plan's source
+ * inventory, by its key ({@link physicalObjectKey}): one the plan holds that
+ * the schema has not (`index:item_name is missing`), one both hold that
+ * differs (`table:item differs`), or one the schema holds that the plan has
+ * not (`index:x is not in the plan`).
+ * @param {any[]} actual @param {any[]} source @returns {string}
+ */
+function sourceDifference(actual, source) {
+  const held = new Map(actual.map((object) => [physicalObjectKey(object), object]));
+  for (const object of source) {
+    const key = physicalObjectKey(object), have = held.get(key);
+    if (have === undefined) return `${key} is missing`;
+    if (canonicalizeJson(have) !== canonicalizeJson(object)) return `${key} differs`;
+    held.delete(key);
+  }
+  const extra = held.keys().next();
+  return extra.done ? 'its objects are listed in another order' : `${extra.value} is not in the plan`;
+}
+
 /** Verify source identity before destructive steps, and every preserved object
  * and fact before publication. The migration transaction owns all these reads.
  * @param {any} connection @param {any} physical @param {boolean} after
@@ -249,7 +269,7 @@ export function verifyPreservation(connection, physical, after, allocations = []
     // table another installation keeps is none of its business
     const actual = physical.scope === undefined ? whole : whole.filter((object) => physical.scope.tables.includes(object.owner));
     if (!after && canonicalizeJson(actual) !== canonicalizeJson(physical.source))
-      throw new DbCompileError('JD0020', 'the physical source schema changed after the plan was prepared');
+      throw new DbCompileError('JD0020', `the physical source schema changed after the plan was prepared: ${sourceDifference(actual, physical.source)}`);
     if (after) {
       for (const object of physical.source) {
         const key = physicalObjectKey(object);

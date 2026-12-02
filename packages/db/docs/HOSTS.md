@@ -160,7 +160,8 @@ single writable owner (MODEL-FORMAT §5.1). A second Store — in this process o
 another — that asks for ownership while the lease is held is refused `JD2061`,
 busy and retryable, with the holder's `owner` id and the lease's `expiresAt`
 (epoch milliseconds, also printed in the reason). `capabilities.owner` reports
-`'lease'` on SQLite, `'session'` on PostgreSQL and `'none'` without `owner`.
+`'lease'` on SQLite, `'session'` on PostgreSQL, `'held'` for a host-held owner
+and `'none'` without `owner`.
 
 ```js
 const store = await openStore(model, {
@@ -168,6 +169,24 @@ const store = await openStore(model, {
   owner: { id: `api@${hostname()}`, leaseMs: 30_000 },
 });
 ```
+
+**A host-held owner.** `owner: { held: true, id }` takes no lease: the host
+vouches that its process owns the file, so the Store writes no `_jaren_owner`
+row, runs no renewal and holds no lock, and the host may open as many Stores
+of the file as it needs, from any thread — one per store namespace, a worker
+thread's included:
+
+```js
+const owner = { held: true, id: `app@${hostname()}` };
+const shop = await openStore(shopModel, { driver: nodeDriver(), path: 'suite.sqlite', namespace: 'shop', owner });
+const ops = await openStore(opsModel, { driver: nodeDriver(), path: 'suite.sqlite', namespace: 'ops', owner, jobs: true });
+```
+
+The open reads the lease once and is refused `JD2061`, as a lease request
+would be, while a live lease of another id holds the file. Nothing a lease
+holder can read records a host-held Store, so a lease asked for later is
+granted beside it: one process per file, and one owner id per process, are
+the host's to keep. `held` with `leaseMs`, or with `readOnly`, is `JD0009`.
 
 **SQLite.** The lease is the one row of the engine table `_jaren_owner`: the
 owner's id, the holding Store's random token and the expiry. The open takes it

@@ -2319,25 +2319,30 @@ function refuseSessionsHere(options) {
 }
 
 /**
- * Read `owner` — `{ id, leaseMs? }`, a closed set: `id` a non-empty string
- * naming the owner in every refusal, `leaseMs` a whole number of
- * milliseconds from 1,000 (a renewal runs every third of it) to 2^31 − 1,
- * 30,000 by default. A read-only store never takes the lease, so asking
- * one to is refused rather than ignored. Everything here is `JD0009`,
- * before the driver opens.
+ * Read `owner` — `{ id, leaseMs? }` or `{ held: true, id }`, a closed set:
+ * `id` a non-empty string naming the owner in every refusal, `leaseMs` a
+ * whole number of milliseconds from 1,000 (a renewal runs every third of
+ * it) to 2^31 − 1, 30,000 by default; `held: true` is the host-held form,
+ * which takes no lease and so has no `leaseMs`. A read-only store never
+ * owns its database, so asking one to is refused rather than ignored.
+ * Everything here is `JD0009`, before the driver opens.
  * @param {Record<string, any>} options
- * @returns {{ id: string, leaseMs: number } | undefined}
+ * @returns {{ id: string, leaseMs: number } | { id: string, held: true } | undefined}
  */
 function readOwnerOption(options) {
   const value = options.owner;
   if (value === undefined) return undefined;
   const refuse = (/** @type {string} */ rule) => new DbCompileError('JD0009', `openStore option 'owner' ${rule}`);
-  if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? }, not ${describeValue(value)}`);
-  refuseUnknownMembers(value, ['id', 'leaseMs'], (key, hint) =>
+  if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? } or { held: true, id }, not ${describeValue(value)}`);
+  refuseUnknownMembers(value, ['id', 'leaseMs', 'held'], (key, hint) =>
     refuse(`member '${key}' is not one it reads${hint}`));
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held } = value;
   if (typeof id !== 'string' || id === '') throw refuse(`id is a non-empty string, not ${describeValue(id)}`);
-  if (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > TIMER_MAX) {
+  if (held !== undefined && held !== true)
+    throw refuse(`held is true (the host holds the database) or absent (a lease), not ${describeValue(held)}`);
+  if (held === true && value.leaseMs !== undefined)
+    throw refuse('held takes no leaseMs: a host-held owner takes no lease, so nothing expires or is renewed');
+  if (held !== true && (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > TIMER_MAX)) {
     throw refuse(`leaseMs is a whole number of milliseconds from ${OWNER_LEASE_MIN_MS} to ${TIMER_MAX}, `
       + `not ${describeValue(leaseMs)}`);
   }
@@ -2345,7 +2350,7 @@ function readOwnerOption(options) {
     throw refuse('needs a writable store: a read-only open never takes or checks the lease — '
       + 'open read-only without owner');
   }
-  return { id, leaseMs };
+  return held === true ? { id, held: true } : { id, leaseMs };
 }
 
 /**
@@ -2700,7 +2705,7 @@ export function openStore(model, options) {
   let modelDocument = model;
   /** @type {Record<string, any> | undefined} */
   let expressions = options.expressions;
-  /** @type {{ id: string, leaseMs: number } | undefined} */
+  /** @type {{ id: string, leaseMs: number } | { id: string, held: true } | undefined} */
   let ownerOption;
   try {
     // first: the model checks below read these switches
@@ -4333,7 +4338,8 @@ export function openStore(model, options) {
             // the one that ran)
             isolation: isolationLevels,
             // how this store owns its database: 'none', 'lease' (SQLite's
-            // engine-table row) or 'session' (PostgreSQL's session lock)
+            // engine-table row), 'session' (PostgreSQL's session lock) or
+            // 'held' (the host's word: no lease, no lock)
             owner: ownerLease === null ? 'none' : ownerLease.mode,
             // how classified root reads are admitted: 'parallel' on a pool's
             // readers, each in a committed snapshot of its own, or

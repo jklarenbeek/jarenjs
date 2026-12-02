@@ -27,6 +27,13 @@
  *
  * The lease is cooperative: only an open that asks for `owner` takes or
  * checks it. A read-only open never does.
+ *
+ * A host-held owner (`owner: { held: true, id }`) takes no lease at all:
+ * the host vouches that its process owns the database, so the Store writes
+ * no row, starts no renewal and holds no lock, and opens from any thread of
+ * that process. Its open reads the lease once and refuses (`JD2061`) while
+ * a live lease of another id is held; a lease asked for after it cannot see
+ * it, so keeping lease holders away from a host-held database is the host's.
  */
 
 import { chain, isThenable } from '@jarenjs/core/function';
@@ -79,7 +86,7 @@ const quietly = (fn) => {
  * fails, and `holds()` says whether a session lock outlived it.
  * @param {{
  *   dialect: any,
- *   owner: { id: string, leaseMs: number },
+ *   owner: { id: string, leaseMs: number } | { id: string, held: true },
  *   adopt: boolean,
  *   now: () => number,
  *   bracket: (fn: () => any) => any,
@@ -94,7 +101,7 @@ const quietly = (fn) => {
  *   says whether a renewal may run from the caller's own extent — never from
  *   inside a transaction's synchronous body, whose rollback would take the
  *   renewal with it
- * @returns {{ mode: 'lease' | 'session', acquire: () => any, guard: (synchronous: boolean) => any,
+ * @returns {{ mode: 'lease' | 'session' | 'held', acquire: () => any, guard: (synchronous: boolean) => any,
  *   admitted: () => void, release: () => any, holds: () => boolean }}
  */
 export function createOwnerLease(context) {
@@ -104,9 +111,42 @@ export function createOwnerLease(context) {
     throw new DbCompileError('JD0003',
       `this driver's ${dialect.name} dialect has no owner strategy, so a store on it cannot be opened with { owner }`);
   }
+  if ('held' in owner) return heldOwner(strategy, owner, now, connection);
   return strategy.kind === 'session'
-    ? sessionLock(strategy, context, owner, connection)
-    : tableLease(strategy, context, owner, now);
+    ? sessionLock(strategy, context, /** @type {{ id: string }} */ (owner), connection)
+    : tableLease(strategy, context, /** @type {{ id: string, leaseMs: number }} */ (owner), now);
+}
+
+/**
+ * A host-held owner: the host's word that its process owns the database, so
+ * nothing is taken, renewed or released, and no call is refused for want of
+ * a lease. On SQLite the open reads the lease row once, never creating its
+ * table: a live lease of another id refuses the open (`JD2061`), as a lease
+ * request would be. A PostgreSQL session lock is not read.
+ * @param {any} strategy @param {{ id: string }} owner @param {() => number} now @param {any} connection
+ */
+function heldOwner(strategy, owner, now, connection) {
+  const acquire = () => {
+    if (strategy.kind !== 'lease') return undefined;
+    return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) =>
+      chain(exists.get([strategy.table]), (table) => (table === undefined ? undefined
+        : chain(connection.prepare(strategy.read), (statement) => chain(statement.get([]), (row) => {
+          if (row === undefined || row === null || String(row.owner) === owner.id || !(Number(row.expiresAt) > now()))
+            return undefined;
+          const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
+          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+            + `${printed(current.expiresAt)}, so the host cannot hold it as '${owner.id}' — wait for that lease to `
+            + 'expire or for its store to close', current, true);
+        })))));
+  };
+  return {
+    mode: /** @type {const} */ ('held'),
+    acquire,
+    guard: () => undefined,
+    admitted: () => undefined,
+    release: () => undefined,
+    holds: () => false,
+  };
 }
 
 /**

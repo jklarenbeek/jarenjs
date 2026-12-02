@@ -49,7 +49,12 @@ const owned = await openStore({ $model: '0.1', collections: {} },
   { driver: portable, isolation: 'repeatable read', owner: { id: 'api-1', leaseMs: 30_000 } });
 const immediate: boolean = owned.capabilities.immediateTransactions;
 const levels: readonly IsolationLevel[] = owned.capabilities.isolation;
-const ownerMode: 'none' | 'lease' | 'session' = owned.capabilities.owner;
+const ownerMode: 'none' | 'lease' | 'session' | 'held' = owned.capabilities.owner;
+// the host's word instead of a lease: no lease, so no leaseMs
+const held = await openStore({ $model: '0.1', collections: {} }, { driver: portable, owner: { held: true, id: 'api-1' } });
+void held;
+// @ts-expect-error — a host-held owner takes no lease, so it has no leaseMs
+await openStore({ $model: '0.1', collections: {} }, { driver: portable, owner: { held: true, id: 'api-1', leaseMs: 30_000 } });
 const sessionDefault: IsolationLevel | undefined = owned.capabilities.postgres?.defaultIsolation;
 const ran: IsolationLevel = await owned.transaction(async (tx) => {
   // @ts-expect-error — a savepoint runs at its root's level (JD0014)

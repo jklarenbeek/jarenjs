@@ -1694,7 +1694,9 @@ it needs raw SQL or the raw handle. The rules, in one place:
   runs every transaction serializably. `owner: { id, leaseMs }` opens the
   store as its database's single writable owner: a second store that asks
   while the lease is held is refused `JD2061`, naming the holder and when
-  its lease ends ([HOSTS](docs/HOSTS.md#the-owner-lease)).
+  its lease ends ([HOSTS](docs/HOSTS.md#the-owner-lease)). `owner: {
+  held: true, id }` is the host's word instead: no lease, no renewal, so
+  one process opens a store per namespace of one file, from any thread.
 - **A plain collection has compare-and-set.** `patch` reads and writes in
   one write transaction (on PostgreSQL it locks the row, never the
   store), so a leading `test` holds across processes and the document

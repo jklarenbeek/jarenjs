@@ -20,7 +20,7 @@ const intercept = (db, execute) => new Proxy(db, {
   get(target, key) {
     if (key === execute) return (sql) => {
       const result = target[execute](sql);
-      if ((point === 'rebuild' && /^INSERT INTO "receipt__rebuild"/.test(sql))
+      if ((point === 'rebuild' && /^INSERT INTO "(?:_jaren_rebuild_receipt|receipt__rebuild)"/.test(sql))
         || (point === 'drop' && /^DROP TABLE "receipt"/.test(sql))
         || (point === 'commit' && sql === 'COMMIT')) crashAt(point);
       return result;
