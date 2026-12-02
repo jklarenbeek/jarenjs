@@ -31,7 +31,7 @@ import { backoffDelay as sharedBackoff, sleep as defaultSleep } from '@jarenjs/c
 import { isJsonObject, setObjectMember } from '@jarenjs/core/object';
 import { compileMessageCatalog } from '@jarenjs/core/message';
 import { canonicalSha256 } from '@jarenjs/json/canonical';
-import { JarenValidator } from '@jarenjs/validate';
+import { JarenValidator } from '@jarenjs/validate/core';
 
 import { createSseEventDecoder } from '@jarenjs/core/text/sse';
 
@@ -86,7 +86,10 @@ export { CLIENT_ERRORS };
  * @property {string} [wellKnown] - the server's description path; default `/.well-known/jaren-contract`
  * @property {() => number} [now] - the clock stamped into key records; default
  *   the runtime record's `now`, itself `Date.now` by default
- * @property {JarenValidator<any>} [validator] - the validator `url()` compiles its path/query check with
+ * @property {JarenValidator<any>} [validator] - the validator `url()` compiles its path/query check with;
+ *   default a new one of the class that compiled the contract (`@jarenjs/contract/core`'s compiles
+ *   through the core validator, so a bundle on it holds no query engine), or the core validator for
+ *   a contract another copy of the package compiled
  * @property {Partial<import('@jarenjs/core/runtime').Runtime>} [runtime]
  *   - the host's runtime record: its `uuid` generates idempotency keys
  *   and its `now` stamps key records, each only where `keys` / `now` is
@@ -1538,7 +1541,13 @@ export function openHttpClient(contract, options = {}) {
           const held = refs === undefined ? undefined : heldUri(schema, refs);
           setObjectMember(pick, names[i], held === undefined ? schema : { $ref: held });
         }
-        if (validator === null) validator = new JarenValidator({ collectErrors: true, skipErrors: false });
+        if (validator === null) {
+          // the class of the validator the contract compiled through: a `$query` in a path/query
+          // member compiles where the contract's own check did, and the core compiler's
+          // contract carries no query engine into the client
+          const Validator = refs === undefined ? JarenValidator : /** @type {typeof JarenValidator} */ (refs.validator.constructor);
+          validator = new Validator({ collectErrors: true, skipErrors: false });
+        }
         if (refs !== undefined) {
           for (const [uri, node] of refs.documents) {
             if (validator.getSchema(uri) === null) validator.addSchema(/** @type {any} */ (node), uri);

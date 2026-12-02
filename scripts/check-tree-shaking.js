@@ -1247,6 +1247,14 @@ const coreContractQuery = Object.entries(Object.values(coreContract.metafile.out
   .filter(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/(?!pointer|errors)|validate\/src\/(query|query-keyword|index|normalize-query)\.js$/.test(file)).map(([file]) => file);
 if (coreContractQuery.length) throw new Error(`The core contract compiler pulled the query vocabulary into its output: ${coreContractQuery.join(', ')}`);
 console.log(`Tree-shaking passed (the core contract compiler: ${coreContract.outputFiles[0].contents.length} bytes, no query engine).`);
+// The HTTP client checks a URL's path and query members on the class of
+// validator that compiled the contract, so a client of a core-compiled
+// contract holds no query engine either.
+const coreClient = await build({ stdin: { contents: "import { compileContract } from '@jarenjs/contract/core'; import { openHttpClient } from '@jarenjs/contract/client'; export const client = openHttpClient(compileContract({ $contract: '0.1', operations: {} }), { baseUrl: 'http://x' });", resolveDir: process.cwd() }, bundle: true, write: false, format: 'esm', minify: true, metafile: true, platform: 'browser' });
+const coreClientQuery = Object.entries(Object.values(coreClient.metafile.outputs)[0].inputs)
+  .filter(([file, info]) => info.bytesInOutput > 0 && /json\/src\/query\/(?!pointer|errors)|validate\/src\/(query|query-keyword|index|normalize-query)\.js$/.test(file)).map(([file]) => file);
+if (coreClientQuery.length) throw new Error(`The HTTP client of a core-compiled contract pulled the query vocabulary into its output: ${coreClientQuery.join(', ')}`);
+console.log(`Tree-shaking passed (the HTTP client of a core-compiled contract: ${coreClient.outputFiles[0].contents.length} bytes, no query engine).`);
 console.log(`Formula authoring tree shaking passed (${formulaPenBytes} bytes).`);
 
 // ---- the component rule, measured (docs/workflow/CONVENTIONS.md §1) ----

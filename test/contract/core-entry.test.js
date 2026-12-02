@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import * as full from '@jarenjs/contract';
 import * as core from '@jarenjs/contract/core';
 import { JarenValidator } from '@jarenjs/validate';
+import { openHttpClient } from '@jarenjs/contract/client';
 
 /** A contract whose input reaches a `$query` through a reference, beside a member and an example named `$query`. */
 const PRICED = {
@@ -60,6 +61,17 @@ describe('the core contract compiler and the one with the query vocabulary', () 
     const validator = new JarenValidator({ collectErrors: true, skipErrors: false });
     const fromCore = /** @type {any} */ (core.compileContract(PRICED, { validator }).operations['price.set']).input;
     assert.equal(fromCore.validate({ price: -1 }).valid, false);
+  });
+
+  it("the client's url() checks path and query members on the class of validator that compiled the contract", () => {
+    const paged = (/** @type {object} */ page) => ({ $contract: '0.1', operations: { 'item.list': { kind: 'read', output: true,
+      input: { type: 'object', properties: { shelf: { type: 'string' }, page } }, http: { method: 'GET', path: '/shelves/{shelf}' } } } });
+    const fromFull = openHttpClient(full.compileContract(paged({ type: 'integer', $query: { $ge: ['$', 1] } })), { baseUrl: 'http://x' });
+    assert.equal(fromFull.url('item.list', { shelf: 'a', page: 2 }), 'http://x/shelves/a?page=2');
+    assert.throws(() => fromFull.url('item.list', { shelf: 'a', page: 0 }), { code: 'JC1008' });
+    const fromCore = openHttpClient(core.compileContract(paged({ type: 'integer', minimum: 1 })), { baseUrl: 'http://x' });
+    assert.equal(fromCore.url('item.list', { shelf: 'a', page: 2 }), 'http://x/shelves/a?page=2');
+    assert.throws(() => fromCore.url('item.list', { shelf: 'a', page: 0 }), { code: 'JC1008' });
   });
 
   it('the core entry exports the compiler and the bindings the full entry exports, lint aside', () => {

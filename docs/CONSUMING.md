@@ -205,7 +205,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->12 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->24 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.22.1 on linux x64<!--/fact--> — while a module count is
@@ -225,7 +225,7 @@ included.
 | `.` | 142 | core 74, validate 31, json 24, contract 13 | 6.5 |
 | `./app` | 30 | core 12, contract 9, json 9 | 1.5 |
 | `./auth-node` | 11 | core 8, contract 3 | 1.4 |
-| `./client` | 141 | core 75, validate 29, json 24, contract 13 | 6.3 |
+| `./client` | 85 | core 38, validate 26, contract 13, json 8 | 3.7 |
 | `./command` | 24 | core 12, json 7, contract 5 | 1.3 |
 | `./continuation-node` | 20 | core 10, json 7, contract 3 | 1.7 |
 | `./core` | 83 | core 36, validate 28, contract 11, json 8 | 3.8 |

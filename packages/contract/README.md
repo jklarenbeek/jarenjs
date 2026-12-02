@@ -190,6 +190,11 @@ compileContract(ranged);                           // ContractCompileError JC000
 compileContract(ranged, { validator: new JarenValidator({ collectErrors: true, skipErrors: false }) });   // compiles
 ```
 
+`openHttpClient` checks a URL's path and query members on a new validator
+of the class that compiled the contract, so the client of a contract
+`@jarenjs/contract/core` compiled holds no query engine either; its
+`validator` option names another.
+
 ## Serve it over HTTP
 
 ```js
