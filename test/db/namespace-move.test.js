@@ -358,6 +358,20 @@ describe('moveIntoNamespace', () => {
     assert.deepEqual({ source: hashOf(source), catalog: catalogOf(target), files: filesIn(dir) }, again);
   }));
 
+  it('refuses a source SQLite itself cannot rename, naming the rename, writing nothing', () => onFiles(async ({ dir, source, target }) => {
+    await seedProduct(source);
+    await seedShared(target);
+    // a view over a table the file does not hold: SQLite refuses every table rename while it stands
+    const db = new DatabaseSync(source);
+    try { db.exec('CREATE VIEW broken AS SELECT * FROM missing;'); }
+    finally { db.close(); }
+    const before = { source: hashOf(source), catalog: catalogOf(target), files: filesIn(dir) };
+    await assert.rejects(moveIntoNamespace({ driver: nodeDriver(), path: source }, { driver: nodeDriver(), path: target },
+      { namespace: 'a', migration: GENESIS, baseline: PRODUCT }),
+    { code: 'JD0021', message: /cannot move into namespace 'a': renaming table '\w+': error in view broken: no such table: main\.missing/ });
+    assert.deepEqual({ source: hashOf(source), catalog: catalogOf(target), files: filesIn(dir) }, before);
+  }));
+
   it('refuses a source whose view reads another view, which SQLite does not rename, writing nothing', () => onFiles(async ({ dir, source, target }) => {
     const db = new DatabaseSync(source);
     try { db.exec('CREATE TABLE t ( x integer primary key ); CREATE VIEW v1 AS SELECT x FROM t; CREATE VIEW v2 AS SELECT x FROM v1;'); }

@@ -164,6 +164,15 @@ describe('a guarded table step in a namespace', () => {
     assert.deepEqual(rows(path, 'SELECT * FROM item'), [{ id: 1, name: 'd1' }]);
   }));
 
+  it('refuses to plan over an object of the namespace\'s table that is not named behind its prefix', () => onFile(async (path) => {
+    spell(path, 'shop');
+    const db = new DatabaseSync(path);
+    try { db.exec('CREATE INDEX bare_name ON shop__item ( name );'); }
+    finally { db.close(); }
+    await assert.rejects(widenIn(path, 'shop'),
+      /cannot be read under its logical names: index:bare_name of table 'item' is not named behind namespace 'shop' \('shop__bare_name'\)/);
+  }));
+
   it('refuses a hand-edited table step, naming it, and runs nothing', () => onFile(async (path) => {
     spell(path, 'shop');
     const baseline = await adopt(path, 'shop');
