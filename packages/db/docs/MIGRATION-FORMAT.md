@@ -1325,6 +1325,89 @@ a later change to a model holding a physical layout — which the planner
 leaves to `planTableMigration` or a physical plan of steps — does not run
 in a namespace yet.
 
+### 6.3 Moving a file into a namespace
+
+`moveIntoNamespace(source, target, { namespace, migration, baseline,
+model?, backupPath?, … })` brings a product's standalone SQLite file
+(`source`, `{ driver, path }`) into one namespace of a shared file
+(`target`), and `dropNamespace(target, namespace)` undoes it. Both are
+SQLite's and exported from `@jarenjs/db`. `migration` is the zero-step
+baseline document the namespace's history starts with —
+`planModelMigration(model, model)` for a product the planner renders, the
+zero-step physical receipt (§6.2) for hand-spelled tables, reviewed on the
+source before the move — and `baseline` the model the source holds
+(`model` defaults to it). `shadow`, `shadowDriver`, `physicalTarget`,
+`expressions`, `registerFunctions`, `compileSchema` and `runtime` are
+passed to the run that records it; a physical receipt runs with `shadow:
+false`.
+
+The source's main file is never written. A move:
+
+1. refuses a namespace that already holds any object in the target, its
+   history among them, and a source whose owner lease a store still holds
+   (that store would go on writing the source after the copy) (`JD0021`);
+2. copies the source through the driver's online backup into a kept backup
+   (`backupPath`, `<source>.before-move-<epoch ms>.db` by default; a path
+   that exists is refused), and that backup into a working copy beside the
+   target;
+3. on the working copy, with foreign keys and legacy renames off and the
+   engine's functions and the host's (`registerFunctions`) registered,
+   renames every table to `<namespace>__<name>` with SQLite's own `ALTER TABLE …
+   RENAME TO`, which rewrites every reference to it — foreign keys, trigger
+   bodies, views — so no text of the source is rewritten; each index,
+   trigger and view is created again under `<namespace>__<name>` with only
+   its own name changed. The change log and its state, the job queue, its
+   checkpoints and schedules and the replication tables are carried; the
+   migration history and its identity (which the baseline replaces) and
+   the owner lease (one per file) are dropped;
+4. records `migration` on the working copy under the namespace, so a
+   source that does not hold its baseline is refused (`JD0020`) before the
+   target is touched;
+5. copies the working copy into the target in one immediate transaction
+   with foreign keys off: the tables (a virtual table by its `CREATE
+   VIRTUAL TABLE`, its shadow tables with it), their rows (the rowid kept,
+   generated columns left to SQLite) and their `sqlite_sequence` rows,
+   then the indexes, then the views and triggers, so no trigger fires on
+   the copy. Before the commit each table's foreign keys are checked and
+   each object's text (a virtual table's shadow tables by their presence:
+   the module spells them) and each table's row count compared with the
+   working copy's; any difference rolls the whole transaction back
+   (`JD0023`);
+6. reads the namespace's status: one that is not up to date or reads drift
+   drops the namespace again (`JD0023`).
+
+A refused or failed move leaves the target as it was and removes its
+backup and working copy. A failure that is none of these refusals — a
+source that cannot be opened, a statement the target refuses — is
+`JD0023` naming what the move was doing, classified as the driver's
+failure (`class`, `retryable`, the driver's error as `cause`). The answer
+is a report as data: each table's rows in the source and the target, each object renamed, the engine tables
+carried, dropped and recorded, the backup's path and the baseline's id.
+The product's own open-and-read check after the move is the product's; on
+its failure `dropNamespace` restores the target. A source a writer holds
+open is copied with the rows its write-ahead log holds, and neither its
+file nor its log is written; reading a WAL-mode source no writer holds
+may leave its empty log and its index beside it, as any reader does, and
+so may the kept backup, which the move reads to make the working copy.
+The target file is created when it does not exist.
+
+A source is refused (`JD0021`) where SQLite cannot rename it: an object
+already named in a namespace's form (`x__name`), a view or trigger whose
+text names a view or an index (SQLite renames tables only, so a view that
+reads another view, a trigger `INSTEAD OF` one or an `INDEXED BY` would
+keep the old name), and a virtual table of a module other than `rtree`
+and `fts5`, or a contentless `fts5` table, whose rows read back without
+their text. A document that runs steps is refused too (`JD0021`): a move records
+a baseline and runs nothing.
+
+`dropNamespace(target, namespace)` drops every object whose name is the
+namespace's (`<namespace>__…`, its bookkeeping and history included) in
+one immediate transaction with foreign keys off, and answers each as
+`type:name`. It never touches another namespace's object, the default
+namespace's or the owner lease. SQLite's own `sqlite_sequence` table
+stays, without the namespace's rows. A call without a namespace is a
+`TypeError`: the default namespace is never dropped.
+
 ## 7. Non-goals
 
 - **Down migrations are not shipped.** A JSLT transform is not
@@ -1345,9 +1428,9 @@ in a namespace yet.
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones or a physical plan that runs a step (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones or a physical plan that runs a step (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
-| `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`) |
+| `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`), or a move into a namespace failed or its copy did not verify, rolled back (§6.3) |
 | `JD0024` | a document source or target could not be read or written |
 | `JD0025` | a migration host step is unknown, its version differs, or it appears where it cannot run |
 | `JD0026` | an atomic migration run on SQLite contains a rebuild link |

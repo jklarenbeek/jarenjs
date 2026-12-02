@@ -1,7 +1,8 @@
 // Public installed DB declarations: exact output, legacy input, and ownership.
-import { adoptMigrationHistory, migrationHistory, planModelMigration, sqliteDialect as identityDialect, MIGRATION_VERSION } from '@jarenjs/db';
+import { adoptMigrationHistory, migrationHistory, planModelMigration, sqliteDialect as identityDialect, MIGRATION_VERSION,
+  moveIntoNamespace, dropNamespace } from '@jarenjs/db';
 import type { AdoptMigrationHistoryResult, MigrationHistoryObservation, ExactMigrationDocument,
-  LegacyMigrationDocument, Driver } from '@jarenjs/db';
+  LegacyMigrationDocument, Driver, NamespaceMoveReport } from '@jarenjs/db';
 
 declare const identityDriver: Driver;
 declare const identityConnection: unknown;
@@ -66,3 +67,12 @@ function adoptionCounts(result: AdoptMigrationHistoryResult) {
 }
 void [identityOwned, identityBorrowed, identityAdopted, identityBorrowedAdopted, identityAlwaysAsync,
   exactMigrationVersion, exactPlanVersion, exactIdentityVersion, historicalVersion, inspectObserved, adoptionCounts];
+
+// A namespace move answers its report; it needs its namespace, its baseline document and model.
+const moved: Promise<NamespaceMoveReport> = moveIntoNamespace({ driver: identityDriver, path: 'product.db' },
+  { driver: identityDriver, path: 'suite.db' }, { namespace: 'a', migration: legacyIdentityDocument, baseline: identityModel, shadow: false });
+void moved.then((report) => report.tables.map((table) => table.sourceRows === table.targetRows));
+// @ts-expect-error — a move records a baseline of the model the source holds
+void moveIntoNamespace({ driver: identityDriver, path: 'product.db' }, { driver: identityDriver, path: 'suite.db' }, { namespace: 'a', migration: legacyIdentityDocument });
+const droppedNamespace: Promise<{ readonly dropped: readonly string[] }> = dropNamespace({ driver: identityDriver, path: 'suite.db' }, 'a');
+void droppedNamespace;

@@ -1624,6 +1624,8 @@ folded, and is otherwise the planned text. An index the layout declares
 that still carries its default name is missing (`JD0002`). Adopting such
 tables into the namespace's history is a zero-step physical baseline
 receipt planned with the `namespace` option (MIGRATION-FORMAT §6.2).
+`moveIntoNamespace` moves a whole standalone file into a namespace that
+way, and `dropNamespace` drops a namespace again (MIGRATION-FORMAT §6.3).
 
 **`retry` re-runs a transaction as a whole — explicitly, boundedly, and
 only when that is safe.** `store.transaction(fn, { retry: { attempts,

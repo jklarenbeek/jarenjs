@@ -3062,4 +3062,66 @@ export declare function planPhysicalMigration<const Steps extends readonly unkno
      * that namespace (`JD0021` for an object it cannot read so). */
     namespace?: string }): PhysicalMigrationDocument<Steps> | Promise<PhysicalMigrationDocument<Steps>>;
 
+/** A SQLite file a namespace move reads or writes: a driver and a path. */
+export interface NamespaceFile {
+  driver: Driver;
+  path: string;
+  /** `PRAGMA busy_timeout` for the connection the call opens, ms (default 5000). */
+  busyTimeout?: number;
+}
+/** What `moveIntoNamespace` reads (MIGRATION-FORMAT §6.3). */
+export interface MoveIntoNamespaceOptions extends Pick<MigrateOptions,
+  'shadow' | 'shadowDriver' | 'physicalTarget' | 'expressions' | 'registerFunctions' | 'compileSchema' | 'runtime'> {
+  /** The namespace the source moves into; it holds no object in the target. */
+  namespace: string;
+  /** The zero-step baseline document the namespace's history starts with:
+   * `planModelMigration(model, model)` or a zero-step physical receipt. */
+  migration: unknown;
+  /** The model the source holds. */
+  baseline: unknown;
+  /** The model the namespace's status is read against (default `baseline`). */
+  model?: unknown;
+  /** Where the kept backup of the source goes (default
+   * `<source>.before-move-<epoch ms>.db`); it must not exist. */
+  backupPath?: string;
+}
+/** A move's report: what was copied, renamed, carried and recorded. */
+export interface NamespaceMoveReport {
+  readonly namespace: string;
+  readonly source: string;
+  readonly target: string;
+  /** The kept copy of the source, as it was copied. */
+  readonly backupPath: string;
+  /** The baseline document's id, and what the run recorded. */
+  readonly baseline: string;
+  readonly applied: readonly string[];
+  /** Each table of the source (the dropped engine tables aside): its name
+   * there, its name in the target, and the rows each holds. */
+  readonly tables: readonly { readonly name: string; readonly table: string; readonly sourceRows: number; readonly targetRows: number | null }[];
+  /** Each object renamed: a table or virtual table by SQLite's rename, an
+   * index, trigger or view created again under its new name. */
+  readonly renamed: readonly { readonly type: 'table' | 'virtual table' | 'index' | 'trigger' | 'view'; readonly from: string; readonly to: string }[];
+  readonly engine: {
+    /** The engine tables carried, by their names in the namespace. */
+    readonly carried: readonly string[];
+    /** The engine tables dropped: the history, its identity, the owner lease. */
+    readonly dropped: readonly string[];
+    /** The namespace's history tables the baseline was recorded in. */
+    readonly recorded: readonly string[];
+  };
+}
+/** Move a standalone SQLite file into one namespace of a shared file,
+ * never writing the source: a kept backup, SQLite's own renames on a
+ * working copy, one verified transaction on the target, and the zero-step
+ * baseline recorded (MIGRATION-FORMAT §6.3). A refusal leaves the target
+ * as it was: `JD0021` before the copy, `JD0023` when the copy does not
+ * verify, `JD0020` when the source is not at its baseline. */
+export declare function moveIntoNamespace(source: NamespaceFile, target: NamespaceFile,
+  options: MoveIntoNamespaceOptions): Promise<NamespaceMoveReport>;
+/** Drop every object a named namespace owns, its bookkeeping included, in
+ * one transaction: never another namespace's, the default namespace's or
+ * the owner lease. Each dropped object as `type:name`. */
+export declare function dropNamespace(target: NamespaceFile, namespace: string):
+  Promise<{ readonly namespace: string; readonly dropped: readonly string[] }>;
+
 export { sql, relational, planRelational, defineTable, planTable, planTableMigration, applyTableMigration, withForeignKeysSuspended, planSchemaChange, applySchemaChange } from './relational.js';
