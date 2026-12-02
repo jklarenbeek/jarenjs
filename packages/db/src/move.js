@@ -42,6 +42,7 @@ import {
 } from './engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
 import { unspelledName } from './namespace-sql.js';
+import { sqliteNamespaceMove as statements } from './dialects/sqlite.js';
 import { migrate, migrationStatus } from './migrate.js';
 import { registerDeriveFunctions } from './derive.js';
 
@@ -76,9 +77,9 @@ const run = (connection, sql, params = []) => useStatementOnce(connection, sql, 
  * (`table`, `virtual`, `shadow`) and whether it is WITHOUT ROWID; SQLite's own names left out.
  * @param {any} connection @param {string} schema */
 async function objectsOf(connection, schema) {
-  const kinds = new Map((await rowsOf(connection, `PRAGMA ${schema}.table_list`))
+  const kinds = new Map((await rowsOf(connection, statements.tableList(schema)))
     .filter((row) => row.schema === schema).map((row) => [String(row.name), { kind: String(row.type), wr: Number(row.wr) === 1 }]));
-  return (await rowsOf(connection, `SELECT type, name, tbl_name, sql FROM ${schema}.sqlite_master ORDER BY rowid`))
+  return (await rowsOf(connection, statements.catalog(schema)))
     .filter((row) => !String(row.name).toLowerCase().startsWith('sqlite_'))
     .map((row) => ({ type: String(row.type), name: String(row.name), table: String(row.tbl_name),
       sql: row.sql === null ? null : String(row.sql), kind: kinds.get(String(row.name))?.kind ?? null,
@@ -122,7 +123,7 @@ async function openSqlite(target, options = {}) {
 }
 
 /** The main file a connection opened, as SQLite names it. @param {any} connection */
-const mainFile = async (connection) => (await rowsOf(connection, 'PRAGMA database_list')).find((row) => row.name === 'main')?.file ?? '';
+const mainFile = async (connection) => (await rowsOf(connection, statements.databaseList())).find((row) => row.name === 'main')?.file ?? '';
 
 /** The names a namespace owns in a catalog: by its own name or by its table's. @param {string} namespace @param {any[]} objects */
 const ownedBy = (namespace, objects) => objects.filter((o) => ownsName(namespace, o.name) || ownsName(namespace, o.table));
@@ -200,7 +201,7 @@ function refuseSource(objects) {
 /** The columns a row copy names: every column but a generated or hidden one, and the rowid where
  * the table keeps one under a name no column takes. @param {any} connection @param {string} schema @param {any} object */
 async function copyColumns(connection, schema, object) {
-  const columns = (await rowsOf(connection, `PRAGMA ${schema}.table_xinfo(${q(object.name)})`))
+  const columns = (await rowsOf(connection, statements.columns(schema, q(object.name))))
     .filter((row) => Number(row.hidden) === 0).map((row) => String(row.name));
   const module = object.kind === 'virtual' ? /\bUSING\s+([A-Za-z_][A-Za-z0-9_]*)/i.exec(object.sql ?? '')?.[1]?.toLowerCase() : undefined;
   const keepsRowid = object.kind === 'table' ? !object.withoutRowid : module === 'fts5';
@@ -278,17 +279,17 @@ async function importInto(scope, namespace, objects) {
     const columns = await copyColumns(scope, WORK, table);
     await scope.exec(`INSERT INTO main.${q(table.name)} (${columns}) SELECT ${columns} FROM ${WORK}.${q(table.name)}`);
   }
-  if ((await rowsOf(scope, `SELECT 1 FROM ${WORK}.sqlite_master WHERE name = 'sqlite_sequence'`)).length > 0) {
-    for (const row of await rowsOf(scope, `SELECT name, seq FROM ${WORK}.sqlite_sequence`)) {
+  if ((await rowsOf(scope, statements.sequenceExists(WORK))).length > 0) {
+    for (const row of await rowsOf(scope, statements.sequences(WORK))) {
       if (!ownsName(namespace, String(row.name))) continue;
-      await run(scope, 'DELETE FROM main.sqlite_sequence WHERE name = ?', [row.name]);
-      await run(scope, 'INSERT INTO main.sqlite_sequence (name, seq) VALUES (?, ?)', [row.name, row.seq]);
+      await run(scope, statements.clearSequence(), [row.name]);
+      await run(scope, statements.setSequence(), [row.name, row.seq]);
     }
   }
   for (const type of ['index', 'view', 'trigger'])
     for (const object of objects.filter((o) => o.type === type && o.sql !== null)) await scope.exec(object.sql);
   for (const table of tables.filter((t) => t.kind === 'table')) {
-    const violations = await rowsOf(scope, `PRAGMA main.foreign_key_check(${q(table.name)})`);
+    const violations = await rowsOf(scope, statements.foreignKeyCheck(q(table.name)));
     if (violations.length > 0)
       throw failed(`table '${table.name}' holds ${violations.length} row(s) whose foreign key names no row of '${violations[0].parent}'`);
   }

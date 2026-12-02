@@ -791,6 +791,21 @@ export const sqliteTableMigration = Object.freeze({
     seedSequence: () => 'INSERT INTO sqlite_sequence(name,seq) SELECT ?,CAST(? AS INTEGER) WHERE NOT EXISTS(SELECT 1 FROM sqlite_sequence WHERE name=?)',
 });
 
+/** The statements a namespace move reads a file's catalog and carries its
+ * sequences with. `schema` is `main` or the attached working copy's name,
+ * and `quoted` a table name the caller already quoted. */
+export const sqliteNamespaceMove = Object.freeze({
+  tableList: (schema) => `PRAGMA ${schema}.table_list`,
+  catalog: (schema) => `SELECT type, name, tbl_name, sql FROM ${schema}.sqlite_master ORDER BY rowid`,
+  databaseList: () => 'PRAGMA database_list',
+  columns: (schema, quoted) => `PRAGMA ${schema}.table_xinfo(${quoted})`,
+  sequenceExists: (schema) => `SELECT 1 FROM ${schema}.sqlite_master WHERE name = 'sqlite_sequence'`,
+  sequences: (schema) => `SELECT name, seq FROM ${schema}.sqlite_sequence`,
+  clearSequence: () => 'DELETE FROM main.sqlite_sequence WHERE name = ?',
+  setSequence: () => 'INSERT INTO main.sqlite_sequence (name, seq) VALUES (?, ?)',
+  foreignKeyCheck: (quoted) => `PRAGMA main.foreign_key_check(${quoted})`,
+});
+
 /** Infer the storage declaration for a physical codec.
  * @param {string} codec @returns {string} */
 export function sqlitePhysicalColumnType(codec) {
