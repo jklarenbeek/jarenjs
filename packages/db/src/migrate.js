@@ -5718,17 +5718,16 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
   }
   const tables = [...plans.values(), ...entityPlans.values()].map((plan) => plan.table);
   if (tables.length === 0) return null;
-  return useStatementOnce(connection, connection.dialect.introspect.tableExists(), (exists) => {
-    const next = (/** @type {number} */ i) => (i === tables.length ? null
-      : chain(exists.get([tables[i]]), (row) => {
-        if (row === undefined) {
-          throw refuse('JD0020', `the database does not hold its baseline: the baseline model's table `
-            + `'${logicalName(namespace, /** @type {string} */ (tables[i]))}' does not exist, so no store on that model opened here; `
-            + 'open a store on the baseline model first, which creates its tables, then run the chain; no step ran');
-        }
-        return next(i + 1);
-      }));
-    return next(0);
+  // one read of every table the catalog holds, however many the baseline owns
+  return chain(useStatementOnce(connection, connection.dialect.introspect.tables(), (catalog) => catalog.all([])), (rows) => {
+    const held = new Set(/** @type {any[]} */ (rows).filter((row) => row.type === 'table').map((row) => String(row.name)));
+    const absent = tables.find((table) => !held.has(/** @type {string} */ (table)));
+    if (absent !== undefined) {
+      throw refuse('JD0020', `the database does not hold its baseline: the baseline model's table `
+        + `'${logicalName(namespace, /** @type {string} */ (absent))}' does not exist, so no store on that model opened here; `
+        + 'open a store on the baseline model first, which creates its tables, then run the chain; no step ran');
+    }
+    return null;
   });
 }
 
