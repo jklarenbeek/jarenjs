@@ -133,6 +133,28 @@ describe('a host-held owner', () => {
     await held.close();
   }));
 
+  it('leaves a lease holder its lease while another thread holds the file\'s write lock past several renewals', () => onFile(async (path) => {
+    const leased = await openStore(A, { driver: nodeDriver(), path, namespace: 'a', owner: { id: 'host', leaseMs: 1000 } });
+    try {
+      // a raw writer on its own thread holds BEGIN IMMEDIATE for 3 s: nine renewal ticks of a 1 s lease
+      const worker = new Worker(`const { DatabaseSync } = require('node:sqlite');
+        const { parentPort, workerData } = require('node:worker_threads');
+        const db = new DatabaseSync(workerData.path);
+        db.exec('BEGIN IMMEDIATE'); parentPort.postMessage('locked');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+        db.exec('COMMIT'); db.close();`, { eval: true, workerData: { path } });
+      const [message] = await once(worker, 'message');
+      assert.equal(message, 'locked');
+      await once(worker, 'exit');
+      await leased.collection('items').insert({ id: 'after' });
+      assert.deepEqual(await leased.collection('items').execute(ids), ['after']);
+      // the lease is still the holder's: another owner is refused
+      await assert.rejects(openStore(B, { driver: nodeDriver(), path, namespace: 'b', owner: { held: true, id: 'other' } }),
+        (/** @type {any} */ error) => error.code === 'JD2061' && error.owner === 'host');
+    }
+    finally { await leased.close(); }
+  }));
+
   it('a malformed owner is JD0009 before a file exists', () => onFile(async (path) => {
     for (const owner of [{ held: true }, { held: true, id: '' }, { held: false, id: 'a' }, { held: 'yes', id: 'a' },
       { held: true, id: 'a', leaseMs: 30000 }, { held: true, id: 'a', hold: true }]) {
