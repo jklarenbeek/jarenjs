@@ -1514,8 +1514,8 @@ export interface OpenStoreOptions {
    * default one. The owner lease stays one per file, so the stores of
    * several namespaces in one process open under a host-held owner
    * (`owner: { held: true, id }`). SQLite only (a
-   * `TypeError` on PostgreSQL), and a model with a physical layout opens
-   * without one. */
+   * `TypeError` on PostgreSQL). A physical layout's table, its declared
+   * indexes and its rule programs are named so too. */
   namespace?: string;
   /** A `createJsltRegistry()` registry (Ring 2/3): the operators a
    * query may use, and the pushable subset. */
@@ -3056,6 +3056,10 @@ export declare function planPhysicalMigration<const Steps extends readonly unkno
     physicalTarget?: PhysicalMigrationTarget;
     /** Inventory these owned tables and their programs alone (`JD0027`
      * when malformed or not owned); SQLite. */
-    scope?: { readonly tables: readonly string[] } }): PhysicalMigrationDocument<Steps> | Promise<PhysicalMigrationDocument<Steps>>;
+    scope?: { readonly tables: readonly string[] };
+    /** Inventory a store namespace's objects (SQLite) under their logical
+     * names, so the document names no namespace; a plan of no steps runs in
+     * that namespace (`JD0021` for an object it cannot read so). */
+    namespace?: string }): PhysicalMigrationDocument<Steps> | Promise<PhysicalMigrationDocument<Steps>>;
 
 export { sql, relational, planRelational, defineTable, planTable, planTableMigration, applyTableMigration, withForeignKeysSuspended, planSchemaChange, applySchemaChange } from './relational.js';

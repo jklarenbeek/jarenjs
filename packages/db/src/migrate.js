@@ -39,7 +39,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName } from './engine-metadata.js';
+import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -5222,7 +5222,7 @@ export function adoptMigrationHistory(target, migrations, options) {
             throw refuse('JD0022', 'migration identity changed since the supplied observation');
           const accepted = chain(acceptMigrationModel(scope, inNamespace(options.model, names.namespace), { ...options, batchSize },
             options.shadowDriver ?? target.driver, migrations.at(-1).physical, selectedTarget), () => selectedTarget === undefined ? null
-            : chain(comparePhysicalTarget(scope, selectedTarget), (difference) => {
+            : chain(comparePhysicalTarget(scope, selectedTarget, names.namespace), (difference) => {
               if (difference !== null) throw refuse('JD0023', `the adopted physical target differs: ${difference}`);
             }));
           return chain(accepted, () => {
@@ -5372,7 +5372,7 @@ export function migrationStatus(target, migrations, options = {}) {
         const driver = options.shadowDriver ?? target.driver;
         if (physicalTarget === undefined && typeof driver?.open !== 'function')
           throw refuse('JD0021', 'borrowed model comparison requires shadowDriver or a complete physicalTarget');
-        return chain(physicalTarget !== undefined ? comparePhysicalTarget(connection, physicalTarget)
+        return chain(physicalTarget !== undefined ? comparePhysicalTarget(connection, physicalTarget, names.namespace)
           : compareShapeToModel(driver, connection, inNamespace(options.model, names.namespace), options.registerFunctions, options.expressions),
         (difference) => ({ applied, pending, drift: difference, upToDate: difference === null, baseline }));
       }));
@@ -5398,18 +5398,22 @@ const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: 
 /**
  * Refuse (`JD0021`) what a run in a namespace cannot execute under that
  * namespace's names: a `host` step, whose code is the application's and
- * names its tables its own way, a guarded `table` step and a physical
- * preservation plan, which name an application's own tables. Every
- * document is read, applied ones too: the shadow replays the whole chain.
- * @param {any[]} migrations @param {any} options @param {string} namespace
+ * names its tables its own way, a guarded `table` step, which names an
+ * application's own tables, and a physical preservation plan that runs any
+ * step. A physical plan of no steps — the baseline receipt that adopts the
+ * namespace's tables as they stand — runs nothing: its source and target
+ * are the namespace's logical objects, compared with what the namespace
+ * holds (`verifyPreservation`, `comparePhysicalTarget`), as a
+ * `physicalTarget` is. Every document is read, applied ones too: the shadow
+ * replays the whole chain.
+ * @param {any[]} migrations @param {string} namespace
  */
-function refuseInNamespace(migrations, options, namespace) {
-  if (options.physicalTarget !== undefined)
-    throw refuse('JD0021', 'a run in a namespace verifies the model its store owns; a physical target is not one');
+function refuseInNamespace(migrations, namespace) {
   for (const migration of migrations) {
-    if (migration?.physical !== undefined)
-      throw refuse('JD0021', `migration '${migration.id}' is a physical preservation plan, which a run in a namespace does not execute`);
     const steps = Array.isArray(migration?.steps) ? migration.steps : [];
+    if (migration?.physical !== undefined && steps.length > 0)
+      throw refuse('JD0021', `migration '${migration.id}' is a physical preservation plan of ${steps.length} step(s), which a run in `
+        + `namespace '${namespace}' does not execute: only a physical plan of no steps, which adopts the namespace's tables as they stand`);
     const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host' || candidate?.kind === 'table');
     if (at >= 0)
       throw refuse('JD0021', `migration '${migration.id}' step ${at} is a ${steps[at].kind} step, which namespace '${namespace}' `
@@ -5713,7 +5717,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     refuseRepeatedIds(migrations, 'migrate()');
     // a namespace's run plans and verifies its models under its own tables' names
     if (names.namespace !== undefined) {
-      refuseInNamespace(migrations, options, names.namespace);
+      refuseInNamespace(migrations, names.namespace);
       options = { ...options, baseline: inNamespace(options.baseline, names.namespace), model: inNamespace(options.model, names.namespace) };
     }
     runtime = resolveRuntime(options.runtime);
@@ -5774,7 +5778,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
         const finalTarget = options.physicalTarget ?? migrations.at(-1)?.physical?.target
           ?? (migrations.length === header.legacyCount && header.legacyTarget !== null ? JSON.parse(header.legacyTarget) : undefined);
         const acceptTarget = (scope, targetShape) => targetShape === undefined ? null
-          : chain(comparePhysicalTarget(scope, targetShape), (difference) => {
+          : chain(comparePhysicalTarget(scope, targetShape, names.namespace), (difference) => {
             if (difference !== null) throw refuse('JD0023', `the migrated physical target differs: ${difference}`);
           });
         if (pending.length === 0) {
@@ -5947,7 +5951,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             let violationsBefore = null;
             let work = chain(foreignKeyViolations(scope, names.namespace), (rows) => { violationsBefore = rows; });
             work = chain(work, () => (migration.physical
-              ? chain(verifyPreservation(scope, migration.physical, false), (state) => { allocations = state; }) : null));
+              ? chain(verifyPreservation(scope, migration.physical, false, [], names.namespace), (state) => { allocations = state; }) : null));
             work = chain(work, () => historyExists ? null : chain(scope.exec(statements.create), () => { historyExists = true; }));
             // a link whose target the database already holds is recorded without running its steps
             /** @type {boolean | 'other steps'} */
@@ -5959,7 +5963,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             work = chain(work, () => (holds === true ? null : intervalPreconditions(scope, migration, runOptions)));
             work = chain(work, () => (holds === true ? null : holds === false ? runSteps(scope, migration, runOptions)
               : attempt(() => runSteps(scope, migration, runOptions), heldStepFailure)));
-            work = chain(work, () => migration.physical ? verifyPreservation(scope, migration.physical, true, allocations) : null);
+            work = chain(work, () => migration.physical ? verifyPreservation(scope, migration.physical, true, allocations, names.namespace) : null);
             work = chain(work, () => acceptTarget(scope, final ? finalTarget : migration.physical?.target));
             work = chain(work, () => final ? finalChecks(scope, migration) : null);
             work = chain(work, () => foreignKeyCheck(scope, migration, violationsBefore));
@@ -6035,18 +6039,24 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
 
 /** Plan an existing file's explicit preservation migration. Every source object
  * needs a disposition; source/target assertions preserve application-owned facts.
+ * `namespace` plans it over a store namespace's objects (SQLite): its source,
+ * scope and dispositions are their logical ones, so the document names no
+ * namespace, and a plan of no steps — a baseline receipt — runs in that
+ * namespace (`migrate`).
  * @param {any} connection @param {any} fromModel @param {any} toModel
  * @param {{ id: string, steps: any[], dispositions: Record<string, 'preserve'|'replace'|'drop'>,
  *   assertions?: { sql: string, params?: any[], expected: any[] }[],
- *   physicalTarget?: any }} options @returns {any} */
+ *   physicalTarget?: any, namespace?: string }} options @returns {any} */
 export function planPhysicalMigration(connection, fromModel, toModel, options) {
-  readOptions(options, ['id', 'steps', 'scope', 'dispositions', 'assertions', 'physicalTarget'], 'planPhysicalMigration()');
+  readOptions(options, ['id', 'steps', 'scope', 'dispositions', 'assertions', 'physicalTarget', 'namespace'], 'planPhysicalMigration()');
+  const namespace = checkNamespace(options?.namespace, "planPhysicalMigration() option 'namespace'");
   asHistory(() => normalizeEntities(fromModel)); normalizeEntities(toModel);
   if (!options || typeof options.id !== 'string' || !options.id || !Array.isArray(options.steps))
     throw refuse('JD0021', 'a physical plan requires id and explicit steps');
+  refuseNamespaceDialect(connection, engineNames(namespace));
   const scope = options.scope === undefined ? undefined
     : physicalScopeOf(options.scope, connection.dialect, ownedTables(fromModel, toModel, options.steps));
-  return chain(preservationSchemaOf(connection), (whole) => {
+  return chain(preservationSchemaOf(connection, namespace), (whole) => {
     // a scoped plan inventories its own tables and their programs alone
     const source = scope === undefined ? whole : whole.filter((object) => scope.tables.includes(object.owner));
     const dispositions = options.dispositions ?? {};
@@ -6057,6 +6067,8 @@ export function planPhysicalMigration(connection, fromModel, toModel, options) {
     for (const assertion of assertions) {
       if (!assertion || typeof assertion.sql !== 'string' || !/^SELECT\b/i.test(assertion.sql.trim()) || !Array.isArray(assertion.expected))
         throw refuse('JD0021', 'preservation assertions require a SELECT and expected rows');
+      // a namespace's run reads each over its own tables: one it cannot move there is refused now
+      physicalSql(namespace, assertion.sql);
     }
     const identity = migrationIdentity(fromModel, toModel);
     const migration = { $migration: MIGRATION_VERSION, id: options.id,

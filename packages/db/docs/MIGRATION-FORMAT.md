@@ -1286,11 +1286,44 @@ The rule reads **pending** documents. An applied one is bound to its
 receipt (§5) and is not rendered again, so a release whose planner spells
 a statement differently never refuses a chain already run. A zero-step
 baseline (`planModelMigration(model, model)`, `steps: []`) passes it as
-it stands, and the chain after it is the namespace's history. A physical
-preservation plan, a physical target and a `table` step are refused in a
-namespace for now (`JD0021`): they name an application's own tables, which
-the namespace's prefix does not yet reach — the baseline receipt of
-"Adopting history on an existing populated schema" included.
+it stands, and the chain after it is the namespace's history.
+
+So does the zero-step **physical** baseline receipt of "Adopting history
+on an existing populated schema", which adopts a namespace's hand-spelled
+tables (physical layouts, MODEL-FORMAT §12) as they stand:
+`planPhysicalMigration(connection, model, model, { id, steps: [],
+dispositions, physicalTarget, scope, namespace })` inventories the
+namespace's own objects under their logical names — `scope.tables`, the
+source, the disposition keys and the target name `item`, never
+`<namespace>__item` — so the document and its checksum name no
+namespace, and two namespaces holding the same tables plan the same
+document. `migrate` and `migrationStatus` with the namespace as their
+target compare that source and target with what the namespace holds,
+object by logical name: an older shape is still refused before anything
+is recorded (`JD0020`, naming the object, `index:item_name is missing`),
+and once applied the status reads `drift: null` and `upToDate: true`. The
+text of each object is compared as SQLite keeps it, with one rule for the
+names a namespace moved: where the text names one of the namespace's
+tables, indexes, triggers or views (after `TABLE`, `INDEX`, `TRIGGER`,
+`VIEW`, `INTO`, `FROM`, `JOIN`, `UPDATE`, `REFERENCES`, an index's or a
+trigger's own `ON`, and a FROM list's comma) or qualifies a column with
+one, a held name behind the prefix and a saved name of the same logical
+name are one name, quoted or bare, ASCII case folded. That is what
+SQLite's own `ALTER TABLE item RENAME TO "a__item"` leaves — every
+reference rewritten, double-quoted — and what creating an index or a
+trigger again behind the prefix in the host's own spelling leaves, so a
+receipt reviewed before the move also runs after it. Nothing else is
+relaxed: a held name outside the namespace is never a saved name of its
+own, a column keeps its spelling, and an index or trigger of the
+namespace's table still named without the prefix is no object of the
+namespace (`index:item_name of table 'item' is not named behind namespace
+'a' ('a__item_name')`). Planning refuses (`JD0021`) a source it cannot
+read under logical names: such an object, and text naming an object
+outside the namespace. A physical plan that runs a step, a guarded
+`table` step and a `host` step stay refused in a namespace (`JD0021`), so
+a later change to a model holding a physical layout — which the planner
+leaves to `planTableMigration` or a physical plan of steps — does not run
+in a namespace yet.
 
 ## 7. Non-goals
 
@@ -1312,7 +1345,7 @@ the namespace's prefix does not yet reach — the baseline receipt of
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones (§6.2) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones or a physical plan that runs a step (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`) |
 | `JD0024` | a document source or target could not be read or written |

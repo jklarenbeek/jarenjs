@@ -15,6 +15,7 @@ import { CURRENT_SPELLING } from './dialects/program-spellings.js';
 import { sqlTokens, guardsByColumn } from './dialects/check-read.js';
 import { isKeyword } from './sql.js';
 import { relationalEmitter } from './relational.js';
+import { logicalSql, sameCatalogSql } from './namespace-sql.js';
 
 const compiledCodecs = new WeakMap();
 const STORAGE = { text: 'string', integer: 'integer', number: 'number', boolean: 'boolean',
@@ -405,11 +406,16 @@ export function physicalOrderable(column, dialect) {
  * (`ddl.js` compares it under `MANAGED_SQL_OPTIONS`, whose one policy orders a
  * CREATE TABLE's columns, which a trigger has none of): token for token,
  * quoted bytes exact, formatting and comments aside, and a closing
- * semicolon. A text the comparison cannot read is not the planned one.
- * @param {string} want @param {string | null | undefined} have @returns {boolean} */
-export function sameTriggerText(want, have) {
+ * semicolon. A text the comparison cannot read is not the planned one. In a
+ * store `namespace` the planned text names the namespace's objects behind its
+ * prefix, and a name of one of them compares however the held text quotes
+ * it, its letters folded ({@link sameCatalogSql}): SQLite's own `ALTER TABLE
+ * … RENAME` requotes every reference it moves.
+ * @param {string} want @param {string | null | undefined} have @param {string} [namespace] @returns {boolean} */
+export function sameTriggerText(want, have, namespace = undefined) {
   if (typeof have !== 'string') return false;
   const comparable = (/** @type {string} */ sql) => comparableDeclaredSql(sql.trim().replace(/;$/, ''));
+  if (namespace !== undefined) return sameCatalogSql(namespace, logicalSql(namespace, want), have, comparable);
   try { return comparable(have) === comparable(want); }
   catch { return false; }
 }
@@ -593,7 +599,7 @@ export function verifyPhysical(connection, mapping, schema, programs = undefined
     // a deparsing server answers with its own text, read field by field below
     if (trigger.type === 'function' || trigger.program !== undefined) continue;
     const actual = schema.objects.find((o) => o.type === 'trigger' && o.name === trigger.name);
-    if (!actual || !sameTriggerText(trigger.sql, actual.sql)) fail(`invariant trigger '${trigger.name}' is missing or changed; ${repairRoute(mapping.table, trigger.name)}`);
+    if (!actual || !sameTriggerText(trigger.sql, actual.sql, mapping.namespace)) fail(`invariant trigger '${trigger.name}' is missing or changed; ${repairRoute(mapping.table, trigger.name)}`);
   }
   const verified = verifyRulePrograms(connection, mapping.table, mapping.triggers ?? [], fail, { namespace: programs, spelled: mapping.triggersAt });
   const read = mapping.kind === 'view'

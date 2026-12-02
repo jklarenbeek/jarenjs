@@ -1611,6 +1611,20 @@ restricted to declared steps (MIGRATION-FORMAT §6.2). Without a namespace
 every name is the default one, so a file written before namespaces opens
 unchanged.
 
+A namespace holds physical layouts (§12) too: a layout's declared table
+`item`, each index it declares and each rule program the engine plans for
+it live as `<namespace>__item`, `<namespace>__<index>` and
+`<namespace>___jaren_rule_…`, and the open verifies those objects; the
+model, queries and introspection keep `item`. A hand-spelled table moves
+into a namespace as SQLite moves it — `ALTER TABLE item RENAME TO
+"a__item"`, which rewrites every reference to it — with each of its
+indexes and triggers created again behind the prefix; a rule program's
+text compares however it quotes a name the namespace moved, its letters
+folded, and is otherwise the planned text. An index the layout declares
+that still carries its default name is missing (`JD0002`). Adopting such
+tables into the namespace's history is a zero-step physical baseline
+receipt planned with the `namespace` option (MIGRATION-FORMAT §6.2).
+
 **`retry` re-runs a transaction as a whole — explicitly, boundedly, and
 only when that is safe.** `store.transaction(fn, { retry: { attempts,
 baseMs?, maxMs? } })` — `attempts` 1–32 (1 is no retry), the backoff

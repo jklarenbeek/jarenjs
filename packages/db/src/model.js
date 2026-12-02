@@ -21,6 +21,7 @@ import { isJsonObject, isJsonContainer, setObjectMember } from '@jarenjs/core/ob
 
 import { DbCompileError } from './errors.js';
 import { IDENTIFIER, checkNamespace, physicalName } from './engine-metadata.js';
+import { physicalSql } from './namespace-sql.js';
 import { SCALAR_TYPES } from './scalar-types.js';
 import { refuseUnknownModelMembers, readOptions } from './options.js';
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
@@ -966,6 +967,22 @@ function storageOf(property) {
 }
 
 
+/**
+ * A physical layout as a store namespace holds it: its table and each index
+ * it declares behind the namespace's prefix, as the namespace names every
+ * object of its own, and the statements that create them under those names
+ * ({@link physicalSql}); the declared `ddl` keeps the declared names, which a
+ * plan renders and a namespace's run moves. The default namespace's layout is
+ * the layout itself.
+ * @param {any} layout @param {string | undefined} namespace @returns {any}
+ */
+function namespacedLayout(layout, namespace) {
+  if (namespace === undefined) return layout;
+  return { ...layout, table: physicalName(namespace, layout.table), namespace,
+    declaredIndexes: layout.declaredIndexes.map((/** @type {any} */ index) => ({ ...index,
+      name: physicalName(namespace, index.name), sql: physicalSql(namespace, index.sql) })) };
+}
+
 /** @param {any} model @param {Map<string,any>} entities @param {string} [namespace] - whose tables it names @returns {any} */
 function mappingOf(model, entities, namespace = undefined) {
   /** @type {any} */
@@ -973,7 +990,7 @@ function mappingOf(model, entities, namespace = undefined) {
 
   for (const entity of entities.values()) {
     if (entity.physical !== null) {
-      setObjectMember(mapping.entities, entity.name, { ...entity.physical, document: false,
+      setObjectMember(mapping.entities, entity.name, { ...namespacedLayout(entity.physical, namespace), document: false,
         foreignKeys: [], indexes: [], version: entity.version, invariants: model.entities[entity.name].invariants ?? [] });
       continue;
     }

@@ -18,6 +18,7 @@
 import { explainMapping } from './model.js';
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
 import { IDENTIFIER, ENGINE_TABLES, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
+import { physicalSql } from './namespace-sql.js';
 import { DbCompileError } from './errors.js';
 import { unseamed } from './temporal-seam.js';
 import { chain, inOrder } from './driver.js';
@@ -2580,11 +2581,13 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     if (!dialect.invariantTriggers && entityMapping.invariants.some((rule) => rule.enforcement === 'database'))
       throw new DbCompileError('JD0005', 'this dialect cannot verify declared database invariant triggers');
     const declared = entityMapping.ddl && dialect.name === 'sqlite' ? planTable(entityMapping.ddl) : null;
+    // a namespace's layout is created under its own names, as it is verified
+    const createSql = (declared?.createSql ?? []).map((/** @type {string} */ sql) => physicalSql(entityMapping.namespace, sql));
     return { table: entityMapping.table,
       physical: { ...entityMapping, triggers: dialect.invariantTriggers?.(entityMapping, entities, dialect) ?? [],
         /** The programs as an earlier release planned them (`program-spellings.js`), which the open recognizes. */
         triggersAt: (/** @type {number} */ spelling) => dialect.invariantTriggers?.(entityMapping, entities, dialect, spelling) ?? [] },
-      createSql: declared?.createSql ?? [], expected: declared?.expected ?? { columns: [], indexes: [] },
+      createSql, expected: declared?.expected ?? { columns: [], indexes: [] },
       columnNames: new Set(entityMapping.columns.map((c) => c.physical)) };
   }
   // every name the table, its columns and its indexes take, at the member

@@ -2759,8 +2759,6 @@ export function openStore(model, options) {
         .filter(({ relation }) => typeof relation.through === 'string')
         .map(({ relation, docPath }) => ({ name: relation.through, what: 'the join table', docPath: `${docPath}/x-entity/relation/through` }))),
     ]);
-    if (bookkeeping.namespace !== undefined && [...entities.values()].some((entity) => entity.physical !== null))
-      throw new TypeError("openStore option 'namespace' names a store-owned model's tables; a model with a physical layout is opened without one");
     if ([...entities.values()].some((e) => e.physical !== null) && (options.capture || options.replication))
       throw new DbCompileError('JD0051', 'column adoption preserves application triggers; complete capture is not qualified');
     if (options.adopt === true && (options.capture || options.replication))

@@ -4,7 +4,8 @@ import { isThenable } from '@jarenjs/core/function';
 import { chain, toPromise, useStatementOnce } from './driver.js';
 import { DbCompileError } from './errors.js';
 import { readSchema } from './introspect.js';
-import { isEngineTable, checkNamespace } from './engine-metadata.js';
+import { isEngineTable, checkNamespace, ownsName, logicalName, physicalName } from './engine-metadata.js';
+import { logicalSql, physicalSql, sameCatalogSql, unspelledName } from './namespace-sql.js';
 import { comparableDeclaredSql } from './schema-sql.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { isJsonObject } from '@jarenjs/core/object';
@@ -172,11 +173,52 @@ export function physicalTargetOf(target) {
   return { objects, tables };
 }
 
+/**
+ * A store namespace's own objects on SQLite, as a physical plan inventories
+ * them and its target compares them: every table, view, index and trigger of
+ * a table behind the namespace's prefix (never the engine's), by its logical
+ * name and its table's, with the text the catalog holds (`held`) and that
+ * text under its logical names (`sql`, {@link logicalSql}), in catalog order.
+ * An index or trigger of such a table whose own name is not behind the
+ * prefix is none of the namespace's objects, and is answered apart
+ * (`misnamed`, as the catalog names it): its name is the default namespace's.
+ * @param {any} connection @param {string} namespace
+ * @returns {any} value-or-promise of `{ objects: any[], misnamed: any[] }`
+ */
+export function namespaceObjectsOf(connection, namespace) {
+  return useStatementOnce(connection, connection.dialect.introspect.objects(), (statement) => chain(statement.all([]), (rows) => {
+    const objects = [], misnamed = [];
+    for (const row of rows) {
+      const name = String(row.name), owner = String(row.owner), sql = row.sql ?? null;
+      if (isEngineTable(name) || isEngineTable(owner) || !ownsName(namespace, owner)) continue;
+      if (!ownsName(namespace, name)) misnamed.push({ type: String(row.type), name, owner: logicalName(namespace, owner) });
+      else objects.push({ type: String(row.type), name: logicalName(namespace, name), owner: logicalName(namespace, owner),
+        sql: sql === null ? null : logicalSql(namespace, String(sql)), held: sql === null ? null : String(sql) });
+    }
+    return { objects, misnamed };
+  }));
+}
+
+/** Why an object of a namespace's table is none of the namespace's: its own name is not behind the prefix.
+ * @param {string} namespace @param {{ type: string, name: string, owner: string }} object @returns {string} */
+const misnamedObject = (namespace, object) => `${object.type}:${object.name} of table '${object.owner}' is not named behind `
+  + `namespace '${namespace}' ('${physicalName(namespace, object.name)}')`;
+
+/** Whether a namespace holds a saved object: its type, logical name and table, and its text as the
+ * namespace spells its names ({@link sameCatalogSql}).
+ * @param {string} namespace @param {any} saved @param {any} held @param {(sql: string) => string} [normalize] */
+const holdsObject = (namespace, saved, held, normalize = undefined) => saved.type === held.type && saved.name === held.name
+  && saved.owner === held.owner && (saved.sql === null || held.held === null ? saved.sql === held.held
+  : sameCatalogSql(namespace, saved.sql, held.held, normalize));
+
 /** One acceptance owner for apply, repeated startup and status. Exact quoted
  * programs and physical column order remain significant; unrelated tables stay
- * outside the reviewed ownership set.
- * @param {any} connection @param {any} target @returns {any} */
-export function comparePhysicalTarget(connection, target) {
+ * outside the reviewed ownership set. In a store `namespace` the target's
+ * objects are its logical ones: each is compared with the namespace's object
+ * of that name, by the text it holds, the namespace's names aside
+ * ({@link namespaceObjectsOf}).
+ * @param {any} connection @param {any} target @param {string} [namespace] @returns {any} */
+export function comparePhysicalTarget(connection, target, namespace = undefined) {
   const wanted = physicalTargetOf(target);
   if (wanted.dialect !== undefined) {
     if (connection.dialect.name !== wanted.dialect || connection.dialect.schema !== wanted.schema)
@@ -194,6 +236,22 @@ export function comparePhysicalTarget(connection, target) {
   }
   if (connection.dialect.name !== 'sqlite') throw new DbCompileError('JD0021', 'native physical targets require their complete catalog');
   const selection = [...new Set([...wanted.tables, ...wanted.objects.map((o) => o.name)])];
+  if (namespace !== undefined) {
+    const selected = new Set(selection);
+    return chain(namespaceObjectsOf(connection, namespace), ({ objects, misnamed }) => {
+      const stray = misnamed.find((/** @type {any} */ object) => selected.has(object.owner));
+      if (stray !== undefined) return misnamedObject(namespace, stray);
+      const actual = new Map(objects.filter((/** @type {any} */ o) => selected.has(o.owner) || selected.has(o.name))
+        .map((/** @type {any} */ o) => [`${o.type}:${o.name}`, o]));
+      for (const object of wanted.objects) {
+        const key = `${object.type}:${object.name}`, have = actual.get(key);
+        if (!have) return `missing ${key}`;
+        if (!holdsObject(namespace, object, have, comparableDeclaredSql)) return `different ${key}`;
+        actual.delete(key);
+      }
+      return actual.size ? `unexpected ${actual.keys().next().value}` : null;
+    });
+  }
   return chain(readSchema(connection, { tables: selection }), (schema) => {
     const actual = new Map(schema.objects.map((o) => [`${o.type}:${o.name}`, o]));
     for (const object of wanted.objects) {
@@ -233,10 +291,49 @@ export function lockMigration(connection, check = undefined) {
 }
 
 /** Preservation compares exact source programs, including whitespace in SQL literals.
- * @param {any} connection @returns {any} */
-export function preservationSchemaOf(connection) {
+ * A store `namespace`'s source is its own objects under their logical names
+ * ({@link namespaceObjectsOf}), so the plan names no namespace; an object it
+ * cannot spell so is refused (`JD0021`): an index or trigger of its tables
+ * not named behind its prefix, and text that names an object outside the
+ * namespace or keeps a name behind the prefix where no object is named.
+ * @param {any} connection @param {string} [namespace] @returns {any} */
+export function preservationSchemaOf(connection, namespace = undefined) {
+  if (namespace !== undefined) {
+    return chain(namespaceObjectsOf(connection, namespace), ({ objects, misnamed }) => {
+      if (misnamed.length > 0)
+        throw new DbCompileError('JD0021', `the namespace's source cannot be read under its logical names: ${misnamedObject(namespace, misnamed[0])}`);
+      return objects.map((/** @type {any} */ object) => {
+        const name = object.held === null ? null : unspelledName(namespace, object.held);
+        if (name !== null) {
+          throw new DbCompileError('JD0021', `the namespace's source cannot be read under its logical names: ${object.type}:${object.name} `
+            + `names '${name}', ${name === '(unreadable)' ? 'text the scanner cannot read' : `which namespace '${namespace}' does not spell as one of its objects`}`);
+        }
+        return { type: object.type, name: object.name, owner: object.owner, sql: object.sql };
+      });
+    });
+  }
   return chain(readSchema(connection), (schema) => (schema.catalog ?? schema.objects)
     .filter((object) => !isEngineTable(object.name) && !isEngineTable(object.owner)));
+}
+
+/**
+ * {@link sourceDifference} in a store namespace: by the objects' logical
+ * keys, each held object compared as the namespace spells its names.
+ * @param {string} namespace @param {any[]} actual - {@link namespaceObjectsOf}'s objects
+ * @param {any[]} misnamed @param {any[]} source @returns {string | null}
+ */
+function namespaceSourceDifference(namespace, actual, misnamed, source) {
+  if (misnamed.length > 0) return misnamedObject(namespace, misnamed[0]);
+  if (actual.length === source.length && source.every((object, i) => holdsObject(namespace, object, actual[i]))) return null;
+  const held = new Map(actual.map((object) => [physicalObjectKey(object), object]));
+  for (const object of source) {
+    const key = physicalObjectKey(object), have = held.get(key);
+    if (have === undefined) return `${key} is missing`;
+    if (!holdsObject(namespace, object, have)) return `${key} differs`;
+    held.delete(key);
+  }
+  const extra = held.keys().next();
+  return extra.done ? 'its objects are listed in another order' : `${extra.value} is not in the plan`;
 }
 
 /**
@@ -261,26 +358,40 @@ function sourceDifference(actual, source) {
 
 /** Verify source identity before destructive steps, and every preserved object
  * and fact before publication. The migration transaction owns all these reads.
+ * In a store `namespace` the plan's objects, its scope and its dispositions
+ * are the namespace's logical ones, compared with the namespace's objects as
+ * it spells their names ({@link namespaceObjectsOf}), and each assertion runs
+ * over the namespace's tables ({@link physicalSql}).
  * @param {any} connection @param {any} physical @param {boolean} after
- * @param {any[]} [allocations] @returns {any} */
-export function verifyPreservation(connection, physical, after, allocations = []) {
-  return chain(preservationSchemaOf(connection), (whole) => {
+ * @param {any[]} [allocations] @param {string} [namespace] @returns {any} */
+export function verifyPreservation(connection, physical, after, allocations = [], namespace = undefined) {
+  const read = namespace === undefined ? chain(preservationSchemaOf(connection), (whole) => ({ whole, misnamed: [] }))
+    : chain(namespaceObjectsOf(connection, namespace), ({ objects, misnamed }) => ({ whole: objects, misnamed }));
+  return chain(read, ({ whole, misnamed }) => {
     // a scoped plan sees its own tables and their programs; an unrelated
     // table another installation keeps is none of its business
-    const actual = physical.scope === undefined ? whole : whole.filter((object) => physical.scope.tables.includes(object.owner));
-    if (!after && canonicalizeJson(actual) !== canonicalizeJson(physical.source))
-      throw new DbCompileError('JD0020', `the physical source schema changed after the plan was prepared: ${sourceDifference(actual, physical.source)}`);
+    const inScope = (/** @type {any} */ object) => physical.scope === undefined || physical.scope.tables.includes(object.owner);
+    const actual = whole.filter(inScope);
+    if (!after) {
+      const difference = namespace === undefined
+        ? (canonicalizeJson(actual) === canonicalizeJson(physical.source) ? null : sourceDifference(actual, physical.source))
+        : namespaceSourceDifference(namespace, actual, misnamed.filter(inScope), physical.source);
+      if (difference !== null)
+        throw new DbCompileError('JD0020', `the physical source schema changed after the plan was prepared: ${difference}`);
+    }
     if (after) {
       for (const object of physical.source) {
         const key = physicalObjectKey(object);
         const current = actual.find((o) => physicalObjectKey(o) === key);
-        if (physical.dispositions[key] === 'preserve' && canonicalizeJson(current ?? null) !== canonicalizeJson(object))
+        const kept = namespace === undefined ? canonicalizeJson(current ?? null) === canonicalizeJson(object)
+          : current !== undefined && holdsObject(namespace, object, current);
+        if (physical.dispositions[key] === 'preserve' && !kept)
           throw new DbCompileError('JD0023', `preserved object '${key}' was changed or lost`);
         if (physical.dispositions[key] === 'drop' && current) throw new DbCompileError('JD0023', `declared drop '${key}' remains`);
       }
     }
     const next = (i) => i >= physical.assertions.length ? null
-      : chain(useStatementOnce(connection, physical.assertions[i].sql,
+      : chain(useStatementOnce(connection, physicalSql(namespace, physical.assertions[i].sql),
         (s) => s.all(physical.assertions[i].params ?? []), { readOnly: true }), (rows) => {
         if (canonicalizeJson(rows) !== canonicalizeJson(physical.assertions[i].expected))
           throw new DbCompileError('JD0023', `preservation assertion ${i} disagrees ${after ? 'after' : 'before'} migration`);

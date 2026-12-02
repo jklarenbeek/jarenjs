@@ -15,7 +15,7 @@
  * table expression's name (`WITH RECURSIVE "n"(…) … FROM "n"`) are never one.
  */
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
-import { isEngineTable, logicalName, physicalName } from './engine-metadata.js';
+import { isEngineTable, logicalName, physicalName, namespaceOfName } from './engine-metadata.js';
 import { DbCompileError } from './errors.js';
 
 /** The words after which a quoted identifier names a schema object. */
@@ -145,11 +145,169 @@ function refuseUnmappedNames(namespace, sql) {
   });
 }
 
+/** The words that close a FROM list at its own depth: the clauses that may follow one. */
+const FROM_ENDS = new Set(['WHERE', 'GROUP', 'HAVING', 'ORDER', 'LIMIT', 'WINDOW', 'UNION', 'INTERSECT', 'EXCEPT',
+  'RETURNING', 'END', 'SELECT', 'VALUES', 'SET', 'DO', 'CONFLICT', 'BEGIN']);
+
+/**
+ * The names SQLite reads catalog text's schema objects by, as the catalog
+ * holds them: the text of a table, an index, a trigger or a view, spelled by
+ * an application as well as by the planner, so a name may be a bare word.
+ * Each is the index of its token and its kind: `object` where the text names
+ * a table, an index, a trigger or a view — after the words that name one
+ * ({@link namesObject}), after the `ON` of an index's or a trigger's own
+ * header (never a join's), and after a comma of a FROM list — and `qualifier`
+ * where a name qualifies a column (`"t".c`). A common table expression's
+ * name, a table-valued function (`FROM json_each(…)`) and a clause word are
+ * none.
+ * @param {{ kind: string, value: string }[]} tokens
+ * @returns {Map<number, 'object' | 'qualifier'>} in token order
+ */
+function catalogNames(tokens) {
+  /** @type {Map<number, 'object' | 'qualifier'>} */
+  const names = new Map();
+  const local = commonTableNames(tokens);
+  const symbol = (/** @type {any} */ token, /** @type {string} */ value) => token?.kind === 'symbol' && token.value === value;
+  const named = (/** @type {any} */ token) => token?.kind === 'identifier'
+    || (token?.kind === 'word' && !NOT_NAMES.has(token.value.toUpperCase()));
+  // the header ON of `CREATE [UNIQUE|TEMP] INDEX|TRIGGER …`: its first ON outside parentheses
+  let header = -1;
+  let at = isWord(tokens[0], 'CREATE') ? 1 : -1;
+  while (at > 0 && ['UNIQUE', 'TEMP', 'TEMPORARY'].some((word) => isWord(tokens[at], word))) at++;
+  if (at > 0 && (isWord(tokens[at], 'INDEX') || isWord(tokens[at], 'TRIGGER'))) {
+    for (let i = at, depth = 0; i < tokens.length && header < 0; i++) {
+      if (symbol(tokens[i], '(')) depth++;
+      else if (symbol(tokens[i], ')')) depth--;
+      else if (depth === 0 && isWord(tokens[i], 'BEGIN')) break;
+      else if (depth === 0 && isWord(tokens[i], 'ON')) header = i;
+    }
+  }
+  // the items of each FROM list after its commas, at the depth the list opened
+  /** @type {Set<number>} */
+  const items = new Set();
+  /** @type {number[]} */
+  const open = [];
+  for (let i = 0, depth = 0; i < tokens.length; i++) {
+    const token = /** @type {any} */ (tokens[i]);
+    if (symbol(token, '(')) depth++;
+    else if (symbol(token, ')')) {
+      depth--;
+      while (open.length > 0 && /** @type {number} */ (open.at(-1)) > depth) open.pop();
+    }
+    else if (symbol(token, ';')) open.length = 0;
+    else if (isWord(token, 'FROM') && !isWord(tokens[i - 1], 'DISTINCT')) open.push(depth);
+    else if (token.kind === 'word' && FROM_ENDS.has(token.value.toUpperCase()) && open.at(-1) === depth) open.pop();
+    else if (symbol(token, ',') && open.at(-1) === depth) items.add(i + 1);
+  }
+  tokens.forEach((token, i) => {
+    if (!named(token) || local.has(token.value)) return;
+    const before = tokens[i - 1], after = tokens[i + 1];
+    if (symbol(before, '.')) return;
+    if (symbol(after, '.')) {
+      if (named(tokens[i + 2]) || symbol(tokens[i + 2], '*')) names.set(i, 'qualifier');
+      return;
+    }
+    const word = before?.kind === 'word' ? before.value.toUpperCase() : '';
+    // a table-valued function where rows are read
+    if (symbol(after, '(') && (word === 'FROM' || word === 'JOIN' || items.has(i))) return;
+    const object = items.has(i) || (header >= 0 && i - 1 === header)
+      || (NAMING.has(word) && (word !== 'FROM' || !isWord(tokens[i - 2], 'DISTINCT')))
+      || (word === 'EXISTS' && (isWord(tokens[i - 2], 'IF') || isWord(tokens[i - 2], 'NOT')))
+      || (word === 'TO' && isWord(tokens[i - 2], 'RENAME'));
+    if (object) names.set(i, 'object');
+  });
+  return names;
+}
+
+/**
+ * Catalog text with each name {@link catalogNames} finds spelled as `spell`
+ * answers for it (the name as the text spells it, unquoted, and its kind),
+ * or left as it is where `spell` answers `null`; `null` for text the scanner
+ * cannot read.
+ * @param {string} sql
+ * @param {(name: string, kind: 'object' | 'qualifier') => string | null} spell
+ * @returns {string | null}
+ */
+function spellCatalogNames(sql, spell) {
+  const tokens = sqlTokens(sql);
+  if (tokens.length === 0 && sql.trim() !== '') return null;
+  let out = '', from = 0;
+  for (const [i, kind] of catalogNames(tokens)) {
+    const token = /** @type {{ kind: string, value: string, at: number }} */ (tokens[i]);
+    const spelled = spell(token.value, kind);
+    if (spelled === null) continue;
+    const end = token.kind === 'identifier' ? quotedSqlToken(sql, token.at)?.end : token.at + token.value.length;
+    if (end === undefined) return null;
+    out += sql.slice(from, token.at) + spelled;
+    from = end;
+  }
+  return out + sql.slice(from);
+}
+
+/** A name double-quoted. @param {string} name */
+const quoted = (name) => `"${name.replaceAll('"', '""')}"`;
+
 /**
  * Catalog text of a namespace's object as its logical names spell it: each
- * object it names without the namespace's prefix.
+ * name of one of the namespace's objects ({@link catalogNames}: an object's
+ * and a qualifier's, quoted or bare, as an application or SQLite's own
+ * `ALTER TABLE … RENAME` left it) without the namespace's prefix, and
+ * double-quoted. Text the scanner cannot read is returned as it is.
  * @param {string | undefined} namespace @param {string} sql @returns {string}
  */
 export function logicalSql(namespace, sql) {
-  return namespace === undefined ? sql : renameObjects(sql, (name) => logicalName(namespace, name));
+  if (namespace === undefined) return sql;
+  return spellCatalogNames(sql, (name) => (namespaceOfName(name) === namespace ? quoted(logicalName(namespace, name)) : null)) ?? sql;
+}
+
+/** Whether a name is SQLite's own or the engine's, which no namespace moves. @param {string} name */
+const reserved = (name) => isEngineTable(name) || /^sqlite_/i.test(name);
+
+/**
+ * Whether catalog text a namespace holds (`held`, under its physical names)
+ * spells what `saved` spells under the namespace's logical names: the same
+ * text, as `normalize` reads both, but where a name of one of the
+ * namespace's objects stands ({@link catalogNames}). There a held name
+ * behind the namespace's prefix and a saved name of the same logical name,
+ * ASCII case folded as SQLite compares names, are one name however each is
+ * quoted: SQLite's `ALTER TABLE … RENAME` rewrites every reference to a
+ * table it moves, double-quoted, and an index or trigger moved behind the
+ * prefix is created again in its mover's spelling. A held name the
+ * namespace does not own is never a saved name of the namespace's (each
+ * saved name but SQLite's and the engine's is one), and a qualifier compares
+ * as its name. Text either side cannot read is not the same.
+ * @param {string} namespace @param {string} saved @param {string} held
+ * @param {(sql: string) => string} [normalize]
+ * @returns {boolean}
+ */
+export function sameCatalogSql(namespace, saved, held, normalize = (sql) => sql) {
+  // a name of the namespace's, spelled one way: backquoted, its letters folded
+  const own = (/** @type {string} */ name) => `\`${folded(name).replaceAll('`', '``')}\``;
+  const want = spellCatalogNames(saved, (name, kind) => (kind === 'qualifier' || !reserved(name) ? own(name) : quoted(name)));
+  const have = spellCatalogNames(held, (name, kind) => (namespaceOfName(name) === namespace ? own(logicalName(namespace, name))
+    : kind === 'qualifier' ? own(name) : quoted(name)));
+  if (want === null || have === null) return false;
+  try { return normalize(want) === normalize(have); }
+  catch { return false; }
+}
+
+/**
+ * The first name of `held`, catalog text of a namespace's object, that its
+ * logical text cannot spell ({@link logicalSql}), or `null`: an object it
+ * names outside the namespace (neither behind its prefix nor SQLite's or the
+ * engine's own), which the logical text would read as the namespace's own,
+ * and a name behind the prefix where the text names no object, which the
+ * logical text would keep. `'(unreadable)'` for text the scanner cannot read.
+ * @param {string} namespace @param {string} held @returns {string | null}
+ */
+export function unspelledName(namespace, held) {
+  const tokens = sqlTokens(held);
+  if (tokens.length === 0 && held.trim() !== '') return '(unreadable)';
+  for (const [i, kind] of catalogNames(tokens)) {
+    const name = /** @type {{ value: string }} */ (tokens[i]).value;
+    if (kind === 'object' && namespaceOfName(name) !== namespace && !reserved(name)) return name;
+  }
+  const left = sqlTokens(logicalSql(namespace, held))
+    .find((token) => (token.kind === 'identifier' || token.kind === 'word') && namespaceOfName(token.value) === namespace);
+  return left === undefined ? null : left.value;
 }
