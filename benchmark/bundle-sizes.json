@@ -1,11 +1,11 @@
 {
   "bundles": {
     "schema": 48393,
-    "chain": 263780,
+    "chain": 264241,
     "model": 60765,
     "jslt": 29388,
     "migration": 36945,
-    "db": 1227228,
+    "db": 1228889,
     "contract": 61966,
     "flow": 31124,
     "app": 64469,
@@ -13,12 +13,12 @@
     "charts": 7116,
     "project": 5240,
     "jtlt": 26103,
-    "messages": 16112,
+    "messages": 16159,
     "formula": 14754
   },
   "chain": {
     "own": 57105,
-    "withSchemaPen": 289313,
+    "withSchemaPen": 289774,
     "shared": 22860
   },
   "components": {

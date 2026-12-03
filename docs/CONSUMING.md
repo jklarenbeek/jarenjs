@@ -169,7 +169,7 @@ the table and stale in the paragraph that cites it:
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1227<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1229<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -205,7 +205,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->18 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->11 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.22.1 on linux x64<!--/fact--> — while a module count is
@@ -213,7 +213,7 @@ exact: `npm run test:tree-shaking` fails when one differs from the
 tree's. The heaps are re-measured for every release
 (`npm run test:tree-shaking -- --write`), and
 [`benchmark/node-closures.json`](../benchmark/node-closures.json) holds
-the same figures for all <!--fact:closure.subpaths-->284<!--/fact--> importable subpaths of
+the same figures for all <!--fact:closure.subpaths-->290<!--/fact--> importable subpaths of
 every package, each file of a wildcard export (`@jarenjs/core/dates/*`)
 included.
 
@@ -237,7 +237,7 @@ included.
 | `./node` | 13 | core 9, contract 4 | 0.8 |
 | `./port` | 27 | contract 15, core 12 | 1.4 |
 | `./project` | 177 | core 84, json 42, validate 32, contract 14, emit 5 | 9.7 |
-| `./provider` | 115 | core 75, json 32, contract 8 | 4.6 |
+| `./provider` | 115 | core 75, json 32, contract 8 | 4.7 |
 | `./stream` | 16 | core 11, contract 5 | 1.1 |
 | `./webmcp` | 1 | contract 1 | 0.1 |
 <!--/fact-->
@@ -247,14 +247,14 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 218 | db 89, core 88, json 35, validate 6 | 12.9 |
+| `.` | 218 | db 89, core 88, json 35, validate 6 | 13.0 |
 | `./app` | 1 | db 1 | 0.1 |
 | `./async-live` | 143 | core 64, db 50, json 23, validate 6 | 8.2 |
 | `./bun` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
 | `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.7 |
 | `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.2 |
-| `./node-pool` | 109 | core 62, db 24, json 23 | 5.1 |
+| `./node-pool` | 109 | core 62, db 24, json 23 | 5.2 |
 | `./node-process` | 105 | core 62, json 23, db 20 | 5.1 |
 | `./node-worker` | 105 | core 62, json 23, db 20 | 5.1 |
 | `./postgres` | 122 | core 63, db 36, json 23 | 5.5 |
@@ -323,7 +323,7 @@ included.
 |---|---:|---|---:|
 | `.` | 126 | core 73, validate 29, json 24 | 5.7 |
 | `./core` | 68 | core 35, validate 26, json 7 | 3.0 |
-| `./load` | 41 | core 24, validate 11, json 6 | 1.8 |
+| `./load` | 41 | core 24, validate 11, json 6 | 1.9 |
 | `./normalize` | 129 | core 73, validate 32, json 24 | 6.0 |
 | `./normalize/core` | 70 | core 35, validate 28, json 7 | 3.3 |
 | `./output` | 42 | core 25, validate 11, json 6 | 2.0 |
@@ -358,7 +358,7 @@ included.
 | `./geo` | 22 | core 22 | 0.9 |
 | `./guarded` | 5 | core 5 | 0.3 |
 | `./integer` | 6 | core 6 | 0.3 |
-| `./math` | 12 | core 12 | 0.5 |
+| `./math` | 12 | core 12 | 0.6 |
 | `./message` | 9 | core 9 | 0.6 |
 | `./model` | 9 | core 9 | 0.6 |
 | `./number` | 1 | core 1 | 0.1 |

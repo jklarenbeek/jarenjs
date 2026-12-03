@@ -508,15 +508,21 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/locales/intl-zones` | JavaScript | declared |
 | `@jarenjs/locales/names` | JavaScript | declared |
 | `@jarenjs/locales/ar` | JavaScript | declared |
+| `@jarenjs/locales/bn` | JavaScript | declared |
 | `@jarenjs/locales/de` | JavaScript | declared |
 | `@jarenjs/locales/es` | JavaScript | declared |
+| `@jarenjs/locales/et` | JavaScript | declared |
 | `@jarenjs/locales/fr` | JavaScript | declared |
+| `@jarenjs/locales/hi` | JavaScript | declared |
+| `@jarenjs/locales/hu` | JavaScript | declared |
 | `@jarenjs/locales/ja` | JavaScript | declared |
 | `@jarenjs/locales/ko` | JavaScript | declared |
 | `@jarenjs/locales/nl` | JavaScript | declared |
 | `@jarenjs/locales/pt` | JavaScript | declared |
 | `@jarenjs/locales/ru` | JavaScript | declared |
+| `@jarenjs/locales/ta` | JavaScript | declared |
 | `@jarenjs/locales/tr` | JavaScript | declared |
+| `@jarenjs/locales/ur` | JavaScript | declared |
 | `@jarenjs/locales/zh-tw` | JavaScript | declared |
 | `@jarenjs/locales/package.json` | metadata | — |
 <!--/fact-->

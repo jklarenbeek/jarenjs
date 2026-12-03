@@ -4404,7 +4404,7 @@ release ticked, counting a later backlog as it counted one.
 Exact identity stores complete canonical documents and model endpoints, so
 storage and comparison costs grow with their size. A short fingerprint remains
 useful for display; it does not replace this evidence. The migration pen adds <!--fact:bundle.migration-->36,945<!--/fact--> bytes to an otherwise empty
-consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,227,228<!--/fact--> bytes. These are complete measured
+consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,228,889<!--/fact--> bytes. These are complete measured
 fixture sizes, not the incremental price of identity alone.
 
 The following native SQLite workload measures current receipts and repeat
@@ -4426,8 +4426,8 @@ with the code that produced them.
 
 | Native runtime / SQLite | Apply all links ms | Status loop ms | No-op apply loop ms | Observation loop ms | Measured at |
 |---|---:|---:|---:|---:|---|
-| node 24.22.1 / 3.53.4 | 8.683 | 254.021 | 254.662 | 77.250 | 2026-12-02T14:17:41.431Z |
-| bun 1.4.4 / 3.53.4 | 8.748 | 264.691 | 245.270 | 57.406 | 2026-12-02T14:17:38.138Z |
+| node 24.22.1 / 3.53.4 | 8.674 | 246.969 | 252.792 | 75.671 | 2026-12-03T12:37:27.877Z |
+| bun 1.4.4 / 3.53.4 | 8.644 | 218.464 | 226.004 | 54.581 | 2026-12-03T12:37:24.640Z |
 
 | Native runtime | Current document JSON bytes | Legacy-shaped JSON projection bytes | Side rows / key+value UTF-8 bytes | SQLite page growth bytes |
 |---|---:|---:|---:|---:|

@@ -1,6 +1,6 @@
 {
   "format": "jaren-postgres-portability/1",
-  "measuredAt": "2026-12-02T13:57:42.714Z",
+  "measuredAt": "2026-12-03T12:38:06.979Z",
   "runtime": {
     "node": "24.22.1",
     "sqlite": "3.53.4",
@@ -16,7 +16,7 @@
     "packages/db/src/drivers/postgres-cursor.js": "18a86efbc0af9c89f23c2756254ae1d04b234646f6ccd735194b05df9560a470",
     "packages/db/src/drivers/postgres-options.js": "2a8b7e845410696a09862ad8822f825ebd77b250719a708629764c3bb9027049",
     "packages/db/src/store.js": "1dda473b1c3dfc074b22bd097e833ce8d94a9d8dd0cafff019424810b1fc4669",
-    "packages/db/src/query.js": "0d1d0b896e1b50801ae67d3a12b60116889013e3e78da9c4112ef31c0953d677",
+    "packages/db/src/query.js": "7e6ae0bc50544b4f59e762588c0da1e7d7bfd5d394b12338d1daa29e88f9c88c",
     "packages/db/src/cursor.js": "11bb405214b49104de3c77a8799b02a4a814ccab0f8f57d3e082d9a30a284924"
   },
   "postgres": {
@@ -29,13 +29,13 @@
   "sqlite": {
     "label": "sqlite (memory)",
     "rows": {
-      "open": 29065543,
-      "insert": 19742.806,
-      "get": 19566.4,
-      "indexed": 563382.2,
-      "scanned": 472880,
-      "range": 513394.2,
-      "transaction": 157311.2
+      "open": 34073823,
+      "insert": 23880.164,
+      "get": 31753.52,
+      "indexed": 664878.25,
+      "scanned": 595984.4,
+      "range": 577047.25,
+      "transaction": 158641.9
     },
     "queryCalls": {
       "open": 0,
@@ -251,8 +251,8 @@
       ]
     },
     "first": {
-      "firstRowMs": 1.0588449999999625,
-      "firstRowAndCleanupMs": 1.1685640000000035,
+      "firstRowMs": 1.5038679999999545,
+      "firstRowAndCleanupMs": 1.6221769999999651,
       "queryCalls": 0,
       "returnedRows": 1,
       "streaming": "row",
@@ -262,33 +262,33 @@
       "sessionPeakBytes": null
     },
     "settled": null,
-    "insertPerSecond": 50651.36131105173,
+    "insertPerSecond": 41875.75931220573,
     "memoryBefore": {
-      "rss": 108478464,
-      "heapTotal": 57282560,
-      "heapUsed": 37285864,
-      "external": 4255946,
-      "arrayBuffers": 2049814
+      "rss": 108093440,
+      "heapTotal": 57556992,
+      "heapUsed": 37368032,
+      "external": 4256892,
+      "arrayBuffers": 2050760
     },
     "memoryAfter": {
-      "rss": 118579200,
-      "heapTotal": 63311872,
-      "heapUsed": 36331312,
+      "rss": 118042624,
+      "heapTotal": 62799872,
+      "heapUsed": 36284656,
       "external": 2465045,
       "arrayBuffers": 144123
     },
-    "migrationNs": 22903207
+    "migrationNs": 27878373
   },
   "native": {
     "label": "postgres (17.11 (Debian 17.11-1.pgdg12+2))",
     "rows": {
-      "open": 23511025,
-      "insert": 678015.876,
-      "get": 680528.44,
-      "indexed": 2796151.2,
-      "scanned": 2879613.55,
-      "range": 2870736.85,
-      "transaction": 1178446.1
+      "open": 30173110,
+      "insert": 2216537.428,
+      "get": 822758.88,
+      "indexed": 4229037.7,
+      "scanned": 3507815.9,
+      "range": 2883671.95,
+      "transaction": 1125257.55
     },
     "queryCalls": {
       "open": 22,
@@ -504,8 +504,8 @@
       ]
     },
     "first": {
-      "firstRowMs": 1.0621969999999692,
-      "firstRowAndCleanupMs": 1.3942870000000767,
+      "firstRowMs": 1.0841989999998987,
+      "firstRowAndCleanupMs": 1.4407329999999092,
       "queryCalls": 5,
       "returnedRows": 1,
       "streaming": "row",
@@ -519,8 +519,8 @@
       "idle": 1,
       "queued": 0,
       "waitMs": {
-        "p50": 0.0019549999999526335,
-        "p95": 0.0028629999999338906
+        "p50": 0.002304999999978463,
+        "p95": 0.003283000000010361
       },
       "cursors": 0,
       "fetchedRows": 31615,
@@ -530,29 +530,29 @@
       "statements": 0,
       "transaction": "committed"
     },
-    "insertPerSecond": 1474.8917177272704,
+    "insertPerSecond": 451.15412325895545,
     "memoryBefore": {
-      "rss": 120549376,
-      "heapTotal": 63836160,
-      "heapUsed": 29255072,
+      "rss": 119967744,
+      "heapTotal": 64110592,
+      "heapUsed": 29402272,
       "external": 2616282,
       "arrayBuffers": 211189
     },
     "memoryAfter": {
-      "rss": 137588736,
-      "heapTotal": 98963456,
-      "heapUsed": 50440792,
-      "external": 3754214,
-      "arrayBuffers": 1349313
+      "rss": 131764224,
+      "heapTotal": 96354304,
+      "heapUsed": 43922792,
+      "external": 3654923,
+      "arrayBuffers": 1250022
     },
-    "migrationNs": 166727269,
+    "migrationNs": 177071324,
     "admission": {
       "active": 0,
       "idle": 1,
       "queued": 0,
       "waitMs": {
-        "p50": 0.08876700000001847,
-        "p95": 0.08876700000001847
+        "p50": 0.07521800000000667,
+        "p95": 0.07521800000000667
       }
     },
     "poolCounts": {
