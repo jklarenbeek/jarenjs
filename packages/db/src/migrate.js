@@ -5188,6 +5188,9 @@ export function adoptMigrationHistory(target, migrations, options) {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new TypeError('batchSize must be a positive safe integer');
     [migrations, options] = snapshotMigrationInputs(migrations, options);
     refuseRepeatedIds(migrations, 'adoptMigrationHistory()');
+    // a namespace's later runs read every document of its chain: adopting one they refuse would
+    // leave a history no run in the namespace can extend
+    if (names.namespace !== undefined) refuseInNamespace(migrations, names.namespace);
     // an explicit target is admitted as given: `null` is refused, never read as absent
     if (options.physicalTarget !== undefined) physicalTargetOf(options.physicalTarget);
     checkHistoryObservation(options.observed);
@@ -5416,7 +5419,8 @@ const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: 
  * runs), so a physical plan runs in a namespace, its source, target and
  * dispositions the namespace's logical objects (`verifyPreservation`,
  * `comparePhysicalTarget`). Every document is read, applied ones too: the
- * shadow replays the whole chain.
+ * shadow replays the whole chain, and an adoption in the namespace refuses
+ * the same documents before it records them.
  * @param {any[]} migrations @param {string} namespace
  */
 function refuseInNamespace(migrations, namespace) {

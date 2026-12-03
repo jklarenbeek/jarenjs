@@ -21,6 +21,7 @@ import { chain, dropNamespace, migrationStatus, moveIntoNamespace, openStore, pl
   planPhysicalMigration, readSchema, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { tempDbPath } from './helpers.js';
+import { engineNames } from '../../packages/db/src/engine-metadata.js';
 
 /** A product the planner renders: a collection with an index, one with an R*Tree, entities with a
  * foreign key and a database rule. */
@@ -283,6 +284,32 @@ describe('moveIntoNamespace', () => {
       { ...before, files: before.files.filter((name) => !name.startsWith('product.db')) });
   }));
 
+  it('drops the namespace again when its status after the copy does not read as its baseline, leaving the target as it was', () => onFiles(async ({ dir, source, target }) => {
+    await seedShared(target);
+    await seedProduct(source);
+    const before = { catalog: catalogOf(target), files: filesIn(dir).filter((name) => !name.startsWith('product.db')) };
+    const { history, identity } = engineNames('a');
+    // the namespace's bookkeeping, changed between the copy and the status read
+    const changing = (/** @type {string} */ verb, /** @type {string[]} */ tables) => (/** @type {string} */ path) => {
+      if (path !== target) return;
+      const db = new DatabaseSync(path);
+      try {
+        for (const table of tables)
+          if (db.prepare('SELECT 1 FROM sqlite_master WHERE name = ?').all(table).length > 0) db.exec(`${verb} "${table}"`);
+      }
+      finally { db.close(); }
+    };
+    const move = (/** @type {string} */ verb, /** @type {string[]} */ tables) => moveIntoNamespace({ driver: nodeDriver(), path: source },
+      { driver: tamperingDriver(nodeDriver(), { beforeOpen: changing(verb, tables) }), path: target }, { namespace: 'a', migration: GENESIS, baseline: PRODUCT });
+    // a status that answers: the baseline is pending
+    await assert.rejects(move('DROP TABLE', [history, identity]),
+      { code: 'JD0023', message: /namespace 'a' does not read as its baseline after the copy \(not up to date\); the namespace was dropped and the target file is as it was/ });
+    assert.deepEqual({ catalog: catalogOf(target), files: filesIn(dir).filter((name) => !name.startsWith('product.db')) }, before);
+    // a status that refuses the history it reads
+    await assert.rejects(move('DELETE FROM', [history]), { code: 'JD0022' });
+    assert.deepEqual({ catalog: catalogOf(target), files: filesIn(dir).filter((name) => !name.startsWith('product.db')) }, before);
+  }));
+
   it('refuses a namespace that already holds an object, leaving the target and the source as they were', () => onFiles(async ({ dir, source, target }) => {
     await seedProduct(source);
     await (await openStore(OTHER, { driver: nodeDriver(), path: target, namespace: 'a' })).close();
@@ -415,10 +442,11 @@ describe('dropNamespace', () => {
 /**
  * A driver whose row counts in the main schema answer one row more than
  * the table holds (`miscount`), so a copy that verifies against it fails
- * its count, or whose statements matching `failOn` fail as SQLite fails one.
- * @param {any} driver @param {{ miscount?: boolean, failOn?: RegExp }} tamper
+ * its count, or whose statements matching `failOn` fail as SQLite fails one,
+ * or that hands each file it opens to `beforeOpen` first.
+ * @param {any} driver @param {{ miscount?: boolean, failOn?: RegExp, beforeOpen?: (path: string) => void }} tamper
  */
-function tamperingDriver(driver, { miscount = false, failOn = undefined }) {
+function tamperingDriver(driver, { miscount = false, failOn = undefined, beforeOpen = undefined }) {
   /** @param {any} statement */
   const miscounting = (statement) => ({ ...statement,
     all: (/** @type {any[]} */ params) => chain(statement.all(params), (/** @type {any[]} */ answer) => answer.map((row) => ({ n: Number(row.n) + 1 }))) });
@@ -432,5 +460,8 @@ function tamperingDriver(driver, { miscount = false, failOn = undefined }) {
       (/** @type {any} */ statement) => (miscount && /^SELECT count\(\*\) AS n FROM main\./.test(sql) ? miscounting(statement) : statement)),
     transaction: (/** @type {(scope: any) => any} */ fn, /** @type {any[]} */ ...rest) => connection.transaction((/** @type {any} */ scope) => fn(wrapped(scope)), ...rest),
   });
-  return { name: driver.name, dialect: driver.dialect, open: (/** @type {string} */ path, /** @type {any} */ options) => chain(driver.open(path, options), wrapped) };
+  return { name: driver.name, dialect: driver.dialect, open: (/** @type {string} */ path, /** @type {any} */ options) => {
+    beforeOpen?.(path);
+    return chain(driver.open(path, options), wrapped);
+  } };
 }

@@ -1249,7 +1249,7 @@ the tables of one namespace among several on one file.
 | `jslt`, `query` | runs |
 | `ddl`, `sql`, `rebuild`, `derive` | runs when it is the planner's own rendering of the document's endpoints |
 | `table` | runs when `planTableMigration` renders it again in the namespace, from the definition and options it records |
-| `host` | refused, in every document of the chain |
+| `host` | refused, in every document of the chain, and by `adoptMigrationHistory` in the namespace before it records one |
 
 A document's `ddl`, `sql`, `rebuild` and `derive` steps must be exactly
 what `planModelMigration` renders for its `identity.from` → `identity.to`

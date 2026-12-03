@@ -20,13 +20,16 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { migrate, migrationStatus, openStore, planModelMigration, sqliteDialect } from '@jarenjs/db';
+import { adoptMigrationHistory, migrate, migrationHistory, migrationStatus, openStore, planModelMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { jobSchedules } from '@jarenjs/db/schedules';
 import { compileRecurrence, floatingValue } from '@jarenjs/core/calendar';
 import { scenarioClock, ZONE } from './schedules-scenario.js';
 import { tempDbPath } from './helpers.js';
 import { physicalSql } from '../../packages/db/src/namespace-sql.js';
+import { migrationChecksum, shapeHash } from '../../packages/db/src/migrate.js';
+import { historyStatements } from '../../packages/db/src/migration-history.js';
+import { engineNames } from '../../packages/db/src/engine-metadata.js';
 
 /** A keyed collection of plain documents. */
 const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
@@ -703,6 +706,36 @@ describe('the contract-only chain of a namespace', () => {
     assert.match(chain[2].steps[0].sql, /\("zid" TEXT PRIMARY KEY, "name" TEXT, "age" INTEGER/);
     assert.deepEqual((await migrate(a, chain, { baseline: KINDS0, model: Z2 })).applied, ['z1', 'z2']);
     assert.deepEqual((await migrationStatus(a, chain, { model: Z2 })).drift, null);
+  }));
+
+  it('adopts a legacy history in a namespace only when its runs can extend it', () => onFile(async (path) => {
+    const a = { driver: nodeDriver(), path, namespace: 'a' };
+    await (await openStore(A0, a)).close();
+    // a legacy history in the namespace's own history table, as an earlier runtime recorded one
+    const seed = async (/** @type {any} */ legacy) => {
+      const connection = await nodeDriver().open(path);
+      try {
+        const sql = historyStatements(connection.dialect, engineNames('a'));
+        await connection.exec(sql.create);
+        await connection.exec(`DELETE FROM "${engineNames('a').history}"`);
+        const insert = connection.prepare(sql.insert);
+        insert.run([legacy.id, 1234, legacy.from, legacy.to, migrationChecksum(legacy), legacy.steps.length]);
+        insert.finalize?.();
+      }
+      finally { await connection.close(); }
+    };
+    const hosted = { $migration: '0.1', id: 'a-legacy', from: shapeHash(A0), to: shapeHash(A0), steps: [{ kind: 'host', run: 'fill', version: '1' }] };
+    await seed(hosted);
+    const before = objectsOf(path);
+    await assert.rejects(async () => adoptMigrationHistory(a, [hosted], { observed: await migrationHistory(a), model: A0 }),
+      { code: 'JD0021', message: /^JD0021: migration 'a-legacy' step 0 is a host step, which namespace 'a' does not run: / });
+    assert.deepEqual(objectsOf(path), before, 'nothing recorded');
+    const plain = { $migration: '0.1', id: 'a-legacy', from: shapeHash(A0), to: shapeHash(A0), steps: [] };
+    await seed(plain);
+    assert.deepEqual(await adoptMigrationHistory(a, [plain], { observed: await migrationHistory(a), model: A0 }), { adopted: 1, unchanged: 0 });
+    const next = link(A0, A1, 'a-001');
+    assert.deepEqual((await migrate(a, [plain, next], { baseline: A0, model: A1 })).applied, ['a-001']);
+    assert.deepEqual((await migrationStatus(a, [plain, next], { model: A1 })).upToDate, true);
   }));
 });
 
