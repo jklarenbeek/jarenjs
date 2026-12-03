@@ -460,7 +460,7 @@ Answers carry their provenance and are the same bytes in every host time zone, f
 
 ## Messages
 
-`@jarenjs/core/message` is the template/catalog compiler behind the validator's uniform error messages and the form layer's labels — msgid plus parameters in, rendered text out, so every message is translatable by swapping a catalog ([`@jarenjs/locales`](../locales) ships eleven language packs over it):
+`@jarenjs/core/message` is the template/catalog compiler behind the validator's uniform error messages and the form layer's labels — msgid plus parameters in, rendered text out, so every message is translatable by swapping a catalog ([`@jarenjs/locales`](../locales) ships seventeen language packs over it):
 
 ```javascript
 import { compileMessageTemplate, compileMessageCatalog } from '@jarenjs/core/message';

@@ -32,8 +32,8 @@ changed between two versions — breaking, additive, neutral or honestly
 `@jarenjs/db` `live()`-shaped subscription — the snapshot, then
 LIVE-FORMAT `{ patch, seq }` emissions — as Server-Sent Events over
 http and as push frames over port, resumable by seq. Every wire error
-speaks twelve languages: the `contract/*` message catalog ships English
-in-package and all eleven `@jarenjs/locales` packs carry it, key for
+speaks eighteen languages: the `contract/*` message catalog ships English
+in-package and all seventeen `@jarenjs/locales` packs carry it, key for
 key, enforced by the repository's parity tests.
 
 Zero dependencies outside the suite: `@jarenjs/core`, `@jarenjs/json`,
@@ -1006,7 +1006,7 @@ patches, `JC2090–JC2098`, the generated app subscription with
 `@jarenjs/core/text/sse`); the Node-only credential checks of
 `@jarenjs/contract/auth-node` (`verifyHs256Token`, `hmacSha256Matches`,
 `JC2140–JC2146`); and the `contract/*` locale packs in all
-eleven `@jarenjs/locales` languages, key parity enforced by test.
+seventeen `@jarenjs/locales` languages, key parity enforced by test.
 
 ## Exports
 

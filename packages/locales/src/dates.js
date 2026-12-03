@@ -151,7 +151,7 @@ function readName(compiled, key) {
  *
  * The argument is a catalog-like - a locale pack, an already-compiled
  * catalog, or a partial object of overrides; every key it leaves out
- * falls back to English. The eleven shipped packs cover the whole key
+ * falls back to English. The seventeen shipped packs cover the whole key
  * set, so that fallback exists for a caller's own catalog, not for them.
  *
  * @param {Record<string, any>} [catalogLike] - A catalog to read, or undefined for English

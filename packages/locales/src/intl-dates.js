@@ -10,7 +10,7 @@
  * and between a browser and a server, so a page rendered from it cannot
  * be compared byte for byte - which is exactly what this site's
  * server-rendering tests do. What it buys instead is every locale the
- * host ships rather than the eleven this repository owns, so a host that
+ * host ships rather than the seventeen this repository owns, so a host that
  * needs breadth more than byte stability constructs one and passes it
  * where a `compileDateLocale` result would go.
  *

@@ -17,7 +17,7 @@ export default Object.freeze({
   'site/play/imported': '{name} ইমপোর্ট করা হয়েছে',
   'site/play/imported-unnamed': 'একটি সেশন ইমপোর্ট করা হয়েছে',
   'site/play/unreadable': 'ফাইলটি পড়া যায়নি',
-  'site/play/too-large': 'শেয়ার লিংকের জন্য খুব বড় ({length} > {limit} অক্ষর) — এর বদলে ডাউনলোড ব্যবহার করুন',
+  'site/play/too-large': 'শেয়ার লিংকের জন্য খুব বড় ({length} > {limit} অক্ষর) — এর বদলে "ডাউনলোড করুন" ব্যবহার করুন',
   'site/play/link-ready': 'লিংক প্রস্তুত',
   'site/play/link-copied': 'লিংক কপি হয়েছে',
   'site/schema/invalid-json': 'অবৈধ JSON: {reason}',

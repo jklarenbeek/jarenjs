@@ -17,7 +17,7 @@ export default Object.freeze({
   'site/play/imported': '{name} இறக்குமதி செய்யப்பட்டது',
   'site/play/imported-unnamed': 'ஓர் அமர்வு இறக்குமதி செய்யப்பட்டது',
   'site/play/unreadable': 'அந்தக் கோப்பைப் படிக்க முடியவில்லை',
-  'site/play/too-large': 'பகிர்வு இணைப்புக்கு மிகப் பெரியது ({length} > {limit} எழுத்துகள்) — அதற்குப் பதிலாகப் பதிவிறக்கத்தைப் பயன்படுத்துங்கள்',
+  'site/play/too-large': 'பகிர்வு இணைப்புக்கு மிகப் பெரியது ({length} > {limit} எழுத்துகள்) — அதற்குப் பதிலாக "பதிவிறக்கவும்" பொத்தானைப் பயன்படுத்துங்கள்',
   'site/play/link-ready': 'இணைப்பு தயார்',
   'site/play/link-copied': 'இணைப்பு நகலெடுக்கப்பட்டது',
   'site/schema/invalid-json': 'செல்லாத JSON: {reason}',

@@ -17,7 +17,7 @@ export default Object.freeze({
   'site/play/imported': '{name} درآمد کر لیا گیا',
   'site/play/imported-unnamed': 'ایک سیشن درآمد کر لیا گیا',
   'site/play/unreadable': 'وہ فائل پڑھی نہیں جا سکی',
-  'site/play/too-large': 'شیئر لنک کے لیے بہت بڑا ({length} حروف، حد {limit}) — اس کے بجائے ڈاؤن لوڈ استعمال کریں',
+  'site/play/too-large': 'شیئر لنک کے لیے بہت بڑا ({length} حروف، حد {limit}) — اس کے بجائے "ڈاؤن لوڈ کریں" استعمال کریں',
   'site/play/link-ready': 'لنک تیار ہے',
   'site/play/link-copied': 'لنک کاپی ہو گیا',
   'site/schema/invalid-json': 'نادرست JSON: {reason}',
