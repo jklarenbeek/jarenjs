@@ -1025,7 +1025,7 @@ plain data documents, no code:
 | `workflow-to-state.jslt.json` | machine document → state AST (print with `toMermaid`) |
 | `state-to-statechart.jslt.json` | compound state DiagramDocument → jaren-fsm 0.2 (`compileStatechart`); names a state printed by an alias by its name, as `state-to-workflow` does, in every place a state is named (ids, parents, initials, transition ends) |
 | `statechart-to-state.jslt.json` | statechart document → state AST, preserving compound parents, initials and finals |
-| `flowchart-to-dag.jslt.json` | flowchart DiagramDocument → jaren-dag **skeleton** (every node a `task` stub named by its id; edge labels become `port`s verbatim) |
+| `flowchart-to-dag.jslt.json` | flowchart DiagramDocument → jaren-dag **skeleton** (every node a `task` stub named by its id, or by its label where its id is the alias `toMermaid` prints that name by; edge labels become `port`s verbatim) |
 | `dag-to-flowchart.jslt.json` | jaren-dag document → flowchart AST |
 
 The forward state projection maps the parsed UML parts: `event` and

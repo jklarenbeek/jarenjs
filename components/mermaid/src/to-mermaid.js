@@ -8,7 +8,10 @@
  * character Mermaid reads nowhere it stands, which reads back spelled with
  * its entity code: a label's or tooltip's `"` as `#34;` (`labelSource`,
  * `inQuotes`), a `;` in sequence text or a class relation label as `#59;`
- * (`semicolonsCoded`), a class generic's nesting as `#lt;`/`#gt;`).
+ * (`semicolonsCoded`), a class generic's nesting as `#lt;`/`#gt;`; and for
+ * a flowchart node or a state whose id Mermaid reads nowhere, which reads
+ * back with an alias for its id and its name for its label:
+ * `flowchartAliases`, `stateAliases`).
  *
  * The printer is *canonical*, not verbatim: it does not preserve source
  * whitespace or comments (the stored Markdown fence `value` gives
@@ -21,6 +24,7 @@ import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
 import { stateAliases } from './state-names.js';
+import { flowchartAliases } from './flowchart-names.js';
 import { isMarkdownString, genericText } from './label-text.js';
 import { FLOW_NAMED_SHAPES } from './ast.js';
 
@@ -74,29 +78,31 @@ export function toMermaid(docOrAst) {
 //#region flowchart -------------------------------------------------
 
 /**
- * What a node label needs its quotes for: delimiters and literal quotes. A
+ * What a node label needs its quotes for: delimiters, literal quotes and an
+ * `@` (Mermaid refuses one in an unquoted label of any shape). A
  * slash or backslash at either end would join the shape's own brackets
  * (`[/x` opens a parallelogram), and outer whitespace is trimmed on the way
  * back in.
  */
-const RE_NEEDS_QUOTE = /[[\](){}<>|"';]|^[\s/\\]|[\s/\\]$/;
+const RE_NEEDS_QUOTE = /[[\](){}<>|"';@]|^[\s/\\]|[\s/\\]$/;
 
 /**
  * What a pipe-form edge label needs its quotes for: a `|` (which ends it), a
  * `;` (quoted, so the label is one unit to a reader that splits statements
- * before it reads labels), a bracket (Mermaid refuses one in an unquoted
- * label), and a quote or a space at either end (stripped or trimmed on the
+ * before it reads labels), a bracket or an `@` (Mermaid refuses either in an
+ * unquoted label), and a quote or a space at either end (stripped or trimmed on the
  * way back in).
  */
-const RE_EDGE_NEEDS_QUOTE = /[|;[\](){}]|^[\s"']|[\s"']$/;
+const RE_EDGE_NEEDS_QUOTE = /[|;[\](){}@]|^[\s"']|[\s"']$/;
 
 /**
  * What a subgraph title, which runs to its line's last `]`, needs its quotes
- * for: a bracket (Mermaid refuses one in an unquoted title), a `;` (as an
+ * for: a bracket or an `@` (Mermaid refuses either in an unquoted title), a
+ * `;` (as an
  * entity code ends with one, so a coded title prints as it did when it held
  * the quote), and a quote or a space at either end.
  */
-const RE_TITLE_NEEDS_QUOTE = /[[\](){};]|^[\s"']|[\s"']$/;
+const RE_TITLE_NEEDS_QUOTE = /[[\](){};@]|^[\s"']|[\s"']$/;
 
 /**
  * What a subgraph id before its bracketed title needs its quotes for: a
@@ -115,7 +121,9 @@ const RE_SUBGRAPH_ID_NEEDS_QUOTE = /[()[\]{}<>|]/;
  * Mermaid reads a `"` in no label (it has no escape inside a quoted one, and
  * refuses one in an unquoted one; `'…'` is no quoting to it), so a label
  * holding a `"` prints in `"…"` with each `"` as its entity code `#34;`,
- * which renders as the quote and reads back as the code. An empty label
+ * which renders as the quote and reads back as the code; so does a
+ * backtick that opens a label which is no markdown string, as `#96;`
+ * (Mermaid refuses ``"`x"``). An empty label
  * prints as a blank, which reads back empty (Mermaid refuses `A[]`).
  * @param {string} label
  * @param {RegExp} needsQuote what the label needs its quotes for where it stands
@@ -126,7 +134,11 @@ function labelSource(label, needsQuote) {
   // a markdown string breaks its lines as Mermaid writes it, at a newline
   // inside its quotes (one with a quote of its own prints `<br/>`)
   let text = isMarkdownString(label) && !/["']/.test(label) ? label : label.replace(/\n/g, '<br/>');
-  const coded = text.includes('"');
+  // Mermaid refuses a quoted text that opens with a backtick it does not
+  // close as a markdown string, so that backtick prints as its code `#96;`
+  const backtick = text.startsWith('`') && !isMarkdownString(text);
+  if (backtick) text = '#96;' + text.slice(1);
+  const coded = backtick || text.includes('"');
   if (coded) text = text.replaceAll('"', '#34;');
   if (!coded && !needsQuote.test(text) && !isMarkdownString(text)) return text;
   return '"' + text + '"';
@@ -199,11 +211,15 @@ function holds(inner, outer, sg) {
  */
 function printFlowchart(ast) {
   const out = ['flowchart ' + (ast.direction || 'TB')];
+  // a node id Mermaid cannot read prints by an alias, its name the label
+  // (`flowchartAliases`)
+  const aliases = flowchartAliases(ast);
+  const idOf = (/** @type {string} */ id) => aliases.get(id) ?? id;
 
   // 1. Every node declared once, in AST order — this fixes node order
   //    on the round trip. Default nodes emit a bare id line.
   for (const node of ast.nodes) {
-    out.push(nodeDecl(node));
+    out.push(nodeDecl(aliases.has(node.id) ? { ...node, id: idOf(node.id) } : node));
   }
 
   // 2. Subgraphs: reference members by bare id (membership only); a member
@@ -216,7 +232,7 @@ function printFlowchart(ast) {
     if (sg.direction) out.push(indent + '  direction ' + sg.direction);
     for (const id of sg.nodes) {
       const child = inner.get(sg)?.get(id);
-      if (child === undefined) out.push(indent + '  ' + id);
+      if (child === undefined) out.push(indent + '  ' + idOf(id));
       else printSubgraph(child, indent + '  ');
     }
     out.push(indent + 'end');
@@ -228,17 +244,19 @@ function printFlowchart(ast) {
   for (const e of ast.edges) {
     const op = edgeOp(e);
     const label = e.label != null ? `|${labelSource(e.label, RE_EDGE_NEEDS_QUOTE)}|` : '';
-    out.push(`${e.from} ${op}${label} ${e.to}`);
+    out.push(`${idOf(e.from)} ${op}${label} ${idOf(e.to)}`);
   }
 
   // 4. classDef / class / style, each in AST order.
   for (const cd of ast.classDefs) out.push(`classDef ${cd.name} ${cd.styles}`);
-  for (const c of ast.classes) out.push(`class ${c.node} ${c.name}`);
-  for (const s of ast.styles) out.push(`style ${s.node} ${s.styles}`);
+  for (const c of ast.classes) out.push(`class ${idOf(c.node)} ${c.name}`);
+  for (const s of ast.styles) out.push(`style ${idOf(s.node)} ${s.styles}`);
 
   // 5. click statements in AST order; a tree written before they were read
   //    has no `clicks`
-  for (const click of ast.clicks ?? []) out.push(printNodeClick(click));
+  for (const click of ast.clicks ?? []) {
+    out.push(printNodeClick(aliases.size === 0 ? click : { ...click, ids: click.ids.map(idOf) }));
+  }
 
   return out.join('\n') + '\n';
 }

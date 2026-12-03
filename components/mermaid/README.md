@@ -847,6 +847,24 @@ is exactly the printer's alias of its label (a hand-written
 `state "Long name" as Long_name` is now the workflow state `Long name`, where
 it was `Long_name`), unless that name is another state's already. A diagram
 whose ids Mermaid reads prints as before.
+`toMermaid` prints a flowchart node whose id Mermaid's lexer reads nowhere
+the printer writes one (a blank, `;`, `@`, bracket or link run such as `-->`
+in it, a keyword such as `end`, `href` or `call` as its first token, a
+character past ASCII that is no letter or digit such as `→`) by an alias,
+`a_b[a b]`, the alias used in its links, subgraph lines, `class`, `style`
+and `click` (it printed `a b --> Z`, which reads otherwise, or text Mermaid
+refuses). The alias is the id with each character that is no letter, digit
+or `_` as `_`, with a `_` before or after it where Mermaid would read a
+keyword, and `_2`, `_3`, … where that names another node or a subgraph.
+`flowchart-to-dag` names such a node by its label again, in its links too, so
+a jaren-dag's task names survive `dag-to-flowchart`, `toMermaid` and the way
+back; it does so for any node whose id is an alias of its label (a
+hand-written `a_b["a b"]` is now the task `a b`, where it was `a_b`), unless
+that name is another node's already. A flowchart whose ids Mermaid reads
+prints as before. A node label, link label or subgraph title holding an `@`
+prints quoted (Mermaid refuses an `@` in an unquoted one), and a label opening
+with a backtick that is no markdown string prints that backtick as `#96;`
+(Mermaid refuses ``"`x"``).
 The marks Mermaid draws and this renderer read but drew plain are drawn, by
 Mermaid's shape class: a sequence participant's `type` as Mermaid's glyph for
 it (a boundary, a control and an entity as a circle with a bar, an arrow or a

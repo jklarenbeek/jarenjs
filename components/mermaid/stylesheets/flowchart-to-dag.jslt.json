@@ -4,25 +4,276 @@
     {
       "match": "$",
       "body": {
-        "$map": [
-          ["$$dag", "0.1"],
-          ["nodes", {
-            "$from-entries": {
-              "$for": { "n": "$.ast.nodes[*]" },
-              "$return": { "key": "$n.id", "value": { "kind": "task", "run": "$n.id" } }
-            }
-          }],
-          ["edges", [
+        "$let": {
+          "named": [
             {
-              "$for": { "g": "$.ast.edges[*]" },
+              "$for": {
+                "n": "$.ast.nodes[*]"
+              },
+              "$let": {
+                "found": {
+                  "$head": {
+                    "$for": {
+                      "c": {
+                        "$seq": [
+                          "$n.label",
+                          {
+                            "$replace": [
+                              {
+                                "$if": [
+                                  {
+                                    "$starts-with": [
+                                      "$n.label",
+                                      "#96;"
+                                    ]
+                                  },
+                                  {
+                                    "$concat": [
+                                      "`",
+                                      {
+                                        "$substring": [
+                                          "$n.label",
+                                          4
+                                        ]
+                                      }
+                                    ]
+                                  },
+                                  "$n.label"
+                                ]
+                              },
+                              "#34;",
+                              "\""
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "$let": {
+                      "u": {
+                        "$replace": [
+                          "$c",
+                          "[^\\p{L}\\p{N}_]",
+                          "_"
+                        ]
+                      },
+                      "a": {
+                        "$replace": [
+                          "$c",
+                          "[^A-Za-z0-9_]",
+                          "_"
+                        ]
+                      }
+                    },
+                    "$where": {
+                      "$and": [
+                        {
+                          "$ne": [
+                            "$c",
+                            ""
+                          ]
+                        },
+                        {
+                          "$ne": [
+                            "$c",
+                            "$n.id"
+                          ]
+                        },
+                        {
+                          "$match": [
+                            "$n.id",
+                            {
+                              "$concat": [
+                                "_?(",
+                                "$u",
+                                "|",
+                                "$a",
+                                ")_?(_([2-9]|[1-9][0-9]+))?"
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "$return": "$c"
+                  }
+                }
+              },
               "$return": {
-                "from": "$g.from",
-                "to": "$g.to",
-                "port": { "$if": ["$g.label", "$g.label"] }
+                "id": "$n.id",
+                "name": {
+                  "$if": [
+                    {
+                      "$exists": "$found"
+                    },
+                    "$found",
+                    "$n.id"
+                  ]
+                }
               }
             }
-          ]]
-        ]
+          ]
+        },
+        "$return": {
+          "$let": {
+            "names": [
+              {
+                "$for": {
+                  "n": "$named[*]"
+                },
+                "$return": {
+                  "id": "$n.id",
+                  "name": {
+                    "$if": [
+                      {
+                        "$and": [
+                          {
+                            "$ne": [
+                              "$n.name",
+                              "$n.id"
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$count": {
+                                  "$for": {
+                                    "o": "$named[*]"
+                                  },
+                                  "$where": {
+                                    "$eq": [
+                                      "$o.name",
+                                      "$n.name"
+                                    ]
+                                  },
+                                  "$return": "$o"
+                                }
+                              },
+                              1
+                            ]
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$count": {
+                                  "$for": {
+                                    "o": "$named[*]"
+                                  },
+                                  "$where": {
+                                    "$eq": [
+                                      "$o.id",
+                                      "$n.name"
+                                    ]
+                                  },
+                                  "$return": "$o"
+                                }
+                              },
+                              0
+                            ]
+                          }
+                        ]
+                      },
+                      "$n.name",
+                      "$n.id"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "$return": {
+            "$map": [
+              [
+                "$$dag",
+                "0.1"
+              ],
+              [
+                "nodes",
+                {
+                  "$from-entries": {
+                    "$for": {
+                      "f": "$names[*]"
+                    },
+                    "$return": {
+                      "key": "$f.name",
+                      "value": {
+                        "kind": "task",
+                        "run": "$f.name"
+                      }
+                    }
+                  }
+                }
+              ],
+              [
+                "edges",
+                [
+                  {
+                    "$for": {
+                      "g": "$.ast.edges[*]"
+                    },
+                    "$return": {
+                      "from": {
+                        "$let": {
+                          "found": {
+                            "$for": {
+                              "f": "$names[*]"
+                            },
+                            "$where": {
+                              "$eq": [
+                                "$f.id",
+                                "$g.from"
+                              ]
+                            },
+                            "$return": "$f.name"
+                          }
+                        },
+                        "$return": {
+                          "$if": [
+                            {
+                              "$exists": "$found"
+                            },
+                            "$found",
+                            "$g.from"
+                          ]
+                        }
+                      },
+                      "to": {
+                        "$let": {
+                          "found": {
+                            "$for": {
+                              "f": "$names[*]"
+                            },
+                            "$where": {
+                              "$eq": [
+                                "$f.id",
+                                "$g.to"
+                              ]
+                            },
+                            "$return": "$f.name"
+                          }
+                        },
+                        "$return": {
+                          "$if": [
+                            {
+                              "$exists": "$found"
+                            },
+                            "$found",
+                            "$g.to"
+                          ]
+                        }
+                      },
+                      "port": {
+                        "$if": [
+                          "$g.label",
+                          "$g.label"
+                        ]
+                      }
+                    }
+                  }
+                ]
+              ]
+            ]
+          }
+        }
       }
     }
   ]

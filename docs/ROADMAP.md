@@ -268,11 +268,12 @@ delete it or fix it.
     Mermaid (`A --> B`, then `--> C`), and reads nothing here; an `accTitle`
     or `accDescr` line holding a link run is refused (`accTitle: a -- b`;
     Mermaid reads it); `x-->y` still reads the node `x` (Mermaid lexes `x--`
-    as a link and refuses the line), and an id holding a Unicode character
-    that is no letter still reads (`a→b`, `a×b`; Mermaid refuses it);
-    `toMermaid` prints a node id as it stands, so one holding what no id holds
-    (a blank, `;`, `@`, a bracket, `-->`) prints text that reads otherwise or
-    not at all (`dag-to-flowchart` passes a task id through as the node id);
+    as a link and refuses the line), an id holding a Unicode character
+    that is no letter still reads (`a→b`, `a×b`; Mermaid refuses it), and so
+    does a keyword as an id's first token (`href`, `call`, `end:t`, `end-t`;
+    Mermaid refuses each, and `toMermaid` prints such an id by an alias); a
+    node name holding `<br/>` prints by an alias whose label reads back as a
+    line break, so `flowchart-to-dag` keeps the alias for it;
   - state: a name on a line of its own still reads with a `-` or a `{` in it
     (`run-a`, `a{b : c`; Mermaid refuses both); a `;` that opens or closes a
     name ends the statement or is refused (`A --> B; C`, `a; --> b`,
