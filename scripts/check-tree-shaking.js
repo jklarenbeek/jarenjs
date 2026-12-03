@@ -404,7 +404,8 @@ if (chainEdgeLeak.length > 0)
 // Raised to 263,100 (measured 263012): the query engine's compiled English default spelling a bare formula reference and its query, which a host builds with no reason (messages 99).
 // Raised to 263,400 (measured 263315): the shared capture's coded refusal of a cyclic value, which every pen shares (expression 301).
 // Raised to 263,900 (measured 263780): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 465).
-if (chainBytes > 263900)
+// Raised to 264,300 (measured 264241): a decimal format's secondary grouping size (Hindi's 12,34,567), which core's number syntax, $format-number and $quantity read, with its coded refusal (461).
+if (chainBytes > 264300)
   throw new Error(`The chain bundle grew to ${chainBytes} bytes.`);
 
 console.log(`Tree-shaking smoke test passed (${chainBytes} byte chain bundle; no schema-pen module, no client module, no store/validator/formats bytes).`);
@@ -910,7 +911,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,217,000 (measured 1216847): the runtime record's default identifier building a v4 id from getRandomValues where randomUUID is missing, outside a secure context (runtime 439).
 // Raised to 1,227,200 (measured 1227178): store namespaces in one SQLite file, every object a model owns named behind its namespace's prefix and read under its logical name above SQL, with the host-held owner and each namespace's own bookkeeping (namespace-sql 4032, engine-metadata 1302, store 1213, owner 636, introspect 589, sqlite 575, ddl 481, model 460, query 107, jobs 103, about 400 across physical, emit, replication, logical-rows, tracker and the dialects), and the validator's query vocabulary behind core's hook (core and index net +49, errors 289, query-hook 189, schema 103, query-keyword -151).
 // Raised to 1,227,300 (measured 1227228): the validator saying whether it carries the query vocabulary, which a contract compiled through the core validator reads to refuse a $query at compile (core 50).
-if (clientBytes > 1227300)
+// Raised to 1,228,900 (measured 1228889): a probed SQLite window read as one statement that marks whether its probe fired (emit, query, sqlite), an adoption in a store namespace refusing a host step (migrate), and a decimal format's secondary grouping size (461, as in the chain) add 1661.
+if (clientBytes > 1228900)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
