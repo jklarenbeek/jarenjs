@@ -261,7 +261,7 @@ function countingDriver() {
     /** @param {string} sql */
     prepare(sql) {
       const statement = super.prepare(sql);
-      const select = /^\s*SELECT/i.test(sql);
+      const select = /^\s*(?:SELECT|WITH)\b/i.test(sql);
       const planner = select && sql.includes('FROM "ledger"') ? super.prepare(`EXPLAIN QUERY PLAN ${sql}`) : null;
       return {
         run: (/** @type {any[]} */ ...args) => statement.run(...args),
@@ -332,12 +332,14 @@ describe('createDbLedger — sweep(now, { limit })', () => {
     assert.strictEqual(await ledger.sweep(1000, { limit: 1_000_000 }), 3);
   });
 
-  // The sweep reads the expiry index range in index order, behind a probe in
-  // its own LIMIT that the column holds no integer past the safe range (the
-  // expiry member declares no bounds): two seeks on the same index, no table
-  // scan and no sort.
-  const SWEEP_PLAN = 'SCALAR SUBQUERY 1; SEARCH ledger USING INDEX ledger_by_expires; SCALAR SUBQUERY 2; '
-    + 'SEARCH ledger USING INDEX ledger_by_expires; SEARCH ledger USING INDEX ledger_by_expires (gx_expiresAt<?)';
+  // The sweep reads the expiry index range in index order, behind a probe,
+  // evaluated once, that the column holds no integer past the safe range (the
+  // expiry member declares no bounds): seeks on the same index, no table
+  // scan; the one sort is of the window's own rows, after the join that marks
+  // whether the probe fired.
+  const SWEEP_PLAN = 'MATERIALIZE _jaren_wide; SCAN CONSTANT ROW; SCALAR SUBQUERY 1; SEARCH ledger USING INDEX ledger_by_expires; '
+    + 'SCALAR SUBQUERY 2; SEARCH ledger USING INDEX ledger_by_expires; MATERIALIZE _jaren_window; SCALAR SUBQUERY 4; SCAN _jaren_wide; '
+    + 'SEARCH ledger USING INDEX ledger_by_expires (gx_expiresAt<?); SCAN _jaren_wide; SCAN _jaren_window LEFT-JOIN; USE TEMP B-TREE FOR ORDER BY';
 
   it('a bounded call reads only the rows it deletes, in index order: 50 rows read whether the table holds 1,000 or 8,000, and whether 100 or all of them are expired', async () => {
     const counting = countingDriver();
@@ -351,7 +353,7 @@ describe('createDbLedger — sweep(now, { limit })', () => {
       assert.strictEqual(await ledger.sweep(1e9, { limit: 50 }), 50);
       assert.strictEqual(counting.read, 50, `${table} records, ${expired} expired`);
       assert.deepStrictEqual(counting.plans, [SWEEP_PLAN],
-        'one statement: the expiry index range in index order, no table scan and no sort');
+        'one statement: the expiry index range in index order, no table scan, and a sort of the window\'s rows alone');
       assert.strictEqual((await client.collections.ledger.toArray()).length, table - 50);
     }
   });
