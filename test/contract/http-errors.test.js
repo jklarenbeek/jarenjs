@@ -22,7 +22,7 @@ import { CLIENT_ERRORS } from '@jarenjs/contract/client';
 import { PORT_LOCAL_ERRORS, servePort, openPortClient } from '@jarenjs/contract/port';
 import { openLocalClient } from '@jarenjs/contract/local';
 import { STREAM_ERRORS } from '@jarenjs/contract/stream';
-import { nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar } from '@jarenjs/locales';
+import * as locales from '@jarenjs/locales';
 import { load, shopHandlers, req, jsonReq, json, parkedHandler } from './helpers.js';
 
 const shop = compileContract(load('./fixtures/shop.contract.json'));
@@ -329,8 +329,8 @@ describe('the four sets agree', () => {
     assert.deepStrictEqual(httpCodes.sort(), Object.keys(HTTP_ERRORS).sort(), 'every JC2001–JC2049 of the code table is a taxonomy row');
   });
 
-  it('every contract/* msgid of the English catalog is in all 11 locale packs', () => {
-    const packs = { nl, fr, es, pt, de, ja, ko, 'zh-tw': zhTW, ru, tr, ar };
+  it('every contract/* msgid of the English catalog is in all 17 locale packs', () => {
+    const packs = Object.fromEntries(locales.LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]]));
     for (const [code, pack] of Object.entries(packs)) {
       for (const msgid of Object.keys(contractMessagesEn)) {
         assert.ok(Object.hasOwn(pack, msgid), `${code} is missing '${msgid}'`);

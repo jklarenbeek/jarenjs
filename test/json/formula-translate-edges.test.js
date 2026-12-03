@@ -18,7 +18,9 @@ import { readFileSync } from 'node:fs';
 import { compileFormula, formulaDocument } from '@jarenjs/json/formula';
 import { translateFormulaBody, migrateFormulas } from '@jarenjs/json/formula/migrate';
 import { compileJsonQuery } from '@jarenjs/json';
-import { ar, compileNumberLocale, de, es, fr, ja, ko, nl, pt, ru, tr, zhTW } from '@jarenjs/locales';
+import * as localePacks from '@jarenjs/locales';
+
+const { compileNumberLocale, es, nl } = localePacks;
 
 // the English decimal format is the number catalog's default
 const decimalFormats = { nl: compileNumberLocale(nl).decimalFormat, en: compileNumberLocale().decimalFormat };
@@ -407,7 +409,8 @@ describe('number and currency text', () => {
 });
 
 describe('number formats of every shipped language', () => {
-  const PACKS = { ar, de, es, fr, ja, ko, nl, pt, ru, tr, 'zh-TW': zhTW };
+  /** Every pack the package ships, by its tag. @type {Record<string, any>} */
+  const PACKS = Object.fromEntries(localePacks.LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (localePacks)[pack]]));
   /** The option sets toLocaleString translates in the decimal style. */
   const OPTION_SETS = [{}, { maximumFractionDigits: 0 }, { maximumFractionDigits: 1 }, { minimumFractionDigits: 2 },
     { minimumFractionDigits: 1, maximumFractionDigits: 2 }];
@@ -424,7 +427,8 @@ describe('number formats of every shipped language', () => {
   /** A body's translation under a pack's number description, compiled. @param {string} tag @param {any} pack @param {string} body @param {Record<string, string>} [currencies] */
   const translatedUnder = (tag, pack, body, currencies) => {
     const { decimalFormat, minimumGroupingDigits } = compileNumberLocale(pack);
-    const described = { decimalFormat: tag, grouping: decimalFormat.groupingSeparator, decimal: decimalFormat.decimalSeparator, minimumGroupingDigits, currencies };
+    const described = { decimalFormat: tag, grouping: decimalFormat.groupingSeparator, decimal: decimalFormat.decimalSeparator, minimumGroupingDigits,
+      secondaryGroupingSize: decimalFormat.secondaryGroupingSize, zeroDigit: decimalFormat.zeroDigit, currencies };
     const t = translateFormulaBody(body, { locales: { [tag]: described } });
     assert.notStrictEqual(t.state, 'untranslatable', `${body}: ${JSON.stringify(t.reasons)}`);
     return compileJsonQuery(t.expression, { decimalFormats: { [tag]: decimalFormat } });
@@ -465,6 +469,15 @@ describe('number formats of every shipped language', () => {
     for (const minimumGroupingDigits of [0, 1.5, '2'])
       assert.throws(() => translateFormulaBody('return 1;', { locales: { es: /** @type {any} */ ({ decimalFormat: 'es', grouping: '.', decimal: ',', minimumGroupingDigits }) } }),
         /locale 'es' must be/);
+  });
+
+  it('refuses a language description whose secondary grouping size or zero digit it cannot write a picture in', () => {
+    const base = { decimalFormat: 'bn', grouping: ',', decimal: '.' };
+    for (const extra of [{ secondaryGroupingSize: 0 }, { secondaryGroupingSize: 10 }, { secondaryGroupingSize: '2' },
+      { zeroDigit: 'o' }, { zeroDigit: '00' }, { zeroDigit: 0 }, { zeroDigit: '' }])
+      assert.throws(() => translateFormulaBody('return 1;', { locales: { bn: /** @type {any} */ ({ ...base, ...extra }) } }),
+        /locale 'bn' must be/, JSON.stringify(extra));
+    assert.doesNotThrow(() => translateFormulaBody('return 1;', { locales: { bn: { ...base, secondaryGroupingSize: 2, zeroDigit: '\u09e6' } } }));
   });
 });
 

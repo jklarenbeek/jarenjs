@@ -460,6 +460,7 @@ export const ar = {
   'query/decimal-format-record': 'التنسيق العشري كائن خصائصه حروف مسمّاة',
   'query/decimal-format-member': "ليس ⁨'{name}'⁩ من خصائص التنسيق العشري",
   'query/decimal-format-character': "يجب أن تكون قيمة ⁨'{name}'⁩ حرفًا واحدًا (وفي حالة infinity و NaN: نص غير فارغ)",
+  'query/decimal-format-grouping-size': "يجب أن تكون قيمة secondaryGroupingSize عددًا صحيحًا من الأرقام بين 1 و9، لا ⁨{value}⁩",
   'query/decimal-format-zero': "ليس zeroDigit ⁨'{char}'⁩ صفرًا لعائلة أرقام عشرية",
   'query/decimal-format-clash': "يؤدي الحرف ⁨'{char}'⁩ دورين في النمط",
   'query/quantity-unit': "لا يعرف ⁨'{op}'⁩ وحدة القياس ⁨'{unit}'⁩",
@@ -588,6 +589,7 @@ export const ar = {
   'number/infinity': '∞',
   'number/nan': 'ليس\u00a0رقمًا',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

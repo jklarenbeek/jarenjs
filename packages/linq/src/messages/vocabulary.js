@@ -616,6 +616,9 @@ export const CATALOGS = deepFreeze({
     "query/decimal-format-character": [
       "name"
     ],
+    "query/decimal-format-grouping-size": [
+      "value"
+    ],
     "query/decimal-format-zero": [
       "char"
     ],

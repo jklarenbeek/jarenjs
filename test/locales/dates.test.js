@@ -23,8 +23,10 @@ import {
   ar,
   ja,
   ru,
-  fr, es, pt, de, ko, zhTW, tr,
+  de,
+  LOCALE_NAMES,
 } from '@jarenjs/locales';
+import * as locales from '@jarenjs/locales';
 import { dateTimeFormats } from '@jarenjs/formats';
 import { compileMessageCatalog } from '@jarenjs/core/message';
 import { compileDateFormat, parseRFC3339Parts } from '@jarenjs/core/dates';
@@ -324,7 +326,7 @@ describe('@jarenjs/locales compileDateLocale — validation and fallback', () =>
     for (const format of registered)
       assert.ok(typeof en.formatName(format) === 'string', format);
     assert.strictEqual(en.formatName('duration'), 'duration');
-    const packs = { nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar };
+    const packs = Object.fromEntries(LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]]));
     for (const [code, pack] of Object.entries(packs)) {
       // the pack's own word, not the English fallback
       const own = /** @type {any} */ (pack)['format/name/duration'];

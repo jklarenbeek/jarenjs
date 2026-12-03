@@ -1387,7 +1387,14 @@ function translateBody(source, opts) {
       return EMPTY();
     }
     const { grouping, decimal } = locale;
-    const picture = `#${grouping}##0${max > 0 ? `${decimal}${'0'.repeat(min)}${'#'.repeat(max - min)}` : ''}`;
+    // the picture is written in the language's own digits (Bengali's ০), as its decimal format reads them
+    const zero = locale.zeroDigit ?? '0';
+    // a language that groups otherwise than in threes left of the first group
+    // (Hindi's 12,34,567) names each position: a picture repeats only a regular grouping
+    const secondary = locale.secondaryGroupingSize ?? 3;
+    const integer = secondary === 3 ? `#${grouping}##${zero}`
+      : `${`${'#'.repeat(secondary)}${grouping}`.repeat(Math.ceil((21 - 3) / secondary))}##${zero}`;
+    const picture = `${integer}${max > 0 ? `${decimal}${zero.repeat(min)}${'#'.repeat(max - min)}` : ''}`;
     if ((locale.minimumGroupingDigits ?? 1) === 1) return value({ '$format-number': [n.q, str(picture), locale.decimalFormat] }, 'string');
     return value(once(n, (x) => grouped(x, picture, locale)), 'string');
   }
@@ -2114,8 +2121,10 @@ function readOptions(options) {
   const locales = options.locales ?? {};
   for (const [tag, l] of Object.entries(locales)) {
     if (!l || typeof l.decimalFormat !== 'string' || typeof l.grouping !== 'string' || typeof l.decimal !== 'string'
-      || (l.minimumGroupingDigits !== undefined && !(Number.isSafeInteger(l.minimumGroupingDigits) && l.minimumGroupingDigits >= 1)))
-      throw new TypeError(`locale '${tag}' must be { decimalFormat, grouping, decimal, currencies?, nan?, minimumGroupingDigits?, dates?, timeZone? }`);
+      || (l.minimumGroupingDigits !== undefined && !(Number.isSafeInteger(l.minimumGroupingDigits) && l.minimumGroupingDigits >= 1))
+      || (l.secondaryGroupingSize !== undefined && !(Number.isInteger(l.secondaryGroupingSize) && l.secondaryGroupingSize >= 1 && l.secondaryGroupingSize <= 9))
+      || (l.zeroDigit !== undefined && !(typeof l.zeroDigit === 'string' && /^\p{Nd}$/u.test(l.zeroDigit))))
+      throw new TypeError(`locale '${tag}' must be { decimalFormat, grouping, decimal, currencies?, nan?, minimumGroupingDigits?, secondaryGroupingSize?, zeroDigit?, dates?, timeZone? }`);
     const dates = l.dates;
     if (dates !== undefined && (dates === null || typeof dates !== 'object' || Array.isArray(dates) || Object.entries(dates).some(([key, picture]) =>
       !(DATE_SKELETON.test(key) || DATE_STYLES.includes(key)) || typeof picture !== 'string' || picture === '' || /X/.test(unquoted(picture)))))
@@ -2274,7 +2283,7 @@ function trim(q, which) {
  * @property {string | null} [explain] - the explanation helper's name (default `because`)
  * @property {string | null} [explanationMember] - a returned object literal whose one member has
  *   this name is an explanation, its value the text (default none)
- * @property {Record<string, { decimalFormat: string, grouping: string, decimal: string, currencies?: Record<string, string>, nan?: string, minimumGroupingDigits?: number, dates?: Record<string, string>, timeZone?: string }>} [locales]
+ * @property {Record<string, { decimalFormat: string, grouping: string, decimal: string, currencies?: Record<string, string>, nan?: string, minimumGroupingDigits?: number, secondaryGroupingSize?: number, zeroDigit?: string, dates?: Record<string, string>, timeZone?: string }>} [locales]
  *   the languages number and date formatting may name, each with the decimal format registered for it, its currency pictures,
  *   the fewest digits the leftmost group of a grouped number holds (default 1; Spanish 2: 1234, but 12.345),
  *   the `$date-format` picture of each set of date fields it writes (keyed by their CLDR skeleton, `yMd`, or a

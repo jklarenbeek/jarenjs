@@ -422,6 +422,7 @@ export const ru = {
   'query/decimal-format-record': 'десятичный формат — это объект с именованными символами',
   'query/decimal-format-member': "'{name}' не является свойством десятичного формата",
   'query/decimal-format-character': "значение '{name}' должно быть одним символом (для infinity и NaN — непустой строкой)",
+  'query/decimal-format-grouping-size': "значение secondaryGroupingSize должно быть целым числом цифр от 1 до 9, а не {value}",
   'query/decimal-format-zero': "zeroDigit '{char}' не является нулём семейства десятичных цифр",
   'query/decimal-format-clash': "символ '{char}' играет в шаблоне две роли",
   'query/quantity-unit': "'{op}' не знает единицы измерения '{unit}'",
@@ -550,6 +551,7 @@ export const ru = {
   'number/infinity': '∞',
   'number/nan': 'не\u00a0число',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

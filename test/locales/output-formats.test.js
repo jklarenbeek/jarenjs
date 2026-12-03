@@ -11,12 +11,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ar, de, es, fr, ja, ko, nl, pt, ru, tr, zhTW } from '@jarenjs/locales';
+import * as locales from '@jarenjs/locales';
 import { JarenValidator, compileMessageCatalog, localizeErrors, messagesEn } from '@jarenjs/validate';
 import { basicOutput, detailedOutput, verboseOutput, listOutput, hierarchicalOutput } from '@jarenjs/validate/output';
 import { stringFormats } from '@jarenjs/formats';
 
-const PACKS = { ar, de, es, fr, ja, ko, nl, pt, ru, tr, 'zh-TW': zhTW };
+/** Every pack the package ships, by its tag. @type {Record<string, any>} */
+const PACKS = Object.fromEntries(locales.LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]]));
 const FORMATS = { basic: basicOutput, detailed: detailedOutput, verbose: verboseOutput, list: listOutput, hierarchical: hierarchicalOutput };
 const S = 'https://json-schema.org/draft/2020-12/schema';
 

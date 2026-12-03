@@ -402,6 +402,7 @@ export const fr = {
   'query/decimal-format-record': 'un format décimal est un objet de caractères nommés',
   'query/decimal-format-member': "'{name}' n'est pas une propriété d'un format décimal",
   'query/decimal-format-character': "'{name}' doit être un seul caractère (infinity et NaN : une chaîne non vide)",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize doit être un nombre entier de chiffres de 1 à 9, et non {value}",
   'query/decimal-format-zero': "zeroDigit '{char}' n'est pas le zéro d'une famille de chiffres décimaux",
   'query/decimal-format-clash': "'{char}' joue deux rôles dans un modèle",
   'query/quantity-unit': "'{op}' ne connaît aucune unité '{unit}'",
@@ -530,6 +531,7 @@ export const fr = {
   'number/infinity': '∞',
   'number/nan': 'NaN',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

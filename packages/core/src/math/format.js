@@ -41,6 +41,9 @@ import { toBase, fromBase } from './word.js';
  * @property {string} [exponentSeparator] default 'e'
  * @property {string} [infinity] default '∞'
  * @property {string} [NaN] default 'NaN'
+ * @property {number} [secondaryGroupingSize] how many digits each group
+ *   left of the first holds, default 3: 2 writes and reads Indian grouping,
+ *   `12,34,567` (the first group, before the decimal separator, holds three)
  */
 
 /**
@@ -52,6 +55,7 @@ import { toBase, fromBase } from './word.js';
  * @property {string} exponent
  * @property {string} infinity
  * @property {string} nan
+ * @property {number} secondary - the digits of each group left of the first
  * @property {NumberSyntax} [syntax] - built on the first read
  * @property {RegExp} [grammar] - the syntax, anchored
  */
@@ -107,9 +111,23 @@ function readNumberCharacters(record) {
   const read = {
     decimal, group, minus: text('minusSign', '-'), zero,
     exponent: text('exponentSeparator', 'e'), infinity: text('infinity', '∞'), nan: text('NaN', 'NaN'),
+    secondary: groupingSize(/** @type {any} */ (record).secondaryGroupingSize),
   };
   if (Object.isFrozen(record)) readRecords.set(record, read);
   return read;
+}
+
+/**
+ * A record's secondary grouping size: a whole number of digits from 1 to 9,
+ * 3 where the record names none.
+ * @param {unknown} value
+ * @returns {number}
+ */
+function groupingSize(value) {
+  if (value === undefined) return 3;
+  if (!Number.isInteger(value) || /** @type {number} */ (value) < 1 || /** @type {number} */ (value) > 9)
+    throw new TypeError(`decimalFormat.secondaryGroupingSize must be a whole number of digits from 1 to 9, got ${String(value)}`);
+  return /** @type {number} */ (value);
 }
 
 /** ASCII digits in a digit family. @param {string} ascii @param {number} zero */
@@ -146,6 +164,8 @@ const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[
  * @property {number} zero - the code point of the digit family's zero
  * @property {string} [exponent] - the exponent separator, default 'e';
  *   `e` and `E` read as one too
+ * @property {number} [secondary] - the digits of each group left of the
+ *   first, default 3
  */
 
 /**
@@ -180,7 +200,9 @@ const escapeRegExp = (/** @type {string} */ text) => text.replace(/[.*+?^${}()|[
  * of `@jarenjs/json` finds a number in free text by: an optional sign (`+`,
  * or a minus: the given one, `-` or `−`), an integer part either ungrouped
  * or grouped in threes after a leading group of one to three digits that
- * does not start with zero (`0.125` is no grouped number), an
+ * does not start with zero (`0.125` is no grouped number) — with a
+ * `secondary` size other than three, a last group of three after groups of
+ * that size and a leading group of one up to that size (`12,34,567`) — an
  * optional fraction after the decimal separator, and an optional exponent
  * (the given separator, `e` or `E`, an optional sign, digits); digits are
  * ASCII or the family of `zero`. `plus: false` reads no `+` and
@@ -210,7 +232,10 @@ export function numberSyntax(chars, options = {}) {
   const plus = options.plus !== false;
   const exponent = options.exponent !== false;
   // groups by position (a named group would cost every match an object)
-  let source = `(?:${plus ? '(\\+)|' : ''}(${anyMinus}))?(${lead}${digit}{0,2}(?:${group}${digit}{3})+|${digit}+)(?:${decimal}(${digit}+))?`;
+  const secondary = chars.secondary ?? 3;
+  const grouped = secondary === 3 ? `${lead}${digit}{0,2}(?:${group}${digit}{3})+`
+    : `${lead}${digit}{0,${secondary - 1}}(?:${group}${digit}{${secondary}})*${group}${digit}{3}`;
+  let source = `(?:${plus ? '(\\+)|' : ''}(${anyMinus}))?(${grouped}|${digit}+)(?:${decimal}(${digit}+))?`;
   if (exponent)
     source += `(?:(?:${escapeRegExp(chars.exponent ?? 'e')}|[eE])(\\+|${anyMinus})?(${digit}+))?`;
   const at = plus ? 2 : 1; // the minus sign's group
@@ -250,19 +275,20 @@ function parseWritten(s, chars) {
 }
 
 /**
- * Insert a grouping separator every three digits of an integer string
- * (sign-aware).
+ * Insert a grouping separator into an integer string (sign-aware): three
+ * digits in the first group, `secondary` in each group left of it.
  * @param {string} intPart
  * @param {string} sep
+ * @param {number} [secondary] default 3
  * @returns {string}
  */
-function groupInteger(intPart, sep) {
+function groupInteger(intPart, sep, secondary = 3) {
   let neg = '';
   let s = intPart;
   if (s.startsWith('-')) { neg = '-'; s = s.slice(1); }
   const parts = [];
-  for (let i = s.length; i > 0; i -= 3) {
-    parts.unshift(s.slice(Math.max(0, i - 3), i));
+  for (let i = s.length, size = 3; i > 0; i -= size, size = secondary) {
+    parts.unshift(s.slice(Math.max(0, i - size), i));
   }
   return neg + parts.join(sep);
 }
@@ -349,9 +375,10 @@ function trimMantissa(text) {
  *
  * Under `decimalFormat` the text is the one `parseNumber` reads back
  * under the same record: `formatNumber(1234.5, { decimalFormat: nlFormat,
- * group: true })` is `'1.234,5'`. Grouping falls every three digits
- * (a language's minimum grouping digits are not applied: Spanish 1234
- * groups as `'1.234'`, which still reads back as 1234). A price with a
+ * group: true })` is `'1.234,5'`. Grouping falls every three digits, or
+ * after the first three every `secondaryGroupingSize` (Hindi's 2:
+ * `'12,34,567'`); a language's minimum grouping digits are not applied:
+ * Spanish 1234 groups as `'1.234'`, which still reads back as 1234. A price with a
  * currency sign in a fixed place is a picture, `'€ #.##0,00'`, for
  * `$format-number` of `@jarenjs/json`, under the same record.
  * @param {number} value
@@ -398,7 +425,7 @@ export function formatNumber(value, opts = {}) {
     const dot = mant.indexOf('.');
     let intPart = dot >= 0 ? mant.slice(0, dot) : mant;
     let frac = dot >= 0 ? mant.slice(dot + 1) : '';
-    if (sep) intPart = groupInteger(intPart, sep);
+    if (sep) intPart = groupInteger(intPart, sep, chars?.secondary);
     if (chars) {
       intPart = toFamily(intPart.startsWith('-') ? chars.minus + intPart.slice(1) : intPart, chars.zero);
       frac = toFamily(frac, chars.zero);
@@ -427,7 +454,10 @@ export function formatNumber(value, opts = {}) {
  * reading: an optional `+` or minus sign (the record's, `-` or `−`), an
  * integer part written either without grouping or with the record's
  * grouping separator before every three digits after a leading group of
- * one to three that does not start with zero, an optional fraction after
+ * one to three that does not start with zero (under a
+ * `secondaryGroupingSize` other than three, before the last three digits
+ * and every that many before them: Hindi reads `'12,34,567'` and refuses
+ * `'1,234,567'`), an optional fraction after
  * the record's decimal separator,
  * and an optional exponent (the record's separator, `e` or `E`); digits
  * are ASCII or the record's family. Anything else is `NaN`, never a guess:

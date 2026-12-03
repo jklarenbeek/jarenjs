@@ -37,6 +37,9 @@ import { isDigitZero, roundDecimal, shiftDecimal, shortestDecimal } from '@jaren
  * @property {string} exponentSeparator
  * @property {string} infinity
  * @property {string} NaN
+ * @property {number} [secondaryGroupingSize] the digits of each group left of
+ *   the first in a number `$quantity` finds in text (Hindi's 2 reads
+ *   `12,34,567`), 3 where absent; a picture places its own separators
  */
 
 /** F&O's default decimal format. @type {Readonly<DecimalFormat>} */
@@ -75,10 +78,16 @@ export function readDecimalFormat(record) {
   if (record === null || typeof record !== 'object' || Array.isArray(record))
     throw new FormatRefusal('query/decimal-format-record', {});
   for (const key of Object.keys(record)) {
-    if (!MEMBERS.includes(key)) throw new FormatRefusal('query/decimal-format-member', { name: key });
+    if (!MEMBERS.includes(key) && key !== 'secondaryGroupingSize') throw new FormatRefusal('query/decimal-format-member', { name: key });
   }
-  /** @type {Record<string, string>} */
+  /** @type {Record<string, any>} */
   const out = { ...DEFAULT_DECIMAL_FORMAT };
+  if (record.secondaryGroupingSize !== undefined) {
+    const size = record.secondaryGroupingSize;
+    if (!Number.isInteger(size) || size < 1 || size > 9)
+      throw new FormatRefusal('query/decimal-format-grouping-size', { value: String(size) });
+    out.secondaryGroupingSize = size;
+  }
   for (const key of MEMBERS) {
     if (record[key] === undefined) continue;
     const value = record[key];

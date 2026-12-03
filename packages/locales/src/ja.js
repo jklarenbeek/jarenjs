@@ -397,6 +397,7 @@ export const ja = {
   'query/decimal-format-record': '10 進数形式は名前付きの文字からなるオブジェクトでなければなりません',
   'query/decimal-format-member': "'{name}' は 10 進数形式のメンバーではありません",
   'query/decimal-format-character': "'{name}' は 1 文字でなければなりません（infinity と NaN は空でない文字列）",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize は 1 から 9 までの整数の桁数でなければなりません（{value} ではありません）",
   'query/decimal-format-zero': "zeroDigit '{char}' は 10 進数字系列のゼロではありません",
   'query/decimal-format-clash': "'{char}' がピクチャ内で 2 つの役割を担っています",
   'query/quantity-unit': "'{op}' は単位 '{unit}' を認識できません",
@@ -525,6 +526,7 @@ export const ja = {
   'number/infinity': '∞',
   'number/nan': 'NaN',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

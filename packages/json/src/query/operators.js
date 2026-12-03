@@ -481,7 +481,8 @@ function quantityPattern(format) {
   let pattern = quantityPatterns.get(format);
   if (pattern === undefined) {
     const syntax = numberSyntax({ decimal: format.decimalSeparator, group: format.groupingSeparator,
-      minus: format.minusSign, zero: format.zeroDigit.codePointAt(0) }, { plus: false, exponent: false });
+      minus: format.minusSign, zero: format.zeroDigit.codePointAt(0), secondary: format.secondaryGroupingSize },
+    { plus: false, exponent: false });
     const number = new RegExp(`(?<![${syntax.digits}${syntax.group}${syntax.decimal}\\p{L}])${syntax.source}`
       + `\\s*(\\p{L}[\\p{L}\\p{N}]*)(?![\\p{L}\\p{N}/]|[\\x2d\\u2010\\u2011]\\p{L})`, 'gu');
     pattern = { number, read: syntax.read, unit: syntax.groups + 1, digit: new RegExp(`[${syntax.digits}]$`, 'u'),

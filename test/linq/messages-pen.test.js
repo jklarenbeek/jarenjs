@@ -56,7 +56,7 @@ describe('messages pen', () => {
   it('censuses every published locale export rather than silently skipping a broken pack', () => {
     const manifest = JSON.parse(readFileSync(new URL('../../packages/locales/package.json', import.meta.url), 'utf8'));
     const exports = Object.keys(manifest.exports).filter((key) => /^\.\/(?:[a-z]{2}|zh-tw)$/.test(key));
-    assert.equal(exports.length, 11);
+    assert.equal(exports.length, 17);
     assert.equal(packs.length, exports.length);
   });
   for (const [locale, pack] of packs) {

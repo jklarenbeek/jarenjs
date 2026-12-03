@@ -35,6 +35,10 @@
       "types": "./dist/types/ar.d.ts",
       "default": "./src/ar.js"
     },
+    "./bn": {
+      "types": "./dist/types/bn.d.ts",
+      "default": "./src/bn.js"
+    },
     "./de": {
       "types": "./dist/types/de.d.ts",
       "default": "./src/de.js"
@@ -43,9 +47,21 @@
       "types": "./dist/types/es.d.ts",
       "default": "./src/es.js"
     },
+    "./et": {
+      "types": "./dist/types/et.d.ts",
+      "default": "./src/et.js"
+    },
     "./fr": {
       "types": "./dist/types/fr.d.ts",
       "default": "./src/fr.js"
+    },
+    "./hi": {
+      "types": "./dist/types/hi.d.ts",
+      "default": "./src/hi.js"
+    },
+    "./hu": {
+      "types": "./dist/types/hu.d.ts",
+      "default": "./src/hu.js"
     },
     "./ja": {
       "types": "./dist/types/ja.d.ts",
@@ -67,9 +83,17 @@
       "types": "./dist/types/ru.d.ts",
       "default": "./src/ru.js"
     },
+    "./ta": {
+      "types": "./dist/types/ta.d.ts",
+      "default": "./src/ta.js"
+    },
     "./tr": {
       "types": "./dist/types/tr.d.ts",
       "default": "./src/tr.js"
+    },
+    "./ur": {
+      "types": "./dist/types/ur.d.ts",
+      "default": "./src/ur.js"
     },
     "./zh-tw": {
       "types": "./dist/types/zh-tw.d.ts",

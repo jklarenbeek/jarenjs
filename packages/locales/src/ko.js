@@ -400,6 +400,7 @@ export const ko = {
   'query/decimal-format-record': '10진수 형식은 이름이 붙은 문자들로 이루어진 객체여야 합니다',
   'query/decimal-format-member': "'{name}'은(는) 10진수 형식의 멤버가 아닙니다",
   'query/decimal-format-character': "'{name}'은(는) 한 문자여야 합니다 (infinity와 NaN은 비어 있지 않은 문자열)",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize는 1에서 9 사이의 정수 자릿수여야 합니다({value}이(가) 아님)",
   'query/decimal-format-zero': "zeroDigit '{char}'은(는) 10진 숫자 계열의 0이 아닙니다",
   'query/decimal-format-clash': "'{char}'이(가) 픽처에서 두 가지 역할을 맡고 있습니다",
   'query/quantity-unit': "'{op}'은(는) 단위 '{unit}'을(를) 알지 못합니다",
@@ -528,6 +529,7 @@ export const ko = {
   'number/infinity': '∞',
   'number/nan': 'NaN',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

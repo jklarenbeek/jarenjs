@@ -399,6 +399,7 @@ export const tr = {
   'query/decimal-format-record': 'ondalık biçim, adlandırılmış karakterlerden oluşan bir nesnedir',
   'query/decimal-format-member': "'{name}' bir ondalık biçimin üyesi değil",
   'query/decimal-format-character': "'{name}' tek bir karakter olmalıdır (infinity ve NaN için: boş olmayan bir metin)",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize 1 ile 9 arasında tam sayıda basamak olmalıdır, {value} değil",
   'query/decimal-format-zero': "zeroDigit '{char}' bir ondalık rakam ailesinin sıfırı değil",
   'query/decimal-format-clash': "'{char}' bir desende iki ayrı görev üstleniyor",
   'query/quantity-unit': "'{op}', '{unit}' birimini tanımıyor",
@@ -527,6 +528,7 @@ export const tr = {
   'number/infinity': '∞',
   'number/nan': 'NaN',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

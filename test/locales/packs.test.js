@@ -1,7 +1,7 @@
 //@ts-check
 
 /**
- * The non-Dutch locale packs (fr, es, pt, de, ja, ko, zh-TW, ru, tr, ar).
+ * The locale packs but Dutch (fr, es, pt, de, ja, ko, zh-TW, ru, tr, ar, hi, bn, ta, ur, et, hu).
  *
  * Key parity with the built-in English catalogs is enforced HERE (by
  * test, not by imports - the packs themselves have zero dependencies),
@@ -13,8 +13,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 
+import * as locales from '@jarenjs/locales';
 import {
-  fr, es, pt, de, ja, ko, zhTW, ru, tr, ar, nl,
+  fr, es, pt, de, ja, ko, zhTW, ru, tr, ar, hi, bn, ta, ur, et, hu,
+  LOCALE_NAMES,
   dateMessagesEn,
   compileDateLocale,
   numberMessagesEn,
@@ -381,7 +383,103 @@ const PACKS = [
       yesterday: 'أمس', dateTime: 'تاريخ ووقت',
     },
   },
+  {
+    code: 'hi', pack: hi,
+    singular: 'कम से कम 1 वर्ण होना चाहिए (अभी 0)',
+    plural: 'कम से कम 8 वर्ण होने चाहिए (अभी 3)',
+    type: 'पूर्णांक होना चाहिए',
+    required: "आवश्यक प्रॉपर्टी 'name' होनी चाहिए",
+    minLength: '2 वर्णों से कम नहीं होने चाहिए',
+    minimum: '>= 18 होना चाहिए',
+    enumConnector: / या /,
+    dates: {
+      long: 'रविवार 5 जुलाई 2026', short: 'रवि 5 जुल॰',
+      past3days: '3 दिन पहले', future21months: '21 माह में',
+      yesterday: 'कल', dateTime: 'दिनांक और समय',
+    },
+  },
+  {
+    code: 'bn', pack: bn,
+    // Bengali keeps the noun unmarked after a numeral: one form for both
+    singular: 'কমপক্ষে 1 অক্ষর হতে হবে (এখন 0)',
+    plural: 'কমপক্ষে 8 অক্ষর হতে হবে (এখন 3)',
+    type: 'পূর্ণসংখ্যা হতে হবে',
+    required: "আবশ্যক প্রপার্টি 'name' থাকতে হবে",
+    minLength: '2 অক্ষরের কম হওয়া চলবে না',
+    minimum: '>= 18 হতে হবে',
+    enumConnector: / বা /,
+    dates: {
+      long: 'রবিবার 5 জুলাই 2026', short: 'রবি 5 জুল',
+      past3days: '3 দিন আগে', future21months: '21 মাস পরে',
+      yesterday: 'গতকাল', dateTime: 'তারিখ ও সময়',
+    },
+  },
+  {
+    code: 'ta', pack: ta,
+    singular: 'குறைந்தது 1 எழுத்து இருக்க வேண்டும் (தற்போது 0)',
+    plural: 'குறைந்தது 8 எழுத்துகள் இருக்க வேண்டும் (தற்போது 3)',
+    type: 'முழு எண் ஆக இருக்க வேண்டும்',
+    required: "தேவையான பண்பு 'name' இருக்க வேண்டும்",
+    minLength: '2 எழுத்துகளை விடக் குறைவாக இருக்கக் கூடாது',
+    minimum: '>= 18 ஆக இருக்க வேண்டும்',
+    enumConnector: / அல்லது /,
+    dates: {
+      long: 'ஞாயிறு 5 ஜூலை 2026', short: 'ஞாயி. 5 ஜூலை',
+      past3days: '3 நாட்களுக்கு முன்', future21months: '21 மாதங்களில்',
+      yesterday: 'நேற்று', dateTime: 'தேதி மற்றும் நேரம்',
+    },
+  },
+  {
+    code: 'ur', pack: ur,
+    singular: 'کم از کم 1 حرف ہونا چاہیے (فی الحال 0)',
+    plural: 'کم از کم 8 حروف ہونے چاہییں (فی الحال 3)',
+    type: 'صحیح عدد ہونا چاہیے',
+    required: "لازمی پراپرٹی 'name' ہونی چاہیے",
+    minLength: 'حروف کی تعداد 2 سے کم نہیں ہونی چاہیے',
+    // in words, as Arabic: an ASCII operator inside RTL text reorders
+    minimum: 'قدر 18 یا اس سے زیادہ ہونی چاہیے',
+    enumConnector: / یا /,
+    dates: {
+      long: 'اتوار 5 جولائی 2026', short: 'اتوار 5 جولائی',
+      past3days: '3 دن پہلے', future21months: '21 مہینے میں',
+      yesterday: 'گزشتہ کل', dateTime: 'تاریخ اور وقت',
+    },
+  },
+  {
+    code: 'et', pack: et,
+    singular: 'Vaja on vähemalt 1 märk (praegu 0)',
+    plural: 'Vaja on vähemalt 8 märki (praegu 3)',
+    type: 'peab olema täisarv',
+    required: "peab sisaldama kohustuslikku omadust 'name'",
+    minLength: 'ei tohi olla lühem kui 2 märki',
+    minimum: 'peab olema >= 18',
+    enumConnector: / või /,
+    dates: {
+      long: 'pühapäev 5 juuli 2026', short: 'P 5 juuli',
+      past3days: '3 päeva eest', future21months: '21 kuu pärast',
+      yesterday: 'eile', dateTime: 'kuupäev ja kellaaeg',
+    },
+  },
+  {
+    code: 'hu', pack: hu,
+    // Hungarian keeps the noun singular after a numeral
+    singular: 'Legalább 1 karakter hosszú legyen (jelenleg 0)',
+    plural: 'Legalább 8 karakter hosszú legyen (jelenleg 3)',
+    type: 'egész szám típusúnak kell lennie',
+    required: "tartalmaznia kell a kötelező 'name' tulajdonságot",
+    minLength: 'nem lehet rövidebb 2 karakternél',
+    minimum: '>= 18 értékűnek kell lennie',
+    enumConnector: / vagy /,
+    dates: {
+      long: 'vasárnap 5 július 2026', short: 'V 5 júl.',
+      past3days: '3 nappal ezelőtt', future21months: '21 hónap múlva',
+      yesterday: 'tegnap', dateTime: 'dátum és idő',
+    },
+  },
 ];
+
+/** Every pack the package ships, by its tag, in picker order. @type {Record<string, any>} */
+const ALL = Object.fromEntries(LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]]));
 
 /** 2026-07-05 is a Sunday, so weekday index 0 renders too. */
 const SUNDAY = parseRFC3339Parts('2026-07-05T14:30:05Z');
@@ -390,7 +488,7 @@ describe('@jarenjs/locales — the entity-tag precondition (JC2014)', () => {
   it('names neither header in any language: one code answers a failed If-Match and a matching If-None-Match', () => {
     assert.strictEqual(contractMessagesEn['contract/precondition-failed'],
       'the entity-tag precondition of operation {op} failed');
-    for (const [code, pack] of Object.entries({ nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar })) {
+    for (const [code, pack] of Object.entries(ALL)) {
       const text = /** @type {string} */ (/** @type {any} */ (pack)['contract/precondition-failed']);
       assert.ok(!/If-(None-)?Match/.test(text), `${code}: ${text}`);
       assert.ok(text.includes('{op}'), `${code}: ${text}`);
@@ -421,7 +519,7 @@ describe('@jarenjs/locales — the failures that name what the instance needed',
   try { compileJsonQuery({ $count: '$..*' }, { limits: { descentDepth: 5 } })([[[[[[[0]]]]]]]); }
   catch (thrown) { descent = thrown; }
 
-  for (const [code, pack] of Object.entries({ nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar })) {
+  for (const [code, pack] of Object.entries(ALL)) {
     it(`${code} renders each in its language, naming what the English names`, () => {
       const errors = validate();
       localizeErrors(errors, compileMessageCatalog(pack));
@@ -475,7 +573,13 @@ describe('@jarenjs/locales — the failures that name what the instance needed',
   }
 });
 
-describe('@jarenjs/locales fr/es/pt/de/ja', () => {
+describe('@jarenjs/locales packs', () => {
+  it('demonstrates every pack but the Dutch one, which has its own file', () => {
+    const shown = PACKS.map(({ code }) => code.toLowerCase()).sort();
+    const listed = LOCALE_NAMES.map(({ code }) => code).filter(code => code !== 'nl').sort();
+    assert.deepStrictEqual(shown, listed);
+  });
+
   for (const { code, pack, ...expected } of PACKS) {
     const compiled = compileMessageCatalog(pack);
 
@@ -666,7 +770,7 @@ describe('@jarenjs/locales — a query message names the operators its English n
   };
   /** @param {unknown} template */
   const operators = (template) => [...new Set(tokens(template).map(operator))].sort();
-  const all = { fr, es, pt, de, ja, ko, zhTW, ru, tr, ar, nl };
+  const all = ALL;
 
   for (const [code, pack] of Object.entries(all)) {
     it(`${code} names the same operators as each English query and formula message`, () => {
@@ -704,7 +808,7 @@ const COMPONENT_CATALOGS = Object.entries({
 });
 
 describe("@jarenjs/locales — the components' words", () => {
-  const all = { fr, es, pt, de, ja, ko, zhTW, ru, tr, ar, nl };
+  const all = ALL;
   /** The params a closure entry may read: a count, a bound, a name, a date span. */
   const CLOSURE_PARAMS = { count: 2, min: 2, name: 'sum', from: '2026-01-01', to: '2026-02-01' };
   for (const [code, pack] of Object.entries(all)) {

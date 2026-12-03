@@ -178,6 +178,7 @@ export const queryMessagesEn = Object.freeze({
   'query/decimal-format-record': 'a decimal format is an object of named characters',
   'query/decimal-format-member': "'{name}' is not a member of a decimal format",
   'query/decimal-format-character': "'{name}' must be one character (infinity and NaN: a non-empty string)",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize must be a whole number of digits from 1 to 9, not {value}",
   'query/decimal-format-zero': "zeroDigit '{char}' is not the zero of a decimal digit family",
   'query/decimal-format-clash': "'{char}' plays two roles in a picture",
   'query/quantity-unit': "'{op}' knows no unit '{unit}'",

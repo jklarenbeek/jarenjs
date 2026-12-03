@@ -400,6 +400,7 @@ export const zhTW = {
   'query/decimal-format-record': '十進位格式必須是由具名字元組成的物件',
   'query/decimal-format-member': "'{name}' 不是十進位格式的成員",
   'query/decimal-format-character': "'{name}' 必須是單一字元（infinity 與 NaN 則為非空字串）",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize 必須是 1 到 9 之間的整數位數，而非 {value}",
   'query/decimal-format-zero': "zeroDigit '{char}' 不是十進位數字系列的零",
   'query/decimal-format-clash': "'{char}' 在格式圖樣中擔任兩種角色",
   'query/quantity-unit': "'{op}' 無法識別單位 '{unit}'",
@@ -528,6 +529,7 @@ export const zhTW = {
   'number/infinity': '∞',
   'number/nan': '非數值',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

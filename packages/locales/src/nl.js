@@ -401,6 +401,7 @@ export const nl = {
   'query/decimal-format-record': 'een decimaal formaat is een object met benoemde tekens',
   'query/decimal-format-member': "'{name}' is geen eigenschap van een decimaal formaat",
   'query/decimal-format-character': "'{name}' moet één teken zijn (infinity en NaN: een niet-lege string)",
+  'query/decimal-format-grouping-size': "secondaryGroupingSize moet een geheel aantal cijfers van 1 tot en met 9 zijn, niet {value}",
   'query/decimal-format-zero': "zeroDigit '{char}' is niet de nul van een familie van decimale cijfers",
   'query/decimal-format-clash': "'{char}' vervult twee rollen in een opmaakpatroon",
   'query/quantity-unit': "'{op}' kent geen eenheid '{unit}'",
@@ -529,6 +530,7 @@ export const nl = {
   'number/infinity': '∞',
   'number/nan': 'NaN',
   'number/minimum-grouping-digits': '1',
+  'number/secondary-grouping-size': '3',
   //#endregion
 
   //#region @jarenjs/md (the accessible names its emitters write)

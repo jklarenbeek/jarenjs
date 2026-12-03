@@ -30,7 +30,7 @@
  * Anything else is a new string a reader would meet in English: give it a
  * key in the catalog that owns it (a published package's catalog, its
  * translations in @jarenjs/locales; a site-only word in siteMessagesEn and
- * the site packs) and the 11 packs, or allowlist it with its reason.
+ * the site packs) and the 17 packs, or allowlist it with its reason.
  *
  * The scan is dependency-free: a small lexer finds strings, template
  * chunks, comments and regular expressions (on the sources it reads it
@@ -309,7 +309,7 @@ describe('@jarenjs/locales — no uncataloged human text in a rendering module',
   it('every text a reader can meet is in a catalog, out of scope by its place, or allowlisted with a reason', () => {
     const started = Date.now();
     const found = uncatalogedTexts();
-    const fail = unlisted(found).map((h) => `${h.file}:${h.line}: ${JSON.stringify(h.text)} — add a key to the catalog that owns it and the 11 packs, or allowlist it with a reason`);
+    const fail = unlisted(found).map((h) => `${h.file}:${h.line}: ${JSON.stringify(h.text)} — add a key to the catalog that owns it and the 17 packs, or allowlist it with a reason`);
     assert.deepStrictEqual(fail, []);
     assert.ok(Date.now() - started < 5000, 'the scan stays fast');
   });

@@ -102,7 +102,7 @@ const ENGLISH_SESSION = {
  * The pack each LOCALES code names.
  * @type {Record<string, any>}
  */
-const PACK = { nl: packs.nl, fr: packs.fr, es: packs.es, pt: packs.pt, de: packs.de, ja: packs.ja, ko: packs.ko, 'zh-tw': packs.zhTW, ru: packs.ru, tr: packs.tr, ar: packs.ar };
+const PACK = Object.fromEntries(packs.LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (packs)[pack]]));
 
 /** The Form toggle's word in every language. */
 const FORM_WORDS = new Set(['Form', ...Object.values(PACK).map((pack) => playText(compileMessageCatalog(pack))('play/layout/form'))]);

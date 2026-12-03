@@ -8,12 +8,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar, compileNumberLocale } from '@jarenjs/locales';
+import * as locales from '@jarenjs/locales';
 import { formatNumber, parseNumber } from '@jarenjs/core/math';
 import { mulberry32, randomInt } from '@jarenjs/core/random';
 import { compileJsonQuery } from '@jarenjs/json';
 
-const PACKS = { en: undefined, nl, fr, es, pt, de, ja, ko, 'zh-TW': zhTW, ru, tr, ar };
+const { compileNumberLocale, LOCALE_NAMES } = locales;
+/** English, then every pack the package ships, by its tag. @type {Record<string, any>} */
+const PACKS = { en: undefined, ...Object.fromEntries(LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]])) };
 /** @type {Record<string, any>} */
 const FORMATS = Object.fromEntries(Object.entries(PACKS).map(([code, pack]) => [code, compileNumberLocale(pack).decimalFormat]));
 
@@ -21,7 +23,9 @@ const FORMATS = Object.fromEntries(Object.entries(PACKS).map(([code, pack]) => [
 const WRITTEN = {
   en: '-1,234,567.25', nl: '-1.234.567,25', fr: '-1\u202f234\u202f567,25', es: '-1.234.567,25',
   pt: '-1.234.567,25', de: '-1.234.567,25', ja: '-1,234,567.25', ko: '-1,234,567.25',
-  'zh-TW': '-1,234,567.25', ru: '-1\u00a0234\u00a0567,25', tr: '-1.234.567,25', ar: '-1,234,567.25',
+  'zh-tw': '-1,234,567.25', ru: '-1\u00a0234\u00a0567,25', tr: '-1.234.567,25', ar: '-1,234,567.25',
+  hi: '-12,34,567.25', bn: '-\u09e7\u09e8,\u09e9\u09ea,\u09eb\u09ec\u09ed.\u09e8\u09eb', ta: '-12,34,567.25',
+  ur: '-1,234,567.25', et: '\u22121\u00a0234\u00a0567,25', hu: '-1\u00a0234\u00a0567,25',
 };
 
 describe('a number in a pack\'s language', () => {
@@ -30,13 +34,15 @@ describe('a number in a pack\'s language', () => {
     const g = decimalFormat.groupingSeparator;
     it(`${code} writes and reads its own separators, and nothing else`, () => {
       assert.equal(formatNumber(-1234567.25, { decimalFormat, group: true }), WRITTEN[code]);
-      assert.equal(formatNumber(-1234567.25, { decimalFormat }), `-1234567${d}25`);
+      assert.equal(formatNumber(-1234567.25, { decimalFormat }), WRITTEN[code].split(g).join(''));
       assert.equal(parseNumber(WRITTEN[code], { decimalFormat }), -1234567.25);
       assert.equal(parseNumber(`3${d}45`, { decimalFormat }), 3.45);
       assert.equal(parseNumber(`1${g}234${d}5`, { decimalFormat }), 1234.5);
       assert.equal(parseNumber(`1${g}234`, { decimalFormat }), 1234);
       assert.equal(parseNumber(`1234${d}5`, { decimalFormat }), 1234.5);
-      for (const text of [`1${d}2${d}3`, `1${g}23`, `12${g}34${g}567`, `1${d}234${g}5`, `${d}5`, `1${g}5`, `3${g}45`])
+      // a language that groups in threes refuses a group of two before the last, and Hindi the reverse
+      const misgrouped = decimalFormat.secondaryGroupingSize === 2 ? `1${g}234${g}567` : `12${g}34${g}567`;
+      for (const text of [`1${d}2${d}3`, `1${g}23`, misgrouped, `1${d}234${g}5`, `${d}5`, `1${g}5`, `3${g}45`])
         assert.ok(Number.isNaN(parseNumber(text, { decimalFormat })), JSON.stringify(text));
     });
   }
@@ -48,6 +54,23 @@ describe('a number in a pack\'s language', () => {
     assert.ok(Number.isNaN(parseNumber('1,2,3', { decimalFormat })));
     assert.equal(parseNumber('1,234.5', { decimalFormat: FORMATS.en }), 1234.5);
     assert.equal(parseNumber('3,45'), 345);
+  });
+
+  it('Hindi groups in twos before the last three digits, writing and reading lakh and crore', () => {
+    const decimalFormat = FORMATS.hi;
+    assert.equal(formatNumber(100000, { decimalFormat, group: true }), '1,00,000');
+    assert.equal(formatNumber(10000000, { decimalFormat, group: true }), '1,00,00,000');
+    assert.equal(formatNumber(1234, { decimalFormat, group: true }), '1,234');
+    assert.equal(formatNumber(123, { decimalFormat, group: true }), '123');
+    assert.equal(formatNumber(100000, { decimalFormat, group: true }), new Intl.NumberFormat('hi').format(100000));
+    assert.equal(parseNumber('1,00,000', { decimalFormat }), 100000);
+    assert.equal(parseNumber('12,34,567.25', { decimalFormat }), 1234567.25);
+    assert.equal(parseNumber('1,00,00,000', { decimalFormat }), 10000000);
+    for (const text of ['1,000,000', '1,00,0000', '01,00,000', '1,0,00,000'])
+      assert.ok(Number.isNaN(parseNumber(text, { decimalFormat })), text);
+    // a quantity in Hindi text reads its number grouped the Hindi way
+    const quantity = compileJsonQuery({ $quantity: ['$', 'g', 'hi'] }, { decimalFormats: { hi: decimalFormat } });
+    assert.equal(quantity('12,34,567 g'), 1234567);
   });
 
   it('formats a price with the currency sign where the picture puts it, under the same record', () => {

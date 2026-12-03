@@ -287,17 +287,32 @@ under it. [`MATH.md`](../core/docs/MATH.md) of `@jarenjs/core` states the gramma
 | `number/infinity` | `∞` | `infinity` |
 | `number/nan` | `NaN` | `NaN` |
 | `number/minimum-grouping-digits` | `1` | `minimumGroupingDigits`, beside the record |
+| `number/secondary-grouping-size` | `3` | `secondaryGroupingSize`, where it is not 3 |
 
 `numberMessagesEn` is the English set and the canonical key list; a key a
 catalog leaves out falls back to English, and an entry that renders an
 empty string is refused. `number/minimum-grouping-digits` is no character
 but a count, CLDR's minimum grouping digits: the fewest digits the leftmost
 group of a grouped number holds. Spanish writes 1234 but 12.345, so its pack
-says 2 and every other shipped pack 1; `compileNumberLocale` returns it as
+says 2, as do the Estonian and Hungarian ones (1234 but 12 345), and every
+other shipped pack 1; `compileNumberLocale` returns it as
 `minimumGroupingDigits` beside the decimal format (a decimal format record
 has no member for it), for the language description `toLocaleString`
 translates with (`@jarenjs/json/formula/migrate`), and refuses one that is
-not a positive whole number. The picture's own syntax, `#` for an optional
+not a positive whole number. `number/secondary-grouping-size` is a count
+too: the digits of each group left of the first, 2 in the Hindi, Bengali
+and Tamil packs, which write 12,34,567 (lakh and crore), and 3 in every
+other (Urdu's included: CLDR's `ur` writes 1,234,567). The record carries
+it as `secondaryGroupingSize` only where it is not 3, so `formatNumber`
+writes and `parseNumber` reads `'12,34,567'` under Hindi and refuses
+`'1,234,567'`, `$quantity` finds such a number in text, and a language
+description handed `secondaryGroupingSize` translates `toLocaleString` to a
+picture that names each group's position, written in the digits of the
+description's `zeroDigit` (`০` for Bengali, whose pack writes its own
+digits). A size outside 1 to 9 is refused. Every pack carries CLDR's
+characters as ICU 78.3 ships them, with one exception: Estonian's exponent
+separator is `E`, not CLDR's `×10^`, because a decimal format's exponent
+separator is one character. The picture's own syntax, `#` for an optional
 digit and `;` between the positive and negative sub-pictures, is the same
 in every language. Some separators are not the space they look like:
 French groups with U+202F (narrow no-break space) and Russian with U+00A0,
@@ -345,10 +360,10 @@ A new human-language string gets a key in the catalog of whoever owns it:
 - a string a **published package or component** writes goes in that
   package's English catalog (`messagesEn`, `formsMessagesEn`,
   `playMessagesEn`, `studioMessagesEn`, `mermaidMessagesEn`, …), and its
-  translations go in **all 11 packs** of this package — consumers outside
+  translations go in **all 17 packs** of this package — consumers outside
   the website need them too;
 - a string **only the website** writes goes in its `siteMessagesEn` and
-  the site's 11 packs (`packages/website/src/lang/<code>.js`), loaded per
+  the site's 17 packs (`packages/website/src/lang/<code>.js`), loaded per
   language on demand.
 
 The repository holds itself to this: `test/locales/uncataloged.test.js`
@@ -434,8 +449,8 @@ Rules of the road:
    **phrases** ("يجب ألا تقل القيمة عن 2" - "the value must not be less
    than 2"), and falls back for an operator it does not know to the
    symbol wrapped in a directional isolate (U+2066 … U+2069) so it at
-   least still reads left-to-right inside the RTL sentence. Do the same
-   before shipping a Hebrew, Farsi or Urdu pack, and always eyeball the
+   least still reads left-to-right inside the RTL sentence. The Urdu pack
+   does the same; so must a Hebrew or Farsi one. Always eyeball the
    rendered strings - a flipped operator is silently *valid* text.
 5. **Voice.** Validate keys speak about the document ("must have required
    property 'x'"); `form/*` keys speak to the person filling the field
@@ -446,15 +461,21 @@ Rules of the road:
 | Export | Subpath | Locale |
 |--------|---------|--------|
 | `ar` | `./ar` | Arabic (العربية) - RTL |
+| `bn` | `./bn` | Bengali (বাংলা), Bengali digits (১২,৩৪,৫৬৭) |
 | `de` | `./de` | German (Deutsch) |
 | `es` | `./es` | Spanish (Español) |
+| `et` | `./et` | Estonian (Eesti) |
 | `fr` | `./fr` | French (Français) |
+| `hi` | `./hi` | Hindi (हिन्दी) (12,34,567) |
+| `hu` | `./hu` | Hungarian (Magyar) |
 | `ja` | `./ja` | Japanese (日本語) |
 | `ko` | `./ko` | Korean (한국어) |
 | `nl` | `./nl` | Dutch (Nederlands) |
 | `pt` | `./pt` | Portuguese (Português) |
 | `ru` | `./ru` | Russian (Русский) |
+| `ta` | `./ta` | Tamil (தமிழ்) (12,34,567) |
 | `tr` | `./tr` | Turkish (Türkçe) |
+| `ur` | `./ur` | Urdu (اردو) - RTL |
 | `zhTW` | `./zh-tw` | Traditional Chinese, Taiwan (繁體中文) |
 
 The named export is the locale tag camel-cased (`zhTW`), the subpath keeps

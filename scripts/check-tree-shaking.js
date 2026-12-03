@@ -66,7 +66,7 @@ console.log('Tree-shaking smoke test passed (the contract "." entry carries no e
 
 // The default calendar language must stay separable from the opt-in
 // `Intl` one — that is the whole reason the repository owns the month
-// names — and from the eleven packs, which each construct `Intl`
+// names — and from the seventeen packs, which each construct `Intl`
 // singletons at module load. `sideEffects:false` is what lets a bundler
 // drop them; this is the proof it still can.
 const localesResult = await build({

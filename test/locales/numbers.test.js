@@ -9,14 +9,19 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  nl, fr, es, pt, de, ja, ko, zhTW, ru, tr, ar,
-  compileNumberLocale, numberMessagesEn,
-} from '@jarenjs/locales';
+import * as locales from '@jarenjs/locales';
 import { compileJsonQuery } from '@jarenjs/json';
 
-const PACKS = { en: undefined, nl, fr, es, pt, de, ja, ko, 'zh-TW': zhTW, ru, tr, ar };
+const { compileNumberLocale, numberMessagesEn, LOCALE_NAMES, es, nl, hi } = locales;
+/** English, then every pack the package ships, by its tag. @type {Record<string, any>} */
+const PACKS = { en: undefined, ...Object.fromEntries(LOCALE_NAMES.map(({ code, pack }) => [code, /** @type {any} */ (locales)[pack]])) };
 const SOURCE_ICU = '78.3';
+/**
+ * Where a pack keeps a value other than CLDR's, and the reason: a decimal
+ * format's exponent separator is one character, and Estonian's is '×10^'.
+ * @type {Record<string, Record<string, string>>}
+ */
+const KEPT = { et: { exponentSeparator: 'E' } };
 
 /** The symbols `Intl.NumberFormat` writes for a locale, in decimal-format terms. @param {string} code */
 function intlSymbols(code) {
@@ -31,7 +36,16 @@ function intlSymbols(code) {
     exponentSeparator: of({ notation: 'scientific' }, 12345, 'exponentSeparator'),
     infinity: of({}, Infinity, 'infinity'),
     NaN: of({}, NaN, 'nan'),
+    ...intlSecondaryGrouping(code),
   };
+}
+
+/** The digits of each group left of the first, where a locale groups them otherwise than in threes. @param {string} code */
+function intlSecondaryGrouping(code) {
+  const groups = new Intl.NumberFormat(code, { useGrouping: 'always' }).formatToParts(123456789)
+    .filter((part) => part.type === 'integer').map((part) => part.value.length);
+  const size = groups.at(-2);
+  return size === undefined || size === 3 ? {} : { secondaryGroupingSize: size };
 }
 
 /** The fewest digits the leftmost group of a number `Intl.NumberFormat` groups holds, for a locale. @param {string} code */
@@ -58,6 +72,14 @@ describe('compileNumberLocale', () => {
     assert.throws(() => compileNumberLocale({ 'number/minus-sign': '' }), /'number\/minus-sign' must render a non-empty string/);
   });
 
+  it('reads the secondary grouping size, carried only where a language groups otherwise than in threes', () => {
+    assert.strictEqual(compileNumberLocale(hi).decimalFormat.secondaryGroupingSize, 2, 'Hindi writes 12,34,567');
+    assert.ok(!('secondaryGroupingSize' in compileNumberLocale(nl).decimalFormat));
+    assert.ok(!('secondaryGroupingSize' in compileNumberLocale().decimalFormat));
+    for (const size of ['0', '10', 'two', '1.5'])
+      assert.throws(() => compileNumberLocale({ 'number/secondary-grouping-size': size }), /'number\/secondary-grouping-size' must be a whole number from 1 to 9/, size);
+  });
+
   it('reads the minimum grouping digits as a positive whole number, 1 by default', () => {
     assert.strictEqual(compileNumberLocale().minimumGroupingDigits, 1);
     assert.strictEqual(compileNumberLocale(es).minimumGroupingDigits, 2, 'Spanish writes 1234 but 12.345');
@@ -69,7 +91,10 @@ describe('compileNumberLocale', () => {
     it(`${code} carries the decimal format CLDR gives it`, { skip: process.versions.icu !== SOURCE_ICU && `the data was taken from ICU ${SOURCE_ICU}; this host runs ${process.versions.icu}` }, () => {
       const { decimalFormat, minimumGroupingDigits } = compileNumberLocale(pack);
       const { perMille, digit, patternSeparator, ...compared } = decimalFormat;
-      assert.deepStrictEqual(compared, intlSymbols(code));
+      const cldr = intlSymbols(code);
+      for (const [name, kept] of Object.entries(KEPT[code] ?? {}))
+        assert.notStrictEqual(cldr[/** @type {keyof typeof cldr} */ (name)], kept, `${code} keeps ${name} only while CLDR differs`);
+      assert.deepStrictEqual(compared, { ...cldr, ...KEPT[code] });
       assert.strictEqual(minimumGroupingDigits, intlMinimumGroupingDigits(code), 'the fewest digits of a grouped number\'s leftmost group');
       assert.strictEqual(perMille, '‰');
       assert.deepStrictEqual([digit, patternSeparator], ['#', ';'], 'the picture syntax is the same in every language');

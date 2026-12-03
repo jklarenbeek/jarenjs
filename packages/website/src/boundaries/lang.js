@@ -41,12 +41,18 @@ const SITE_PACK_LOADERS = Object.freeze({
   es: () => import('../lang/es.js'),
   pt: () => import('../lang/pt.js'),
   de: () => import('../lang/de.js'),
+  et: () => import('../lang/et.js'),
+  hu: () => import('../lang/hu.js'),
   ja: () => import('../lang/ja.js'),
   ko: () => import('../lang/ko.js'),
   'zh-tw': () => import('../lang/zh-tw.js'),
   ru: () => import('../lang/ru.js'),
   tr: () => import('../lang/tr.js'),
+  hi: () => import('../lang/hi.js'),
+  bn: () => import('../lang/bn.js'),
+  ta: () => import('../lang/ta.js'),
   ar: () => import('../lang/ar.js'),
+  ur: () => import('../lang/ur.js'),
 });
 
 /**
@@ -59,12 +65,18 @@ const LOCALE_PACK_LOADERS = Object.freeze({
   es: () => import('@jarenjs/locales/es').then((m) => m.es),
   pt: () => import('@jarenjs/locales/pt').then((m) => m.pt),
   de: () => import('@jarenjs/locales/de').then((m) => m.de),
+  et: () => import('@jarenjs/locales/et').then((m) => m.et),
+  hu: () => import('@jarenjs/locales/hu').then((m) => m.hu),
   ja: () => import('@jarenjs/locales/ja').then((m) => m.ja),
   ko: () => import('@jarenjs/locales/ko').then((m) => m.ko),
   'zh-tw': () => import('@jarenjs/locales/zh-tw').then((m) => m.zhTW),
   ru: () => import('@jarenjs/locales/ru').then((m) => m.ru),
   tr: () => import('@jarenjs/locales/tr').then((m) => m.tr),
+  hi: () => import('@jarenjs/locales/hi').then((m) => m.hi),
+  bn: () => import('@jarenjs/locales/bn').then((m) => m.bn),
+  ta: () => import('@jarenjs/locales/ta').then((m) => m.ta),
   ar: () => import('@jarenjs/locales/ar').then((m) => m.ar),
+  ur: () => import('@jarenjs/locales/ur').then((m) => m.ur),
 });
 
 /**
