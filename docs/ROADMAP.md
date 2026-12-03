@@ -656,18 +656,6 @@ delete it or fix it.
   reads the document, so it scans (measured: 20,000 documents, a two-number
   list 35.6 ms before, 1.3 ms now). Wanted: the branch of the other kind as
   its own index read (a `UNION` of the two seeks).
-- [ ] **On SQLite an empty window over an indexed `integer` member the schema
-  does not bound is read twice.** The order key reads the double (`CAST("gx_v"
-  AS REAL)`) so two spellings of one double past 2^53 tie as the engine's do.
-  A window with a limit reads the column bare, in index order, behind a probe
-  in its own LIMIT, and an empty answer is read again ordered by the double:
-  measured on 20,000 rows, a five-row window that holds no row costs 13.1 ms
-  (the fallback alone 5.5 ms), where a window over rows costs 0.03 ms. An
-  index over `CAST("gx_v" AS REAL)` loses (16.8 ms: its walk decodes every row
-  to test the filter) and a read of every row is decode-bound either way
-  (17-18 ms). Wanted: a statement that tells an empty answer from a probe that
-  found such an integer (a sentinel row whose order SQLite keeps), so the
-  empty answer costs one statement.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

@@ -58,7 +58,7 @@ import {
 import { emitPlan, emitEntityPlan, createEntityPredicateEmitters, UnrepresentablePath, UnrepresentableIdentity,
   entityTableColumns, physicalComparable, bindsAsWritten, bindsUnheldText, UNHELD_TEXT_REFUSAL,
   entityOrderRead, bucketGuards, bucketAbsentGuard, numericEdge, listHolds, readsEmptyApart, orderedLeadsOf,
-  emptyApartFrom } from './emit.js';
+  emptyApartFrom, WIDE_FLAG, WIDE_ROW } from './emit.js';
 import { modelPath } from './model-path.js';
 import { selectPlan, conjoin, effectiveOrder, planOrder, ordersByColumn } from './algebra.js';
 import {
@@ -2228,8 +2228,10 @@ export function createQueryEngine(context) {
       seeks: (emitted.seeks ?? []).map((seek) => ({ ...seek, statement: null })),
       // the statement that orders by the double, read when the statement
       // above, which orders an integer column bare unless a row it filters
-      // holds a number past ±(2^53 − 1), answers no row; whether the last run did
+      // holds a number past ±(2^53 − 1), answers its probe's row; whether the
+      // last run did; and the columns that statement answers beside the window's
       fallback: emitted.fallback === undefined ? null : { ...emitted.fallback, statement: null, scanChecked: false },
+      wide: emitted.wide ?? null,
       fellBack: false,
       externalNames,
       // the externals the profile's mandatory predicate binds in every
@@ -2458,25 +2460,32 @@ export function createQueryEngine(context) {
         slots.map((slot) => slotValue(slot, externals, anchors))));
 
   /** Whether the entry's fallback answers: its statement orders an integer
-   * column bare and answers no row when a row it filters holds a number
-   * past ±(2^53 − 1), two of which can be one double the engine ties, so an
-   * empty answer is read again by the fallback, which orders by the double.
-   * A row answered proves the bare order the engine's. Noted as the last
-   * run's, for its cost.
-   * @param {any} entry @param {boolean} empty - whether the statement answered no row */
-  const readsWide = (entry, empty) => {
-    entry.fellBack = entry.fallback !== null && empty;
+   * column bare and answers its probe's row alone when a row it filters
+   * holds a number past ±(2^53 − 1), two of which can be one double the
+   * engine ties, so the fallback, which orders by the double, reads the
+   * window. Noted as the last run's, for its cost.
+   * @param {any} entry @param {any} first - the statement's first row */
+  const readsWide = (entry, first) => {
+    entry.fellBack = entry.wide !== null && first !== undefined && first[WIDE_FLAG] === 1;
     return entry.fellBack;
+  };
+  /** A probed statement's row as the window holds it, the columns it
+   * answers beside the window's own removed; `undefined` for the row an
+   * empty window answers. @param {any} entry @param {any} row */
+  const windowRow = (entry, row) => {
+    if (row[WIDE_ROW] === null) return undefined;
+    for (const name of entry.wide) delete row[name];
+    return row;
   };
   /** Run a bound statement: the bind itself may have to READ first. The
    * fallback is checked against a profile's full-scan refusal as the
    * statement was, on first use. */
   const runAll = (entry, externals, statement) =>
     chain(binderOf(entry, externals), (bind) => chain(statement.all(bind(entry.slots)), (rows) =>
-      (readsWide(entry, rows.length === 0)
+      (readsWide(entry, rows[0])
         ? chain(guardScan(entry, entry.fallback), () =>
           useRead(connection, entry.fallback, (fallback) => fallback.all(bind(entry.fallback.slots)), entry))
-        : rows)));
+        : entry.wide === null ? rows : rows.flatMap((row) => windowRow(entry, row) ?? []))));
   const runGet = (entry, externals, statement) =>
     chain(bindSlots(entry, entry.slots, externals), (params) => statement.get(params));
   /** A cursor's own iterator over one statement. @param {string} sql @param {any[]} params */
@@ -2487,15 +2496,23 @@ export function createQueryEngine(context) {
    * ({@link readsWide}); a row pulled is the first the cursor reads.
    * @param {any} entry @param {any} iterator @param {() => any} fallback */
   const guardedIterator = (entry, iterator, fallback) => chain(iterator.next(), (first) => {
-    if (readsWide(entry, first.done === true))
+    if (readsWide(entry, first.done === true ? undefined : first.value))
       return chain(iterator.return?.(undefined), fallback);
     let held = first;
+    /** @param {any} step */
+    const own = (step) => {
+      if (step.done === true) return step;
+      const row = windowRow(entry, step.value);
+      // an empty window's one row: the statement holds no other
+      return row === undefined ? chain(iterator.return?.(undefined), () => ({ done: true, value: undefined }))
+        : { done: false, value: row };
+    };
     return {
       next: () => {
-        if (held === null) return iterator.next();
+        if (held === null) return chain(iterator.next(), own);
         const step = held;
         held = null;
-        return step;
+        return own(step);
       },
       return: (value) => iterator.return?.(value),
     };

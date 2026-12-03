@@ -617,15 +617,26 @@ export const sqliteDialect = createDialect({
   // compares the double nearest to it
   numberRead: (sql) => `CAST(${sql} AS REAL)`,
   doubleRead: (sql) => `CAST(${sql} AS REAL)`,
-  // SQLite evaluates a LIMIT once, before the first row: each bound one MIN
-  // or MAX read, which an index over the column (after the equalities the
-  // filter seeks) answers from its end, and NULL (no row) is not past it; a
-  // text or a blob a foreign writer stored sorts past every number, so it
-  // reads as past the bound and the read falls back to the double order
-  limitUnlessWide: (probes, from, limit, offset) => `LIMIT CASE WHEN ${probes.map(({ column, where }) =>
-    `(SELECT MAX(${column}) FROM ${from}${where()}) > 9007199254740991`
-    + ` OR (SELECT MIN(${column}) FROM ${from}${where()}) < -9007199254740991`).join(' OR ')}`
-    + ` THEN 0 ELSE ${limit} END${offset !== undefined && offset > 0 ? ` OFFSET ${offset}` : ''}`,
+  // one statement answers a window that reads an integer column bare: the
+  // probe, materialized once before any row in the statement's snapshot, is
+  // each bound one MIN or MAX read, which an index over the column (after the
+  // equalities the filter seeks) answers from its end, and NULL (no row) is not
+  // past it; a text or a blob a foreign writer stored sorts past every number,
+  // so it reads as past the bound. The window is the right side of a LEFT JOIN
+  // onto the probe's one row, so the statement answers at least one row: the
+  // probe's alone (its window empty) when it is true, a row whose window
+  // columns are NULL when the window holds none, and else the window's rows,
+  // ordered again by the keys the window selects
+  windowUnlessWide: ({ probes, from, select, where, order, limit, offset, outer }) => {
+    const probe = probes.map(({ column, where: probeWhere }) =>
+      `(SELECT MAX(${column}) FROM ${from}${probeWhere()}) > 9007199254740991`
+      + ` OR (SELECT MIN(${column}) FROM ${from}${probeWhere()}) < -9007199254740991`).join(' OR ');
+    return `WITH "_jaren_wide"("wide") AS MATERIALIZED (SELECT ${probe}) `
+      + `SELECT "_jaren_window".*, "_jaren_wide"."wide" AS "_jaren_wide" FROM "_jaren_wide" LEFT JOIN `
+      + `(SELECT ${select} FROM ${from}${where} ORDER BY ${order.join(', ')} `
+      + `LIMIT CASE WHEN (SELECT "wide" FROM "_jaren_wide") THEN 0 ELSE ${limit} END${offset !== undefined && offset > 0 ? ` OFFSET ${offset}` : ''}) `
+      + `AS "_jaren_window" ON 1 ORDER BY ${outer.map((term) => `"_jaren_window".${term}`).join(', ')}`;
+  },
   // and so a stored JSON integer is read by its digits, and compared exactly
   integerDigits: true,
   rowIdentity,

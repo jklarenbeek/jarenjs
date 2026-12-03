@@ -288,7 +288,8 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   numberRead?: (sql: string) => string,
  *   doubleRead?: (sql: string) => string,
  *   doubleEqual?: (left: string, right: string, key?: 'left' | 'right') => string,
- *   limitUnlessWide?: (probes: { column: string, where: () => string }[], from: string, limit: number, offset?: number) => string,
+ *   windowUnlessWide?: (spec: { probes: { column: string, where: () => string }[], from: string, select: string, where: string,
+ *     order: string[], limit: number, offset?: number, outer: string[] }) => string,
  *   distinct?: (left: string, right: string) => string,
  *   mutationRowGuard?: (count: string, limit: number) => string,
  *   boundMutation?: (sql: string, limit: number) => string,
@@ -1173,16 +1174,22 @@ export function createDialect(spec) {
      */
     doubleEqual: spec.doubleEqual,
     /**
-     * The window clause of a statement that orders integer columns bare:
-     * `limit` rows past `offset`, or none at all when a
-     * row of `from` that a probe's `where()` selects (called once per read
-     * it spells, in text order, each a fresh ` WHERE …` or '') holds a
-     * number past ±(2^53 − 1) in its `column` — the only numbers two of
-     * which can be one double. The engine reads it once, before any row,
-     * in the statement's own snapshot; an empty answer is read again with
-     * the double order. An engine without it orders by {@link doubleRead}.
+     * The statement of a window that orders integer columns bare: `select`
+     * from `from` under `where`, ordered by `order`, `limit` rows past
+     * `offset` — or none at all when a row of `from` that a probe's `where()`
+     * selects (called once per read it spells, in text order, each a fresh
+     * ` WHERE …` or '') holds a number past ±(2^53 − 1) in its `column`, the
+     * only numbers two of which can be one double. The engine reads the probe
+     * once, before any row, in the statement's own snapshot, and its text
+     * comes first: its parameters bind before the window's. The statement
+     * answers at least one row, each the window's columns and `_jaren_wide`:
+     * one row whose `_jaren_wide` is 1 when the probe is true (read again
+     * with the double order), one whose window columns are NULL when the
+     * window holds no row, else the window's rows ordered again by `outer`,
+     * the keys `select` names. An engine without it orders by
+     * {@link doubleRead}.
      */
-    limitUnlessWide: spec.limitUnlessWide,
+    windowUnlessWide: spec.windowUnlessWide,
     distinct: spec.distinct ?? ((left, right) => `${left} IS NOT ${right}`),
     mutationRowGuard: spec.mutationRowGuard,
     boundMutation: spec.boundMutation,

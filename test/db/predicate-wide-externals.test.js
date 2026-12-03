@@ -658,7 +658,12 @@ describe('an ordering over an integer member the schema bounds within Â±(2^53 âˆ
               try {
                 const plan = db.prepare(`EXPLAIN QUERY PLAN ${explained.sql}`).all(...explained.sql.split('?').slice(1).map(() => 0))
                   .map((row) => String(row.detail));
-                assert.equal(plan.includes('USE TEMP B-TREE FOR ORDER BY'), !bare, `${member} ${label}: ${plan.join(' | ')}`);
+                // a probed window reads t in its index's order and sorts only the window's own rows,
+                // after the join that marks whether the probe fired
+                const probed = member !== 'at' && label === 'window';
+                const sorts = plan.flatMap((detail, i) => detail === 'USE TEMP B-TREE FOR ORDER BY' ? [i] : []);
+                if (probed) assert.deepEqual(sorts, [plan.indexOf('SCAN _jaren_window LEFT-JOIN') + 1], `${member} ${label}: ${plan.join(' | ')}`);
+                else assert.equal(sorts.length > 0, !bare, `${member} ${label}: ${plan.join(' | ')}`);
                 if (bare) assert.ok(plan.includes(`SCAN t USING INDEX t_by_${member}`), `${member} ${label}: ${plan.join(' | ')}`);
               }
               finally { db.close(); }

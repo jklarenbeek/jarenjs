@@ -3383,9 +3383,13 @@ PostgreSQL compares such an external with a member's digits exactly.
   therefore sorted rather than read in index order; a window with a limit
   (`$subsequence`, a range's first rows, an as-of row) keeps its index order,
   as before, while no row the ordering selects holds an integer past
-  ±(2^53 − 1): the statement checks that in its own LIMIT, and when one is
-  there, or the window is empty, it is read again ordered by the double, a
-  second statement that sorts the rows it reads. A member whose schema bounds
+  ±(2^53 − 1): the statement checks that before its first row, and when one
+  is there it is read again ordered by the double, a second statement that
+  sorts the rows it reads. An empty window is one statement (a later release:
+  before it, an empty window was read again too; measured on 20,000 rows, a
+  five-row window that holds no row went from 13-16 ms to 9 ms, and a window
+  over rows from about 0.017 ms to about 0.026 ms, the cost of the join that marks
+  whether the check fired). A member whose schema bounds
   it within ±(2^53 − 1) on both sides (`minimum: 0, maximum:
   8640000000000000` for an epoch in milliseconds) holds none and is read bare
   in every read. An entity's

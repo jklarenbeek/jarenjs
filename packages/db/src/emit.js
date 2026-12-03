@@ -943,12 +943,20 @@ function probeEdge(probe, param, axis) {
  *   or otherwise), and those an index the store keys `NULLS FIRST` leads over every row, by what
  *   it keys ({@link orderedLeadsOf})
  * @param {boolean} [probeWide] - whether an ordering may read an integer column bare behind
- *   the dialect's `limitUnlessWide`; `false` emits the statement that orders by the double
+ *   the dialect's `windowUnlessWide`; `false` emits the statement that orders by the double
  * @returns {{ sql: string, slots: ParamSlot[], seeks?: any[], columns: string[],
- *   fallback?: { sql: string, slots: ParamSlot[] } }} `columns` are the generated columns the
- *   statements spell; `fallback`, beside a statement that orders an integer column bare and answers
- *   no row when the probe finds a number past ±(2^53 − 1), is the one that answers when it is empty
+ *   fallback?: { sql: string, slots: ParamSlot[] }, wide?: string[] }} `columns` are the generated
+ *   columns the statements spell; `fallback`, beside a statement that orders an integer column bare
+ *   behind the dialect's probe, is the one that answers when the probe finds a number past
+ *   ±(2^53 − 1), and `wide` the columns that statement answers beside the window's own: its flag
+ *   ({@link WIDE_FLAG}) first, the keys it orders by and the row identity ({@link WIDE_ROW})
  */
+/** The column of a probed window's statement that is 1 when its probe found a
+ * number past ±(2^53 − 1), and the row identity its window selects, NULL on
+ * the one row an empty window answers ({@link emitPlan}'s `wide`). */
+export const WIDE_FLAG = '_jaren_wide';
+export const WIDE_ROW = '_jaren_row';
+
 export function emitPlan(plan, dialect, physical, probeWide = true) {
   if (plan.group !== null && plan.aggregate?.fn === 'count') {
     const inner = emitPlan({ ...plan, aggregate: null }, dialect, physical);
@@ -1628,7 +1636,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   const ordersByDouble = (term) => kindOf(term.ref) === 'number'
     && !holdsDouble(term.ref, valueOf(term.ref, 'number'));
   /** Whether an order term the double read would sort is a generated
-   * column an index keys, which the dialect's `limitUnlessWide` probes
+   * column an index keys, which the dialect's `windowUnlessWide` probes
    * instead: one no index keys is sorted either way. @param {any} term */
   const probesWide = (term) => valueOf(term.ref, 'number') === q(term.ref.column)
     && physical.indexedColumns?.has(term.ref.column) === true;
@@ -1638,12 +1646,14 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   // them bare, in their index order, and stops after them, when no row the
   // filter selects (the window cuts the sorted whole) holds a number past
   // ±(2^53 − 1), two of which can be one double the engine ties. The probe is
-  // the statement's own LIMIT, read once in its snapshot before any row: over
-  // the whole column from the end of an index it leads (a row the filter drops
-  // only costs the fallback read), else through the filter. A row answered
-  // proves the probe false; an empty answer is read again with the double
-  // order (the fallback). A read of every row gains nothing from the index
-  // order a sort does not give, and sorts
+  // read once in the statement's snapshot before any row: over the whole
+  // column from the end of an index it leads (a row the filter drops only
+  // costs the fallback read), else through the filter. The statement answers
+  // the probe's row alone when it is true, and the window is read again with
+  // the double order (the fallback); else the window's rows, or the one row
+  // that says it holds none, so an empty window costs one statement. A read
+  // of every row gains nothing from the index order a sort does not give,
+  // and sorts
   const where = filterOf();
   // an existence test counts the selection's first row: no order decides
   // whether one exists, and the probe stops at it
@@ -1653,7 +1663,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
     seeks: (plan.seeks ?? []).map((seek) => emitSeek(seek)), columns: [...spelled] };
   }
   const probes = probeWide && ordered && plan.window !== null && plan.window.limit !== null
-    && dialect.limitUnlessWide !== undefined
+    && dialect.windowUnlessWide !== undefined
     ? (plan.order ?? []).filter((term) => ordersByDouble(term) && probesWide(term)).map((term) => ({
       column: valueOf(term.ref, 'number'),
       where: physical.indexedColumns?.get(term.ref.column) === 'leads' ? () => '' : filterOf,
@@ -1715,15 +1725,30 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       : `${alias} ${plan.bucket.order === 'desc' ? 'DESC' : 'ASC'}`;
     sql += ` GROUP BY ${alias} ORDER BY ${order}`;
   }
-  if (ordered) sql += ` ORDER BY ${rowOrder(probes.length > 0).join(', ')}`;
-  if (probes.length > 0)
-    sql += ` ${dialect.limitUnlessWide(probes, q(physical.table), plan.window.limit, plan.window.offset)}`;
-  else if (plan.window !== null && plan.aggregate === null)
+  if (probes.length > 0) {
+    // the window selects the keys it orders by, so the statement orders its
+    // few rows again by them (an engine keeps no subquery's order): each
+    // order term, then the row identity, under names no selection spells
+    const keys = [...(plan.order ?? []).map((term, i) => ({ sql: orderValue(term, true), name: `_jaren_key${i}`,
+      direction: ` ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(term.emptyGreatest === term.desc)}` })),
+    { sql: dialect.rowIdentity(), name: WIDE_ROW, direction: '' }];
+    const before = slots.length;
+    sql = dialect.windowUnlessWide({ probes, from: q(physical.table),
+      select: [selection, ...keys.map((key) => `${key.sql} AS ${q(key.name)}`)].join(', '), where,
+      order: rowOrder(true), limit: plan.window.limit, offset: plan.window.offset,
+      outer: keys.map((key) => `${q(key.name)}${key.direction}`) });
+    // the probe's text comes first, so its parameters bind first
+    slots.unshift(...slots.splice(before));
+    const seeks = (plan.seeks ?? []).map((seek) => emitSeek(seek));
+    const fallback = emitPlan(plan, dialect, physical, false);
+    return { sql, slots, seeks, columns: [...spelled], fallback: { sql: fallback.sql, slots: fallback.slots },
+      wide: [WIDE_FLAG, ...keys.map((key) => key.name)] };
+  }
+  if (ordered) sql += ` ORDER BY ${rowOrder().join(', ')}`;
+  if (plan.window !== null && plan.aggregate === null)
     sql += ` ${dialect.limitClause(plan.window.limit, plan.window.offset)}`;
   const seeks = (plan.seeks ?? []).map((seek) => emitSeek(seek));
-  if (probes.length === 0) return { sql, slots, seeks, columns: [...spelled] };
-  const fallback = emitPlan(plan, dialect, physical, false);
-  return { sql, slots, seeks, columns: [...spelled], fallback: { sql: fallback.sql, slots: fallback.slots } };
+  return { sql, slots, seeks, columns: [...spelled] };
 
   /**
    * One seek statement: the extreme instant each group carries on the

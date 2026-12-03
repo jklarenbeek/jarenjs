@@ -74,12 +74,14 @@ function engineOutcome(/** @type {any} */ query, /** @type {any} */ documents, /
 /** The window clause a dialect spells for a limit (or none) and an offset. */
 /** Whether a statement ends in the window a case expects: on SQLite an
  * ordering over an indexed integer column reads its window behind the probe
- * for a number past ±(2^53 − 1), which leaves no row when one is there. */
+ * for a number past ±(2^53 − 1), which leaves no row when one is there, as
+ * the right side of a join onto the probe's row, ordered again outside it. */
 function endsWithWindow(/** @type {string} */ host, /** @type {string} */ sql, /** @type {[number | null, number]} */ [limit, offset]) {
   const bound = limit === null ? (host === 'sqlite' ? '-1' : 'ALL') : String(limit);
   const tail = offset > 0 ? ` OFFSET ${offset}` : '';
   return sql.endsWith(`LIMIT ${bound}${tail}`)
-    || (host === 'sqlite' && /LIMIT CASE WHEN .+ > 9007199254740991 /.test(sql) && sql.endsWith(` THEN 0 ELSE ${bound} END${tail}`));
+    || (host === 'sqlite' && /^WITH "_jaren_wide".+ < -9007199254740991\) SELECT /.test(sql)
+      && sql.includes(` LIMIT CASE WHEN (SELECT "wide" FROM "_jaren_wide") THEN 0 ELSE ${bound} END${tail}) AS "_jaren_window" ON 1 ORDER BY `));
 }
 
 // ————— the operators, proven against the engine —————

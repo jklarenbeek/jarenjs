@@ -83,6 +83,16 @@ function planOf(path, sql) {
   finally { db.close(); }
 }
 
+/** The one sort a probed window's plan may hold: the window's own few rows,
+ * ordered again outside it. @param {string[]} plan */
+const sortsOnlyTheWindow = (plan) => plan.filter((line) => line === 'USE TEMP B-TREE FOR ORDER BY').length === 1
+  && plan.at(-1) === 'USE TEMP B-TREE FOR ORDER BY';
+/** The probe and the window, as one statement spells them over `t`. @param {string} column @param {string} limit */
+const probedWindow = (column, limit) => new RegExp(`^WITH "_jaren_wide"\\("wide"\\) AS MATERIALIZED \\(SELECT \\(SELECT MAX\\("${column}"\\) FROM "t".*\\) > 9007199254740991 OR \\(SELECT MIN\\("${column}"\\) FROM "t".*\\) < -9007199254740991\\) `
+  + `SELECT "_jaren_window"\\.\\*, "_jaren_wide"\\."wide" AS "_jaren_wide" FROM "_jaren_wide" LEFT JOIN \\(SELECT .+ ORDER BY "${column}" ASC NULLS FIRST, "rowid" `
+  + `LIMIT CASE WHEN \\(SELECT "wide" FROM "_jaren_wide"\\) THEN 0 ELSE ${limit}\\) AS "_jaren_window" ON 1 `
+  + `ORDER BY "_jaren_window"\\."_jaren_key0" ASC NULLS FIRST, "_jaren_window"\\."_jaren_row"$`);
+
 /** @param {string} member @param {any} [where] */
 const ordered = (member, where = undefined) => ({ $for: { it: '$[*]' }, ...(where === undefined ? {} : { $where: where }),
   $orderby: [`$it.${member}`], $return: '$it.id' });
@@ -119,15 +129,15 @@ async function assertEngineOrder(t, doc, externals = {}) {
 }
 
 describe('an ordering over an unbounded indexed integer member', () => {
-  it('reads a window of safe integers in index order, with no sort and no double read', async () => {
+  it('reads a window of safe integers in index order, sorting only its own rows, with no double read', async () => {
     await withRows(LEADS, SAFE, async (t, path) => {
       // a read of every row reads the double and sorts, as a sort is all the index would save
       assert.match((await t.explain(ordered('u'))).sql, /ORDER BY CAST\("gx_u" AS REAL\) ASC NULLS FIRST, "rowid"$/);
       const explained = await t.explain({ $subsequence: [ordered('u'), 2, 3] });
       assert.doesNotMatch(explained.sql, /CAST\("gx_u" AS REAL\)/);
-      assert.match(explained.sql, /ORDER BY "gx_u" ASC NULLS FIRST, "rowid" LIMIT CASE WHEN \(SELECT MAX\("gx_u"\) FROM "t"\) > 9007199254740991 OR \(SELECT MIN\("gx_u"\) FROM "t"\) < -9007199254740991 THEN 0 ELSE 3 END OFFSET 2$/);
+      assert.match(explained.sql, probedWindow('gx_u', '3 END OFFSET 2'));
       const plan = planOf(path, explained.sql);
-      assert.ok(!plan.includes('USE TEMP B-TREE FOR ORDER BY'), plan.join(' | '));
+      assert.ok(sortsOnlyTheWindow(plan), plan.join(' | '));
       assert.ok(plan.includes('SCAN t USING INDEX t_by_u'), plan.join(' | '));
       // each probe is a seek to one end of the index, never a scan
       assert.deepEqual(plan.filter((line) => line.startsWith('SEARCH')), ['SEARCH t USING INDEX t_by_u', 'SEARCH t USING INDEX t_by_u']);
@@ -143,6 +153,18 @@ describe('an ordering over an unbounded indexed integer member', () => {
       }
       assert.deepEqual(taken, ['r02']);
       assert.deepEqual(await t.execute(first(ordered('u'), 2)), ['r02', 'r05']);
+      // a window past the last row answers none, and a cursor over it reads none
+      const past = { $subsequence: [ordered('u'), 100, 3] };
+      assert.equal(await t.execute(past), undefined);
+      const none = [];
+      for await (const item of t.query(past)) none.push(item);
+      assert.deepEqual(none, []);
+      // whole documents come back as the store holds them, nothing of the probe beside them
+      const docs = { $subsequence: [{ ...ordered('u'), $return: '$it' }, 1, 2] };
+      assert.deepEqual(await t.execute(docs), await t.execute(docs, { pushdown: false }));
+      const streamed = [];
+      for await (const item of t.query(docs)) streamed.push(item);
+      assert.deepEqual(streamed, await t.execute(docs, { pushdown: false }));
     });
   });
 
@@ -169,16 +191,16 @@ describe('an ordering over an unbounded indexed integer member', () => {
         const doc = ordered('u', { $eq: ['$it.s', s] });
         const explained = await t.explain(first(doc, 2));
         assert.doesNotMatch(explained.sql, /CAST\("gx_u" AS REAL\)/);
-        assert.match(explained.sql, /LIMIT CASE WHEN \(SELECT MAX\("gx_u"\) FROM "t" WHERE .+\) > 9007199254740991 OR \(SELECT MIN\("gx_u"\) FROM "t" WHERE .+\) < -9007199254740991 THEN 0 ELSE 2 END$/);
+        assert.match(explained.sql, probedWindow('gx_u', '2 END'));
         const plan = planOf(path, explained.sql);
-        assert.ok(!plan.includes('USE TEMP B-TREE FOR ORDER BY'), plan.join(' | '));
-        assert.deepEqual(plan.filter((line) => line.startsWith('SEARCH') || line.startsWith('SCAN')),
+        assert.ok(sortsOnlyTheWindow(plan), plan.join(' | '));
+        assert.deepEqual(plan.filter((line) => line.startsWith('SEARCH t ') || line.startsWith('SCAN t')),
           ['SEARCH t USING INDEX t_by_s_u (gx_s=?)', 'SEARCH t USING INDEX t_by_s_u (gx_s=?)', 'SEARCH t USING INDEX t_by_s_u (gx_s=?)']);
         await assertEngineOrder(t, doc);
         // both reads seek the series, so a profile refusing full scans admits either
         assert.deepEqual(await t.execute(first(doc, 2), { profile: { refuseFullScan: true } }), await t.execute(first(doc, 2), { pushdown: false }));
       }
-      // externals in the filter bind once for the WHERE and once for each probe read, in text order
+      // externals in the filter bind once for each probe read and once for the WHERE, in text order
       const bound = ordered('u', { $and: [{ $eq: ['$it.s', '$s'] }, { $gt: ['$it.u', '$lo'] }] });
       const filter = (await t.explain({ $for: { it: '$[*]' }, $where: bound.$where, $return: '$it.id' },
         { externals: { s: 'b', lo: -1 } })).sql.split('?').length - 1;
@@ -194,9 +216,9 @@ describe('an ordering over an unbounded indexed integer member', () => {
     await withRows(SERIES, [...SAFE, ...wide(1)], async (t, path) => {
       const bounded = range(T0, T0 + 3000);
       const explained = await t.explain(first(bounded, 2));
-      assert.match(explained.sql, /ORDER BY "gx_at" ASC NULLS FIRST, "rowid" LIMIT CASE WHEN \(SELECT MAX\("gx_at"\) FROM "t" WHERE /);
+      assert.match(explained.sql, probedWindow('gx_at', '2 END'));
       const plan = planOf(path, explained.sql);
-      assert.ok(!plan.includes('USE TEMP B-TREE FOR ORDER BY'), plan.join(' | '));
+      assert.ok(sortsOnlyTheWindow(plan), plan.join(' | '));
       assert.equal(plan.filter((line) => line.startsWith('SEARCH t USING INDEX t_by_s_at (gx_s=? AND gx_at>? AND gx_at<?)')).length, 3,
         plan.join(' | '));
       // a range that ends before the wide instants reads bare; one that reaches them falls back
@@ -208,6 +230,10 @@ describe('an ordering over an unbounded indexed integer member', () => {
       assert.deepEqual((await t.explain(first(range(T0, null), 7))).series?.counts, { statements: 2, candidates: 7, results: 7, partial: false });
       await t.execute(first(bounded, 2));
       assert.deepEqual((await t.explain(first(bounded, 2))).series?.counts, { statements: 1, candidates: 2, results: 2, partial: false });
+      // a range that holds no instant is one statement too: its one row says the window is empty
+      const before = range(T0 - 5000, T0 - 4000);
+      assert.equal(await t.execute(first(before, 2)), undefined);
+      assert.deepEqual((await t.explain(first(before, 2))).series?.counts, { statements: 1, candidates: 0, results: 0, partial: false });
     });
   });
 

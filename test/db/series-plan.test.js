@@ -243,17 +243,21 @@ describe('the emitted statements: one ladder, written once', () => {
     const emitted = emitPlan(plan(FIRST).plan, sqliteDialect, { ...PHYSICAL, indexedColumns: physicalPlan.indexedColumns });
     assert.deepEqual([physicalPlan.indexedColumns.get('gx_series'), physicalPlan.indexedColumns.get('gx_at')], ['leads', 'follows']);
     // the instant follows the series in its index, so the probe reads through the range's own filter
-    const where = emitted.sql.slice(emitted.sql.indexOf(' WHERE '), emitted.sql.indexOf(' ORDER BY '));
-    assert.ok(emitted.sql.endsWith(' ORDER BY "gx_at" ASC NULLS FIRST, "rowid" LIMIT CASE WHEN '
+    const window = emitted.sql.slice(emitted.sql.indexOf(' LEFT JOIN (SELECT '));
+    const where = window.slice(window.indexOf(' WHERE '), window.indexOf(' ORDER BY '));
+    assert.ok(emitted.sql.startsWith('WITH "_jaren_wide"("wide") AS MATERIALIZED (SELECT '
       + `(SELECT MAX("gx_at") FROM "sample"${where}) > 9007199254740991 OR (SELECT MIN("gx_at") FROM "sample"${where}) `
-      + '< -9007199254740991 THEN 0 ELSE 10 END'), emitted.sql);
+      + '< -9007199254740991) '), emitted.sql);
+    assert.ok(window.includes(' ORDER BY "gx_at" ASC NULLS FIRST, "rowid" LIMIT CASE WHEN (SELECT "wide" FROM "_jaren_wide") THEN 0 ELSE 10 END) '
+      + 'AS "_jaren_window" ON 1 ORDER BY "_jaren_window"."_jaren_key0" ASC NULLS FIRST, "_jaren_window"."_jaren_row"'), emitted.sql);
     assert.equal(emitted.slots.length, 3 * sqlOf(plan(FIRST)).slots.length);
-    // the statement an empty answer is read again by orders by the double
+    assert.deepEqual(emitted.wide, ['_jaren_wide', '_jaren_key0', '_jaren_row']);
+    // the statement the probe's row sends the window to orders by the double
     assert.equal(emitted.fallback?.sql, sqlOf(plan(FIRST)).sql);
     assert.match(emitted.fallback?.sql ?? '', /ORDER BY CAST\("gx_at" AS REAL\) ASC NULLS FIRST, "rowid" LIMIT 10$/);
     // the as-of row, a window of one, reads the index backwards behind the same probe
     assert.match(emitPlan(plan(ASOF).plan, sqliteDialect, { ...PHYSICAL, indexedColumns: physicalPlan.indexedColumns }).sql,
-      /ORDER BY "gx_at" DESC NULLS LAST, "rowid" LIMIT CASE WHEN \(SELECT MAX\("gx_at"\) FROM "sample" WHERE .+ THEN 0 ELSE 1 END$/);
+      /^WITH "_jaren_wide"\("wide"\) AS MATERIALIZED \(SELECT \(SELECT MAX\("gx_at"\) FROM "sample" WHERE .+ ORDER BY "gx_at" DESC NULLS LAST, "rowid" LIMIT CASE WHEN \(SELECT "wide" FROM "_jaren_wide"\) THEN 0 ELSE 1 END\) AS "_jaren_window" ON 1 ORDER BY "_jaren_window"\."_jaren_key0" DESC NULLS LAST, "_jaren_window"\."_jaren_row"$/);
     // a read of every row in the range sorts: the index order would save that sort alone
     assert.equal(emitPlan(plan(RANGE).plan, sqliteDialect, { ...PHYSICAL, indexedColumns: physicalPlan.indexedColumns }).sql,
       sqlOf(plan(RANGE)).sql);
