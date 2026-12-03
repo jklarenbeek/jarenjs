@@ -72,6 +72,13 @@ describe('the core contract compiler and the one with the query vocabulary', () 
     const fromCore = openHttpClient(core.compileContract(paged({ type: 'integer', minimum: 1 })), { baseUrl: 'http://x' });
     assert.equal(fromCore.url('item.list', { shelf: 'a', page: 2 }), 'http://x/shelves/a?page=2');
     assert.throws(() => fromCore.url('item.list', { shelf: 'a', page: 0 }), { code: 'JC1008' });
+    // a contract compiled with a validator that is no JarenValidator checks its URL on the core validator
+    const inner = new JarenValidator({ collectErrors: true, skipErrors: false });
+    const ducked = { compile: (/** @type {any} */ s) => inner.compile(s), addSchema: (/** @type {any} */ s, /** @type {any} */ u) => inner.addSchema(s, u),
+      getSchema: (/** @type {any} */ u) => inner.getSchema(u) };
+    const fromDuck = openHttpClient(full.compileContract(paged({ type: 'integer', minimum: 1 }), { validator: /** @type {any} */ (ducked) }), { baseUrl: 'http://x' });
+    assert.equal(fromDuck.url('item.list', { shelf: 'a', page: 2 }), 'http://x/shelves/a?page=2');
+    assert.throws(() => fromDuck.url('item.list', { shelf: 'a', page: 0 }), { code: 'JC1008' });
   });
 
   it('the core entry exports the compiler and the bindings the full entry exports, lint aside', () => {

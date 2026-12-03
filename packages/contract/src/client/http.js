@@ -87,9 +87,10 @@ export { CLIENT_ERRORS };
  * @property {() => number} [now] - the clock stamped into key records; default
  *   the runtime record's `now`, itself `Date.now` by default
  * @property {JarenValidator<any>} [validator] - the validator `url()` compiles its path/query check with;
- *   default a new one of the class that compiled the contract (`@jarenjs/contract/core`'s compiles
- *   through the core validator, so a bundle on it holds no query engine), or the core validator for
- *   a contract another copy of the package compiled
+ *   default a new one of the `JarenValidator` class that compiled the contract (`@jarenjs/contract/core`'s
+ *   compiles through the core validator, so a bundle on it holds no query engine), or the core
+ *   validator for a contract another copy of the package compiled, or one compiled with a validator
+ *   that is no `JarenValidator`
  * @property {Partial<import('@jarenjs/core/runtime').Runtime>} [runtime]
  *   - the host's runtime record: its `uuid` generates idempotency keys
  *   and its `now` stamps key records, each only where `keys` / `now` is
@@ -1545,7 +1546,8 @@ export function openHttpClient(contract, options = {}) {
           // the class of the validator the contract compiled through: a `$query` in a path/query
           // member compiles where the contract's own check did, and the core compiler's
           // contract carries no query engine into the client
-          const Validator = refs === undefined ? JarenValidator : /** @type {typeof JarenValidator} */ (refs.validator.constructor);
+          const compiledBy = refs?.validator;
+          const Validator = compiledBy instanceof JarenValidator ? /** @type {typeof JarenValidator} */ (compiledBy.constructor) : JarenValidator;
           validator = new Validator({ collectErrors: true, skipErrors: false });
         }
         if (refs !== undefined) {
