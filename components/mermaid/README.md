@@ -858,13 +858,18 @@ or `_` as `_`, with a `_` before or after it where Mermaid would read a
 keyword, and `_2`, `_3`, … where that names another node or a subgraph.
 `flowchart-to-dag` names such a node by its label again, in its links too, so
 a jaren-dag's task names survive `dag-to-flowchart`, `toMermaid` and the way
-back; it does so for any node whose id is an alias of its label (a
-hand-written `a_b["a b"]` is now the task `a b`, where it was `a_b`), unless
-that name is another node's already. A flowchart whose ids Mermaid reads
+back, and the drawing marks it by that name (`data-id="a b"`, its links'
+`data-from`/`data-to`), so a host that marks a jaren-dag's nodes by name finds
+them after a text round trip. Both do so for any node whose id is an alias of
+its label (a hand-written `a_b["a b"]` is now the task `a b`, where it was
+`a_b`), unless that name is another node's already (or, in the drawing, a
+subgraph's) or one Mermaid reads as an id however it stands: words of
+letters, digits and `_` joined by one `-`, `.`, `:` or `/`, no keyword in
+them, so `run_a[run-a]` stays the node `run_a`. A flowchart whose ids Mermaid reads
 prints as before. A node label, link label or subgraph title holding an `@`
-prints quoted (Mermaid refuses an `@` in an unquoted one), and a label opening
-with a backtick that is no markdown string prints that backtick as `#96;`
-(Mermaid refuses ``"`x"``).
+prints quoted (Mermaid refuses an `@` in an unquoted one), and a quoted label
+opening with a backtick that is no markdown string prints that backtick as
+`#96;` (Mermaid refuses ``"`x;"``).
 The marks Mermaid draws and this renderer read but drew plain are drawn, by
 Mermaid's shape class: a sequence participant's `type` as Mermaid's glyph for
 it (a boundary, a control and an entity as a circle with a bar, an arrow or a

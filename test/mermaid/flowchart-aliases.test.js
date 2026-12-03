@@ -9,7 +9,8 @@
  * letter, digit or `_` as `_` (a `_` before or after it where Mermaid reads
  * the word as a keyword), `_2`, `_3`, … where that names another node, a
  * subgraph or an earlier alias. `flowchart-to-dag` reads each such node back
- * by its name, by the same rule as `flowchartNames`. A flowchart whose ids
+ * by its name, by the same rule as `flowchartNames`, and the drawing marks it
+ * by that name. A flowchart whose ids
  * Mermaid reads prints as before. And what a label holding an `@`, or one
  * opening with a lone backtick, prints as. Each printed text here was checked
  * against Mermaid 11, which reads it.
@@ -19,7 +20,8 @@ import * as assert from 'node:assert/strict';
 
 import { readFileSync } from 'node:fs';
 
-import { parseMermaid, toMermaid, diagramDocument } from '@jarenjs/mermaid';
+import { parseMermaid, toMermaid, diagramDocument, renderMermaid } from '@jarenjs/mermaid';
+import { renderToString } from '@jarenjs/view';
 import { transformJson } from '@jarenjs/json/jslt';
 import { flowchartAlias, flowchartNames, readsAsFlowchartId } from '../../components/mermaid/src/flowchart-names.js';
 
@@ -104,6 +106,27 @@ describe('toMermaid — a flowchart node id Mermaid cannot read prints by an ali
       'flowchart TD\na_b_2[a b]\na_b\na_b_3["a;b"]\nS_b_2[S b]\nsubgraph S_b\nend\na_b_2 --> a_b\na_b --> a_b_3\na_b_3 --> S_b_2\n');
   });
 
+  it('reads every plain name as an id: words of letters, digits and `_` joined by one `-`, `.`, `:` or `/`, no keyword in them', () => {
+    const words = ['a', 'B', 'é', 'タ', '1', '_', 'x', 'o', 'e', 'nd', 'v2'];
+    const joins = ['-', '.', ':', '/'];
+    let count = 0;
+    for (const w1 of words) {
+      for (const w2 of ['', ...words]) {
+        for (const j1 of joins) {
+          for (const w3 of ['', ...words]) {
+            for (const j2 of joins) {
+              const name = w1 + w2 + (w3 === '' ? '' : j1 + w3) + (w3 === '' ? '' : j2 + w1);
+              if (/end|default/i.test(name)) continue;
+              assert.equal(readsAsFlowchartId(name), true, name);
+              count++;
+            }
+          }
+        }
+      }
+    }
+    assert.ok(count > 1000);
+  });
+
   it('prints every id Mermaid reads as before', () => {
     for (const id of ['A', 'A1', 't:a', 'run-a', 'a-b', 'a.b', 'a/b', '-a', 'a&b', 'é', 'endx', 'end_', '_end', 'classy', 'o', 'x', '_', '`t:a`']) {
       assert.equal(readsAsFlowchartId(id), true, id);
@@ -130,6 +153,8 @@ describe('flowchart-to-dag — a node printed by an alias reads back by its name
       F('a_b["a b"]\na_b_2["a b"]\na_b --> a_b_2'),
       F('a_b["a b"]\nZ["a_b"]'),
       F('x_y["x y"]\nx_y_7["x;y"]\n_end_["end"]\nt_a["t:a"]\nq_["#34;q"]\nw["w x"]'),
+      F('task_1[task]\ntask_2[task]\nretry_2[retry]\n_end[end]\nend_2[end]\nb_["#96;b;"]'),
+      F('run_a[run-a]\nsend_mail[send-mail]\napi_gateway[api gateway]\nx_y["x.y"]\na_b_c["a b-c"]'),
     ]) {
       const doc = parseMermaid(text);
       const ast = /** @type {any} */ (doc.ast);
@@ -146,6 +171,40 @@ describe('flowchart-to-dag — a node printed by an alias reads back by its name
 
   it('keeps a hand-written id that is no alias of its label, and maps one that is', () => {
     assert.deepEqual(Object.keys(transformJson(toDag, parseMermaid(F('w["w x"]\nw_x["w x"]'))).nodes), ['w', 'w x']);
+    // a name Mermaid reads as an id prints as it stands, so `task_2` labelled
+    // `task` and `run_a` labelled `run-a` are no aliases of it; `_end`
+    // labelled `end` is
+    assert.deepEqual(Object.keys(transformJson(toDag, parseMermaid(F('task_1[task]\ntask_2[task]\nretry_2[retry]\n_end[end]\nrun_a[run-a]\nt_a[t:a]'))).nodes),
+      ['task_1', 'task_2', 'retry_2', 'end', 'run_a', 't_a']);
+  });
+});
+
+describe('the drawing — a node printed by an alias is drawn by its name', () => {
+  /** Node ids and edge ends as the drawing marks them. */
+  const marks = (/** @type {string} */ source) => {
+    const svg = renderToString(renderMermaid(source));
+    const text = (/** @type {string} */ value) => value.replaceAll('&quot;', '"').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+    const ids = [...svg.matchAll(/ data-id="([^"]*)"/g)].map((m) => text(m[1]));
+    const ends = [...svg.matchAll(/ data-from="([^"]*)" data-to="([^"]*)"/g)].map((m) => [text(m[1]), text(m[2])]);
+    return { ids, ends };
+  };
+
+  it('marks a jaren-dag\'s nodes and links by their task names, as flowchart-to-dag names them', () => {
+    const text = dagText(['a b', 'x;y', 'end']);
+    assert.deepEqual(marks(text), { ids: ['a b', 'x;y', 'end'], ends: [['a b', 'x;y'], ['x;y', 'end']] });
+  });
+
+  it('names each node exactly as flowchart-to-dag does, an ambiguous name kept as the id', () => {
+    for (const body of ['run_a[run-a]\nrun_a --> api_gateway[api gateway]', 'a_b["a b"]\na_b --> Z', 'a_b["a b"]\na_b_2["a b"]', 'a_b["Z"]\nZ_["Z"]\nZ', 'task_2[task]\n_end[end]',
+      'x_y["x;y"]\nclass x_y c\nclick x_y href "https://example.com"', 'A --> B']) {
+      const source = F(body);
+      assert.deepEqual(marks(source).ids, Object.keys(transformJson(toDag, parseMermaid(source)).nodes), body);
+    }
+  });
+
+  it('keeps a node whose name is a subgraph\'s id by its id', () => {
+    assert.deepEqual(marks(F('_end[end]\nsubgraph end\n_end\nend')).ids, ['_end']);
+    assert.deepEqual(marks(F('_end[end]\nsubgraph T\n_end\nend')).ids, ['end']);
   });
 });
 
@@ -155,12 +214,14 @@ describe('toMermaid — a flowchart label Mermaid reads only quoted or coded', (
       'flowchart TD\nA["a@b"]\nB\nsubgraph S ["e@f"]\n  B\nend\nA -->|"c@d"| B\n');
   });
 
-  it('prints a backtick opening a label that is no markdown string as `#96;`', () => {
+  it('prints a backtick opening a quoted label that is no markdown string as `#96;`', () => {
     const ast = chain(['A']);
-    ast.nodes[0].label = '`x';
+    ast.nodes[0].label = '`x;';
     const text = toMermaid(ast);
-    assert.equal(text, 'flowchart TD\nA["#96;x"]\n');
-    assert.equal(/** @type {any} */ (parseMermaid(text).ast).nodes[0].label, '#96;x');
+    assert.equal(text, 'flowchart TD\nA["#96;x;"]\n');
+    assert.equal(/** @type {any} */ (parseMermaid(text).ast).nodes[0].label, '#96;x;');
+    ast.nodes[0].label = '`x';
+    assert.equal(toMermaid(ast), 'flowchart TD\nA[`x]\n');
     ast.nodes[0].label = '`x`';
     assert.equal(toMermaid(ast), 'flowchart TD\nA["`x`"]\n');
   });

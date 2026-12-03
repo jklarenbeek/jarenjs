@@ -122,8 +122,8 @@ const RE_SUBGRAPH_ID_NEEDS_QUOTE = /[()[\]{}<>|]/;
  * refuses one in an unquoted one; `'…'` is no quoting to it), so a label
  * holding a `"` prints in `"…"` with each `"` as its entity code `#34;`,
  * which renders as the quote and reads back as the code; so does a
- * backtick that opens a label which is no markdown string, as `#96;`
- * (Mermaid refuses ``"`x"``). An empty label
+ * backtick that opens a quoted label which is no markdown string, as `#96;`
+ * (Mermaid refuses ``"`x;"``, and reads ``[`x]``). An empty label
  * prints as a blank, which reads back empty (Mermaid refuses `A[]`).
  * @param {string} label
  * @param {RegExp} needsQuote what the label needs its quotes for where it stands
@@ -134,14 +134,12 @@ function labelSource(label, needsQuote) {
   // a markdown string breaks its lines as Mermaid writes it, at a newline
   // inside its quotes (one with a quote of its own prints `<br/>`)
   let text = isMarkdownString(label) && !/["']/.test(label) ? label : label.replace(/\n/g, '<br/>');
+  const markdown = isMarkdownString(text);
+  if (!text.includes('"') && !needsQuote.test(text) && !markdown) return text;
   // Mermaid refuses a quoted text that opens with a backtick it does not
   // close as a markdown string, so that backtick prints as its code `#96;`
-  const backtick = text.startsWith('`') && !isMarkdownString(text);
-  if (backtick) text = '#96;' + text.slice(1);
-  const coded = backtick || text.includes('"');
-  if (coded) text = text.replaceAll('"', '#34;');
-  if (!coded && !needsQuote.test(text) && !isMarkdownString(text)) return text;
-  return '"' + text + '"';
+  if (!markdown && text.startsWith('`')) text = '#96;' + text.slice(1);
+  return '"' + text.replaceAll('"', '#34;') + '"';
 }
 
 /**

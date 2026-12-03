@@ -7,9 +7,10 @@
  * by its name: `toMermaid` prints it as `a_b["a b"]` and uses the alias
  * `a_b` everywhere else (`flowchartAliases`). Read back, that node's id is
  * the alias and its label the name; `flowchartNames` gives the name back
- * where the id is an alias the label prints by, and
+ * where the id is an alias the label prints by, so a drawing names the node
+ * as its source did (`namedFlowchart`), and
  * `stylesheets/flowchart-to-dag.jslt.json` applies the same rule (a test
- * holds the two equal).
+ * holds them equal).
  */
 
 import { parseFlowchart } from './parser/flowchart.js';
@@ -29,6 +30,15 @@ const RE_FIRST_KEYWORD = /^(?:href|call|interpolate|end|_self|_blank|_parent|_to
 
 /** A character past ASCII that is no letter, mark or digit (`→`, `×`). */
 const RE_NON_WORD_WIDE = /[^\p{L}\p{M}\p{N}\p{ASCII}]/u;
+
+/**
+ * A name Mermaid reads as an id however it stands: words of letters, decimal
+ * digits and `_`, each joined to the next by one `-`, `.`, `:` or `/`
+ * (`run-a`, `t:a`, `a.b`), with no keyword in it (`RE_KEYWORD_WORD`). The
+ * printer never aliases one (a test holds every such name read as an id), so
+ * no id is an alias of one: `run_a[run-a]` is the node `run_a`.
+ */
+const RE_PLAIN_NAME = /^[\p{L}\p{Nd}_]+(?:[-.:/][\p{L}\p{Nd}_]+)*$/u;
 
 /** The numbering `flowchartAliases` adds where an alias is taken: `_2`, `_3`, …. */
 const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
@@ -135,17 +145,22 @@ function uncoded(label) {
 }
 
 /**
- * Whether `id` is an alias `name` may print by: one of its `aliasBases`,
- * with a `_` before it, after it, or both, and `_2`, `_3`, … after that.
+ * Whether `id` is an alias `name` may print by, `name` no plain name
+ * (`RE_PLAIN_NAME`): one of its `aliasBases`,
+ * with a `_` before it, after it, or both, and `_2`, `_3`, … after that; a
+ * base that is the name itself only with a `_` beside it, as the printer
+ * aliases such a name only where Mermaid reads it as a keyword (`task_2`
+ * labelled `task` is no alias).
  * @param {string} id
  * @param {string} name
  * @returns {boolean}
  */
 function aliasOf(id, name) {
-  if (id === name || name === '') return false;
+  if (id === name || name === '' || (RE_PLAIN_NAME.test(name) && !RE_KEYWORD_WORD.test(name))) return false;
   return aliasBases(name).some((base) => {
     for (const lead of ['', '_']) {
       for (const trail of ['', '_']) {
+        if (base === name && lead === '' && trail === '') continue;
         const alias = lead + base + trail;
         if (id === alias) return true;
         if (id.startsWith(`${alias}_`) && RE_ALIAS_NUMBER.test(id.slice(alias.length + 1))) return true;
@@ -157,7 +172,7 @@ function aliasOf(id, name) {
 
 /**
  * The name of each node whose id is an alias its label prints by
- * (`aliasOf`): its label, or the label with its `#34;` a `"` and an opening
+ * (`aliasOf`), its label no other than its id: its label, or the label with its `#34;` a `"` and an opening
  * `#96;` a backtick, by its id (`a_b` labelled `a b` is `a b`, and so is a
  * hand-written `a_b["a b"]`). A name another node takes too, as its name or
  * as its id, is no node's: those nodes keep their ids. Empty for a flowchart
@@ -170,6 +185,7 @@ export function flowchartNames(ast) {
   const names = new Map();
   for (const node of ast.nodes) {
     const label = node.label ?? node.id;
+    if (label === node.id) continue;
     for (const name of [label, uncoded(label)]) {
       if (aliasOf(node.id, name)) {
         names.set(node.id, name);
@@ -187,4 +203,31 @@ export function flowchartNames(ast) {
   const ids = new Set(ast.nodes.map((n) => n.id));
   for (const [id, name] of names) if (taking.get(name) !== 1 || ids.has(name)) names.delete(id);
   return names;
+}
+
+/**
+ * The flowchart with each node `flowchartNames` names renamed to that name,
+ * in its links, subgraph lines, classes, styles and clicks too, so a drawing
+ * marks the node `a b` printed as `a_b["a b"]` by `data-id="a b"`, as a host
+ * that marks the nodes of a jaren-dag by name finds them. A name that is a
+ * subgraph's id is no node's. The flowchart itself where no node is named.
+ * @param {any} ast
+ * @returns {any}
+ */
+export function namedFlowchart(ast) {
+  const names = flowchartNames(ast);
+  for (const sg of ast.subgraphs ?? []) {
+    for (const [id, name] of names) if (name === sg.id) names.delete(id);
+  }
+  if (names.size === 0) return ast;
+  const named = (/** @type {string} */ id) => names.get(id) ?? id;
+  return {
+    ...ast,
+    nodes: ast.nodes.map((/** @type {any} */ n) => (names.has(n.id) ? { ...n, id: named(n.id) } : n)),
+    edges: ast.edges.map((/** @type {any} */ e) => ({ ...e, from: named(e.from), to: named(e.to) })),
+    subgraphs: (ast.subgraphs ?? []).map((/** @type {any} */ sg) => ({ ...sg, nodes: sg.nodes.map(named) })),
+    classes: (ast.classes ?? []).map((/** @type {any} */ c) => ({ ...c, node: named(c.node) })),
+    styles: (ast.styles ?? []).map((/** @type {any} */ st) => ({ ...st, node: named(st.node) })),
+    ...(ast.clicks === undefined ? {} : { clicks: ast.clicks.map((/** @type {any} */ c) => ({ ...c, ids: c.ids.map(named) })) }),
+  };
 }

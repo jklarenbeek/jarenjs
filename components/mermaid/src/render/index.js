@@ -10,6 +10,7 @@ import { parseMermaid } from '../parser/index.js';
 import { createTheme, THEMES } from '../theme.js';
 import { MermaidParseError } from '../errors.js';
 import { layoutFlowchart } from '../layout/flowchart.js';
+import { namedFlowchart } from '../flowchart-names.js';
 import { layoutState } from '../layout/state.js';
 import { layoutSequence } from '../layout/sequence.js';
 import { layoutGantt } from '../layout/gantt.js';
@@ -34,7 +35,7 @@ import { decodeEntityCodes } from '../label-text.js';
  */
 export function layoutDiagram(doc, options = {}) {
   switch (doc.diagram) {
-    case 'flowchart': return layoutFlowchart(doc.ast, labelLayout(doc.config, options));
+    case 'flowchart': return layoutFlowchart(namedFlowchart(doc.ast), labelLayout(doc.config, options));
     case 'state': return layoutState(doc.ast, labelLayout(doc.config, options));
     case 'sequence': return layoutSequence(doc.ast);
     case 'gantt': return layoutGantt(doc.ast, { ...options, config: doc.config });
@@ -118,9 +119,12 @@ export function diagramToVnode(docOrSource, options = {}) {
     // only a render for tooltips marks the text the drawing cuts or merges
     const tooltips = options.tooltips === true;
     switch (doc.diagram) {
-      case 'flowchart':
-        return renderFlowchart(layoutFlowchart(doc.ast, labelLayout(doc.config, options)), theme, hash,
-          undefined, clickTooltips(doc.ast.clicks, decodeEntityCodes));
+      case 'flowchart': {
+        // a node printed by an alias is drawn by its name (`namedFlowchart`)
+        const ast = namedFlowchart(doc.ast);
+        return renderFlowchart(layoutFlowchart(ast, labelLayout(doc.config, options)), theme, hash,
+          undefined, clickTooltips(ast.clicks, decodeEntityCodes));
+      }
       case 'state':
         // a state diagram IS a graph: the state adapter feeds the same
         // layout and renderer as flowcharts (MERMAID-FORMAT §6)
