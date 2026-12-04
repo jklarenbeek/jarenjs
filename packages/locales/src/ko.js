@@ -1069,6 +1069,7 @@ export const ko = {
   'mermaid/flowchart/link-in-link-label': "'{from}'에서 나가는 링크의 레이블 안에 '{run}'이(가) 있으며, 이는 그 레이블 종류의 링크를 끝내지 않습니다: 레이블 전체를 따옴표로 묶으세요",
   'mermaid/flowchart/bracket-in-title': "서브그래프의 따옴표 없는 제목에 괄호가 있습니다: 제목 전체를 따옴표로 감싸세요",
   'mermaid/flowchart/bracket-in-subgraph-id': "서브그래프 '{id}'의 ID에 괄호, '<', '>' 또는 '|'가 있습니다: ID를 따옴표로 묶거나 그 문자를 빼세요",
+  'mermaid/flowchart/keyword-id': "'{word}'는 Mermaid의 키워드이므로 노드 ID가 될 수 없습니다: 노드에 다른 ID를 주고 '{word}'를 레이블로 쓰세요",
   'mermaid/sequence/outside-block': "블록 밖에 '{word}'이(가) 있습니다",
   'mermaid/sequence/stray-end': "예기치 않은 'end'",
   'mermaid/sequence/semicolon': "';'는 문장을 끝내는데, 그 뒤의 '{rest}'는 문장이 아닙니다: 텍스트에 남기려면 ';'를 #59;로 쓰세요",

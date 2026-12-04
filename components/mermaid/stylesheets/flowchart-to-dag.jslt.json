@@ -60,7 +60,7 @@
                           "u": {
                             "$replace": [
                               "$c",
-                              "[^\\p{L}\\p{N}_]",
+                              "[^\\p{L}0-9_]",
                               "_"
                             ]
                           },
@@ -86,14 +86,14 @@
                                   {
                                     "$match": [
                                       "$c",
-                                      "[\\p{L}\\p{Nd}_]+([-.:/][\\p{L}\\p{Nd}_]+)*"
+                                      "[\\p{L}0-9_]+([-.:/][\\p{L}0-9_]+)*"
                                     ]
                                   },
                                   {
                                     "$not": {
                                       "$search": [
                                         "$c",
-                                        "[Ee][Nn][Dd]|[Ss][Tt][Yy][Ll][Ee]|[Ll][Ii][Nn][Kk]|[Ii][Nn][Tt][Ee][Rr][Pp][Oo][Ll][Aa][Tt][Ee]|[Cc][Ll][Aa][Ss][Ss]|[Gg][Rr][Aa][Pp][Hh]|[Ff][Ll][Oo][Ww][Cc][Hh][Aa][Rr][Tt]|[Ss][Uu][Bb][Gg][Rr][Aa][Pp][Hh]|[Cc][Ll][Ii][Cc][Kk]|[Cc][Aa][Ll][Ll]|[Hh][Rr][Ee][Ff]|[Dd][Ii][Rr][Ee][Cc][Tt][Ii][Oo][Nn]|[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|_[Ss][Ee][Ll][Ff]|_[Bb][Ll][Aa][Nn][Kk]|_[Pp][Aa][Rr][Ee][Nn][Tt]|_[Tt][Oo][Pp]"
+                                        "[\ud800\udc00-\udbff\udfff]|[Ee][Nn][Dd]|[Ss][Tt][Yy][Ll][Ee]|[Ll][Ii][Nn][Kk]|[Ii][Nn][Tt][Ee][Rr][Pp][Oo][Ll][Aa][Tt][Ee]|[Cc][Ll][Aa][Ss][Ss]|[Gg][Rr][Aa][Pp][Hh]|[Ff][Ll][Oo][Ww][Cc][Hh][Aa][Rr][Tt]|[Ss][Uu][Bb][Gg][Rr][Aa][Pp][Hh]|[Cc][Ll][Ii][Cc][Kk]|[Cc][Aa][Ll][Ll]|[Hh][Rr][Ee][Ff]|[Dd][Ii][Rr][Ee][Cc][Tt][Ii][Oo][Nn]|[Dd][Ee][Ff][Aa][Uu][Ll][Tt]|_[Ss][Ee][Ll][Ff]|_[Bb][Ll][Aa][Nn][Kk]|_[Pp][Aa][Rr][Ee][Nn][Tt]|_[Tt][Oo][Pp]"
                                       ]
                                     }
                                   }

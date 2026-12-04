@@ -1077,6 +1077,7 @@ export const bn = {
   'mermaid/flowchart/link-in-link-label': "'{from}' থেকে শুরু হওয়া সংযোগের লেবেলের ভেতরে '{run}' আছে, যা লেবেলের ধরনের কোনো সংযোগ শেষ করে না: পুরো লেবেলটি উদ্ধৃতিচিহ্নে রাখুন",
   'mermaid/flowchart/bracket-in-title': "একটি সাবগ্রাফের উদ্ধৃতিচিহ্নহীন শিরোনামের ভেতরে বন্ধনী আছে: পুরো শিরোনামটি উদ্ধৃতিচিহ্নে রাখুন",
   'mermaid/flowchart/bracket-in-subgraph-id': "সাবগ্রাফ '{id}'-এর id-তে বন্ধনী, '<', '>' বা '|' আছে: id-টি উদ্ধৃতিচিহ্নে রাখুন, অথবা অক্ষরটি বাদ দিন",
+  'mermaid/flowchart/keyword-id': "'{word}' Mermaid-এ একটি কীওয়ার্ড, তাই এটি নোডের id হতে পারে না: নোডটিকে অন্য একটি id দিন, এবং '{word}'-কে তার লেবেল করুন",
   'mermaid/sequence/outside-block': "কোনো ব্লকের বাইরে '{word}'",
   'mermaid/sequence/stray-end': "অপ্রত্যাশিত 'end'",
   'mermaid/sequence/semicolon': "';' একটি বিবৃতি শেষ করে, আর এর পরের '{rest}' কোনো বিবৃতি নয়: টেক্সটে রাখতে ';' কে #59; হিসেবে লিখুন",

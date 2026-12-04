@@ -1069,6 +1069,7 @@ export const zhTW = {
   'mermaid/flowchart/link-in-link-label': "從 '{from}' 出發的連結在標籤中有 '{run}'，它不會結束同類的連結：請把整個標籤加上引號",
   'mermaid/flowchart/bracket-in-title': "子圖未加引號的標題中有括號：請用引號括住整個標題",
   'mermaid/flowchart/bracket-in-subgraph-id': "子圖 '{id}' 的 id 中有括號、'<'、'>' 或 '|'：請把 id 加上引號，或拿掉該字元",
+  'mermaid/flowchart/keyword-id': "'{word}' 是 Mermaid 的關鍵字，不能當作節點的 id：請給節點另一個 id，並以 '{word}' 作為它的標籤",
   'mermaid/sequence/outside-block': "'{word}' 位於區塊之外",
   'mermaid/sequence/stray-end': "非預期的 'end'",
   'mermaid/sequence/semicolon': "';' 會結束一個陳述式，而其後的 '{rest}' 不是陳述式：要把它留在文字中，請把 ';' 寫成 #59;",

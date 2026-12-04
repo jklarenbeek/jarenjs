@@ -1129,6 +1129,7 @@ export const ar = {
   'mermaid/flowchart/link-in-link-label': "في تسمية الرابط من ⁨'{from}'⁩ ⁨'{run}'⁩ لا تُنهي أي رابط من نوعها: ضع التسمية كلها بين علامتي اقتباس",
   'mermaid/flowchart/bracket-in-title': "في عنوان رسم فرعي غير مقتبس قوس: ضع العنوان كله بين علامتي اقتباس",
   'mermaid/flowchart/bracket-in-subgraph-id': "في معرّف الرسم الفرعي ⁨'{id}'⁩ قوس أو ⁨'<'⁩ أو ⁨'>'⁩ أو ⁨'|'⁩: ضع المعرّف بين علامتي اقتباس أو احذف الحرف",
+  'mermaid/flowchart/keyword-id': "⁨'{word}'⁩ كلمة مفتاحية في Mermaid ولا يمكن أن تكون معرّف عقدة: أعطِ العقدة معرّفًا آخر، واجعل ⁨'{word}'⁩ تسميتها",
   'mermaid/sequence/outside-block': "⁨'{word}'⁩ خارج أي كتلة",
   'mermaid/sequence/stray-end': "⁨'end'⁩ غير متوقعة",
   'mermaid/sequence/semicolon': "⁨';'⁩ تُنهي العبارة، و⁨'{rest}'⁩ بعدها ليست عبارة: اكتب ⁨';'⁩ على هيئة ⁨#59;⁩ لتبقى في النص",

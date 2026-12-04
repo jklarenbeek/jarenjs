@@ -66,6 +66,7 @@ const CASES = {
   'mermaid/flowchart/bracket-in-link-label': 'flowchart TD\nA -->|x(y)| B',
   'mermaid/flowchart/bracket-in-title': 'flowchart TD\nsubgraph s [Core (x)]\nA\nend',
   'mermaid/flowchart/bracket-in-subgraph-id': 'flowchart TD\nsubgraph a(b) [t]\nA\nend',
+  'mermaid/flowchart/keyword-id': 'flowchart TD\nend:t --> b',
   'mermaid/flowchart/link-in-link-label': 'flowchart TD\nA -- a -- b --> B',
   'mermaid/sequence/outside-block': 'sequenceDiagram\nelse x',
   'mermaid/sequence/stray-end': 'sequenceDiagram\nend',

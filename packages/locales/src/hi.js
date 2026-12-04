@@ -1075,6 +1075,7 @@ export const hi = {
   'mermaid/flowchart/link-in-link-label': "'{from}' से निकलने वाले कनेक्शन के लेबल में '{run}' है, जो लेबल के प्रकार के किसी कनेक्शन को समाप्त नहीं करता: पूरे लेबल को उद्धरण-चिह्नों में रखें",
   'mermaid/flowchart/bracket-in-title': "सबग्राफ़ के बिना उद्धरण-चिह्न वाले शीर्षक में कोष्ठक है: पूरे शीर्षक को उद्धरण-चिह्नों में रखें",
   'mermaid/flowchart/bracket-in-subgraph-id': "सबग्राफ़ '{id}' की id में कोष्ठक, '<', '>' या '|' है: id को उद्धरण-चिह्नों में रखें, या वह वर्ण हटा दें",
+  'mermaid/flowchart/keyword-id': "'{word}' Mermaid में एक कीवर्ड है, इसलिए यह नोड की id नहीं हो सकता: नोड को कोई दूसरी id दें, और '{word}' को उसका लेबल बनाएँ",
   'mermaid/sequence/outside-block': "किसी ब्लॉक के बाहर '{word}'",
   'mermaid/sequence/stray-end': "अनपेक्षित 'end'",
   'mermaid/sequence/semicolon': "';' एक कथन समाप्त करता है, और उसके बाद का '{rest}' कोई कथन नहीं है: पाठ में रखने के लिए ';' को #59; के रूप में लिखें",

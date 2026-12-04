@@ -3,7 +3,7 @@
  * @file Flowchart node names and the aliases a flowchart's text spells them
  * by. A node id holding what no id Mermaid's lexer reads holds (a blank, a
  * `;`, an `@`, a bracket, a link run such as `-->`, a keyword where a token
- * ends, a character that is no letter or digit past ASCII) cannot be written
+ * ends, a character past ASCII that is no letter) cannot be written
  * by its name: `toMermaid` prints it as `a_b["a b"]` and uses the alias
  * `a_b` everywhere else (`flowchartAliases`). Read back, that node's id is
  * the alias and its label the name; `flowchartNames` gives the name back
@@ -22,23 +22,17 @@ const RE_PLAIN_ID = /^[A-Za-z0-9_]+$/;
 const RE_KEYWORD_WORD = /end|style|link|interpolate|class|graph|flowchart|subgraph|click|call|href|direction|default|_self|_blank|_parent|_top/i;
 
 /**
- * A first token Mermaid's lexer reads as a keyword where the reader reads an
- * id: `href`, `call`, `end`, … before no letter, digit or `_` (`end:t`,
- * `end-t`; `endx` and `end_` are ids).
- */
-const RE_FIRST_KEYWORD = /^(?:href|call|interpolate|end|_self|_blank|_parent|_top|style|linkStyle|classDef|class|click|graph|flowchart|subgraph)(?!\w)/;
-
-/** A character past ASCII that is no letter, mark or digit (`→`, `×`). */
-const RE_NON_WORD_WIDE = /[^\p{L}\p{M}\p{N}\p{ASCII}]/u;
-
-/**
- * A name Mermaid reads as an id however it stands: words of letters, decimal
+ * A name Mermaid reads as an id however it stands: words of letters, ASCII
  * digits and `_`, each joined to the next by one `-`, `.`, `:` or `/`
- * (`run-a`, `t:a`, `a.b`), with no keyword in it (`RE_KEYWORD_WORD`). The
+ * (`run-a`, `t:a`, `a.b`), with no keyword in it (`RE_KEYWORD_WORD`) and no
+ * letter past U+FFFF (`RE_ASTRAL`). The
  * printer never aliases one (a test holds every such name read as an id), so
  * no id is an alias of one: `run_a[run-a]` is the node `run_a`.
  */
-const RE_PLAIN_NAME = /^[\p{L}\p{Nd}_]+(?:[-.:/][\p{L}\p{Nd}_]+)*$/u;
+const RE_PLAIN_NAME = /^[\p{L}0-9_]+(?:[-.:/][\p{L}0-9_]+)*$/u;
+
+/** A character past U+FFFF, which no id Mermaid reads holds (`𐐀`, `😀`). */
+const RE_ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 
 /** The numbering `flowchartAliases` adds where an alias is taken: `_2`, `_3`, …. */
 const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
@@ -53,7 +47,7 @@ const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
 export function readsAsFlowchartId(id) {
   if (id === '') return false;
   if (RE_PLAIN_ID.test(id) && !RE_KEYWORD_WORD.test(id)) return true;
-  if (RE_FIRST_KEYWORD.test(id) || RE_NON_WORD_WIDE.test(id) || /[\n\r]/.test(id)) return false;
+  if (/[\n\r]/.test(id)) return false;
   let a;
   try {
     a = /** @type {any} */ (parseFlowchart([
@@ -80,12 +74,12 @@ export function readsAsFlowchartId(id) {
 
 /**
  * The two spellings an alias is made from: the name with each character that
- * is no letter, digit or `_` as `_`, and the same past ASCII too.
+ * is no letter, ASCII digit or `_` as `_`, and the same past ASCII too.
  * @param {string} name
  * @returns {[string, string]}
  */
 function aliasBases(name) {
-  return [name.replace(/[^\p{L}\p{N}_]/gu, '_'), name.replace(/[^A-Za-z0-9_]/g, '_')];
+  return [name.replace(/[^\p{L}0-9_]/gu, '_'), name.replace(/[^A-Za-z0-9_]/gu, '_')];
 }
 
 /**
@@ -156,7 +150,7 @@ function uncoded(label) {
  * @returns {boolean}
  */
 function aliasOf(id, name) {
-  if (id === name || name === '' || (RE_PLAIN_NAME.test(name) && !RE_KEYWORD_WORD.test(name))) return false;
+  if (id === name || name === '' || (RE_PLAIN_NAME.test(name) && !RE_KEYWORD_WORD.test(name) && !RE_ASTRAL.test(name))) return false;
   return aliasBases(name).some((base) => {
     for (const lead of ['', '_']) {
       for (const trail of ['', '_']) {

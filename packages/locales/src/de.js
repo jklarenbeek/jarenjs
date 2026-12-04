@@ -1071,6 +1071,7 @@ export const de = {
   'mermaid/flowchart/link-in-link-label': "die Verbindung von '{from}' hat '{run}' in ihrer Beschriftung, das keine Verbindung ihrer Art beendet: die ganze Beschriftung in Anführungszeichen setzen",
   'mermaid/flowchart/bracket-in-title': "ein Subgraph hat eine Klammer in einem Titel ohne Anführungszeichen: den ganzen Titel in Anführungszeichen setzen",
   'mermaid/flowchart/bracket-in-subgraph-id': "Subgraph '{id}' hat eine Klammer, '<', '>' oder '|' in seiner Kennung: die Kennung in Anführungszeichen setzen oder das Zeichen weglassen",
+  'mermaid/flowchart/keyword-id': "'{word}' ist in Mermaid ein Schlüsselwort und kann keine Knotenkennung sein: dem Knoten eine andere Kennung geben, mit '{word}' als Beschriftung",
   'mermaid/sequence/outside-block': "'{word}' außerhalb eines Blocks",
   'mermaid/sequence/stray-end': "unerwartetes 'end'",
   'mermaid/sequence/semicolon': "ein ';' beendet eine Anweisung, und '{rest}' danach ist keine: das ';' als #59; schreiben, um es im Text zu behalten",

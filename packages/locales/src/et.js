@@ -1077,6 +1077,7 @@ export const et = {
   'mermaid/flowchart/link-in-link-label': "lingi '{from}' sildis on '{run}', mis ei lõpeta ühtki selle sildi liiki linki: pange kogu silt jutumärkidesse",
   'mermaid/flowchart/bracket-in-title': "alamgraafi jutumärkideta pealkirjas on sulg: pange kogu pealkiri jutumärkidesse",
   'mermaid/flowchart/bracket-in-subgraph-id': "alamgraafi '{id}' id-s on sulg, '<', '>' või '|': pange id jutumärkidesse või jätke märk ära",
+  'mermaid/flowchart/keyword-id': "'{word}' on Mermaidis võtmesõna ega saa olla sõlme id: andke sõlmele teine id ja '{word}' selle sildiks",
   'mermaid/sequence/outside-block': "'{word}' väljaspool plokki",
   'mermaid/sequence/stray-end': "ootamatu 'end'",
   'mermaid/sequence/semicolon': "';' lõpetab lause ja sellele järgnev '{rest}' ei ole lause: kirjutage ';' kujul #59;, et see tekstis alles jääks",

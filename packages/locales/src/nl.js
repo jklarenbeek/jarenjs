@@ -1070,6 +1070,7 @@ export const nl = {
   'mermaid/flowchart/link-in-link-label': "de verbinding vanuit '{from}' heeft '{run}' in haar label, dat geen verbinding van haar soort afsluit: zet het hele label tussen aanhalingstekens",
   'mermaid/flowchart/bracket-in-title': "een subgraaf heeft een haakje in een titel zonder aanhalingstekens: zet de hele titel tussen aanhalingstekens",
   'mermaid/flowchart/bracket-in-subgraph-id': "subgraaf '{id}' heeft een haakje, '<', '>' of '|' in zijn id: zet de id tussen aanhalingstekens, of laat het teken weg",
+  'mermaid/flowchart/keyword-id': "'{word}' is in Mermaid een sleutelwoord en kan geen id van een knoop zijn: geef de knoop een andere id, met '{word}' als label",
   'mermaid/sequence/outside-block': "'{word}' buiten een blok",
   'mermaid/sequence/stray-end': "onverwachte 'end'",
   'mermaid/sequence/semicolon': "een ';' beëindigt een opdracht, en '{rest}' erna is er geen: schrijf de ';' als #59; om hem in de tekst te houden",

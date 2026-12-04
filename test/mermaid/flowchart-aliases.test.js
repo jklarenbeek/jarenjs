@@ -155,6 +155,7 @@ describe('flowchart-to-dag — a node printed by an alias reads back by its name
       F('x_y["x y"]\nx_y_7["x;y"]\n_end_["end"]\nt_a["t:a"]\nq_["#34;q"]\nw["w x"]'),
       F('task_1[task]\ntask_2[task]\nretry_2[retry]\n_end[end]\nend_2[end]\nb_["#96;b;"]'),
       F('run_a[run-a]\nsend_mail[send-mail]\napi_gateway[api gateway]\nx_y["x.y"]\na_b_c["a b-c"]'),
+      F('a_b["a𐐀b"]\nb_[b٣]\n_href[href]\nend_t["end:t"]\nc_d[c→d]\ne__2["e𝐀"]'),
     ]) {
       const doc = parseMermaid(text);
       const ast = /** @type {any} */ (doc.ast);

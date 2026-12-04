@@ -1116,6 +1116,7 @@ export const ur = {
   'mermaid/flowchart/link-in-link-label': "⁨'{from}'⁩ سے نکلنے والے کنکشن کے لیبل میں ⁨'{run}'⁩ ہے، جو لیبل کی قسم کے کسی کنکشن کو ختم نہیں کرتا: پورے لیبل کو واوین میں رکھیں",
   'mermaid/flowchart/bracket-in-title': 'سب گراف کے بغیر واوین والے عنوان میں قوس ہے: پورے عنوان کو واوین میں رکھیں',
   'mermaid/flowchart/bracket-in-subgraph-id': "سب گراف ⁨'{id}'⁩ کی id میں قوس، ⁨'<'⁩، ⁨'>'⁩ یا ⁨'|'⁩ ہے: id کو واوین میں رکھیں، یا وہ حرف ہٹا دیں",
+  'mermaid/flowchart/keyword-id': "⁨'{word}'⁩ Mermaid میں ایک کلیدی لفظ ہے، اس لیے یہ نوڈ کی id نہیں ہو سکتا: نوڈ کو کوئی دوسری id دیں، اور ⁨'{word}'⁩ کو اس کا لیبل بنائیں",
   'mermaid/sequence/outside-block': "کسی بلاک کے باہر ⁨'{word}'⁩",
   'mermaid/sequence/stray-end': "غیر متوقع ⁨'end'⁩",
   'mermaid/sequence/semicolon': "⁨';'⁩ ایک بیان ختم کرتا ہے، اور اس کے بعد کا ⁨'{rest}'⁩ کوئی بیان نہیں ہے: متن میں رکھنے کے لیے ⁨';'⁩ کو ⁨#59;⁩ کی صورت میں لکھیں",

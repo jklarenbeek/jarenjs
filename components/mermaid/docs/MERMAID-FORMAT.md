@@ -146,7 +146,11 @@ crosses the bound.
 A node `id` is what Mermaid's lexer joins into one with no blank between:
 runs of letters, digits and `!"#$%&'*+.`?\_/`, a `-` in such a run unless a
 `>`, `-` or `.` follows it, a `:` (but `:::`, which names the node's class),
-`,`, `*`, `&`, `#`, a lone `-`, digits and Unicode letters. So `t:a`, `a-b`,
+`,`, `*`, `&`, `#`, a lone `-`, digits and letters past ASCII (`é`, `タ`). A
+character past ASCII that is no letter of the Basic Multilingual Plane (a
+digit such as `٣`, a mark, a symbol such as `→`, a wide blank, anything past
+U+FFFF such as `𐐀`) ends the id, and what follows is refused as no link, as
+Mermaid refuses it. So `t:a`, `a-b`,
 `a.b`, `a/b`, `a&b`, `-a`, `:a`, `b'` and `` `t:a` `` are ids, as in Mermaid,
 and the same reading gives the class name after `:::` (`A:::my-class`). Where
 a token of an id would start, Mermaid's lexer tries a link first, so an id
@@ -161,9 +165,19 @@ group only with blanks on both sides (`A & B`; `A&B` is one id, `A &B` and
 `A[x]&B` are refused, as Mermaid refuses them). A plain link is one of
 Mermaid's link runs — a `-` or `=` run of two or more before one more of its
 kind or a head mark, or a dotted run ended by a `-` — so `A .. B`, `A =- B`
-and `A .= B` are refused, as Mermaid refuses them. `toMermaid` prints an id
-as it stands, so an id holding what no id holds (a blank, `;`, `@`, a bracket)
-prints text that does not read back.
+and `A .= B` are refused, as Mermaid refuses them. A keyword where an id
+would start is refused, naming the word (`mermaid/flowchart/keyword-id`):
+`end`, `style`, `class`, `classDef`, `linkStyle`, `subgraph`, `graph`,
+`flowchart`, `interpolate`, `swimlane-beta`, `_self`, `_blank`, `_parent` and
+`_top` before no ASCII letter, digit or `_` (`end:t`, `end-t`, `endé`;
+`endx` is an id), `href`, `call` and `click` before a blank or the line's end
+(`href:t`, and `href;` that a `;` ends, are ids), and `accTitle:`,
+`accDescr:` and `accDescr{`; a keyword in another case is an id (`End`). A
+line that opens with `accTitle:` or `accDescr:`, or an `accDescr { … }`
+block, is an accessible title or description, read whole and set aside
+(`accTitle: a -- b` holds no link). `toMermaid` prints an id Mermaid reads as
+it stands, and any other by an alias with the id as its label (the README's
+*Design notes*), so every tree prints text that reads back.
 
 **Label text.** A node, edge or subgraph label holds its text without the
 quotes around it, with `<br>` (`<br/>`, `<br />`) read as a newline — the

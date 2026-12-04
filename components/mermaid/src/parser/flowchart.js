@@ -94,8 +94,13 @@ const RE_EDGE_META = /^([A-Za-z_][\w-]*)@\{[\s\S]*\}$/;
  * run too unless a `>`, `-` or `.` follows it (`a-b` is one id, `a-->b` a link).
  */
 const RE_ID_RUN = /[A-Za-z0-9!"#$%&'*+.`?\\_/]/;
-/** A Unicode letter, one token of a node id on its own (`é`), as this reader has read one. */
-const RE_ID_LETTER = /[À-￿]/;
+/**
+ * A letter past ASCII in one UTF-16 unit, one token of a node id on its own
+ * (`é`), as Mermaid's lexer reads one: no digit past ASCII (`٣`), mark,
+ * symbol (`→`, `×`), blank or letter past U+FFFF (`𐐀`), each of which
+ * Mermaid refuses in an id.
+ */
+const RE_ID_LETTER = /^(?!\p{ASCII})\p{L}$/u;
 /**
  * Sticky: what Mermaid's lexer reads as a link where a token of a node id
  * would start, before any id token: a `--`, `==`, `-.` or dotted run, a tail
@@ -107,6 +112,20 @@ const RE_ID_LINK = /[xo<]?(?:--|==|-\.|\.+-)/y;
  * starts after its first (`a:end`, `1end`), which ends the id there.
  */
 const RE_ID_KEYWORD = /(?:style|linkStyle|interpolate|classDef|class|graph|flowchart|subgraph|end|_self|_blank|_parent|_top)\b|(?:href|click|call)\s|(?:flowchart-elk|swimlane-beta)\b/y;
+/** A line that is an accessible title or a one-line description. */
+const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
+/** A line that opens an accessible description block, `accDescr {`. */
+const RE_ACC_BLOCK = /^accDescr\s*\{/;
+
+/**
+ * Sticky: a keyword Mermaid's lexer reads where a node id would start, which
+ * it refuses there: `end`, `style`, `class`, `subgraph`, `interpolate`,
+ * `_self`, … before no ASCII letter, digit or `_` (`end:t`, `end-t`, `endé`;
+ * `endx` and `End` are ids), `href`, `call` and `click` before a blank or the
+ * line's end (`href:t` and `href;` are ids), and `accTitle:`, `accDescr:`,
+ * `accDescr{`.
+ */
+const RE_VERTEX_KEYWORD = /(interpolate|end|_self|_blank|_parent|_top|style|linkStyle|classDef|class|graph|flowchart|subgraph|swimlane-beta)(?![A-Za-z0-9_])|(href|call|click)(?=\s|$)|(accTitle|accDescr)\s*:|(accDescr)\s*\{/y;
 /** Sticky: an entity code, which Mermaid reads as no character of an id. */
 const RE_ID_ENTITY = /#\w+;/y;
 
@@ -156,7 +175,7 @@ function idEnd(s, pos) {
 }
 
 /** Sticky: one character an identifier may end with, so a shape opener after it is the node's. */
-const RE_ID_CHAR = /[\w'À-￿!"#$%&*+.`?\\/:,-]/y;
+const RE_ID_CHAR = /[\w'!"#$%&*+.`?\\/:,-]|\p{L}/uy;
 
 /**
  * Parse a flowchart body (config already stripped) into the flowchart
@@ -290,6 +309,14 @@ export function parseFlowchart(lines, lineOffset, direction) {
     let line = lines[li].trim();
     if (line === '') continue;
     const lineNo = lineOffset + li + 1;
+    // an accessible title or description is read whole and set aside, as
+    // Mermaid reads it (`accTitle: a --> b` is a title): `accTitle: …`,
+    // `accDescr: …`, and `accDescr { … }` up to the line holding its `}`
+    if (RE_ACC_LINE.test(line)) continue;
+    if (RE_ACC_BLOCK.test(line)) {
+      while (!lines[li].includes('}') && li + 1 < lines.length) li++;
+      continue;
+    }
     // a quoted label may run over lines (a markdown string's line breaks are
     // its own): a line no reading takes on its own, with a quote left open,
     // reads on to the line that closes it
@@ -320,7 +347,10 @@ export function parseFlowchart(lines, lineOffset, direction) {
     // A node/edge chain: split on ';' first (multiple statements per line);
     // a statement after a ';' may be a keyword's, and a bare `subgraph`
     // ending the line is refused there as on a line of its own
-    for (const stmt of splitStatements(line)) {
+    const stmts = splitStatements(line);
+    const cutLast = line.endsWith(';');
+    for (let si = 0; si < stmts.length; si++) {
+      const stmt = stmts[si];
       if (stmt === 'subgraph' && RE_BARE_SUBGRAPH_AFTER.test(lines[li])) {
         failWith('mermaid/flowchart/subgraph-unnamed', {}, lineNo);
       }
@@ -328,7 +358,7 @@ export function parseFlowchart(lines, lineOffset, direction) {
       // an edge id's `e1@{ … }` styles that edge; any other `id@{ … }` is a node
       const meta = RE_EDGE_META.exec(stmt);
       if (meta !== null && edgeIds.has(meta[1])) continue;
-      parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds);
+      parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, si < stmts.length - 1 || cutLast);
     }
   }
 
@@ -687,11 +717,12 @@ const MAX_EDGES = 10000;
  * @param {object[]} edges
  * @param {object[]} classes
  * @param {Set<string>} edgeIds the edge ids read so far
+ * @param {boolean} cut whether a `;` ends the statement, not the line's end
  */
-function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds) {
+function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut) {
   const s = stmt;
   let pos = skipSpace(s, 0);
-  let prevGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes);
+  let prevGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
   if (prevGroup === null) return; // empty
   pos = prevGroup.pos;
 
@@ -718,7 +749,7 @@ function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds) {
     if (edge.run !== null) failWith('mermaid/flowchart/link-in-link-label', { from: prevGroup.ids.join(' & '), run: edge.run }, lineNo);
     pos = edge.pos;
     pos = skipSpace(s, pos);
-    const nextGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes);
+    const nextGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
     if (nextGroup === null) failWith('mermaid/flowchart/expected-node', {}, lineNo);
     pos = nextGroup.pos;
     // `A & B & … --> C & D & …` is a link per pair, so a few kilobytes of
@@ -737,13 +768,14 @@ function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds) {
 
 /**
  * Read a `&`-separated vertex group, ensuring each node.
+ * @param {boolean} cut whether a `;` ends the statement (`readVertex`)
  * @returns {{ ids: string[], pos: number } | null}
  */
-function readVertexGroup(s, pos, lineNo, ensureNode, classes) {
+function readVertexGroup(s, pos, lineNo, ensureNode, classes, cut) {
   const ids = [];
   for (;;) {
     pos = skipSpace(s, pos);
-    const v = readVertex(s, pos, lineNo);
+    const v = readVertex(s, pos, lineNo, cut);
     if (v === null) return ids.length === 0 ? null : { ids, pos };
     ensureNode(v.id, v.label, v.shape);
     if (v.className !== null) classes.push(flowClass(v.id, v.className));
@@ -757,10 +789,21 @@ function readVertexGroup(s, pos, lineNo, ensureNode, classes) {
 }
 
 /**
- * Read one vertex: id + optional shape/label + optional `:::class`.
+ * Read one vertex: id + optional shape/label + optional `:::class`. A
+ * keyword where the id would start is refused (`RE_VERTEX_KEYWORD`), but
+ * `href`, `call` or `click` that a `;` ends: Mermaid reads `href;` as an id.
+ * @param {string} s
+ * @param {number} pos
+ * @param {number} lineNo
+ * @param {boolean} [cut] whether a `;` ends the statement
  * @returns {{ id: string, label: string|null, shape: string|null, className: string|null, pos: number } | null}
  */
-function readVertex(s, pos, lineNo) {
+function readVertex(s, pos, lineNo, cut = false) {
+  RE_VERTEX_KEYWORD.lastIndex = pos;
+  const keyword = RE_VERTEX_KEYWORD.exec(s);
+  if (keyword !== null && !(cut && keyword[2] !== undefined && RE_VERTEX_KEYWORD.lastIndex === s.length)) {
+    failWith('mermaid/flowchart/keyword-id', { word: keyword[1] ?? keyword[2] ?? keyword[3] ?? keyword[4] }, lineNo);
+  }
   let p = idEnd(s, pos);
   if (p === pos) return null;
   const id = s.slice(pos, p);
