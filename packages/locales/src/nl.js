@@ -1091,6 +1091,7 @@ export const nl = {
   'mermaid/class/backtick-lead': "klassenaam {name} begint met '{lead}', dat Mermaid tussen backticks als zijn eigen syntaxis leest: schrijf het als {coded}",
   'mermaid/class/annotation': "'{line}' is geen annotatie: die luidt <<woord>> Klasse, of class Klasse <<woord>>, de annotatie één woord (een klassenblok neemt <<willekeurige tekst>>)",
   'mermaid/class/annotation-unwritten': "'{line}' annoteert klasse '{name}', die geen regel ervoor schrijft: schrijf eerst de klasse",
+  'mermaid/class/body-unclosed': "'{name}' opent hier een '{{' die geen '}' sluit",
   'mermaid/class/colon': "'{line}' bevat een ':' die Mermaid daar in geen klasse-opdracht leest: een memberregel neemt er één, na de klassenaam, en een klasse-opdracht geen; schrijf een andere als #58;",
   'mermaid/class/hash-name': "klassenaam '{name}' bevat een '#', die Mermaid in geen kale naam leest: schrijf de naam tussen backticks",
   'mermaid/class/keyword-inside': "klassenaam '{name}' bevat '{word}' waar een woord begint, dat Mermaid daar als zijn sleutelwoord leest: schrijf de naam tussen backticks, {coded}",

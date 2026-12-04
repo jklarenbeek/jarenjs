@@ -1089,6 +1089,7 @@ export const tr = {
   'mermaid/class/backtick-lead': "{name} sınıf adı, Mermaid'in ters tırnak içinde kendi sözdizimi olarak okuduğu '{lead}' ile başlıyor: bunu {coded} olarak yazın",
   'mermaid/class/annotation': "'{line}' bir ek açıklama değil: <<sözcük>> Sınıf ya da class Sınıf <<sözcük>> biçimindedir, ek açıklama tek sözcüktür (sınıf gövdesi <<herhangi bir metin>> alır)",
   'mermaid/class/annotation-unwritten': "'{line}', kendisinden önceki hiçbir satırın yazmadığı '{name}' sınıfına ek açıklama ekliyor: önce sınıfı yazın",
+  'mermaid/class/body-unclosed': "'{name}' burada bir '{{' açıyor, ama onu hiçbir '}' kapatmıyor",
   'mermaid/class/colon': "'{line}' Mermaid'in orada hiçbir sınıf deyiminde okumadığı bir ':' içeriyor: üye satırı sınıf adından sonra bir tane alır, sınıf deyimi hiç almaz; diğerini #58; olarak yazın",
   'mermaid/class/hash-name': "'{name}' sınıf adı Mermaid'in hiçbir yalın adda okumadığı bir '#' içeriyor: adı ters tırnak içinde yazın",
   'mermaid/class/keyword-inside': "'{name}' sınıf adı bir kelimenin başladığı yerde '{word}' içeriyor; Mermaid bunu orada kendi anahtar kelimesi olarak okur: adı ters tırnak içinde yazın, {coded}",

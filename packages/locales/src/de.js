@@ -1092,6 +1092,7 @@ export const de = {
   'mermaid/class/backtick-lead': "Klassenname {name} beginnt mit '{lead}', das Mermaid in Backticks als eigene Syntax liest: es als {coded} schreiben",
   'mermaid/class/annotation': "'{line}' ist keine Annotation: sie lautet <<Wort>> Klasse oder class Klasse <<Wort>>, die Annotation ein Wort (ein Klassenrumpf nimmt <<beliebigen Text>>)",
   'mermaid/class/annotation-unwritten': "'{line}' annotiert die Klasse '{name}', die keine Zeile davor schreibt: die Klasse zuerst schreiben",
+  'mermaid/class/body-unclosed': "'{name}' öffnet hier eine '{{', die keine '}' schließt",
   'mermaid/class/colon': "'{line}' enthält ein ':', das Mermaid dort in keiner Klassenanweisung liest: eine Memberzeile nimmt eines nach dem Klassennamen, eine Klassenanweisung keines; ein weiteres als #58; schreiben",
   'mermaid/class/hash-name': "Klassenname '{name}' enthält ein '#', das Mermaid in keinem bloßen Namen liest: den Namen in Backticks schreiben",
   'mermaid/class/keyword-inside': "Klassenname '{name}' enthält '{word}' am Anfang eines Wortes, das Mermaid dort als sein Schlüsselwort liest: den Namen in Backticks schreiben, {coded}",

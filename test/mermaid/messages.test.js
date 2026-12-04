@@ -86,6 +86,7 @@ const CASES = {
   'mermaid/class/nested-generic': 'classDiagram\nclass List~List~int~~',
   'mermaid/class/generic-tilde': 'classDiagram\nclass A~T',
   'mermaid/class/backtick-lead': 'classDiagram\nclass `note A`',
+  'mermaid/class/body-unclosed': 'classDiagram\nclass A {\n+x',
   'mermaid/class/colon': 'classDiagram\nA : +x:int',
   'mermaid/class/hash-name': 'classDiagram\nclass A#x',
   'mermaid/class/keyword-inside': 'classDiagram\nclass A-note',

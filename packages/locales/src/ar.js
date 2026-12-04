@@ -1150,6 +1150,7 @@ export const ar = {
   'mermaid/class/backtick-lead': "يبدأ اسم الفئة ⁨{name}⁩ بـ⁨'{lead}'⁩، التي تقرؤها Mermaid داخل علامتي الإسناد الخلفي على أنها صياغتها: اكتبها ⁨{coded}⁩",
   'mermaid/class/annotation': "⁨'{line}'⁩ ليس تعليقًا توضيحيًا: صيغته ⁨<<word>> Class⁩ أو ⁨class Class <<word>>⁩، والتعليق كلمة واحدة (يقبل جسم الفئة ⁨<<any text>>⁩)",
   'mermaid/class/annotation-unwritten': "يضيف ⁨'{line}'⁩ تعليقًا إلى الفئة ⁨'{name}'⁩ التي لا يكتبها أي سطر قبله: اكتب الفئة أولًا",
+  'mermaid/class/body-unclosed': "⁨'{name}'⁩ يفتح هنا ⁨'{{'⁩ لا تغلقها أي ⁨'}'⁩",
   'mermaid/class/colon': "يحوي ⁨'{line}'⁩ ⁨':'⁩ لا يقرؤه Mermaid هناك في أي عبارة فئة: يأخذ سطر العضو واحدًا بعد اسم الفئة، ولا تأخذ عبارة الفئة أيًّا؛ اكتب ما سواه ⁨#58;⁩",
   'mermaid/class/hash-name': "يحوي اسم الفئة ⁨'{name}'⁩ ⁨'#'⁩ لا يقرؤه Mermaid في أي اسم مجرد: اكتب الاسم بين علامتي الإسناد الخلفي",
   'mermaid/class/keyword-inside': "يحوي اسم الفئة ⁨'{name}'⁩ ⁨'{word}'⁩ حيث تبدأ كلمة، فيقرؤه Mermaid هناك كلمته المفتاحية: اكتب الاسم بين علامتي الإسناد الخلفي، ⁨{coded}⁩",

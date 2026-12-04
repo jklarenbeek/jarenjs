@@ -1093,6 +1093,7 @@ export const hu = {
   'mermaid/class/backtick-lead': "a(z) {name} osztálynév ezzel kezdődik: '{lead}', amelyet a Mermaid backtickek között saját szintaxisként olvas: írja így: {coded}",
   'mermaid/class/annotation': "'{line}' nem annotáció: alakja <<szó>> Osztály vagy class Osztály <<szó>>, az annotáció egyetlen szó (egy osztálytörzs <<tetszőleges szöveget>> is elfogad)",
   'mermaid/class/annotation-unwritten': "'{line}' a(z) '{name}' osztályt annotálja, amelyet egyetlen korábbi sor sem ír le: előbb írja le az osztályt",
+  'mermaid/class/body-unclosed': "a(z) '{name}' itt megnyit egy '{{' jelet, amelyet egyetlen '}' sem zár le",
   'mermaid/class/colon': "a(z) '{line}' egy ':' jelet tartalmaz, amelyet a Mermaid ott egyetlen osztályutasításban sem olvas: a tagsor egyet fogad el, az osztály neve után, az osztályutasítás egyet sem; a többit #58; alakban írja",
   'mermaid/class/hash-name': "a(z) '{name}' osztálynév egy '#' jelet tartalmaz, amelyet a Mermaid egyetlen csupasz névben sem olvas: írja a nevet backtickek közé",
   'mermaid/class/keyword-inside': "a(z) '{name}' osztálynév egy szó elején '{word}' szót tartalmaz, amelyet a Mermaid ott kulcsszaváként olvas: írja a nevet backtickek közé, {coded}",

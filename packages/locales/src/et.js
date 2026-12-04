@@ -1098,6 +1098,7 @@ export const et = {
   'mermaid/class/backtick-lead': "klassinimi {name} algab märgiga '{lead}', mida Mermaid loeb tagurpidi ülakomade sees omaenda süntaksina: kirjutage see kujul {coded}",
   'mermaid/class/annotation': "'{line}' ei ole annotatsioon: see on <<sõna>> Klass või class Klass <<sõna>>, annotatsioon üks sõna (klassi keha võtab <<mis tahes teksti>>)",
   'mermaid/class/annotation-unwritten': "'{line}' annoteerib klassi '{name}', mida ükski varasem rida ei kirjuta: kirjutage esmalt klass",
+  'mermaid/class/body-unclosed': "'{name}' avab siin '{{', mida ükski '}' ei sulge",
   'mermaid/class/colon': "'{line}' sisaldab ':', mida Mermaid ei loe seal üheski klassilauses: liikmerida võtab ühe, klassi nime järel, ja klassilause mitte ühtegi; kirjutage muu kujul #58;",
   'mermaid/class/hash-name': "klassinimi '{name}' sisaldab '#', mida Mermaid ei loe üheski paljas nimes: kirjutage nimi tagurpidi ülakomade vahele",
   'mermaid/class/keyword-inside': "klassinimi '{name}' sisaldab sõna alguses '{word}', mida Mermaid loeb seal oma võtmesõnana: kirjutage nimi tagurpidi ülakomade vahele, {coded}",

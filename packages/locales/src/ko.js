@@ -1090,6 +1090,7 @@ export const ko = {
   'mermaid/class/backtick-lead': "클래스 이름 {name}은(는) '{lead}'(으)로 시작하며, Mermaid는 백틱 안에서 이를 자체 구문으로 읽습니다: {coded}(으)로 쓰세요",
   'mermaid/class/annotation': "'{line}'은(는) 주석이 아닙니다: <<단어>> 클래스 또는 class 클래스 <<단어>> 형식이며 주석은 한 단어입니다(클래스 본문은 <<아무 텍스트>>를 받습니다)",
   'mermaid/class/annotation-unwritten': "'{line}'은(는) 클래스 '{name}'에 주석을 다는데, 그 앞의 어떤 줄도 이 클래스를 쓰지 않습니다: 클래스를 먼저 쓰세요",
+  'mermaid/class/body-unclosed': "'{name}'가 여기서 연 '{{'를 닫는 '}'가 없습니다",
   'mermaid/class/colon': "'{line}'에 Mermaid가 그 자리의 어떤 클래스 문에서도 읽지 않는 ':'가 있습니다: 멤버 줄은 클래스 이름 뒤에 하나만, 클래스 문은 하나도 받지 않습니다. 나머지는 #58;로 쓰세요",
   'mermaid/class/hash-name': "클래스 이름 '{name}'에 Mermaid가 어떤 맨 이름에서도 읽지 않는 '#'가 있습니다: 이름을 백틱으로 감싸세요",
   'mermaid/class/keyword-inside': "클래스 이름 '{name}'에 단어가 시작되는 자리의 '{word}'가 있어 Mermaid가 그 자리에서 자기 키워드로 읽습니다: 이름을 백틱으로 감싸세요, {coded}",

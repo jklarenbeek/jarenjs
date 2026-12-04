@@ -1090,6 +1090,7 @@ export const pt = {
   'mermaid/class/backtick-lead': "o nome de classe {name} começa por '{lead}', que o Mermaid lê como a sua própria sintaxe dentro de acentos graves: escreva-o como {coded}",
   'mermaid/class/annotation': "'{line}' não é uma anotação: é <<palavra>> Classe, ou class Classe <<palavra>>, a anotação uma só palavra (o corpo de uma classe aceita <<qualquer texto>>)",
   'mermaid/class/annotation-unwritten': "'{line}' anota a classe '{name}', que nenhuma linha anterior escreve: escreva primeiro a classe",
+  'mermaid/class/body-unclosed': "'{name}' abre aqui uma '{{' que nenhuma '}' fecha",
   'mermaid/class/colon': "'{line}' contém um ':' que o Mermaid não lê ali em nenhuma instrução de classe: uma linha de membro leva um, após o nome da classe, e uma instrução de classe nenhum; escreva qualquer outro como #58;",
   'mermaid/class/hash-name': "o nome de classe '{name}' contém um '#', que o Mermaid não lê em nenhum nome simples: escreva o nome entre crases",
   'mermaid/class/keyword-inside': "o nome de classe '{name}' contém '{word}' onde começa uma palavra, que o Mermaid lê ali como sua palavra-chave: escreva o nome entre crases, {coded}",

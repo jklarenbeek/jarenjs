@@ -467,7 +467,10 @@ statement takes as names (`class style`), and `direction`, `accTitle` and
 reads them; `toMermaid` prints `style`, `classDef` and `namespace` there in
 backticks (`` `style` --> B ``). A bare name holding an entity code before
 its generic is refused too (`class A#59;`, `mermaid/class/semicolon`);
-backticks spell either (`` class `A#59;` ``). A
+backticks spell either (`` class `A#59;` ``). A class's body and a
+namespace's block each end at a `}`, and one the source ends before is
+refused on the line it opens (`class A {`, `namespace N {`,
+`mermaid/class/body-unclosed`), as Mermaid refuses it. A
 relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end

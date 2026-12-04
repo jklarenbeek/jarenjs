@@ -1090,6 +1090,7 @@ export const zhTW = {
   'mermaid/class/backtick-lead': "類別名稱 {name} 以 '{lead}' 開頭，Mermaid 會在反引號內把它讀成自己的語法：請寫成 {coded}",
   'mermaid/class/annotation': "'{line}' 不是註記：寫法是 <<單字>> 類別，或 class 類別 <<單字>>，註記為一個單字（類別主體可接受 <<任意文字>>）",
   'mermaid/class/annotation-unwritten': "'{line}' 註記了類別 '{name}'，但之前沒有任何一行寫出它：請先寫出這個類別",
+  'mermaid/class/body-unclosed': "'{name}' 在此開啟的 '{{' 沒有任何 '}' 關閉",
   'mermaid/class/colon': "'{line}' 含有 Mermaid 在此任何類別陳述中都不讀取的 ':'：成員行在類別名稱之後只接受一個，類別陳述則一個也不接受；其餘請寫成 #58;",
   'mermaid/class/hash-name': "類別名稱 '{name}' 含有 Mermaid 在任何未加引號的名稱中都不讀取的 '#'：請以反引號括住名稱",
   'mermaid/class/keyword-inside': "類別名稱 '{name}' 在詞的開頭含有 '{word}'，Mermaid 在此會將它讀作自己的關鍵字：請以反引號括住名稱，{coded}",

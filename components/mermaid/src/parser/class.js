@@ -86,6 +86,9 @@ function refuseColon(text, colons, holders, line, lineNo) {
 /** A class statement's word, a word of its own. */
 const RE_CLASS_STATEMENT = /^class\s/;
 
+/** A namespace's head, `namespace N {`, and its name. */
+const RE_NAMESPACE_OPEN = /^namespace\s+(\S+)\s*\{$/;
+
 /** Lines Mermaid reads as notes, styling, links or grouping, which this tree does not keep. */
 const RE_DIRECTIVE = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)(?=[\s:{<]|$)|^\}$/;
 
@@ -349,6 +352,8 @@ export function parseClass(lines, lineOffset = 0) {
   const relations = [];
   /** @type {import('./click.js').NodeClick[]} */
   const clicks = [];
+  /** @type {{ name: string, lineNo: number }[]} the namespaces still open, where each opened */
+  const namespaces = [];
 
   // a class is named without its generic (`Square~Shape~` is `Square`),
   // wherever the generic is written, and keeps the generic it is first
@@ -394,9 +399,13 @@ export function parseClass(lines, lineOffset = 0) {
         annotate(cls, annotation[1]);
       }
       if (brace === -1) continue;
-      // Consume until closing brace across lines.
-      let body;
-      ({ body, li } = collectBraceBody(lines, li, rest.slice(brace + 1)));
+      // Consume until closing brace across lines; a body no `}` closes is
+      // refused, as Mermaid refuses it
+      const opened = lineOffset + li + 1;
+      const block = collectBraceBody(lines, li, rest.slice(brace + 1));
+      if (!block.closed) failWith('mermaid/class/body-unclosed', { name: cls.name }, opened);
+      const body = block.body;
+      li = block.li;
       for (const raw of body.split('\n')) {
         const mem = raw.trim();
         // an `<<enumeration>>` line annotates the class, as in its header,
@@ -429,6 +438,10 @@ export function parseClass(lines, lineOffset = 0) {
 
     // a statement's word before a relation or a member's `:` reads as a
     // name there, which the name's own reading takes or refuses
+    // a namespace's `{` and the `}` that closes it, which Mermaid refuses unclosed
+    const space = RE_NAMESPACE_OPEN.exec(line);
+    if (space !== null) { namespaces.push({ name: space[1], lineNo: lineOffset + li + 1 }); continue; }
+    if (line === '}') { namespaces.pop(); continue; }
     if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) continue;
 
     const rel = relationOf(line, lineOffset + li + 1);
@@ -458,6 +471,8 @@ export function parseClass(lines, lineOffset = 0) {
     }
   }
 
+  const open = namespaces.at(-1);
+  if (open !== undefined) failWith('mermaid/class/body-unclosed', { name: open.name }, open.lineNo);
   return { classes: order.map((n) => classMap.get(n)), relations, clicks };
 }
 

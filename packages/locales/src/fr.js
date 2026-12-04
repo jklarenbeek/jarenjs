@@ -1092,6 +1092,7 @@ export const fr = {
   'mermaid/class/backtick-lead': "le nom de classe {name} commence par '{lead}', que Mermaid lit comme sa propre syntaxe entre accents graves : écrivez-le {coded}",
   'mermaid/class/annotation': "'{line}' n'est pas une annotation : elle s'écrit <<mot>> Classe, ou class Classe <<mot>>, l'annotation en un seul mot (un corps de classe accepte <<n'importe quel texte>>)",
   'mermaid/class/annotation-unwritten': "'{line}' annote la classe '{name}', qu'aucune ligne avant elle n'écrit : écrivez d'abord la classe",
+  'mermaid/class/body-unclosed': "'{name}' ouvre ici une '{{' qu'aucune '}' ne ferme",
   'mermaid/class/colon': "'{line}' contient un ':' que Mermaid ne lit là dans aucune instruction de classe : une ligne de membre en prend un, après le nom de la classe, et une instruction de classe aucun ; écrivez tout autre comme #58;",
   'mermaid/class/hash-name': "le nom de classe '{name}' contient un '#', que Mermaid ne lit dans aucun nom nu : écrivez le nom entre accents graves",
   'mermaid/class/keyword-inside': "le nom de classe '{name}' contient '{word}' là où commence un mot, que Mermaid lit là comme son mot-clé : écrivez le nom entre accents graves, {coded}",
