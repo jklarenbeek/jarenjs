@@ -142,12 +142,6 @@ function separated(line) {
 }
 
 /**
- * A state name as a `state X` head writes it: `[*]`, or a run without quotes
- * or `-->` that neither starts nor ends with `-`, with an optional `:::class`
- * Mermaid styles it by and this tree does not keep.
- */
-const ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)[^\\s:;"])*[^\\s:;"-])?)(?::::[\\w-]+)?';
-/**
  * The body of a state name as a line holding `-->` writes it, as Mermaid's
  * state lexer reads one (`[^:\n\s\-{]+`): no `-` or `{` (so `A-->B` reads
  * `A`, `B`, and `run-a --> b` and `a{b --> c` read as no transition), a `"`
@@ -180,12 +174,6 @@ const RE_LONE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
  * all, as Mermaid reads it.
  */
 const RE_DESCRIBED_AT = new RegExp(`${STRICT_ID}(?:\\s*:::[\\w-]+)?\\s*:(?!::)(.*)`, 'y');
-/** Sticky: the same in a line that opens with `state`, its name as a head writes it. */
-const RE_HEAD_DESCRIBED_AT = new RegExp(`${ID}(?:\\s*:::[\\w-]+)?\\s*:(?!::)(.*)`, 'y');
-/** Sticky: one transition in a line that opens with `state`, its names as a head writes them. */
-const RE_HEAD_TRANSITION_AT = new RegExp(`${ID}\\s*-->\\s*${ID}(?:\\s*:(?!::)(.*))?`, 'y');
-/** Sticky: one state named on its own in a line that opens with `state` and holds `-->`. */
-const RE_HEAD_STATE_AT = new RegExp(`${ID}(?=\\s|$)`, 'y');
 /** A whole state name as a line holding `-->` writes it, `[*]` aside. */
 const RE_NAME = new RegExp(`^${NAME}$`);
 /**
@@ -196,8 +184,8 @@ const RE_NAME = new RegExp(`^${NAME}$`);
 const RE_DESCRIPTION = /^(?:[^:;]|:[^:;])+$/;
 /** A quoted `state "…"` label at the start of a line, which keeps a `%%` it holds. */
 const RE_QUOTED_HEAD = /^state\s+"[^"]*"/;
-/** `state X <<choice>>` (the fork/join/choice kind is not kept), `state X:::class <<fork>>`. */
-const RE_STATE_DECL = new RegExp(`^state\\s+${LONE_ID}\\s+<<\\w+>>$`);
+/** `state X <<choice>>` (the fork/join/choice kind is not kept), `state X:::class <<fork>>`, and what follows it on its line. */
+const RE_STATE_DECL = new RegExp(`^state\\s+${LONE_ID}\\s+<<\\w+>>(?:\\s+(.*))?$`);
 /** A composite head that names a kind: `state X <<choice>>`, its id and its kind. */
 const RE_STEREOTYPE_HEAD = /^state\s+(\S+?)(?::::\S+)?\s+<<(\w+)>>$/;
 /** `state X` or `state X:::class` with nothing after it, which Mermaid reads as no state. */
@@ -218,19 +206,17 @@ const RE_END_NOTE = /^end note(?=\s|$)/i;
  * state names follow one another, separated by blanks (`A --> B C --> D` is
  * two transitions, `A B --> C` a state and a transition), and a label runs to
  * the end of the line, as does a description of a state named after another
- * item (`A --> B C : x` is a transition and the state `C` described `x`). A line holding `-->` names its states as Mermaid's
- * lexer reads them (`NAME`), unless it opens with `state` (`ID`, as this
- * reader reads a head); a line without one names them as `RE_LONE_STATE_AT` does.
+ * item (`A --> B C : x` is a transition and the state `C` described `x`). A
+ * line holding `-->` names its states as Mermaid's lexer reads them
+ * (`NAME`); a line without one names them as `RE_LONE_STATE_AT` does.
  * @param {string} line
  * @returns {{ from?: string, to?: string, label?: string|null, state?: string }[] | null}
  *   null when a piece of the line reads as neither
  */
 function transitionsOf(line) {
   const arrow = line.includes('-->');
-  const head = arrow && line.startsWith('state ');
-  const transitionAt = head ? RE_HEAD_TRANSITION_AT : arrow ? RE_TRANSITION_AT : null;
-  const stateAt = head ? RE_HEAD_STATE_AT : arrow ? RE_STATE_AT : RE_LONE_STATE_AT;
-  const describedAt = head ? RE_HEAD_DESCRIBED_AT : RE_DESCRIBED_AT;
+  const transitionAt = arrow ? RE_TRANSITION_AT : null;
+  const stateAt = arrow ? RE_STATE_AT : RE_LONE_STATE_AT;
   const out = [];
   let at = 0;
   while (at < line.length) {
@@ -244,8 +230,8 @@ function transitionsOf(line) {
       continue;
     }
     if (out.length > 0) {
-      describedAt.lastIndex = at;
-      const described = describedAt.exec(line);
+      RE_DESCRIBED_AT.lastIndex = at;
+      const described = RE_DESCRIBED_AT.exec(line);
       if (described !== null) {
         const text = described[2].trim();
         if (!RE_DESCRIPTION.test(text)) return null;
@@ -450,8 +436,15 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (sa !== null) { ensure(sa[2], sa[1], true); return; }
 
     const decl = RE_STATE_DECL.exec(line);
-    if (decl !== null) { if (decl[1] !== '[*]') ensure(decl[1], null, true); return; }
-    if (RE_STATE_PLAIN.test(line)) return;
+    if (decl !== null) {
+      if (decl[1] !== '[*]') ensure(decl[1], null, true);
+      // what follows the kind reads as the statements after it (`state a <<fork>> b`)
+      if (decl[2] !== undefined) for (const statement of stateStatements(decl[2])) read(statement, lineNo);
+      return;
+    }
+    // any other `state` line Mermaid's grammar reads as words it drops,
+    // declaring nothing (`state X`, `state a b`, `state a : d`, `state a --> b`)
+    if (line.startsWith('state ')) return;
 
     if (RE_DIRECTIVE.test(line)) return;
 
@@ -493,7 +486,6 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       return;
     }
 
-    if (line.startsWith('state ')) { ensure(line.slice('state '.length).trim(), null, true); return; }
 
     // a state named on its own line declares it, and so does each of
     // several names on one (`y z`), as Mermaid reads them; a line of words

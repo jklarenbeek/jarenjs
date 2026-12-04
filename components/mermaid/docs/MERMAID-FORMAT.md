@@ -551,7 +551,11 @@ blank) closes it, what follows reading after it (`y }`, `state x { y } z`),
 but not in a description or a label, whose `:` reads to the end of the line
 (`y : d }` keeps its `}`); outside every composite a `}` is a state's name
 (`a }`), `end` is one anywhere and closes nothing, and a composite no `}` closes is refused (`state x {y}`, whose `y}`
-is a name; `mermaid/state/composite-unclosed`). A state's
+is a name; `mermaid/state/composite-unclosed`). A line that opens with
+`state` declares a state only as a composite's head, `state "…" as X` or
+`state X <<kind>>`, what follows a kind reading as the statements after it
+(`state a <<fork>> b`); any other is words Mermaid's grammar drops, declaring
+nothing (`state X`, `state a b`, `state a : d`, `state a --> b`). A state's
 name holds no blank, `:`, `-` or `{`, on a line of its own as in a
 transition, as Mermaid's lexer reads it (`state run-a` and `state "run-a" as
 run_a` declare such a name), and a line no form reads, opening with no

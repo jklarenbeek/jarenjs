@@ -280,10 +280,7 @@ delete it or fix it.
     `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
     and Mermaid reads the `;` that ends a label as a state `;`; a name that
     opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
-    unless another `"` follows anywhere later in the text; a line that
-    opens with `state` and holds `-->` reads `state` as a state and its
-    transitions (`state a --> b`), and `state a b` the state `a b`, where
-    Mermaid reads nothing; a described state after a transition with a blank
+    unless another `"` follows anywhere later in the text; a described state after a transition with a blank
     after its `:` and nothing else (`a --> b c : `) is refused, since a line
     reaches this reader trimmed, where Mermaid reads the state `c`; and a
     name holding the
