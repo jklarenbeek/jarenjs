@@ -293,13 +293,11 @@ delete it or fix it.
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
     `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a
-    digit, which Mermaid reads as a cardinality, still reads; names beside an
-    alias read nothing (`a[b] c`, `a [b]`, `a b[c]`; Mermaid: entities), and
-    so do word relationships Mermaid refuses (`Aone to many B : x`,
-    `A one to manyB : x`, `many to one : x`); lines Mermaid
-    refuses still read: a name holding a brace or a comma (`a{b}`, `a,b`), a
-    block never closed (`a{`), an alias holding a blank (`a[b c]`), a quoted
-    name holding `%` or `\` (`"a%b"`).
+    digit, which Mermaid reads as a cardinality, still reads; word
+    relationships Mermaid refuses read nothing (`Aone to many B : x`,
+    `A one to manyB : x`, `many to one : x`); lines Mermaid refuses still
+    read: a name holding a brace or a comma (`a{b}`, `a,b`), a block never
+    closed (`a{`), a quoted name holding `%` or `\` (`"a%b"`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):

@@ -515,7 +515,11 @@ click shaped as a flowchart's (§4.1) in the forms Mermaid's class grammar reads
 callback(args)` with an optional tooltip; the flowchart's bare forms are not
 read, and a tree without `clicks` reads as none. ER:
 `{ entities:[{ name, attributes[], alias? }], relationships[] }` (`alias` from
-`p[Person]` or `p["A person"]`; a `:::style` is not kept), a relationship
+`p[Person]` or `p["A person"]`, blanks before the `[` or inside it not kept,
+`p [Person]` and `p[ Person ]`, and on a line of names each name's own:
+`a[b] c`, `a b[c]`, `a[b]c`; an alias holding a blank unquoted, an empty one
+and one never closed are refused, `a[b c]`, `a[]`, `a[b`; a `:::style` is
+not kept), a relationship
 reading with or without blanks (`A||--o{B`) and with Mermaid's word
 cardinalities (`one`, `many`, `only one`, `zero or more`, `1+`, `many(0)`, …)
 and `to` / `optionally to` for `--` / `..`, each kept as written, a cardinality

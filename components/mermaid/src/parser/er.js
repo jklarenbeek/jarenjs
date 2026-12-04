@@ -45,18 +45,31 @@ const RE_CONNECTOR = /(?:\|o|\|\||\}o|\}\|)(?:--|\.\.)(?:o\||\|\||o\{|\|\{)/i;
 const RE_LOOSE_REL = new RegExp(`^${NAME}\\s+[|}{oO]{1,2}(?:--|\\.\\.)[|}{oO]{1,2}\\s+${NAME}(?:\\s*:.*)?$`);
 
 /**
- * A line of entity names Mermaid reads one by one (`A B C`, `A o--o B`):
- * each a run of word characters, `-`, `*` and `.`, or quoted, a quoted one
- * standing against the next with no blank or one (`"b"c`); a line opening
+ * An alias as Mermaid's lexer reads one after a name, blanks before it or
+ * not: quoted, or one word, its padding not kept (`a[b]`, `a [b]`,
+ * `a[ b ]`, `a["b c"]`; `a[b c]` and `a[]` it refuses).
+ */
+const ALIAS = '\\s*\\[\\s*(?:"[^"]*"|[^\\]"\\s]+)\\s*\\]';
+/** One entity as a line of names writes it: its name, an optional alias and `:::class`. */
+const NAME_UNIT = `(?:[\\w*.\\u0080-\\uffff-]+|"[^"]*")(?:${ALIAS})?(?::::[\\w-]+(?:,[\\w-]+)*)?`;
+
+/**
+ * A line of entity names Mermaid reads one by one (`A B C`, `A o--o B`,
+ * `a[b] c`): each a run of word characters, `-`, `*` and `.`, or quoted,
+ * with an optional alias, one standing against the next with no blank after
+ * a quote or an alias, or before a quote (`"b"c`, `a[b]c`); a line opening
  * with a directive's word (`direction TB`) is that directive.
  */
-const RE_NAMES = /^(?!(?:direction|classDef|class|style|accTitle|accDescr)\s)(?:[\w*.\u0080-\uffff-]+|"[^"]*")(?:(?:\s+|(?<=")|(?="))(?:[\w*.\u0080-\uffff-]+|"[^"]*"))+$/;
+const RE_NAMES = new RegExp(`^(?!(?:direction|classDef|class|style|accTitle|accDescr)\\s)${NAME_UNIT}(?:(?:\\s+|(?<=["\\]])|(?="))${NAME_UNIT})+$`);
+
+/** Each entity of a line of names. */
+const RE_NAME_UNITS = new RegExp(NAME_UNIT, 'g');
 
 /** The quoted comment that ends an attribute line. */
 const RE_COMMENT = /\s+"([^"]*)"\s*$/;
 
 /** A line that is just one entity name, with an optional alias and `:::class`. */
-const RE_BARE = /^((?:"[^"]*"|[^\s"[]+)(?:\[(?:"[^"]*"|[^\]"]*)\])?(?::::[\w-]+(?:,[\w-]+)*)?)$/;
+const RE_BARE = new RegExp(`^((?:"[^"]*"|[^\\s"[]+)(?:${ALIAS})?(?::::[\\w-]+(?:,[\\w-]+)*)?)$`);
 
 /**
  * An entity as a line names it: `NAME`, `NAME[alias]` or `NAME["an alias"]`,
@@ -66,7 +79,7 @@ const RE_BARE = /^((?:"[^"]*"|[^\s"[]+)(?:\[(?:"[^"]*"|[^\]"]*)\])?(?::::[\w-]+(
  */
 function entityName(written) {
   const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
-  const m = /^([^[]+)\[(?:"([^"]*)"|([^\]"]*))\]$/.exec(bare);
+  const m = /^([^[]+?)\s*\[\s*(?:"([^"]*)"|([^\]"]*?))\s*\]$/.exec(bare);
   if (m === null) return { name: unquote(bare), alias: null };
   return { name: unquote(m[1]), alias: m[2] ?? m[3] };
 }
@@ -306,15 +319,16 @@ export function parseEr(lines, lineOffset = 0) {
     // several names, each an entity, as Mermaid reads them, a keyword
     // where one starts refused, as Mermaid refuses it (`A one`, `zero or more`)
     else if (RE_NAMES.test(line)) {
-      const names = [...line.matchAll(/"[^"]*"|[^\s"]+/g)];
+      const names = [...line.matchAll(RE_NAME_UNITS)];
       if (names.some((m) => m[0][0] !== '"' && opensWithKeyword(line.slice(m.index)))) {
         failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
       }
       for (const [written] of names) if (entityName(written).name !== '') ensure(written);
     }
     // any other line holding a parenthesis outside quotes is names holding a
-    // bracket (`a b(c)`, `"a"(b)`), which Mermaid refuses
-    else if (!line.includes(':') && RE_PAREN.test(line.replace(RE_QUOTED, ''))) {
+    // bracket (`a b(c)`, `"a"(b)`), and one holding a square bracket an alias
+    // Mermaid refuses (`a[b c]`, `a[]`, `a[b`), as Mermaid refuses them
+    else if (!line.includes(':') && /[()[\]]/.test(line.replace(RE_QUOTED, ''))) {
       failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
     }
   }
