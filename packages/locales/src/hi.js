@@ -1098,6 +1098,8 @@ export const hi = {
   'mermaid/class/hash-name': "क्लास नाम '{name}' में एक '#' है, जिसे Mermaid किसी सादे नाम में नहीं पढ़ता: नाम को बैकटिक में लिखें",
   'mermaid/class/keyword-inside': "क्लास नाम '{name}' में किसी शब्द की शुरुआत में '{word}' है, जिसे Mermaid वहाँ अपना कीवर्ड पढ़ता है: नाम को बैकटिक में लिखें, {coded}",
   'mermaid/class/semicolon': "'{line}' में ';' है, जिसे Mermaid उद्धरण-चिह्नों, बैकटिक या क्लास बॉडी के बाहर किसी भी क्लास कथन में नहीं पढ़ता: लेबल या सदस्य में इसे #59; के रूप में लिखें, और नाम से इसे हटा दें",
+  'mermaid/er/attribute': "एंटिटी '{entity}' में एक ऐसा एट्रिब्यूट है जिसे Mermaid किसी भी तरह नहीं पढ़ता: हर एक एक टाइप और एक नाम है, फिर कोई भी कुंजियाँ (PK, FK, UK, अल्पविराम से जुड़ी), फिर एक \"comment\"",
+  'mermaid/er/block-unclosed': "एंटिटी '{entity}' यहाँ एक '{{' खोलती है जिसे कोई '}' बंद नहीं करता",
   'mermaid/er/relationship': "'{line}' कोई संबंध नहीं है: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie पंक्ति में नहीं आता: वह पंक्ति pie, फिर showData, फिर title और शीर्षक का पाठ है, हर भाग वैकल्पिक",
   'mermaid/pie/line': "'{line}' कोई pie पंक्ति नहीं है: एक खंड \"label\" : value होता है, लेबल उद्धरण-चिह्नों में और मान शून्य या उससे अधिक की संख्या; title, accTitle और accDescr पंक्तियाँ बीच में आ सकती हैं",

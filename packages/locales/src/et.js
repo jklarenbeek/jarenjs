@@ -1100,6 +1100,8 @@ export const et = {
   'mermaid/class/hash-name': "klassinimi '{name}' sisaldab '#', mida Mermaid ei loe üheski paljas nimes: kirjutage nimi tagurpidi ülakomade vahele",
   'mermaid/class/keyword-inside': "klassinimi '{name}' sisaldab sõna alguses '{word}', mida Mermaid loeb seal oma võtmesõnana: kirjutage nimi tagurpidi ülakomade vahele, {coded}",
   'mermaid/class/semicolon': "'{line}' sisaldab märki ';', mida Mermaid ei loe üheski klassilauses väljaspool jutumärke, tagurpidi ülakomasid või klassi keha: kirjutage see sildis või liikmes kujul #59; ja jätke nimest välja",
+  'mermaid/er/attribute': "olem '{entity}' sisaldab atribuuti, mida Mermaid ei loe kuidagi: igaüks on tüüp ja nimi, siis võimalikud võtmed (PK, FK, UK, komadega ühendatud), siis \"comment\"",
+  'mermaid/er/block-unclosed': "olem '{entity}' avab siin '{{', mida ükski '}' ei sulge",
   'mermaid/er/relationship': "'{line}' ei ole seos: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' ei kuulu pie-reale: see on pie, siis showData, siis title ja pealkirja tekst, igaüks valikuline",
   'mermaid/pie/line': "'{line}' ei ole pie-rida: sektor on \"label\" : value, silt jutumärkides ja väärtus arv nullist ülespoole; title-, accTitle- ja accDescr-read võivad olla vahel",

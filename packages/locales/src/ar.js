@@ -1152,6 +1152,8 @@ export const ar = {
   'mermaid/class/hash-name': "يحوي اسم الفئة ⁨'{name}'⁩ ⁨'#'⁩ لا يقرؤه Mermaid في أي اسم مجرد: اكتب الاسم بين علامتي الإسناد الخلفي",
   'mermaid/class/keyword-inside': "يحوي اسم الفئة ⁨'{name}'⁩ ⁨'{word}'⁩ حيث تبدأ كلمة، فيقرؤه Mermaid هناك كلمته المفتاحية: اكتب الاسم بين علامتي الإسناد الخلفي، ⁨{coded}⁩",
   'mermaid/class/semicolon': "يحوي ⁨'{line}'⁩ ⁨';'⁩ لا تقرؤها Mermaid في أي عبارة فئة خارج علامات الاقتباس أو الإسناد الخلفي أو جسم الفئة: اكتبها ⁨#59;⁩ في تسمية أو عضو، واحذفها من الاسم",
+  'mermaid/er/attribute': "يحوي الكيان ⁨'{entity}'⁩ سمةً لا يقرؤها Mermaid بأي طريقة: كل سمة نوع واسم، ثم مفاتيح إن وُجدت (⁨PK⁩، ⁨FK⁩، ⁨UK⁩، تفصل بينها فواصل)، ثم ⁨\"comment\"⁩",
+  'mermaid/er/block-unclosed': "الكيان ⁨'{entity}'⁩ يفتح هنا ⁨'{{'⁩ لا تغلقها أي ⁨'}'⁩",
   'mermaid/er/relationship': "ليس ⁨'{line}'⁩ علاقة: ⁨LEFT <cardinality>--<cardinality> RIGHT : label⁩",
   'mermaid/pie/header': "لا ينتمي ⁨'{word}'⁩ إلى سطر ⁨pie⁩: يتكون من ⁨pie⁩ ثم ⁨showData⁩ ثم ⁨title⁩ ونص العنوان، وكل منها اختياري",
   'mermaid/pie/line': "ليس ⁨'{line}'⁩ سطرًا من ⁨pie⁩: الشريحة ⁨\"label\" : value⁩، والتسمية بين علامتي اقتباس والقيمة عدد يساوي الصفر أو أكبر؛ ويجوز أن تتخللها أسطر ⁨title⁩ و⁨accTitle⁩ و⁨accDescr⁩",

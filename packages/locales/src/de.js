@@ -1094,6 +1094,8 @@ export const de = {
   'mermaid/class/hash-name': "Klassenname '{name}' enthält ein '#', das Mermaid in keinem bloßen Namen liest: den Namen in Backticks schreiben",
   'mermaid/class/keyword-inside': "Klassenname '{name}' enthält '{word}' am Anfang eines Wortes, das Mermaid dort als sein Schlüsselwort liest: den Namen in Backticks schreiben, {coded}",
   'mermaid/class/semicolon': "'{line}' enthält ein ';', das Mermaid in keiner Klassenanweisung außerhalb von Anführungszeichen, Backticks oder einem Klassenrumpf liest: es in einer Beschriftung oder einem Member als #59; schreiben und aus einem Namen weglassen",
+  'mermaid/er/attribute': "Entität '{entity}' enthält ein Attribut, das Mermaid auf keine Weise liest: jedes ist ein Typ und ein Name, dann beliebige Schlüssel (PK, FK, UK, durch Kommas verbunden), dann ein \"comment\"",
+  'mermaid/er/block-unclosed': "Entität '{entity}' öffnet hier eine '{{', die keine '}' schließt",
   'mermaid/er/relationship': "'{line}' ist keine Beziehung: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' gehört nicht in die pie-Zeile: sie lautet pie, dann showData, dann title und der Titeltext, jeweils optional",
   'mermaid/pie/line': "'{line}' ist keine pie-Zeile: ein Segment ist \"label\" : value, die Beschriftung in Anführungszeichen und der Wert eine Zahl ab null; dazwischen dürfen title-, accTitle- und accDescr-Zeilen stehen",

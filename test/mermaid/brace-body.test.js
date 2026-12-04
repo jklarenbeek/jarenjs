@@ -23,12 +23,16 @@ describe('an unclosed brace body keeps all of what follows it', function () {
     ]);
   });
 
-  it('keeps the keys of the last attribute of an entity', () => {
-    const { ast } = parseMermaid('erDiagram\nA {\n  string name\n  int id PK');
+  it('keeps the keys of the last attribute of an entity, whose unclosed body Mermaid refuses', () => {
+    const { ast } = parseMermaid('erDiagram\nA {\n  string name\n  int id PK }');
     assert.deepEqual(ast.entities[0].attributes, [
       { type: 'string', name: 'name', keys: [] },
       { type: 'int', name: 'id', keys: ['PK'] },
     ]);
+    assert.throws(() => parseMermaid('erDiagram\nA {\n  string name\n  int id PK'), (/** @type {any} */ error) => {
+      assert.deepEqual([error.msgid, error.line, error.params], ['mermaid/er/block-unclosed', 2, { entity: 'A' }]);
+      return true;
+    });
   });
 
   it('still ends a body at its closing brace, mid-line included', () => {
@@ -39,10 +43,11 @@ describe('an unclosed brace body keeps all of what follows it', function () {
 });
 
 describe('an unclosed brace body is read in linear time', function () {
-  const lines = (/** @type {string} */ head, /** @type {string} */ row) => (/** @type {number} */ n) => head + '\n' + Array.from({ length: n }, () => row).join('\n');
+  const lines = (/** @type {string} */ head, /** @type {string} */ row, tail = '') => (/** @type {number} */ n) => head + '\n' + Array.from({ length: n }, () => row).join('\n') + tail;
   for (const [name, make] of [
     ['a class body', lines('classDiagram\nclass A {', '  +m()')],
-    ['an entity body', lines('erDiagram\nA {', '  string a PK')],
+    // an entity's body Mermaid refuses unclosed: its `}` closes it after every line
+    ['an entity body', lines('erDiagram\nA {', '  string a PK', '\n}')],
   ]) {
     it(`${name}: eight times the lines cost far less than sixty-four times`, () => {
       // linear is about 8x and quadratic about 64x: the limit sits near their

@@ -103,6 +103,8 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/class/hash-name': 'class name \'{name}\' holds a \'#\', which Mermaid reads in no bare name: write the name in backticks',
   'mermaid/class/keyword-inside': 'class name \'{name}\' holds \'{word}\' where a word starts, which Mermaid reads as its keyword there: write the name in backticks, {coded}',
   'mermaid/class/semicolon': '\'{line}\' holds a \';\', which Mermaid reads in no class statement outside quotes, backticks or a class body: write it as #59; in a label or member, and leave it out of a name',
+  'mermaid/er/attribute': 'entity \'{entity}\' holds an attribute Mermaid reads no way: each is a type and a name, then any keys (PK, FK, UK, joined by commas), then a "comment"',
+  'mermaid/er/block-unclosed': 'entity \'{entity}\' opens a \'{{\' here that no \'}\' closes',
   'mermaid/er/relationship': '\'{line}\' is no relationship: LEFT <cardinality>--<cardinality> RIGHT : label',
 
   // ——— parse diagnostics: pie ———

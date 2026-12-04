@@ -1092,6 +1092,8 @@ export const ko = {
   'mermaid/class/hash-name': "클래스 이름 '{name}'에 Mermaid가 어떤 맨 이름에서도 읽지 않는 '#'가 있습니다: 이름을 백틱으로 감싸세요",
   'mermaid/class/keyword-inside': "클래스 이름 '{name}'에 단어가 시작되는 자리의 '{word}'가 있어 Mermaid가 그 자리에서 자기 키워드로 읽습니다: 이름을 백틱으로 감싸세요, {coded}",
   'mermaid/class/semicolon': "'{line}'에 ';'가 있으며, Mermaid는 따옴표, 백틱, 클래스 본문 밖의 어떤 클래스 문에서도 이를 읽지 않습니다: 레이블이나 멤버에서는 #59;로 쓰고, 이름에서는 빼세요",
+  'mermaid/er/attribute': "엔터티 '{entity}'에 Mermaid가 어떻게도 읽지 못하는 속성이 있습니다: 각 속성은 타입과 이름, 그다음 키(PK, FK, UK를 쉼표로 연결)가 있다면 키, 그다음 \"comment\"입니다",
+  'mermaid/er/block-unclosed': "엔터티 '{entity}'가 여기서 연 '{{'를 닫는 '}'가 없습니다",
   'mermaid/er/relationship': "'{line}'은(는) 관계가 아닙니다: LEFT <cardinality>--<cardinality> RIGHT : label 형식입니다",
   'mermaid/pie/header': "'{word}'은(는) pie 줄에 올 수 없습니다: pie, 그다음 showData, 그다음 title과 제목 텍스트 순이며 각각 선택 사항입니다",
   'mermaid/pie/line': "'{line}'은(는) pie 줄이 아닙니다: 조각은 \"label\" : value 형식이며, 레이블은 따옴표로 묶고 값은 0 이상의 숫자입니다. 사이에 title, accTitle, accDescr 줄을 둘 수 있습니다",

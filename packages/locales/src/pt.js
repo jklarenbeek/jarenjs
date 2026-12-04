@@ -1092,6 +1092,8 @@ export const pt = {
   'mermaid/class/hash-name': "o nome de classe '{name}' contém um '#', que o Mermaid não lê em nenhum nome simples: escreva o nome entre crases",
   'mermaid/class/keyword-inside': "o nome de classe '{name}' contém '{word}' onde começa uma palavra, que o Mermaid lê ali como sua palavra-chave: escreva o nome entre crases, {coded}",
   'mermaid/class/semicolon': "'{line}' contém um ';', que o Mermaid não lê em nenhuma instrução de classe fora de aspas, acentos graves ou do corpo de uma classe: escreva-o como #59; num rótulo ou membro, e retire-o de um nome",
+  'mermaid/er/attribute': "a entidade '{entity}' contém um atributo que o Mermaid não lê de forma alguma: cada um é um tipo e um nome, depois chaves, se houver (PK, FK, UK, unidas por vírgulas), depois um \"comment\"",
+  'mermaid/er/block-unclosed': "a entidade '{entity}' abre aqui uma '{{' que nenhuma '}' fecha",
   'mermaid/er/relationship': "'{line}' não é um relacionamento: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' não pertence à linha pie: ela é pie, depois showData, depois title e o texto do título, cada um opcional",
   'mermaid/pie/line': "'{line}' não é uma linha de pie: uma fatia é \"label\" : value, com o rótulo entre aspas e o valor um número maior ou igual a zero; linhas title, accTitle e accDescr podem vir entre elas",

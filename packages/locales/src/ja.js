@@ -1089,6 +1089,8 @@ export const ja = {
   'mermaid/class/hash-name': "クラス名 '{name}' には、Mermaid がどの裸の名前でも読まない '#' が含まれています: 名前をバッククォートで囲んでください",
   'mermaid/class/keyword-inside': "クラス名 '{name}' には語の始まりに '{word}' があり、Mermaid はそこでそれを自分のキーワードとして読みます: 名前をバッククォートで囲んでください、{coded}",
   'mermaid/class/semicolon': "'{line}' には ';' があり、Mermaid は引用符、バッククォート、クラス本体の外のどのクラス文でもこれを読みません: ラベルやメンバーでは #59; と書き、名前からは取り除いてください",
+  'mermaid/er/attribute': "エンティティ '{entity}' に Mermaid がどうしても読めない属性があります: 各属性は型と名前、次に任意のキー (PK、FK、UK をコンマでつなぐ)、次に \"comment\" です",
+  'mermaid/er/block-unclosed': "エンティティ '{entity}' はここで '{{' を開いていますが、それを閉じる '}' がありません",
   'mermaid/er/relationship': "'{line}' はリレーションシップではありません: LEFT <cardinality>--<cardinality> RIGHT : label の形式です",
   'mermaid/pie/header': "'{word}' は pie の行には書けません: pie、showData、title とタイトル文字列の順で、いずれも省略可能です",
   'mermaid/pie/line': "'{line}' は pie の行ではありません: スライスは \"label\" : value の形式で、ラベルは引用符で囲み、値は 0 以上の数値です。間に title、accTitle、accDescr の行を置けます",

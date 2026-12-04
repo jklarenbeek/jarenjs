@@ -1095,6 +1095,8 @@ export const hu = {
   'mermaid/class/hash-name': "a(z) '{name}' osztálynév egy '#' jelet tartalmaz, amelyet a Mermaid egyetlen csupasz névben sem olvas: írja a nevet backtickek közé",
   'mermaid/class/keyword-inside': "a(z) '{name}' osztálynév egy szó elején '{word}' szót tartalmaz, amelyet a Mermaid ott kulcsszaváként olvas: írja a nevet backtickek közé, {coded}",
   'mermaid/class/semicolon': "'{line}' ';' jelet tartalmaz, amelyet a Mermaid egyetlen osztályutasításban sem olvas idézőjeleken, backtickeken vagy osztálytörzsön kívül: címkében vagy tagban írja #59; alakban, a névből pedig hagyja ki",
+  'mermaid/er/attribute': "a(z) '{entity}' entitás olyan attribútumot tartalmaz, amelyet a Mermaid sehogy sem olvas: mindegyik egy típus és egy név, majd tetszőleges kulcsok (PK, FK, UK, vesszővel összekötve), majd egy \"comment\"",
+  'mermaid/er/block-unclosed': "a(z) '{entity}' entitás itt megnyit egy '{{' jelet, amelyet egyetlen '}' sem zár le",
   'mermaid/er/relationship': "'{line}' nem kapcsolat: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' nem tartozik a pie sorba: alakja pie, majd showData, majd title és a cím szövege, mindegyik opcionális",
   'mermaid/pie/line': "'{line}' nem pie sor: egy szelet alakja \"label\" : value, a címke idézőjelben, az érték nulla vagy nagyobb szám; title, accTitle és accDescr sorok közbe is kerülhetnek",

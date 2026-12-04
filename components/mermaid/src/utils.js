@@ -35,28 +35,29 @@ export function firstToken(line) {
  * the text after the opening brace on the current line; lines are
  * consumed until one contains the closing brace. Returns the body text
  * before the `}` (the whole rest of the source when no brace ever
- * closes it) and the advanced line index so the caller's loop can
- * continue after the block (class and ER entity bodies share this).
- * Each line is searched once, so an unclosed body costs its length.
+ * closes it, `closed` false then) and the advanced line index so the
+ * caller's loop can continue after the block (class and ER entity bodies
+ * share this). Each line is searched once, so an unclosed body costs its
+ * length.
  * @param {string[]} lines
  * @param {number} li - index of the line the `{` sits on
  * @param {string} head - text after the opening brace
- * @returns {{ body: string, li: number }}
+ * @returns {{ body: string, li: number, closed: boolean }}
  */
 export function collectBraceBody(lines, li, head) {
   const close = head.indexOf('}');
-  if (close !== -1) return { body: head.slice(0, close), li };
+  if (close !== -1) return { body: head.slice(0, close), li, closed: true };
   const parts = [head];
   while (li + 1 < lines.length) {
     li++;
     const at = lines[li].indexOf('}');
     if (at !== -1) {
       parts.push(lines[li].slice(0, at));
-      break;
+      return { body: parts.join('\n'), li, closed: true };
     }
     parts.push(lines[li]);
   }
-  return { body: parts.join('\n'), li };
+  return { body: parts.join('\n'), li, closed: false };
 }
 
 /** A lone `:`, which opens a label (`:::` names a style class). */

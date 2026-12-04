@@ -1100,6 +1100,8 @@ export const bn = {
   'mermaid/class/hash-name': "ক্লাসের নাম '{name}'-এ একটি '#' আছে, যা Mermaid কোনো খালি নামে পড়ে না: নামটি ব্যাকটিকের মধ্যে লিখুন",
   'mermaid/class/keyword-inside': "ক্লাসের নাম '{name}'-এ একটি শব্দের শুরুতে '{word}' আছে, যা Mermaid সেখানে তার কীওয়ার্ড হিসেবে পড়ে: নামটি ব্যাকটিকের মধ্যে লিখুন, {coded}",
   'mermaid/class/semicolon': "'{line}'-এ একটি ';' আছে, যা Mermaid উদ্ধৃতিচিহ্ন, ব্যাকটিক বা ক্লাস বডির বাইরে কোনো ক্লাস বিবৃতিতে পড়ে না: লেবেল বা সদস্যে এটি #59; হিসেবে লিখুন, আর নাম থেকে এটি বাদ দিন",
+  'mermaid/er/attribute': "এন্টিটি '{entity}'-এ এমন একটি অ্যাট্রিবিউট আছে যা Mermaid কোনোভাবেই পড়ে না: প্রতিটি একটি টাইপ ও একটি নাম, তারপর যেকোনো কী (PK, FK, UK, কমা দিয়ে যুক্ত), তারপর একটি \"comment\"",
+  'mermaid/er/block-unclosed': "এন্টিটি '{entity}' এখানে একটি '{{' খোলে, যা কোনো '}' বন্ধ করে না",
   'mermaid/er/relationship': "'{line}' কোনো সম্পর্ক নয়: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie লাইনে আসে না: সেই লাইনটি হলো pie, তারপর showData, তারপর title ও শিরোনামের টেক্সট, প্রতিটি ঐচ্ছিক",
   'mermaid/pie/line': "'{line}' কোনো pie লাইন নয়: একটি অংশ হলো \"label\" : value, লেবেল উদ্ধৃতিচিহ্নে আর মান শূন্য বা তার বেশি একটি সংখ্যা; title, accTitle ও accDescr লাইন মাঝে আসতে পারে",

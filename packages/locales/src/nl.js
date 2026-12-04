@@ -1093,6 +1093,8 @@ export const nl = {
   'mermaid/class/hash-name': "klassenaam '{name}' bevat een '#', die Mermaid in geen kale naam leest: schrijf de naam tussen backticks",
   'mermaid/class/keyword-inside': "klassenaam '{name}' bevat '{word}' waar een woord begint, dat Mermaid daar als zijn sleutelwoord leest: schrijf de naam tussen backticks, {coded}",
   'mermaid/class/semicolon': "'{line}' bevat een ';', die Mermaid in geen enkele klasse-opdracht buiten aanhalingstekens, backticks of een klassenblok leest: schrijf hem in een label of member als #59;, en laat hem uit een naam weg",
+  'mermaid/er/attribute': "entiteit '{entity}' bevat een attribuut dat Mermaid op geen enkele manier leest: elk is een type en een naam, dan eventuele sleutels (PK, FK, UK, met komma's verbonden), dan een \"comment\"",
+  'mermaid/er/block-unclosed': "entiteit '{entity}' opent hier een '{{' die geen '}' sluit",
   'mermaid/er/relationship': "'{line}' is geen relatie: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' hoort niet op de pie-regel: die is pie, dan showData, dan title en de titeltekst, elk optioneel",
   'mermaid/pie/line': "'{line}' is geen pie-regel: een segment is \"label\" : value, het label tussen aanhalingstekens en de waarde een getal van nul of meer; regels met title, accTitle en accDescr mogen ertussen staan",

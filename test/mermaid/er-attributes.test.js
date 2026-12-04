@@ -3,7 +3,8 @@
  * An entity attribute is `type name [keys] ["comment"]`. The quoted comment
  * had no place in the AST and was dropped, so `toMermaid` lost it, and the
  * keys were read only when separated by spaces: `PK, FK` (the comma form
- * Mermaid writes for an attribute with two keys) kept `FK` and lost `PK`.
+ * Mermaid writes for an attribute with two keys) kept `FK` and lost `PK`;
+ * keys not joined by commas Mermaid refuses (`PK FK`).
  */
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
@@ -36,8 +37,7 @@ describe('erDiagram — attribute keys and comments', function () {
     assert.deepEqual(parseMermaid(text).ast, first.ast);
   });
 
-  it('still reads space-separated keys', () => {
-    const { ast } = parseMermaid('erDiagram\nA {\n  string id PK FK\n}');
-    assert.deepEqual(ast.entities[0].attributes, [{ type: 'string', name: 'id', keys: ['PK', 'FK'] }]);
+  it('refuses keys not joined by commas, as Mermaid refuses them', () => {
+    assert.throws(() => parseMermaid('erDiagram\nA {\n  string id PK FK\n}'), { name: 'MermaidParseError', msgid: 'mermaid/er/attribute' });
   });
 });

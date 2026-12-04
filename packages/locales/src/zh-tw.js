@@ -1092,6 +1092,8 @@ export const zhTW = {
   'mermaid/class/hash-name': "類別名稱 '{name}' 含有 Mermaid 在任何未加引號的名稱中都不讀取的 '#'：請以反引號括住名稱",
   'mermaid/class/keyword-inside': "類別名稱 '{name}' 在詞的開頭含有 '{word}'，Mermaid 在此會將它讀作自己的關鍵字：請以反引號括住名稱，{coded}",
   'mermaid/class/semicolon': "'{line}' 含有 ';'，Mermaid 在引號、反引號或類別主體之外的任何類別陳述式中都不讀它：在標籤或成員中請寫成 #59;，在名稱中則拿掉",
+  'mermaid/er/attribute': "實體 '{entity}' 含有 Mermaid 無法以任何方式讀取的屬性：每個屬性是一個型別與一個名稱，接著是任意鍵 (PK、FK、UK，以逗號連接)，再接一個 \"comment\"",
+  'mermaid/er/block-unclosed': "實體 '{entity}' 在此開啟的 '{{' 沒有任何 '}' 關閉",
   'mermaid/er/relationship': "'{line}' 不是關係：格式為 LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' 不屬於 pie 這一行：格式為 pie，接著 showData，再接 title 與標題文字，皆為選用",
   'mermaid/pie/line': "'{line}' 不是 pie 的行：扇區格式為 \"label\" : value，標籤須加引號，值為零或以上的數字；中間可穿插 title、accTitle 與 accDescr 行",

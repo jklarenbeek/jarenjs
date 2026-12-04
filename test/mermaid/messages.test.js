@@ -90,6 +90,8 @@ const CASES = {
   'mermaid/class/semicolon': 'classDiagram\nA --> B : a;b',
   'mermaid/class/annotation': 'classDiagram\nclass A\n<<x y>> A',
   'mermaid/class/annotation-unwritten': 'classDiagram\n<<x>> A',
+  'mermaid/er/attribute': 'erDiagram\na {\nstring\n}',
+  'mermaid/er/block-unclosed': 'erDiagram\na {\nstring x',
   'mermaid/er/relationship': 'erDiagram\n||--o{',
   'mermaid/pie/header': 'pie foo\n"a" : 1',
   'mermaid/pie/line': 'pie\na : 1',

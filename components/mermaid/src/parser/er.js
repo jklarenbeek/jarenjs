@@ -71,9 +71,6 @@ const RE_ER_DIRECTIVE = /^(?:direction|classDef|class|style|accTitle|accDescr)\s
 /** Each entity of a line of names. */
 const RE_NAME_UNITS = new RegExp(NAME_UNIT, 'g');
 
-/** The quoted comment that ends an attribute line. */
-const RE_COMMENT = /\s+"([^"]*)"\s*$/;
-
 /** A line that is just one entity name, with an optional alias and `:::class`. */
 const RE_BARE = new RegExp(`^((?:"[^"]*"|[^\\s"[]+)(?:${ALIAS})?(?::::[\\w-]+(?:,[\\w-]+)*)?)$`);
 
@@ -322,17 +319,14 @@ export function parseEr(lines, lineOffset = 0) {
     }
 
     if (brace !== -1) {
-      refuseEntityName(head.trim(), line, lineOffset + li + 1);
+      const opened = lineOffset + li + 1;
+      refuseEntityName(head.trim(), line, opened);
       const ent = ensure(head.trim());
-      let body;
-      ({ body, li } = collectBraceBody(lines, li, line.slice(brace + 1)));
-      for (const raw of body.split('\n')) {
-        const attr = raw.trim();
-        if (attr === '') continue;
-        const comment = RE_COMMENT.exec(attr);
-        const parts = (comment === null ? attr : attr.slice(0, comment.index)).split(/\s+/);
-        entityAttr(ent, parts, comment === null ? null : comment[1]);
-      }
+      const block = collectBraceBody(lines, li, line.slice(brace + 1));
+      li = block.li;
+      // a block no `}` closes is refused, as Mermaid refuses it
+      if (!block.closed) failWith('mermaid/er/block-unclosed', { entity: ent.name }, opened);
+      readAttributes(ent, block.body, opened);
       continue;
     }
 
@@ -368,13 +362,55 @@ export function parseEr(lines, lineOffset = 0) {
 }
 
 /**
- * @param {{ attributes: object[] }} ent
- * @param {string[]} parts `[type, name, key…]`; keys may be comma-separated
- * @param {string | null} comment the quoted comment that ended the line, if any
+ * Sticky: one token of an entity's block as Mermaid's lexer reads it, blanks
+ * and line breaks between them: a key (`PK`, `FK`, `UK`, in any case, a word
+ * of its own), a word (opening with a letter, `_`, `*` or a character past
+ * ASCII, then those, digits, `-`, `[`, `]`, `(`, `)`, `.`, `,` and a
+ * `~…~` generic), a quoted comment, or a comma.
  */
-function entityAttr(ent, parts, comment) {
-  const type = parts[0] ?? '';
-  const name = parts[1] ?? '';
-  const keys = parts.slice(2).flatMap((p) => p.split(',')).filter((p) => p === 'PK' || p === 'FK' || p === 'UK');
-  ent.attributes.push(comment === null ? { type, name, keys } : { type, name, keys, comment });
+const RE_ATTRIBUTE_TOKEN = /\s+|\b(PK|FK|UK)\b|([*A-Za-z_\u0080-\uffff](?:[\w\-[\]().,*\u0080-\uffff]|~[^~\n]*~)*)|"([^"]*)"|(,)/iy;
+
+/**
+ * Read an entity's block as Mermaid does, a run of attributes over its lines:
+ * each a type and a name, then any keys joined by commas (kept as written,
+ * `PK, fk`), then a quoted comment (`string x PK "id"`; `string x, string y`
+ * is two attributes, the first named `x,`); a block holding anything else is
+ * refused (`a{b}`, `string x y`, `string x "c" PK`), as Mermaid refuses it,
+ * where it was read line by line.
+ * @param {{ name: string, attributes: object[] }} ent
+ * @param {string} body the block between its braces
+ * @param {number} lineNo the line the block opens on, for a refusal
+ */
+function readAttributes(ent, body, lineNo) {
+  /** @type {{ kind: 'key'|'word'|'comment'|'comma', text: string }[]} */
+  const tokens = [];
+  // a line that opens a comment is not read, as Mermaid removes it first
+  const text = body.split('\n').filter((l) => !l.trim().startsWith('%%')).join('\n');
+  for (let at = 0; at < text.length;) {
+    RE_ATTRIBUTE_TOKEN.lastIndex = at;
+    const m = RE_ATTRIBUTE_TOKEN.exec(text);
+    if (m === null) failWith('mermaid/er/attribute', { entity: ent.name }, lineNo);
+    at = RE_ATTRIBUTE_TOKEN.lastIndex;
+    if (m[1] !== undefined) tokens.push({ kind: 'key', text: m[1] });
+    else if (m[2] !== undefined) tokens.push({ kind: 'word', text: m[2] });
+    else if (m[3] !== undefined) tokens.push({ kind: 'comment', text: m[3] });
+    else if (m[4] !== undefined) tokens.push({ kind: 'comma', text: ',' });
+  }
+  for (let i = 0; i < tokens.length;) {
+    if (tokens[i].kind !== 'word' || tokens[i + 1]?.kind !== 'word') failWith('mermaid/er/attribute', { entity: ent.name }, lineNo);
+    const type = tokens[i].text;
+    const name = tokens[i + 1].text;
+    i += 2;
+    const keys = [];
+    if (tokens[i]?.kind === 'key') {
+      keys.push(tokens[i++].text);
+      while (tokens[i]?.kind === 'comma') {
+        if (tokens[i + 1]?.kind !== 'key') failWith('mermaid/er/attribute', { entity: ent.name }, lineNo);
+        keys.push(tokens[i + 1].text);
+        i += 2;
+      }
+    }
+    if (tokens[i]?.kind === 'comment') ent.attributes.push({ type, name, keys, comment: tokens[i++].text });
+    else ent.attributes.push({ type, name, keys });
+  }
 }

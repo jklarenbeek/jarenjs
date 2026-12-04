@@ -1139,6 +1139,8 @@ export const ur = {
   'mermaid/class/hash-name': "کلاس کے نام ⁨'{name}'⁩ میں ایک ⁨'#'⁩ ہے، جسے Mermaid کسی سادہ نام میں نہیں پڑھتا: نام کو بیک ٹکس میں لکھیں",
   'mermaid/class/keyword-inside': "کلاس کے نام ⁨'{name}'⁩ میں ایک لفظ کے آغاز پر ⁨'{word}'⁩ ہے، جسے Mermaid وہاں اپنا کلیدی لفظ پڑھتا ہے: نام کو بیک ٹکس میں لکھیں، ⁨{coded}⁩",
   'mermaid/class/semicolon': "⁨'{line}'⁩ میں ⁨';'⁩ ہے، جسے Mermaid واوین، بیک ٹکس یا کلاس کی باڈی کے باہر کسی بھی کلاس بیان میں نہیں پڑھتا: لیبل یا رکن میں اسے ⁨#59;⁩ کی صورت میں لکھیں، اور نام سے اسے ہٹا دیں",
+  'mermaid/er/attribute': "اینٹیٹی ⁨'{entity}'⁩ میں ایک ایسا ایٹریبیوٹ ہے جسے Mermaid کسی طرح نہیں پڑھتا: ہر ایک ایک ٹائپ اور ایک نام ہے، پھر کوئی بھی کلیدیں (⁨PK⁩، ⁨FK⁩، ⁨UK⁩، کوموں سے جڑی)، پھر ایک ⁨\"comment\"⁩",
+  'mermaid/er/block-unclosed': "اینٹیٹی ⁨'{entity}'⁩ یہاں ایک ⁨'{{'⁩ کھولتی ہے جسے کوئی ⁨'}'⁩ بند نہیں کرتا",
   'mermaid/er/relationship': "⁨'{line}'⁩ کوئی تعلق نہیں ہے: ⁨LEFT <cardinality>--<cardinality> RIGHT : label⁩",
   'mermaid/pie/header': "⁨'{word}'⁩ ⁨pie⁩ سطر میں نہیں آتا: وہ سطر ⁨pie⁩، پھر ⁨showData⁩، پھر ⁨title⁩ اور عنوان کا متن ہے، ہر حصہ اختیاری",
   'mermaid/pie/line': "⁨'{line}'⁩ کوئی ⁨pie⁩ سطر نہیں ہے: ایک ٹکڑا ⁨\"label\" : value⁩ ہوتا ہے، لیبل واوین میں اور قدر صفر یا اس سے زیادہ کا عدد؛ ⁨title⁩، ⁨accTitle⁩ اور ⁨accDescr⁩ سطریں درمیان میں آ سکتی ہیں",

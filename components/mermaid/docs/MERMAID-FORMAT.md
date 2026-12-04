@@ -559,9 +559,18 @@ holding a bracket, a `,` or a `:` or opening with a keyword or a digit
 of several names is that many entities, as Mermaid reads it (`A B C`, `"b"c`, `a.b c`,
 and `A o--o B`, whose `o--o` is no connector, is three), unless it opens with a
 directive's word (`direction LR`); an attribute being
-`{ type, name, keys[] }` plus the `comment` that ended its line in quotes when
-there was one (keys are `PK`, `FK`, `UK`, comma- or space-separated; `toMermaid`
-prints them comma-separated, as Mermaid writes them). State:
+`{ type, name, keys[] }` plus its quoted `comment` when it has one. A block
+reads as Mermaid's lexer reads it, a run of attributes over its lines: each a
+type and a name (a word opening with a letter, `_`, `*` or a character past
+ASCII, then those, digits, `-`, `[`, `]`, `(`, `)`, `.`, `,` and a `~…~`
+generic), then any keys joined by commas (`PK`, `FK`, `UK` in any case, kept as
+written), then a quoted comment, which may stand against the name
+(`string x, string y` is two attributes, the first named `x,`; `string x"c"`
+is `x` with the comment `c`); a block holding anything else is refused
+(`a{b}`, `string x y`, `string x PK FK`, `string x "c" PK`,
+`mermaid/er/attribute`), and so is a block no `}` closes
+(`mermaid/er/block-unclosed`), as Mermaid refuses them; `toMermaid` prints
+keys comma-separated, as Mermaid writes them. State:
 `{ states:[{ id, label, parent? }], transitions:[{ from, to, label, event,
 guard, effect, parent }] }` — a composite state's members carry its id as
 `parent`, and a state is never its own ancestor (opening `state C {`

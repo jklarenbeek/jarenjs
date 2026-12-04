@@ -1091,6 +1091,8 @@ export const tr = {
   'mermaid/class/hash-name': "'{name}' sınıf adı Mermaid'in hiçbir yalın adda okumadığı bir '#' içeriyor: adı ters tırnak içinde yazın",
   'mermaid/class/keyword-inside': "'{name}' sınıf adı bir kelimenin başladığı yerde '{word}' içeriyor; Mermaid bunu orada kendi anahtar kelimesi olarak okur: adı ters tırnak içinde yazın, {coded}",
   'mermaid/class/semicolon': "'{line}' bir ';' içeriyor; Mermaid bunu tırnak, ters tırnak ya da sınıf gövdesi dışındaki hiçbir sınıf deyiminde okumaz: bir etikette ya da üyede #59; olarak yazın, bir addan ise çıkarın",
+  'mermaid/er/attribute': "'{entity}' varlığı Mermaid'in hiçbir şekilde okumadığı bir öznitelik içeriyor: her biri bir tür ve bir addır, ardından varsa anahtarlar (PK, FK, UK, virgüllerle bağlı), ardından bir \"comment\"",
+  'mermaid/er/block-unclosed': "'{entity}' varlığı burada bir '{{' açıyor, ama onu hiçbir '}' kapatmıyor",
   'mermaid/er/relationship': "'{line}' bir ilişki değil: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie satırına ait değil: satır pie, ardından showData, ardından title ve başlık metninden oluşur; her biri isteğe bağlıdır",
   'mermaid/pie/line': "'{line}' bir pie satırı değil: bir dilim \"label\" : value biçimindedir, etiket tırnak içinde ve değer sıfır ya da daha büyük bir sayıdır; aralarda title, accTitle ve accDescr satırları bulunabilir",
