@@ -184,7 +184,11 @@ would start is refused, naming the word (`mermaid/flowchart/keyword-id`):
 `accDescr:` and `accDescr{`; a keyword in another case is an id (`End`). A
 line that opens with `accTitle:` or `accDescr:`, or an `accDescr { … }`
 block, is an accessible title or description, read whole and set aside
-(`accTitle: a -- b` holds no link). `toMermaid` prints an id Mermaid reads as
+(`accTitle: a -- b` holds no link). What a `style`, `class`, `classDef` or
+`linkStyle` statement names (its id, ids, class or link number) holding a
+link's run (`--`, `-.`, `->`, `==`, `~~~`) is refused, as Mermaid reads a link
+there (`style --> z`, `class a,--b c`, `mermaid/flowchart/link-in-statement`);
+a lone `-` is an id's character (`style -a fill:red`). `toMermaid` prints an id Mermaid reads as
 it stands, and any other by an alias with the id as its label (the README's
 *Design notes*), so every tree prints text that reads back.
 

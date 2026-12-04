@@ -1067,6 +1067,7 @@ export const ja = {
   'mermaid/flowchart/bracket-in-title': "サブグラフの引用符で囲まれていないタイトルに括弧があります: タイトル全体を引用符で囲んでください",
   'mermaid/flowchart/bracket-in-subgraph-id': "サブグラフ '{id}' の ID に括弧、'<'、'>' または '|' があります: ID を引用符で囲むか、その文字を取り除いてください",
   'mermaid/flowchart/keyword-id': "'{word}' は Mermaid のキーワードなので、ノードの ID にはできません: ノードに別の ID を付け、'{word}' をそのラベルにしてください",
+  'mermaid/flowchart/link-in-statement': "'{word}' の後の '{target}' にはリンクが含まれており、Mermaid はそこで ID、クラス名、リンク番号のいずれとしても読みません: リンクを取り除いてください",
   'mermaid/flowchart/link-first': "行がリンクで始まっていますが、前の行は続けられるノードの連なりで終わっていません: リンクの始まりとなるノードを書いてください",
   'mermaid/sequence/outside-block': "ブロックの外に '{word}' があります",
   'mermaid/sequence/stray-end': "予期しない 'end'",

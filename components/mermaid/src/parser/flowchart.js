@@ -114,6 +114,14 @@ const RE_ID_LINK = /[xo<]?(?:--|==|-\.|\.+-)/y;
 const RE_ID_KEYWORD = /(?:style|linkStyle|interpolate|classDef|class|graph|flowchart|subgraph|end|_self|_blank|_parent|_top)\b|(?:href|click|call)\s|(?:flowchart-elk|swimlane-beta)\b/y;
 /** A line that is an accessible title or a one-line description. */
 const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
+
+/**
+ * A link's run, which Mermaid's lexer reads as a link wherever it stands, so
+ * never inside the id, class or link number a `style`, `class`, `classDef`
+ * or `linkStyle` statement names (`style --> z`, `class a,--b c`); a lone
+ * `-` is an id's character (`style -a fill:red`).
+ */
+const RE_LINK_RUN = /--|-\.|->|==|~~~/;
 /** A line that opens an accessible description block, `accDescr {`. */
 const RE_ACC_BLOCK = /^accDescr\s*\{/;
 
@@ -240,6 +248,12 @@ export function parseFlowchart(lines, lineOffset, direction) {
    * @returns {boolean} whether it was one
    */
   const readKeyword = (line, lineNo) => {
+    // what a styling statement names, refused where it holds a link's run,
+    // as Mermaid refuses it, where it read a statement on the id `-->`
+    const named = (/** @type {string} */ word, /** @type {string} */ target) => {
+      if (RE_LINK_RUN.test(target)) failWith('mermaid/flowchart/link-in-statement', { word, target }, lineNo);
+      return target;
+    };
     // subgraph … end
     if (line === 'end') {
       if (subgraphStack.length === 0) failWith('mermaid/flowchart/stray-end', {}, lineNo);
@@ -275,15 +289,15 @@ export function parseFlowchart(lines, lineOffset, direction) {
     if (line.startsWith('classDef ')) {
       const rest = line.slice('classDef '.length).trim();
       const sp = rest.indexOf(' ');
-      if (sp === -1) classDefs.push(flowClassDef(rest, ''));
-      else classDefs.push(flowClassDef(rest.slice(0, sp).trim(), rest.slice(sp + 1).trim()));
+      if (sp === -1) classDefs.push(flowClassDef(named('classDef', rest), ''));
+      else classDefs.push(flowClassDef(named('classDef', rest.slice(0, sp).trim()), rest.slice(sp + 1).trim()));
       return true;
     }
     if (line.startsWith('class ')) {
       const rest = line.slice('class '.length).trim();
       const sp = rest.lastIndexOf(' ');
-      if (sp === -1) return true;
-      const nodeList = rest.slice(0, sp).split(',').map((s) => s.trim()).filter(Boolean);
+      if (sp === -1) { named('class', rest); return true; }
+      const nodeList = named('class', rest.slice(0, sp).trim()).split(',').map((s) => s.trim()).filter(Boolean);
       const name = rest.slice(sp + 1).trim();
       for (const n of nodeList) classes.push(flowClass(n, name));
       return true;
@@ -291,6 +305,7 @@ export function parseFlowchart(lines, lineOffset, direction) {
     if (line.startsWith('style ')) {
       const rest = line.slice('style '.length).trim();
       const sp = rest.indexOf(' ');
+      named('style', sp === -1 ? rest : rest.slice(0, sp));
       if (sp !== -1) styles.push(flowStyle(rest.slice(0, sp).trim(), rest.slice(sp + 1).trim()));
       return true;
     }
@@ -302,7 +317,9 @@ export function parseFlowchart(lines, lineOffset, direction) {
       return true;
     }
     // parse-accept, not modeled in v1
-    return line.startsWith('linkStyle ');
+    if (!line.startsWith('linkStyle ')) return false;
+    named('linkStyle', line.slice('linkStyle '.length).trim().split(/\s/)[0]);
+    return true;
   };
 
   // a chain of nodes reads on across lines, as Mermaid reads it: the last

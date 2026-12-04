@@ -270,9 +270,11 @@ delete it or fix it.
     an id's letters are Unicode's letters of today, where Mermaid's lexer
     holds an older table: about 520 newer letters read here and Mermaid
     refuses them (`ՠ`, U+0560; `ࡠ`, U+0860), and U+1885 and U+1886, letters
-    once, read in Mermaid and are refused here; `style`, `class`, `classDef`
-    and `linkStyle` followed by a link run read a statement on the id `-->`
-    (`style --> z`), which Mermaid refuses; a node name holding `<br/>`
+    once, read in Mermaid and are refused here; a `style` or `classDef`
+    value Mermaid's lexer refuses still reads (`(`, `)`, `=`, `<`, `>`, `~`,
+    `@`, `|`, `^`, brackets, braces, a letter past ASCII, a link's run:
+    `fill:rgb(1,2,3)`, `fill:var(--c)`), as this reader paints a colour
+    function and a custom property; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
   - state: a `;` that opens or closes a
@@ -280,11 +282,11 @@ delete it or fix it.
     `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
     and Mermaid reads the `;` that ends a label as a state `;`; a name that
     opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
-    unless another `"` follows anywhere later in the text; a described state after a transition with a blank
-    after its `:` and nothing else (`a --> b c : `) is refused, since a line
-    reaches this reader trimmed, where Mermaid reads the state `c`; and a
-    name holding the
-    printer's own code beside the character it codes (`a#quot;b"c`) keeps
+    unless another `"` follows anywhere later in the text; a described
+    state after a transition with a blank after its `:` and nothing else
+    (`a --> b c : `) is refused, since a line reaches this reader trimmed,
+    where Mermaid reads the state `c`; and a name holding the printer's own
+    code beside the character it codes (`a#quot;b"c`) keeps
     its alias through `state-to-workflow`, `state-to-statechart` and the
     drawing; `toMermaid` prints an id holding `<br/>` as it stands, which
     Mermaid reads as the id `a<br>b`;

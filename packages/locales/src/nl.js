@@ -1071,6 +1071,7 @@ export const nl = {
   'mermaid/flowchart/bracket-in-title': "een subgraaf heeft een haakje in een titel zonder aanhalingstekens: zet de hele titel tussen aanhalingstekens",
   'mermaid/flowchart/bracket-in-subgraph-id': "subgraaf '{id}' heeft een haakje, '<', '>' of '|' in zijn id: zet de id tussen aanhalingstekens, of laat het teken weg",
   'mermaid/flowchart/keyword-id': "'{word}' is in Mermaid een sleutelwoord en kan geen id van een knoop zijn: geef de knoop een andere id, met '{word}' als label",
+  'mermaid/flowchart/link-in-statement': "'{target}' na '{word}' bevat een link, die Mermaid daar niet als id, klassenaam of linknummer leest: laat de link weg",
   'mermaid/flowchart/link-first': "de regel begint met een verbinding, maar de regel ervoor eindigt niet op een keten van knopen om voort te zetten: schrijf de knoop waar de verbinding van uitgaat",
   'mermaid/sequence/outside-block': "'{word}' buiten een blok",
   'mermaid/sequence/stray-end': "onverwachte 'end'",
