@@ -1593,9 +1593,15 @@ the holder) while a live lease of another id holds the file; a lease of the
 host's own id is the host's. A lease asked for later cannot see a
 host-held store — there is nothing to see — so keeping lease holders off a
 host-held file is the host's responsibility, as one owner id per process
-is. `held` is `true` or absent, takes no `leaseMs`, and, like a lease,
-needs a writable store: each is `JD0009` before the driver opens. On
-PostgreSQL a host-held store takes and reads no session lock.
+is. Where a lease store of the host's own id holds the same file in the
+same thread, a host-held store follows it: it is admitted only as that store
+would be, refusing `JD2061` while that lease is lapsed and cannot renew,
+and for good once it was taken over or its store closed ([HOSTS.md](HOSTS.md#the-owner-lease));
+a held store of another thread or process follows nothing. `held` is `true`
+or absent, takes no `leaseMs` or `onLost`, and, like a lease, needs a
+writable store: each is `JD0009` before the driver opens. On PostgreSQL a
+host-held store takes and reads no session lock. A lease's `onLost` is told
+once when the store learns its lease is gone.
 
 **A store namespace keeps one product's objects apart on a shared
 SQLite file.** `openStore(model, { namespace })` (lower-case ASCII words

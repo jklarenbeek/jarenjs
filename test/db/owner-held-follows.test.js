@@ -1,0 +1,145 @@
+//@ts-check
+/**
+ * @file A host-held store follows its thread's lease of its own id
+ * (MODEL-FORMAT §5.1): where a lease store of the same id holds the same file
+ * in the same thread, every call of the held store is admitted only as that
+ * store's would be. After a freeze the first call — a held write — renews the
+ * lease first and is refused `JD2061` for good once another holder took it,
+ * or took it and went; a held store whose lease store closed refuses too.
+ * The lease store tells the host once through `onLost`, and its close never
+ * touches the new holder's row.
+ */
+import { describe, it } from 'node:test';
+import * as assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { openStore } from '@jarenjs/db';
+import { nodeDriver } from '@jarenjs/db/node';
+import { tempDbPath } from './helpers.js';
+
+const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
+const SUITE = { $model: '0.1', collections: { identities: collection() } };
+const PRODUCT = { $model: '0.1', collections: { items: collection() } };
+
+/** Run `body` over a fresh file, removed after it. @param {(path: string) => Promise<void>} body */
+const onFile = async (body) => {
+  const { dbPath, cleanup } = tempDbPath();
+  try { await body(dbPath); }
+  finally { cleanup(); }
+};
+/** The lease row as another connection reads it. @param {string} path */
+const leaseRow = (path) => {
+  const db = new DatabaseSync(path);
+  try { return db.prepare('SELECT "owner" AS owner, "expires_at" AS at FROM "_jaren_owner"').get() ?? null; }
+  finally { db.close(); }
+};
+/** A refusal naming the holder that took the lease, for good. @param {string | null} owner */
+const takenBy = (owner) => (/** @type {any} */ error) => error.code === 'JD2061' && error.owner === owner && error.retryable === false;
+
+/** The suite's lease store and a product's held store of its id on one file, the lease's clock movable. @param {string} path @param {any} [more] */
+async function suiteAndProduct(path, more = {}) {
+  const clock = { offset: 0 };
+  /** @type {any[]} */
+  const told = [];
+  const lease = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite',
+    owner: { id: 'A', leaseMs: 1000, onLost: (holder) => { told.push(holder); }, ...more },
+    runtime: { now: () => Date.now() + clock.offset } });
+  const held = await openStore(PRODUCT, { driver: nodeDriver(), path, namespace: 'product', owner: { held: true, id: 'A' } });
+  return { lease, held, clock, told };
+}
+
+describe('a held store follows its thread\'s lease of its id', () => {
+  it('refuses its first write after a freeze in which another holder took the lease, and the lease store tells the host once', () => onFile(async (path) => {
+    const { lease, held, clock, told } = await suiteAndProduct(path);
+    await held.collection('items').insert({ id: 'before' });
+    // frozen past the lease: another suite, its clock an hour ahead, takes it
+    clock.offset = 5000;
+    const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
+      runtime: { now: () => Date.now() + 3_600_000 } });
+    try {
+      // the first call on waking is the product's write: it renews the lease first, finds B, and runs nothing
+      await assert.rejects(held.collection('items').insert({ id: 'after' }), takenBy('B'));
+      await assert.rejects(held.collection('items').get('before'), takenBy('B'));
+      await assert.rejects(lease.collection('identities').get('x'), takenBy('B'));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.deepEqual(told.map((holder) => holder.owner), ['B'], 'onLost once, naming the new holder');
+      // the lost store's close leaves B's row as it was
+      const row = leaseRow(path);
+      await lease.close();
+      await held.close();
+      assert.deepEqual(leaseRow(path), row);
+      assert.equal(/** @type {any} */ (row).owner, 'B');
+      assert.equal(await other.collection('identities').get('x'), undefined);
+    }
+    finally { await other.close(); }
+  }));
+
+  it('refuses for good when the other holder took the lease and went before the freeze ended', () => onFile(async (path) => {
+    const { lease, held, clock, told } = await suiteAndProduct(path);
+    clock.offset = 5000;
+    const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
+      runtime: { now: () => Date.now() + 3_600_000 } });
+    await other.collection('identities').insert({ id: 'b' });
+    await other.close();
+    await assert.rejects(held.collection('items').insert({ id: 'after' }), takenBy(null));
+    await assert.rejects(held.collection('items').get('after'), takenBy(null));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(told.length, 1);
+    await lease.close();
+    await held.close();
+  }));
+
+  it('refuses for good once its lease store closed; a held store with no lease beside it holds the file on the host\'s word', () => onFile(async (path) => {
+    const { lease, held } = await suiteAndProduct(path);
+    await held.collection('items').insert({ id: 'a' });
+    await lease.close();
+    await assert.rejects(held.collection('items').insert({ id: 'b' }), takenBy(null));
+    await held.close();
+    const alone = await openStore(PRODUCT, { driver: nodeDriver(), path, namespace: 'product', owner: { held: true, id: 'A' } });
+    await alone.collection('items').insert({ id: 'c' });
+    await alone.close();
+  }));
+
+  it('renews a lapsed lease for a held call while no one took it, and the call runs', () => onFile(async (path) => {
+    const { lease, held, clock, told } = await suiteAndProduct(path);
+    clock.offset = 5000;
+    await held.collection('items').insert({ id: 'woke' });
+    assert.equal((await held.collection('items').get('woke'))?.id, 'woke');
+    assert.equal(told.length, 0);
+    await lease.close();
+    await held.close();
+  }));
+
+  it('refuses, retryable, while the lapsed lease cannot renew, and runs once it can', () => onFile(async (path) => {
+    const { lease, held, clock } = await suiteAndProduct(path, {});
+    clock.offset = 5000;
+    const writer = new DatabaseSync(path);
+    try {
+      writer.exec('PRAGMA busy_timeout = 0');
+      writer.exec('BEGIN IMMEDIATE');
+      await assert.rejects(held.collection('items').insert({ id: 'blocked' }),
+        (/** @type {any} */ error) => error.code === 'JD2061' && error.retryable === true && /lapsed/.test(error.message));
+      writer.exec('ROLLBACK');
+    }
+    finally { writer.close(); }
+    await held.collection('items').insert({ id: 'later' });
+    assert.equal((await held.collection('items').get('later'))?.id, 'later');
+    await lease.close();
+    await held.close();
+  }));
+
+  it('reads onLost as a function of a lease only, and ignores one that throws', () => onFile(async (path) => {
+    const refused = (/** @type {any} */ owner) => assert.rejects(openStore(SUITE, { driver: nodeDriver(), path, owner }),
+      (/** @type {any} */ error) => error.code === 'JD0009');
+    await refused({ held: true, id: 'A', onLost: () => null });
+    await refused({ id: 'A', onLost: 'log' });
+    const { lease, held, clock } = await suiteAndProduct(path, { onLost: () => { throw new Error('the host\'s own'); } });
+    clock.offset = 5000;
+    const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
+      runtime: { now: () => Date.now() + 3_600_000 } });
+    await assert.rejects(lease.collection('identities').get('x'), takenBy('B'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await other.close();
+    await lease.close();
+    await held.close();
+  }));
+});

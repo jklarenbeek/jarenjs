@@ -65,6 +65,37 @@ function notOwner(reason, holder, retryable) {
   return error;
 }
 
+/**
+ * The lease stores of this thread that hold their database, by the file they
+ * hold and their owner id. A host-held store of the same id on the same file
+ * follows the lease store here (`heldOwner`): it is admitted only as that
+ * store would be, so a lease taken over or lapsed fences both. A worker
+ * thread has a registry of its own, as it has its own stores.
+ * @type {Map<string, { guard: (synchronous: boolean) => any, admitted: () => void, released: () => boolean }>}
+ */
+const THREAD_LEASES = new Map();
+/** @param {string} file @param {string} id */
+const leaseKey = (file, id) => `${file}\u0000${id}`;
+
+/**
+ * Tell the host once that this store's lease is gone, outside the store's
+ * gate: a callback that throws or rejects is the host's, and changes nothing.
+ * @param {((holder: { owner: string | null, expiresAt: number | null }) => unknown) | undefined} onLost
+ * @param {{ owner: string | null, expiresAt: number | null }} holder
+ */
+function tellLost(onLost, holder) {
+  if (onLost === undefined) return;
+  queueMicrotask(() => {
+    try {
+      const out = onLost({ ...holder });
+      if (isThenable(out)) out.then(undefined, () => undefined);
+    }
+    catch {
+      // the host's own failure, never the store's
+    }
+  });
+}
+
 /** Answer `undefined` whatever `fn` does: a release is best effort.
  * @param {() => any} fn @returns {any} */
 const quietly = (fn) => {
@@ -86,7 +117,8 @@ const quietly = (fn) => {
  * fails, and `holds()` says whether a session lock outlived it.
  * @param {{
  *   dialect: any,
- *   owner: { id: string, leaseMs: number } | { id: string, held: true },
+ *   owner: { id: string, leaseMs: number, onLost?: (holder: { owner: string | null, expiresAt: number | null }) => unknown }
+ *     | { id: string, held: true },
  *   adopt: boolean,
  *   now: () => number,
  *   bracket: (fn: () => any) => any,
@@ -94,13 +126,15 @@ const quietly = (fn) => {
  *     options?: { first?: boolean, unbounded?: boolean, signal?: AbortSignal }) => any,
  *   renewsInline: () => boolean,
  *   connection: any,
+ *   identify?: (connection: any) => any,
  * }} context - `bracket` is the open path's immediate bracket; `exclusively`
  *   holds the connection for one call (the store gate, never refusing to
  *   wait; `first` takes the gate's next turn, `unbounded` waits past
  *   `queueTimeout` until `signal` takes it off the queue); `renewsInline`
  *   says whether a renewal may run from the caller's own extent — never from
  *   inside a transaction's synchronous body, whose rollback would take the
- *   renewal with it
+ *   renewal with it; `identify` answers the file the connection holds (null
+ *   for none), which a lease store registers under and a held store looks up
  * @returns {{ mode: 'lease' | 'session' | 'held', acquire: () => any, guard: (synchronous: boolean) => any,
  *   admitted: () => void, release: () => any, holds: () => boolean }}
  */
@@ -111,9 +145,9 @@ export function createOwnerLease(context) {
     throw new DbCompileError('JD0003',
       `this driver's ${dialect.name} dialect has no owner strategy, so a store on it cannot be opened with { owner }`);
   }
-  if ('held' in owner) return heldOwner(strategy, owner, now, connection);
+  if ('held' in owner) return heldOwner(strategy, owner, now, connection, context.identify);
   return strategy.kind === 'session'
-    ? sessionLock(strategy, context, /** @type {{ id: string }} */ (owner), connection)
+    ? sessionLock(strategy, context, /** @type {{ id: string, onLost?: any }} */ (owner), connection)
     : tableLease(strategy, context, /** @type {{ id: string, leaseMs: number }} */ (owner), now);
 }
 
@@ -123,12 +157,45 @@ export function createOwnerLease(context) {
  * a lease. On SQLite the open reads the lease row once, never creating its
  * table: a live lease of another id refuses the open (`JD2061`), as a lease
  * request would be. A PostgreSQL session lock is not read.
+ *
+ * Where a lease store of this thread holds the same file under the same id
+ * (`THREAD_LEASES`), the held store follows it from its first call on: each
+ * call is admitted only as that store's would be — a lapsed lease is renewed
+ * first and refuses while it cannot be, a lease taken over or released
+ * refuses `JD2061` for good — so the
+ * host's word is that store's lease. A held store of another thread or
+ * process follows nothing.
  * @param {any} strategy @param {{ id: string }} owner @param {() => number} now @param {any} connection
+ * @param {((connection: any) => any) | undefined} identify
  */
-function heldOwner(strategy, owner, now, connection) {
+function heldOwner(strategy, owner, now, connection, identify) {
+  /** The key this store's file and id are registered under, once read. @type {string | null} */
+  let key = null;
+  /** The lease store this one follows, from the first call that found it. @type {any} */
+  let followed = null;
+  /** The lease this store followed, refusing for good once it refused. @type {any} */
+  let refusal = null;
+  /** The lease store to follow, or null. */
+  const lease = () => {
+    if (followed === null && key !== null) followed = THREAD_LEASES.get(key) ?? null;
+    return followed;
+  };
+  /** The followed lease's refusal said as this store's: kept for good once the
+   * lease was taken over, passed on while it is only lapsed and may renew. @param {any} error */
+  const refused = (error) => {
+    if (error?.code !== 'JD2061') throw error;
+    const said = notOwner(`this host-held store follows its thread's lease of '${owner.id}', which refuses: `
+      + `${error.reason ?? error.message}`, { owner: error.owner ?? null, expiresAt: error.expiresAt ?? null }, error.retryable === true);
+    if (error.retryable !== true) refusal = said;
+    throw said;
+  };
+  const released = () => notOwner(`this host-held store followed its thread's lease of '${owner.id}', whose store `
+    + 'closed: it no longer holds the database — close this store too', { owner: null, expiresAt: null }, false);
   const acquire = () => {
     if (strategy.kind !== 'lease') return undefined;
-    return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) =>
+    return chain(identify === undefined ? null : identify(connection), (file) => {
+      if (typeof file === 'string' && file !== '') key = leaseKey(file, owner.id);
+      return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) =>
       chain(exists.get([strategy.table]), (table) => (table === undefined ? undefined
         : chain(connection.prepare(strategy.read), (statement) => chain(statement.get([]), (row) => {
           if (row === undefined || row === null || String(row.owner) === owner.id || !(Number(row.expiresAt) > now()))
@@ -138,12 +205,30 @@ function heldOwner(strategy, owner, now, connection) {
             + `${printed(current.expiresAt)}, so the host cannot hold it as '${owner.id}' — wait for that lease to `
             + 'expire or for its store to close', current, true);
         })))));
+    });
   };
   return {
     mode: /** @type {const} */ ('held'),
     acquire,
-    guard: () => undefined,
-    admitted: () => undefined,
+    /** @param {boolean} synchronous */
+    guard: (synchronous) => {
+      if (refusal !== null) throw refusal;
+      const followedLease = lease();
+      if (followedLease === null) return undefined;
+      if (followedLease.released()) throw (refusal = released());
+      let out;
+      try { out = followedLease.guard(synchronous); }
+      catch (error) { return refused(error); }
+      return isThenable(out) ? Promise.resolve(out).then(undefined, refused) : out;
+    },
+    admitted: () => {
+      if (refusal !== null) throw refusal;
+      const followedLease = lease();
+      if (followedLease === null) return;
+      if (followedLease.released()) throw (refusal = released());
+      try { followedLease.admitted(); }
+      catch (error) { refused(error); }
+    },
     release: () => undefined,
     holds: () => false,
   };
@@ -152,14 +237,21 @@ function heldOwner(strategy, owner, now, connection) {
 /**
  * PostgreSQL: one session lock per schema.
  * @param {any} strategy @param {any} context
- * @param {{ id: string }} owner @param {any} connection
+ * @param {{ id: string, onLost?: (holder: any) => unknown }} owner @param {any} connection
  */
 function sessionLock(strategy, context, owner, connection) {
   let held = false;
+  /** Whether the host was told the lock went with its session. */
+  let told = false;
   const refuseLost = () => {
-    if (held && context.lost?.() === true)
+    if (held && context.lost?.() === true) {
+      if (!told) {
+        told = true;
+        tellLost(owner.onLost, { owner: null, expiresAt: null });
+      }
       throw notOwner(`the session that held the owner lock of this store ('${owner.id}') ended, and the lock with it: `
         + 'this store no longer owns its database', { owner: null, expiresAt: null }, false);
+    }
     return undefined;
   };
   /** @param {any} on @param {string} sql */
@@ -207,10 +299,12 @@ function sessionLock(strategy, context, owner, connection) {
 /**
  * SQLite: one engine-table row.
  * @param {any} strategy @param {any} context
- * @param {{ id: string, leaseMs: number }} owner @param {() => number} now
+ * @param {{ id: string, leaseMs: number, onLost?: (holder: any) => unknown }} owner @param {() => number} now
  */
 function tableLease(strategy, context, owner, now) {
-  const { connection, bracket, exclusively, renewsInline, adopt } = context;
+  const { connection, bracket, exclusively, renewsInline, adopt, identify } = context;
+  /** The key this store is registered under in `THREAD_LEASES`, once it holds the lease. @type {string | null} */
+  let registered = null;
   // A token of this Store alone: two Stores of one process are two owners,
   // under one id or not. The platform's own generator, never an injected
   // one — a deterministic identifier can repeat across processes.
@@ -261,7 +355,10 @@ function tableLease(strategy, context, owner, now) {
         expiresAt = until;
         return undefined;
       }
-      return chain(read(scope), (row) => { lost = holderOf(row); });
+      return chain(read(scope), (row) => {
+        lost = holderOf(row);
+        tellLost(owner.onLost, lost);
+      });
     });
   };
 
@@ -316,7 +413,7 @@ function tableLease(strategy, context, owner, now) {
     + `(${printed(expiresAt)}) before a renewal, and renewing it did not succeed yet; nothing ran — try again`,
   { owner: owner.id, expiresAt }, true);
 
-  return {
+  const lease = {
     mode: /** @type {const} */ ('lease'),
     acquire: () => chain(bracket(() => chain(adopt
       ? chain(connection.prepare(connection.dialect.introspect.tableExists()), (statement) =>
@@ -341,7 +438,16 @@ function tableLease(strategy, context, owner, now) {
         return chain(connection.prepare(strategy.take), (take) => chain(take.run([owner.id, holder, until]), () => {
           expiresAt = until;
         }));
-      })))), () => { arm(); }),
+      })))), () => {
+      arm();
+      // a held store of this id on this file follows this lease from now on
+      return chain(identify === undefined ? null : identify(connection), (file) => {
+        if (typeof file !== 'string' || file === '' || stopped) return;
+        registered = leaseKey(file, owner.id);
+        THREAD_LEASES.set(registered, { guard: (synchronous) => lease.guard(synchronous), admitted: () => lease.admitted(),
+          released: () => stopped });
+      });
+    }),
     /** @param {boolean} synchronous - the caller cannot wait for a renewal */
     guard: (synchronous) => {
       if (lost !== null) throw lostRefusal();
@@ -373,6 +479,10 @@ function tableLease(strategy, context, owner, now) {
     // outwaits it leaves the row to expire
     release: () => {
       stopped = true;
+      // a held store already following this lease learns it closed
+      // (`released`); one that looks after this finds no lease to follow
+      if (registered !== null) THREAD_LEASES.delete(registered);
+      registered = null;
       if (timer !== null) clearTimeout(timer);
       timer = null;
       closing.abort();
@@ -382,4 +492,5 @@ function tableLease(strategy, context, owner, now) {
     },
     holds: () => false,
   };
+  return lease;
 }

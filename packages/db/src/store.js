@@ -2327,21 +2327,26 @@ function refuseSessionsHere(options) {
  * owns its database, so asking one to is refused rather than ignored.
  * Everything here is `JD0009`, before the driver opens.
  * @param {Record<string, any>} options
- * @returns {{ id: string, leaseMs: number } | { id: string, held: true } | undefined}
+ * `onLost` a function the lease calls once when it learns it was taken over.
+ * @returns {{ id: string, leaseMs: number, onLost?: Function } | { id: string, held: true } | undefined}
  */
 function readOwnerOption(options) {
   const value = options.owner;
   if (value === undefined) return undefined;
   const refuse = (/** @type {string} */ rule) => new DbCompileError('JD0009', `openStore option 'owner' ${rule}`);
   if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? } or { held: true, id }, not ${describeValue(value)}`);
-  refuseUnknownMembers(value, ['id', 'leaseMs', 'held'], (key, hint) =>
+  refuseUnknownMembers(value, ['id', 'leaseMs', 'held', 'onLost'], (key, hint) =>
     refuse(`member '${key}' is not one it reads${hint}`));
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, onLost } = value;
   if (typeof id !== 'string' || id === '') throw refuse(`id is a non-empty string, not ${describeValue(id)}`);
   if (held !== undefined && held !== true)
     throw refuse(`held is true (the host holds the database) or absent (a lease), not ${describeValue(held)}`);
   if (held === true && value.leaseMs !== undefined)
     throw refuse('held takes no leaseMs: a host-held owner takes no lease, so nothing expires or is renewed');
+  if (held === true && onLost !== undefined)
+    throw refuse('held takes no onLost: a host-held owner takes no lease, so it has none to lose');
+  if (onLost !== undefined && typeof onLost !== 'function')
+    throw refuse(`onLost is a function, called once when the lease is taken over, not ${describeValue(onLost)}`);
   if (held !== true && (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > TIMER_MAX)) {
     throw refuse(`leaseMs is a whole number of milliseconds from ${OWNER_LEASE_MIN_MS} to ${TIMER_MAX}, `
       + `not ${describeValue(leaseMs)}`);
@@ -2350,7 +2355,7 @@ function readOwnerOption(options) {
     throw refuse('needs a writable store: a read-only open never takes or checks the lease — '
       + 'open read-only without owner');
   }
-  return held === true ? { id, held: true } : { id, leaseMs };
+  return held === true ? { id, held: true } : { id, leaseMs, ...(onLost === undefined ? {} : { onLost }) };
 }
 
 /**
@@ -3784,6 +3789,9 @@ export function openStore(model, options) {
           // on a store with several sessions the lock lives on the first one,
           // and the others must not outlive it
           lost: severalSessions ? () => opened.primary.lost() : undefined,
+          // the file this store holds: a held store of the same id follows its lease
+          identify: typeof options.driver.databaseIdentity === 'function'
+            ? (/** @type {any} */ c) => options.driver.databaseIdentity(c) : sqliteDatabasePath,
         });
         return ownerLease.acquire();
       };

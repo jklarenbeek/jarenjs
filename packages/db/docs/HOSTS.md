@@ -186,7 +186,30 @@ The open reads the lease once and is refused `JD2061`, as a lease request
 would be, while a live lease of another id holds the file. Nothing a lease
 holder can read records a host-held Store, so a lease asked for later is
 granted beside it: one process per file, and one owner id per process, are
-the host's to keep. `held` with `leaseMs`, or with `readOnly`, is `JD0009`.
+the host's to keep. `held` with `leaseMs`, `onLost` or `readOnly` is `JD0009`.
+
+**A host-held store follows its thread's lease of its id.** Where a lease
+Store of the same `id` holds the same file in the same thread — a suite that
+takes the lease and opens each product's part of the file `held` beside it —
+the held Store is admitted only as that lease Store would be: after a freeze
+its first call renews the lease first; while the lease is lapsed and cannot
+be renewed the held Store's calls refuse `JD2061` (retryable) as the lease
+Store's do, and once the lease was taken over (by a holder still there, or one
+that took it and went) or its Store closed, every call refuses `JD2061` for
+good. The link is per thread, as Stores are: a held
+Store in a worker thread or another process follows nothing and keeps only
+the check at its open, so a host that needs the whole file fenced opens its
+held Stores in the lease Store's thread. A held Store opened with no lease of
+its id in its thread is unchanged.
+
+**Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
+is called once, outside the Store's gate, when the Store learns its lease is
+gone — on SQLite when a renewal finds another holder's row (or none), on
+PostgreSQL when a call finds the owning session gone — with `{ owner,
+expiresAt }` of the new holder (`null`s when none is named). The Store does
+not close itself: the host decides, and every later call refuses `JD2061`
+until it does. A throw or a rejection in `onLost` is ignored. Closing a Store
+whose lease was lost gives nothing back: the new holder's row is left as it is.
 
 **SQLite.** The lease is the one row of the engine table `_jaren_owner`: the
 owner's id, the holding Store's random token and the expiry. The open takes it
@@ -805,11 +828,11 @@ On pool-3-readers, `reads: 'parallel'` runs the Store-level mixed work 2.47× fa
 
 | Bun 1.4.4 executable | Rows written | Rows streamed | Long read ms | Event-loop max ms |
 |---|---:|---:|---:|---:|
-| worker | 20001 | 20001 | 280.02 | 1.53 |
-| pool | 20001 | 20001 | 364.00 | 5.83 |
-| in-thread | 20001 | 20001 | 82.13 | 81.96 |
+| worker | 20001 | 20001 | 318.08 | 1.64 |
+| pool | 20001 | 20001 | 397.53 | 6.55 |
+| in-thread | 20001 | 20001 | 128.89 | 128.73 |
 
-Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 1.53 ms against the 50 ms bound and took 3.41× as long as the in-thread binding, which held the loop 81.96 ms. The pool host held the event loop at most 5.83 ms against the 50 ms bound and took 4.43× as long as the in-thread binding, which held the loop 81.96 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 541374 bytes with Bun, 610318 with esbuild.
+Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 1.64 ms against the 50 ms bound and took 2.47× as long as the in-thread binding, which held the loop 128.73 ms. The pool host held the event loop at most 6.55 ms against the 50 ms bound and took 3.08× as long as the in-thread binding, which held the loop 128.73 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 542516 bytes with Bun, 612274 with esbuild.
 
 | Include accounting | Encoded bytes | Time p50 ms | Uncollected heap growth p50 MiB |
 |---|---:|---:|---:|

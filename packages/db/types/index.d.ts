@@ -1385,18 +1385,30 @@ export interface StoreOwnerLease {
   id: string;
   leaseMs?: number;
   held?: undefined;
+  /** Called once, outside the store's gate, when the store learns its lease
+   * was taken over (SQLite: a renewal finds another holder; PostgreSQL: a call
+   * finds the owning session gone). The store does not close itself and
+   * refuses every later call `JD2061`; a throw or rejection here is ignored. */
+  onLost?: (holder: { owner: string | null; expiresAt: number | null }) => unknown;
 }
 
 /** A host-held owner: the host vouches that its process owns the
  * database, so the Store takes no lease, writes no lease row, starts no
  * renewal and holds no lock, and opens from any thread. On SQLite the open
  * refuses `JD2061` while a live lease of another id is held; a lease asked
- * for later cannot see a host-held store, which the host keeps away. */
+ * for later cannot see a host-held store, which the host keeps away. Where a
+ * lease store of the same id holds the same file in the same thread, the
+ * held store follows it: every call is admitted only as that store's would
+ * be — refused while the lease is lapsed and cannot renew, and for good once
+ * it is taken over or its store closes. A held store in another
+ * thread or process follows nothing. */
 export interface StoreOwnerHeld {
   held: true;
   id: string;
   /** A host-held owner takes no lease (`JD0009`). */
   leaseMs?: never;
+  /** A host-held owner has no lease to lose (`JD0009`). */
+  onLost?: never;
 }
 
 export interface OpenStoreOptions {

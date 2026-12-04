@@ -913,7 +913,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,227,300 (measured 1227228): the validator saying whether it carries the query vocabulary, which a contract compiled through the core validator reads to refuse a $query at compile (core 50).
 // Raised to 1,228,900 (measured 1228889): a probed SQLite window read as one statement that marks whether its probe fired (emit, query, sqlite), an adoption in a store namespace refusing a host step (migrate), and a decimal format's secondary grouping size (461, as in the chain) add 1661.
 // Raised to 1,229,900 (measured 1229804): the job counts and sweeps naming the kinds they cover, and a claim and a worker refusing a kind no enqueue accepts (jobs 915).
-if (clientBytes > 1229900)
+// Raised to 1,231,500 (measured 1231460): a host-held store following its thread's lease of its id, and a lease's onLost (owner, store 1656).
+if (clientBytes > 1231500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
