@@ -107,6 +107,12 @@ again until it leases a row or finds none. The expanded `SET` list is the
 shape of the statement, not a second statement, so the claim stays one
 transaction per row.
 
+The kinds a claim names are the kinds `enqueue` accepts: a non-empty array of
+non-empty strings, each named once however often it is listed. Any other is a
+`TypeError`, never a claim that finds nothing on one engine and a text kind
+on another; a worker whose `handlers` hold a `''` key is refused at
+`createWorker` for the same reason.
+
 The example shows SQLite parameters. PostgreSQL emits numbered parameters and
 adds `FOR UPDATE SKIP LOCKED` to the bounded candidate SELECT. Independent
 workers skip candidates another transaction holds. Eligibility order therefore
