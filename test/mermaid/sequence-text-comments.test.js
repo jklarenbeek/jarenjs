@@ -68,6 +68,12 @@ describe('sequence — lines read before any other form', () => {
       [['B', 'B'], ['A', 'A'], ['C D', 'C D'], ['E', 'E'], ['F', 'F'], ['G', 'G']]);
   });
 
+  it('declares no participant a link line names with an arrow\'s character, which Mermaid refuses', () => {
+    for (const line of ['Details ->> B: x', 'link ->> B: x', 'Properties ->> B: x']) {
+      assert.deepEqual(read(S(line)).participants, [], line);
+    }
+  });
+
   it('reads a title holding an arrow as a title', () => {
     assert.deepEqual(read(S('title A->>B: x')), { participants: [], statements: [] });
   });

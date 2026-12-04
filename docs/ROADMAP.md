@@ -264,6 +264,9 @@ delete it or fix it.
 
 - [ ] **Mermaid forms still read differently from Mermaid** — measured against
   Mermaid 11.16.1:
+  - sequence: a `link`, `links`, `properties` or `details` line whose name
+    holds an arrow's character reads nothing (`Details ->> B: x`), where
+    Mermaid refuses it;
   - flowchart: a `style` or `classDef`
     value Mermaid's lexer refuses still reads (`(`, `)`, `=`, `<`, `>`, `~`,
     `@`, `|`, `^`, brackets, braces, a letter past ASCII, a link's run:
@@ -271,10 +274,12 @@ delete it or fix it.
     function and a custom property; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
-  - state: a `;` that opens or closes a
-    name ends the statement or is refused (`A --> B; C`, `a; --> b`,
-    `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
-    and Mermaid reads the `;` that ends a label as a state `;`; a name that
+  - state: a `;` ends a statement here (`A --> B; C` is two statements,
+    `a; --> b` and `a --> ;a` are refused), a reading this reader keeps on
+    purpose, where Mermaid's lexer reads a `;` as a name's character
+    wherever a name stands (`B;`, `a;`, `;a`, a lone `;` a state of its own,
+    the `;` that ends a label or a note's text too): full parity would give
+    states named `;` and `B;`, so which reading holds is open; a name that
     opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
     unless another `"` follows anywhere later in the text; a described
     state after a transition with a blank after its `:` and nothing else

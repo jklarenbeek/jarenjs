@@ -125,7 +125,8 @@ describe('stateDiagram — notes, comments and statement forms', () => {
     // a description Mermaid's lexer reads no end to is refused, as before
     refused('stateDiagram-v2\n a::b --> a::b', 2, /^'a::b --> a::b' is no transition/);
     refused('stateDiagram-v2\n a: --> a:', 2, /^'a: --> a:' is no transition/);
-    refused('stateDiagram-v2\n [*] : x --> y', 2, /^'\[\*\] : x --> y' is no transition/);
+    // a description of `[*]` Mermaid reads, describing its start, which this tree keeps no state for
+    assert.deepEqual(parseMermaid('stateDiagram-v2\n [*] : x --> y\n [*]:x\n [*] --> a').ast.states, [{ id: 'a', label: 'a' }]);
   });
 
   it('keeps a `%%` in a quoted state label, and ends the line at one after it', () => {

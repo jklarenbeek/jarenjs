@@ -422,7 +422,8 @@ name is part of the name (`A#b->>B: x`, `participant A #b`), and an entity code
 is text (`x #59; y`). `toMermaid` prints such a `#` as `#35;`, which reads back
 the same way. A title, `link`, `links`, `properties` or `details` line is read
 before any other form (`title A->>B: x` is a title), and a link line declares
-the participant it names (`link A: x @ http://a`), as Mermaid does; an
+the participant it names (`link A: x @ http://a`; a name holding an arrow's
+character, `<`, `>`, `+`, `,` or `;`, none), as Mermaid does; an
 accessible title or description holds the rest of its line (`accTitle: a;
 A->>B: x` is a title), and an `accDescr {` block every line up to its `}`.
 
@@ -682,8 +683,9 @@ transition label's `;` as `#59;` and a description holding one in the quoted
 as Mermaid's does: `A --> B C --> D` is two transitions, `A B --> C` a state
 and a transition, a name on a line of its own declares that state (and each of
 several names on one, `y z`, unless the first is a keyword: `direction LR`), a
-name and a lone `:` after another statement describe that state to the end of
-the statement, `-->` and all (`[*] --> a b : x` is a transition and the state
+description of `[*]` (`[*] : x`), Mermaid's start or end, reads and keeps
+nothing, a name and a lone `:` after another statement describe that state to
+the end of the statement, `-->` and all (`[*] --> a b : x` is a transition and the state
 `b` described `x`; `a b : x`, `a --> b c : y --> z`), and a
 `%%` outside a label and outside the quoted label of a `state "…"` line starts
 a comment (`state "%%a" as _a` labels `_a` with `%%a`, as Mermaid reads it). A

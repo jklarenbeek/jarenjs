@@ -52,7 +52,7 @@ const RE_ANNOTATION_WORD = /^<<\s*(\w+|[\u0080-\uffff])\s*>>\s*(.*)$/;
  * `accDescr` name a class (`direction --> B`, `direction : x`), and the
  * others are refused as names (`note --> B`, `style : x`).
  */
-const RE_WORD_AS_NAME = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)\s*(?:"[^"]*"\s*)?(?:<\||\*|o|\(\))?(?:--|\.\.)|^(?:note|classDef|cssClass|style|link|callback|direction|namespace)\s*:/;
+const RE_WORD_AS_NAME = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)\s*(?:"[^"]*"\s*)?(?:<\||<|\*|o|\(\))?(?:--|\.\.)|^(?:note|classDef|cssClass|style|link|callback|direction|namespace)\s*:/;
 
 /**
  * The words a class statement takes as a class's name (`class style`) and

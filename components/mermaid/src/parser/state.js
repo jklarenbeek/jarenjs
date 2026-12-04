@@ -452,8 +452,9 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // statement, `-->` and all: `t:a --> t:b` is the state `t` described
     // `a --> t:b`, as Mermaid reads it
     const described = line.includes('-->') ? RE_STATE_DESC.exec(line) : null;
-    if (described !== null && described[1] !== '[*]' && RE_NAME.test(described[1]) && RE_DESCRIPTION.test(described[2])) {
-      ensure(described[1], described[2].trim());
+    if (described !== null && (described[1] === '[*]' || RE_NAME.test(described[1])) && RE_DESCRIPTION.test(described[2])) {
+      // a description of `[*]`, Mermaid's start or end, which this tree keeps no state for
+      if (described[1] !== '[*]') ensure(described[1], described[2].trim());
       return;
     }
 
@@ -497,8 +498,8 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     }
 
     const sd = RE_STATE_DESC.exec(line);
-    if (sd !== null && sd[1] !== '[*]' && RE_NAME.test(sd[1])) {
-      ensure(sd[1], sd[2].trim());
+    if (sd !== null && (sd[1] === '[*]' || RE_NAME.test(sd[1]))) {
+      if (sd[1] !== '[*]') ensure(sd[1], sd[2].trim());
       return;
     }
     // a line no form reads is refused, as Mermaid refuses it, where it was

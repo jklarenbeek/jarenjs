@@ -70,8 +70,12 @@ const RE_ACC_LINE = /^acc(?:Title\s*:|Descr\s*[:{])/i;
 /** A line that opens an accessible description Mermaid reads up to its `}`, over lines. */
 const RE_ACC_BLOCK = /^accDescr\s*\{/i;
 
-/** A `link`, `links`, `properties` or `details` line's participant, which the line declares. */
-const RE_LINK_ACTOR = /^(?:links?|properties|details)\s+([^:]+?)\s*:/i;
+/**
+ * A `link`, `links`, `properties` or `details` line's participant, which the
+ * line declares: a name holding no arrow's character (`<`, `>`, `+`, `,`,
+ * `;`), as Mermaid's lexer reads one (`Details ->> B: x` declares none).
+ */
+const RE_LINK_ACTOR = /^(?:links?|properties|details)\s+([^:<>+,;]+?)\s*:/i;
 
 /** The words whose text runs from after the word: a title's, a block's and a branch's. */
 const RE_TEXT_AFTER_WORD = /^(?:title:?(?=\s|$)|(?:loop|opt|alt|par|critical|break|rect|else|and|option)(?=\s|$))/;

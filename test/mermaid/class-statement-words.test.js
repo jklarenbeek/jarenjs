@@ -25,6 +25,8 @@ const read = (/** @type {string} */ source) => {
 
 describe('class — a statement\'s word where a class is named', () => {
   it('reads direction, accTitle and accDescr as names before a relation or a member', () => {
+    assert.deepEqual(read(C('E <-- direction\ndirection <.. F')).classes.map((/** @type {any} */ c) => c[0]), ['E', 'direction', 'F']);
+    assert.deepEqual(read(C('direction <-- G')).classes.map((/** @type {any} */ c) => c[0]), ['direction', 'G']);
     assert.deepEqual(read(C('direction --> B : x\ndirection : y\nC <|-- direction\naccTitle --> D\naccDescr --> D\nclassA : z')), {
       classes: [['direction', ['y']], ['B', []], ['C', []], ['accTitle', []], ['D', []], ['accDescr', []], ['classA', ['z']]],
       relations: [['direction', 'B', 'x'], ['C', 'direction', null], ['accTitle', 'D', null], ['accDescr', 'D', null]],
@@ -32,7 +34,7 @@ describe('class — a statement\'s word where a class is named', () => {
   });
 
   it('refuses the other statements\' words there, as Mermaid refuses them', () => {
-    for (const line of ['note --> B', 'link --> B', 'callback --> B', 'cssClass --> B', 'style --> B', 'classDef --> B',
+    for (const line of ['note --> B', 'note <-- B', 'link --> B', 'callback --> B', 'cssClass --> B', 'style --> B', 'classDef --> B',
       'namespace --> B', 'note : x', 'style : x', 'classDef : x', 'note "1" --> B', 'B --> style', 'B --> namespace']) {
       assert.throws(() => parseMermaid(C(line)), { name: 'MermaidParseError', msgid: 'mermaid/class/backtick-lead' }, line);
     }
