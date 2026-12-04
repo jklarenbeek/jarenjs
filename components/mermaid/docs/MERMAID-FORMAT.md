@@ -146,18 +146,22 @@ crosses the bound.
 A node `id` is what Mermaid's lexer joins into one with no blank between:
 runs of letters, digits and `!"#$%&'*+.`?\_/`, a `-` in such a run unless a
 `>`, `-` or `.` follows it, a `:` (but `:::`, which names the node's class),
-`,`, `*`, `&`, `#`, a lone `-`, digits and letters past ASCII (`é`, `タ`). A
-character past ASCII that is no letter of the Basic Multilingual Plane (a
-digit such as `٣`, a mark, a symbol such as `→`, a wide blank, anything past
-U+FFFF such as `𐐀`) ends the id, and what follows is refused as no link, as
-Mermaid refuses it. So `t:a`, `a-b`,
+`,`, `*`, `&`, `#`, a lone `-`, digits and letters past ASCII (`é`, `タ`),
+the letters of Mermaid's own table, an older Unicode's, in the Basic
+Multilingual Plane (`MERMAID_LETTERS`, which also holds U+1885 and U+1886). A
+character past ASCII that is no letter of that table (a digit such as `٣`, a
+mark, a symbol such as `→`, a wide blank, a letter newer than the table such
+as `ՠ`, anything past U+FFFF such as `𐐀`) ends the id, and what follows is
+refused as no link, as Mermaid refuses it; a statement that opens with what
+no id holds is refused, naming the character (`→ --> b`, `ՠ`,
+`mermaid/flowchart/no-node`), where it read nothing. So `t:a`, `a-b`,
 `a.b`, `a/b`, `a&b`, `-a`, `:a`, `b'` and `` `t:a` `` are ids, as in Mermaid,
 and the same reading gives the class name after `:::` (`A:::my-class`). Where
 a token of an id would start, Mermaid's lexer tries a link first, so an id
 ends there: `A-->B`, `a-b-->c`, `A.B-->C`, `A-.->B` and `A--text-->B` are
 links from `A`, `a-b` and `A.B`, `a:-->b` a link from `a:`, `1x-->b` a link
-from `1` with a cross at its tail (where an id starts, a tail mark's letter
-stays the id's: `x-->y` reads the node `x`, which Mermaid refuses); a keyword
+from `1` with a cross at its tail (where an id starts, a lone tail mark's
+letter is the link's: `x-->y` opens with a link, as below); a keyword
 there (`a:end`, `1end`), a `"`, an entity code (`t#58;a`, whose `;` then
 separates nothing) and any other character (`=`, `@`, `~`, `^`, `<`, `>`, `|`,
 a blank) end it too, and what follows is refused as no link. A `&` joins a

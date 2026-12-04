@@ -1079,6 +1079,7 @@ export const et = {
   'mermaid/flowchart/bracket-in-subgraph-id': "alamgraafi '{id}' id-s on sulg, '<', '>' või '|': pange id jutumärkidesse või jätke märk ära",
   'mermaid/flowchart/keyword-id': "'{word}' on Mermaidis võtmesõna ega saa olla sõlme id: andke sõlmele teine id ja '{word}' selle sildiks",
   'mermaid/flowchart/link-in-statement': "'{target}' sõna '{word}' järel sisaldab linki, mida Mermaid ei loe seal id-ks, klassinimeks ega lingi numbriks: jätke link välja",
+  'mermaid/flowchart/no-node': "lause algab märgiga '{char}', mida Mermaidis ükski sõlme id ei sisalda: kirjutage kõigepealt sõlme id ja märk selle sildile",
   'mermaid/flowchart/link-first': "rida algab seosega, kuid eelmine rida ei lõpe sõlmede ahelaga, mida see jätkaks: kirjutage sõlm, millest seos algab",
   'mermaid/sequence/outside-block': "'{word}' väljaspool plokki",
   'mermaid/sequence/stray-end': "ootamatu 'end'",

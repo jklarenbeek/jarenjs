@@ -14,6 +14,7 @@
  */
 
 import { parseFlowchart } from './parser/flowchart.js';
+import { MERMAID_LETTERS } from './mermaid-letters.js';
 
 /** An id Mermaid reads as itself in every place the printer writes one. */
 const RE_PLAIN_ID = /^[A-Za-z0-9_]+$/;
@@ -22,14 +23,18 @@ const RE_PLAIN_ID = /^[A-Za-z0-9_]+$/;
 const RE_KEYWORD_WORD = /end|style|link|interpolate|class|graph|flowchart|subgraph|click|call|href|direction|default|_self|_blank|_parent|_top/i;
 
 /**
- * A name Mermaid reads as an id however it stands: words of letters, ASCII
+ * A name Mermaid reads as an id however it stands: words of ASCII letters,
+ * the letters of Mermaid's table past ASCII (`MERMAID_LETTERS`), ASCII
  * digits and `_`, each joined to the next by one `-`, `.`, `:` or `/`
  * (`run-a`, `t:a`, `a.b`), with no keyword in it (`RE_KEYWORD_WORD`) and no
  * letter past U+FFFF (`RE_ASTRAL`). The
  * printer never aliases one (a test holds every such name read as an id), so
  * no id is an alias of one: `run_a[run-a]` is the node `run_a`.
  */
-const RE_PLAIN_NAME = /^[\p{L}0-9_]+(?:[-.:/][\p{L}0-9_]+)*$/u;
+const RE_PLAIN_NAME = new RegExp(`^[${MERMAID_LETTERS}\\w]+(?:[-.:/][${MERMAID_LETTERS}\\w]+)*$`);
+
+/** What no word of a plain name holds, each written `_` in an alias. */
+const RE_NOT_ID_CHAR = new RegExp(`[^${MERMAID_LETTERS}\\w]`, 'gu');
 
 /** A character past U+FFFF, which no id Mermaid reads holds (`𐐀`, `😀`). */
 const RE_ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
@@ -79,7 +84,7 @@ export function readsAsFlowchartId(id) {
  * @returns {[string, string]}
  */
 function aliasBases(name) {
-  return [name.replace(/[^\p{L}0-9_]/gu, '_'), name.replace(/[^A-Za-z0-9_]/gu, '_')];
+  return [name.replace(RE_NOT_ID_CHAR, '_'), name.replace(/[^A-Za-z0-9_]/gu, '_')];
 }
 
 /**

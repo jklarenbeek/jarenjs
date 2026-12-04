@@ -1077,6 +1077,7 @@ export const hi = {
   'mermaid/flowchart/bracket-in-subgraph-id': "सबग्राफ़ '{id}' की id में कोष्ठक, '<', '>' या '|' है: id को उद्धरण-चिह्नों में रखें, या वह वर्ण हटा दें",
   'mermaid/flowchart/keyword-id': "'{word}' Mermaid में एक कीवर्ड है, इसलिए यह नोड की id नहीं हो सकता: नोड को कोई दूसरी id दें, और '{word}' को उसका लेबल बनाएँ",
   'mermaid/flowchart/link-in-statement': "'{word}' के बाद '{target}' में एक लिंक है, जिसे Mermaid वहाँ id, क्लास नाम या लिंक संख्या के रूप में नहीं पढ़ता: लिंक हटा दें",
+  'mermaid/flowchart/no-node': "एक कथन '{char}' से शुरू होता है, जो Mermaid में किसी नोड की id में नहीं होता: पहले नोड की id लिखें, और यह वर्ण उसके लेबल में",
   'mermaid/flowchart/link-first': "पंक्ति एक लिंक से शुरू होती है, पर पिछली पंक्ति नोड की किसी ऐसी शृंखला पर ख़त्म नहीं होती जिसे यह आगे बढ़ाए: वह नोड लिखें जिससे लिंक शुरू होता है",
   'mermaid/sequence/outside-block': "किसी ब्लॉक के बाहर '{word}'",
   'mermaid/sequence/stray-end': "अनपेक्षित 'end'",

@@ -1118,6 +1118,7 @@ export const ur = {
   'mermaid/flowchart/bracket-in-subgraph-id': "سب گراف ⁨'{id}'⁩ کی id میں قوس، ⁨'<'⁩، ⁨'>'⁩ یا ⁨'|'⁩ ہے: id کو واوین میں رکھیں، یا وہ حرف ہٹا دیں",
   'mermaid/flowchart/keyword-id': "⁨'{word}'⁩ Mermaid میں ایک کلیدی لفظ ہے، اس لیے یہ نوڈ کی id نہیں ہو سکتا: نوڈ کو کوئی دوسری id دیں، اور ⁨'{word}'⁩ کو اس کا لیبل بنائیں",
   'mermaid/flowchart/link-in-statement': "⁨'{word}'⁩ کے بعد ⁨'{target}'⁩ میں ایک لنک ہے، جسے Mermaid وہاں id، کلاس نام یا لنک نمبر کے طور پر نہیں پڑھتا: لنک ہٹا دیں",
+  'mermaid/flowchart/no-node': "ایک بیان ⁨'{char}'⁩ سے شروع ہوتا ہے، جو Mermaid میں کسی نوڈ کی id میں نہیں ہوتا: پہلے نوڈ کی id لکھیں، اور یہ حرف اس کے لیبل میں",
   'mermaid/flowchart/link-first': "سطر ایک لنک سے شروع ہوتی ہے، مگر پچھلی سطر نوڈز کی کسی ایسی زنجیر پر ختم نہیں ہوتی جسے یہ آگے بڑھائے: وہ نوڈ لکھیں جس سے لنک شروع ہوتا ہے",
   'mermaid/sequence/outside-block': "کسی بلاک کے باہر ⁨'{word}'⁩",
   'mermaid/sequence/stray-end': "غیر متوقع ⁨'end'⁩",

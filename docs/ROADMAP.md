@@ -264,10 +264,7 @@ delete it or fix it.
 
 - [ ] **Mermaid forms still read differently from Mermaid** — measured against
   Mermaid 11.16.1:
-  - flowchart: an id's letters are Unicode's letters of today, where Mermaid's lexer
-    holds an older table: about 520 newer letters read here and Mermaid
-    refuses them (`ՠ`, U+0560; `ࡠ`, U+0860), and U+1885 and U+1886, letters
-    once, read in Mermaid and are refused here; a `style` or `classDef`
+  - flowchart: a `style` or `classDef`
     value Mermaid's lexer refuses still reads (`(`, `)`, `=`, `<`, `>`, `~`,
     `@`, `|`, `^`, brackets, braces, a letter past ASCII, a link's run:
     `fill:rgb(1,2,3)`, `fill:var(--c)`), as this reader paints a colour

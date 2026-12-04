@@ -1131,6 +1131,7 @@ export const ar = {
   'mermaid/flowchart/bracket-in-subgraph-id': "في معرّف الرسم الفرعي ⁨'{id}'⁩ قوس أو ⁨'<'⁩ أو ⁨'>'⁩ أو ⁨'|'⁩: ضع المعرّف بين علامتي اقتباس أو احذف الحرف",
   'mermaid/flowchart/keyword-id': "⁨'{word}'⁩ كلمة مفتاحية في Mermaid ولا يمكن أن تكون معرّف عقدة: أعطِ العقدة معرّفًا آخر، واجعل ⁨'{word}'⁩ تسميتها",
   'mermaid/flowchart/link-in-statement': "يحوي ⁨'{target}'⁩ بعد ⁨'{word}'⁩ رابطًا لا يقرؤه Mermaid هناك معرّفًا ولا اسم صنف ولا رقم رابط: احذف الرابط",
+  'mermaid/flowchart/no-node': "تبدأ عبارة بـ⁨'{char}'⁩، ولا يحويه أي معرّف عقدة في Mermaid: اكتب معرّف العقدة أولًا، والحرف في تسميتها",
   'mermaid/flowchart/link-first': "يبدأ السطر برابط، لكن السطر الذي قبله لا ينتهي بسلسلة عقد يكملها: اكتب العقدة التي يبدأ منها الرابط",
   'mermaid/sequence/outside-block': "⁨'{word}'⁩ خارج أي كتلة",
   'mermaid/sequence/stray-end': "⁨'end'⁩ غير متوقعة",

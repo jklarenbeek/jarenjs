@@ -1071,6 +1071,7 @@ export const zhTW = {
   'mermaid/flowchart/bracket-in-subgraph-id': "子圖 '{id}' 的 id 中有括號、'<'、'>' 或 '|'：請把 id 加上引號，或拿掉該字元",
   'mermaid/flowchart/keyword-id': "'{word}' 是 Mermaid 的關鍵字，不能當作節點的 id：請給節點另一個 id，並以 '{word}' 作為它的標籤",
   'mermaid/flowchart/link-in-statement': "'{word}' 之後的 '{target}' 含有連結，Mermaid 在此不會將它讀作 id、類別名稱或連結編號：請移除該連結",
+  'mermaid/flowchart/no-node': "陳述以 '{char}' 開頭，而 Mermaid 中沒有任何節點 id 含有此字元：請先寫節點的 id，並將此字元放在其標籤中",
   'mermaid/flowchart/link-first': "這一行以連結開頭，但上一行並未以可接續的節點鏈結尾：請寫出連結起始的節點",
   'mermaid/sequence/outside-block': "'{word}' 位於區塊之外",
   'mermaid/sequence/stray-end': "非預期的 'end'",

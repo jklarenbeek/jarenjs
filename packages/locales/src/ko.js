@@ -1071,6 +1071,7 @@ export const ko = {
   'mermaid/flowchart/bracket-in-subgraph-id': "서브그래프 '{id}'의 ID에 괄호, '<', '>' 또는 '|'가 있습니다: ID를 따옴표로 묶거나 그 문자를 빼세요",
   'mermaid/flowchart/keyword-id': "'{word}'는 Mermaid의 키워드이므로 노드 ID가 될 수 없습니다: 노드에 다른 ID를 주고 '{word}'를 레이블로 쓰세요",
   'mermaid/flowchart/link-in-statement': "'{word}' 뒤의 '{target}'에 링크가 들어 있어 Mermaid가 그 자리에서 ID, 클래스 이름, 링크 번호로 읽지 않습니다: 링크를 빼세요",
+  'mermaid/flowchart/no-node': "문장이 '{char}'로 시작하는데, Mermaid에서는 어떤 노드 ID에도 이 문자가 들어갈 수 없습니다: 노드 ID를 먼저 쓰고 이 문자는 레이블에 넣으세요",
   'mermaid/flowchart/link-first': "줄이 링크로 시작하지만 앞 줄이 이어 갈 노드 연결로 끝나지 않습니다: 링크가 시작되는 노드를 쓰세요",
   'mermaid/sequence/outside-block': "블록 밖에 '{word}'이(가) 있습니다",
   'mermaid/sequence/stray-end': "예기치 않은 'end'",

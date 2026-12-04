@@ -1071,6 +1071,7 @@ export const es = {
   'mermaid/flowchart/bracket-in-subgraph-id': "el subgrafo '{id}' tiene un paréntesis o corchete, '<', '>' o '|' en su id: pon el id entre comillas o quita el carácter",
   'mermaid/flowchart/keyword-id': "'{word}' es una palabra clave de Mermaid y no puede ser el id de un nodo: dé al nodo otro id, con '{word}' como etiqueta",
   'mermaid/flowchart/link-in-statement': "'{target}' tras '{word}' contiene un enlace, que Mermaid no lee ahí como id, nombre de clase ni número de enlace: quite el enlace",
+  'mermaid/flowchart/no-node': "una sentencia empieza por '{char}', que ningún id de nodo contiene en Mermaid: escriba primero el id del nodo y el carácter en su etiqueta",
   'mermaid/flowchart/link-first': "la línea empieza con un enlace, pero la línea anterior no termina en una cadena de nodos que continúe: escriba el nodo del que parte el enlace",
   'mermaid/sequence/outside-block': "'{word}' fuera de un bloque",
   'mermaid/sequence/stray-end': "'end' inesperado",

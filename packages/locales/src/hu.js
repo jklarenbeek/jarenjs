@@ -1074,6 +1074,7 @@ export const hu = {
   'mermaid/flowchart/bracket-in-subgraph-id': "a(z) '{id}' algráf azonosítójában zárójel, '<', '>' vagy '|' áll: tegye idézőjelbe az azonosítót, vagy hagyja el a karaktert",
   'mermaid/flowchart/keyword-id': "a(z) '{word}' kulcsszó a Mermaidben, ezért nem lehet csomópont azonosítója: adjon a csomópontnak másik azonosítót, és legyen '{word}' a címkéje",
   'mermaid/flowchart/link-in-statement': "a(z) '{word}' utáni '{target}' egy linket tartalmaz, amelyet a Mermaid ott nem olvas azonosítóként, osztálynévként vagy linksorszámként: hagyja el a linket",
+  'mermaid/flowchart/no-node': "egy utasítás '{char}' jellel kezdődik, amelyet a Mermaidben egyetlen csomópont-azonosító sem tartalmaz: először a csomópont azonosítóját írja, a jelet pedig a címkéjébe",
   'mermaid/flowchart/link-first': "a sor kapcsolattal kezdődik, de az előző sor nem csomópontlánccal végződik, amelyet folytatna: írja be a csomópontot, amelyből a kapcsolat indul",
   'mermaid/sequence/outside-block': "'{word}' blokkon kívül",
   'mermaid/sequence/stray-end': "váratlan 'end'",

@@ -16,6 +16,7 @@ import {
   flowNode, flowEdge, flowSubgraph, flowClassDef, flowClass, flowStyle, flowchartAst,
 } from '../ast.js';
 import { failWith } from '../errors.js';
+import { MERMAID_LETTERS } from '../mermaid-letters.js';
 import { readNodeClick } from './click.js';
 import { countCharCode } from '@jarenjs/core/string';
 
@@ -96,11 +97,12 @@ const RE_EDGE_META = /^([A-Za-z_][\w-]*)@\{[\s\S]*\}$/;
 const RE_ID_RUN = /[A-Za-z0-9!"#$%&'*+.`?\\_/]/;
 /**
  * A letter past ASCII in one UTF-16 unit, one token of a node id on its own
- * (`é`), as Mermaid's lexer reads one: no digit past ASCII (`٣`), mark,
- * symbol (`→`, `×`), blank or letter past U+FFFF (`𐐀`), each of which
- * Mermaid refuses in an id.
+ * (`é`), as Mermaid's lexer reads one: a letter of its own table
+ * (`MERMAID_LETTERS`), so no digit past ASCII (`٣`), mark, symbol (`→`,
+ * `×`), blank, letter past U+FFFF (`𐐀`) or letter newer than the table
+ * (`ՠ`), each of which Mermaid refuses in an id.
  */
-const RE_ID_LETTER = /^(?!\p{ASCII})\p{L}$/u;
+const RE_ID_LETTER = new RegExp(`^[${MERMAID_LETTERS}]$`);
 /**
  * Sticky: what Mermaid's lexer reads as a link where a token of a node id
  * would start, before any id token: a `--`, `==`, `-.` or dotted run, a tail
@@ -183,7 +185,7 @@ function idEnd(s, pos) {
 }
 
 /** Sticky: one character an identifier may end with, so a shape opener after it is the node's. */
-const RE_ID_CHAR = /[\w'!"#$%&*+.`?\\/:,-]|\p{L}/uy;
+const RE_ID_CHAR = new RegExp(`[\\w'!"#$%&*+.\`?\\\\/:,-]|[${MERMAID_LETTERS}]`, 'y');
 
 /**
  * Parse a flowchart body (config already stripped) into the flowchart
@@ -789,6 +791,9 @@ function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut, carr
     prevGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
     if (prevGroup === null) {
       if (readEdge(s, pos) !== null) failWith('mermaid/flowchart/link-first', {}, lineNo);
+      // a statement that opens with what no node's id holds, as Mermaid
+      // refuses it (`→ --> b`, `ՠ`), where it read nothing
+      if (pos < s.length) failWith('mermaid/flowchart/no-node', { char: String.fromCodePoint(/** @type {number} */ (s.codePointAt(pos))) }, lineNo);
       return null;
     }
     pos = prevGroup.pos;

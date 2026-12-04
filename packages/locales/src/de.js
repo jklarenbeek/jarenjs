@@ -1073,6 +1073,7 @@ export const de = {
   'mermaid/flowchart/bracket-in-subgraph-id': "Subgraph '{id}' hat eine Klammer, '<', '>' oder '|' in seiner Kennung: die Kennung in Anführungszeichen setzen oder das Zeichen weglassen",
   'mermaid/flowchart/keyword-id': "'{word}' ist in Mermaid ein Schlüsselwort und kann keine Knotenkennung sein: dem Knoten eine andere Kennung geben, mit '{word}' als Beschriftung",
   'mermaid/flowchart/link-in-statement': "'{target}' nach '{word}' enthält einen Link, den Mermaid dort weder als Kennung noch als Klassenname noch als Linknummer liest: den Link weglassen",
+  'mermaid/flowchart/no-node': "eine Anweisung beginnt mit '{char}', das in Mermaid keine Knotenkennung enthält: zuerst die Kennung des Knotens schreiben, das Zeichen in seine Beschriftung",
   'mermaid/flowchart/link-first': "die Zeile beginnt mit einer Verbindung, aber die Zeile davor endet mit keiner Knotenkette, die sie fortsetzt: den Knoten schreiben, von dem die Verbindung ausgeht",
   'mermaid/sequence/outside-block': "'{word}' außerhalb eines Blocks",
   'mermaid/sequence/stray-end': "unerwartetes 'end'",
