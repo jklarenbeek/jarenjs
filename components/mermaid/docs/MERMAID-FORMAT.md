@@ -533,7 +533,14 @@ name holds no blank, `:`, `-` or `{`, on a line of its own as in a
 transition, as Mermaid's lexer reads it (`state run-a` and `state "run-a" as
 run_a` declare such a name), and a line no form reads, opening with no
 keyword, is refused (`run-a`, `a{b : c`, `a - b`,
-`mermaid/state/statement`), where it was dropped without a word; a transition's `label` is the verbatim
+`mermaid/state/statement`), where it was dropped without a word. A `#` that
+opens a token (a line's first character, or after a blank) opens a comment to
+the end of the line, as Mermaid's lexer reads it (`#a --> b` reads nothing,
+`a --> b #c` the transition alone), outside quotes and before a lone `:`,
+whose label or description keeps its `#` (`a --> b : x #y`); a `#` inside a
+name is the name's (`a#b`), and a `style` or `classDef` line keeps its colours
+(`fill: #f00`); `toMermaid` prints a state whose name opens with `#` by an
+alias (`state "#a" as _a`); a transition's `label` is the verbatim
 text after `:` (what renderers draw and `toMermaid` prints), and
 `event`/`guard`/`effect` are its UML reading, parsed as
 `event [guard] / effect` with every part optional: the first `[` opens

@@ -241,6 +241,33 @@ function transitionsOf(line) {
   return out;
 }
 
+/** A line Mermaid's lexer reads to its end as styles, a `#` in it a colour's. */
+const RE_STYLE_LINE = /^(?:style|classDef)\s/;
+
+/**
+ * Where a `#` comment starts on a state line, as Mermaid's lexer reads one:
+ * a `#` that opens a token (the line's first character, or after a blank),
+ * outside quotes and before a lone `:`, which opens a label or a description
+ * whose `#` is text (`a --> b : x #y`); a `#` inside a name is the name's
+ * (`a#b`). -1 when the line holds none.
+ * @param {string} line
+ * @returns {number}
+ */
+function hashCommentStart(line) {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (c === ':') {
+      if (!line.startsWith(':::', i)) return -1;
+      i += 2;
+    }
+    else if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) return i;
+  }
+  return -1;
+}
+
 /** First words a line of its own does not read as a state name. */
 const KEYWORDS = new Set(['end', 'state', 'note', 'direction', 'classDef', 'class', 'style', 'click',
   'accTitle', 'accDescr', 'hide', 'scale']);
@@ -451,6 +478,13 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     const quoted = RE_QUOTED_HEAD.exec(line)?.[0].length ?? 0;
     const comment = commentStart(line.slice(quoted));
     if (comment !== -1) line = line.slice(0, quoted + comment).trim();
+    // a `#` that opens a token opens a comment to the end of the line, as
+    // Mermaid's lexer reads it (`#a --> b`, `a --> b #c`), but on a `style`
+    // or `classDef` line, whose colours keep theirs (`fill: #f00`)
+    if (!RE_STYLE_LINE.test(line)) {
+      const hash = hashCommentStart(line);
+      if (hash !== -1) line = line.slice(0, hash).trim();
+    }
     if (line === '') continue;
     if (RE_NOTE_LINE.test(line)) {
       if (RE_NOTE_BLOCK.test(line)) noteOpenedAt = lineNo;

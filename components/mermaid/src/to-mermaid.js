@@ -547,7 +547,7 @@ function aliasedStates(ast, aliases) {
   return {
     ...ast,
     states: ast.states.map((/** @type {any} */ st) => {
-      const out = { ...st, id: as(st.id), label: st.label === '' ? st.id : st.label };
+      const out = { ...st, id: as(st.id), label: st.label == null || st.label === '' ? st.id : st.label };
       if (st.parent != null) out.parent = as(st.parent);
       return out;
     }),

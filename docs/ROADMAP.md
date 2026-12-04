@@ -280,8 +280,7 @@ delete it or fix it.
     `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
     and Mermaid reads the `;` that ends a label as a state `;`; a name that
     opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
-    unless another `"` follows anywhere later in the text; a `#` that opens a name reads as
-    the name (`#a --> b`; Mermaid: a comment); a one-line composite reads as
+    unless another `"` follows anywhere later in the text; a one-line composite reads as
     its words (`state x { y --> z }`; Mermaid: the composite `x`); a name
     between a transition and a `:` is refused (`[*] --> a b : x`), where
     Mermaid reads the state `b` described `x`; and a name holding the
