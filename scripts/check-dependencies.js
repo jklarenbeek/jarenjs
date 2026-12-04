@@ -117,6 +117,14 @@ const DRIZZLE = 'the ORM benchmark rival (benchmark workspace only); the advisor
 // @eslint/eslintrc's YAML config loader; a patched 4.x sits inside eslintrc's range.
 const JS_YAML = 'js-yaml under @eslint/eslintrc, the linter\'s config loader; build tooling only, cleared by a lockfile refresh';
 
+// DOMPurify under the Mermaid benchmark rival, which sanitizes the labels of
+// the repository's own benchmark corpus and never reparses its output as a
+// template. The SAFE_FOR_TEMPLATES fix is on the 3.5 line, inside Mermaid's
+// range but first published on 2026-11-22, so the lockfile takes it by a
+// refresh once it has aged.
+const DOMPURIFY = 'DOMPurify under the Mermaid benchmark rival, over the benchmark\'s own corpus, never output reparsed as a template; '
+  + 'absent from published package closures, cleared by a lockfile refresh onto the 3.5 line once it has aged';
+
 // Mermaid 12.1.0 still requires KaTeX ^0.16.47; the patch is on 0.18.2,
 // outside that range. Keep the rival's supported dependency graph instead of
 // measuring an overridden combination.
@@ -178,6 +186,8 @@ export const KNOWN_TOOLING_ADVISORIES = Object.freeze({
   'GHSA-w5hq-g745-h8pq': { package: 'uuid', severity: 'moderate', reason: POUCHDB },
   'GHSA-mrhx-c7xc-m3w5': { package: 'zod', severity: 'high', reason: ZOD3 },
   'GHSA-ghv9-86vm-4v8m': { package: 'cross-spawn', severity: 'critical', reason: CROSS_SPAWN },
+  'GHSA-m6qr-m48x-3xhh': { package: 'cross-spawn', severity: 'high', reason: CROSS_SPAWN },
+  'GHSA-hrxw-jjj6-2g2j': { package: 'dompurify', severity: 'high', reason: DOMPURIFY },
   'GHSA-qxr8-q827-836c': { package: 'glob', severity: 'moderate', reason: GLOB_TOOLING },
   'GHSA-c859-jr93-m5j4': { package: 'minimatch', severity: 'moderate', reason: GLOB_TOOLING },
   'GHSA-37g9-w4hg-h9qr': { package: 'ws', severity: 'high', reason: WS_RIVALS },
