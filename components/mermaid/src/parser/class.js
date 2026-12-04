@@ -46,6 +46,24 @@ const RE_ANNOTATION = /^<<.*>>$/;
  * of Mermaid's lexer between the marks, then the class it annotates.
  */
 const RE_ANNOTATION_WORD = /^<<\s*(\w+|[\u0080-\uffff])\s*>>\s*(.*)$/;
+/**
+ * A statement's word where a relation or a member line names a class, which
+ * Mermaid's lexer reads as no statement there: `direction`, `accTitle` and
+ * `accDescr` name a class (`direction --> B`, `direction : x`), and the
+ * others are refused as names (`note --> B`, `style : x`).
+ */
+const RE_WORD_AS_NAME = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)\s*(?:"[^"]*"\s*)?(?:<\||\*|o|\(\))?(?:--|\.\.)|^(?:note|classDef|cssClass|style|link|callback|direction|namespace)\s*:/;
+
+/**
+ * The words a class statement takes as a class's name (`class style`) and
+ * Mermaid's lexer reads as a statement where a relation or a member line
+ * names one (`B --> style`); backticks spell them (`` `style` ``).
+ */
+export const RE_STATEMENT_WORD = /^(?:style|classDef|namespace)\b/;
+
+/** A class statement's word, a word of its own. */
+const RE_CLASS_STATEMENT = /^class\s/;
+
 /** Lines Mermaid reads as notes, styling, links or grouping, which this tree does not keep. */
 const RE_DIRECTIVE = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)(?=[\s:{<]|$)|^\}$/;
 
@@ -70,9 +88,11 @@ const RE_ENTITY_CODE = /#\w+;/;
  * @param {string} name
  * @param {number} lineNo the line it is written on
  * @param {string} line the line, for a refusal
+ * @param {boolean} [statement] whether a class statement names it, which
+ *   takes a statement's word as a name (`class style`)
  * @returns {string}
  */
-function className(name, lineNo, line) {
+function className(name, lineNo, line, statement = false) {
   if (name.startsWith('`')) {
     const close = name.indexOf('`', 1);
     // a backtick no other closes stays as written
@@ -82,7 +102,7 @@ function className(name, lineNo, line) {
     const [base, generic] = text.split('~');
     return `${base}~${generic}~`;
   }
-  const keyword = RE_KEYWORD_NAME.exec(name);
+  const keyword = RE_KEYWORD_NAME.exec(name) ?? (statement ? null : RE_STATEMENT_WORD.exec(name));
   if (keyword !== null) {
     // the spelling that reads: in backticks, the first character of a keyword
     // Mermaid reads there too as its entity code
@@ -250,7 +270,7 @@ function relationOf(line, lineNo) {
 function classHead(head, lineNo, line) {
   const m = /^(`[^`]+`|[^[`]+?)(?:\["([^"]*)"\])?(?::::[\w-]+)?$/.exec(head.trim());
   if (m === null) return { name: head.trim(), label: null };
-  return { name: className(m[1].trim(), lineNo, line), label: m[2] ?? null };
+  return { name: className(m[1].trim(), lineNo, line, true), label: m[2] ?? null };
 }
 
 /**
@@ -363,7 +383,9 @@ export function parseClass(lines, lineOffset = 0) {
       continue;
     }
 
-    if (RE_DIRECTIVE.test(line)) continue;
+    // a statement's word before a relation or a member's `:` reads as a
+    // name there, which the name's own reading takes or refuses
+    if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) continue;
 
     const rel = relationOf(line, lineOffset + li + 1);
     if (rel !== null) {
@@ -377,7 +399,8 @@ export function parseClass(lines, lineOffset = 0) {
     }
 
     const ml = RE_MEMBER_LINE.exec(line);
-    if (ml !== null && !line.startsWith('class')) {
+    // a class statement is no member line, but a name that opens with `class` is (`classA : x`)
+    if (ml !== null && !RE_CLASS_STATEMENT.test(line)) {
       refuseSemicolon(line, line, lineOffset + li + 1);
       ensure(className(ml[1], lineOffset + li + 1, line)).members.push(member(ml[2].trim()));
       continue;

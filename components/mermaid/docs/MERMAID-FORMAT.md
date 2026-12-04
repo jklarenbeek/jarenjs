@@ -435,9 +435,15 @@ lexer (`cssClass`, `callback`, `link`, `click`, `note`, `href`, `_self`,
 `_blank`, `_parent`, `_top`, as a word of its own: `notes` and `A_self` are
 names) is refused wherever it is written, as Mermaid refuses it (`class note`,
 `A --> link`, `_self : +x`, `mermaid/class/backtick-lead`, which gives the
-spelling that reads, `` `#110;ote` ``, `` `_self` ``), and so is a bare name
-holding an entity code before its generic (`class A#59;`,
-`mermaid/class/semicolon`); backticks spell either (`` class `A#59;` ``). A
+spelling that reads, `` `#110;ote` ``, `` `_self` ``); where a relation or a
+`Name : member` line names a class, `style`, `classDef` and `namespace` are
+refused too (`style --> B`, `B --> namespace`, `classDef : x`), which a class
+statement takes as names (`class style`), and `direction`, `accTitle` and
+`accDescr` name a class (`direction --> B`, `direction : x`), as Mermaid
+reads them; `toMermaid` prints `style`, `classDef` and `namespace` there in
+backticks (`` `style` --> B ``). A bare name holding an entity code before
+its generic is refused too (`class A#59;`, `mermaid/class/semicolon`);
+backticks spell either (`` class `A#59;` ``). A
 relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end

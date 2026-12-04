@@ -22,7 +22,7 @@
 
 import { parseState, stateStatements, stateDeclaration } from './parser/state.js';
 import { printClick, printNodeClick } from './parser/click.js';
-import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME } from './parser/class.js';
+import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
 import { stateAliases } from './state-names.js';
 import { flowchartAliases } from './flowchart-names.js';
@@ -488,6 +488,9 @@ function printClass(ast) {
   // a name only words may spell is written bare; any other in backticks
   const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n);
   const name = (/** @type {string} */ n) => (bare(n) ? n : `\`${backtickClassName(n)}\``);
+  // a relation or a member line reads a statement's word as that statement,
+  // where a class statement reads it as a name (`class style`, `` `style` --> B ``)
+  const named = (/** @type {string} */ n) => (RE_STATEMENT_WORD.test(n) && bare(n) ? `\`${n}\`` : name(n));
   for (const cls of ast.classes) {
     // a generic follows its name, both inside the backticks of a quoted
     // one; a generic it nests is written with `#lt;`/`#gt;`, which no reader
@@ -510,7 +513,7 @@ function printClass(ast) {
       // such a member can only be written as a `Name : member` line
       out.push(...(annotations.length === 0 ? [head] : [`${head} {`, ...annotations, '}']));
       // and a `;` there is refused, so it prints as its code
-      for (const m of cls.members) out.push(`${cls.name} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`)}`);
+      for (const m of cls.members) out.push(`${named(cls.name)} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`)}`);
     }
     else {
       out.push(`${head} {`, ...annotations);
@@ -522,7 +525,7 @@ function printClass(ast) {
     const fromCard = r.fromCardinality === undefined ? '' : ` ${inQuotes(r.fromCardinality)}`;
     const toCard = r.toCardinality === undefined ? '' : `${inQuotes(r.toCardinality)} `;
     // a label's `:` prints as its code, as Mermaid reads none in a label
-    out.push(`${name(r.from)}${fromCard} ${r.type} ${toCard}${name(r.to)}${r.label ? ' : ' + semicolonsCoded(r.label).replaceAll(':', '#58;') : ''}`);
+    out.push(`${named(r.from)}${fromCard} ${r.type} ${toCard}${named(r.to)}${r.label ? ' : ' + semicolonsCoded(r.label).replaceAll(':', '#58;') : ''}`);
   }
   for (const click of ast.clicks ?? []) out.push(printNodeClick(click));
   return out.join('\n') + '\n';
