@@ -66,6 +66,15 @@ const RE_NAMES = new RegExp(`^(?!(?:direction|classDef|class|style|accTitle|accD
 /** A line of two or more words, quoted or not, which a line of names would be. */
 const RE_WORDS = /^(?:"[^"]*"|[^\s"])+(?:\s+(?:"[^"]*"|[^\s"])+)+$/;
 
+/** An accessible title or description on its line (`accTitle: …`, `accDescr: …`), which Mermaid reads to the line's end. */
+const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
+
+/** A line that opens an accessible description Mermaid reads up to its `}`. */
+const RE_ACC_BLOCK = /^accDescr\s*\{/;
+
+/** A `:` that is no `:::style`'s. */
+const RE_LABEL_COLON = /(?<!:):(?!:)/;
+
 /** A line opening with a statement's word, which is that statement (`direction TB`, `style a fill:#f00`). */
 const RE_ER_DIRECTIVE = /^(?:direction|classDef|class|style|accTitle|accDescr)\s/;
 
@@ -344,6 +353,13 @@ export function parseEr(lines, lineOffset = 0) {
     let line = after ?? lines[li].trim();
     after = null;
     if (line === '' || line.startsWith('%%')) continue;
+    // an accessible title or description, which this tree does not keep: a
+    // line, or an `accDescr { … }` block up to its `}`
+    if (RE_ACC_LINE.test(line)) continue;
+    if (RE_ACC_BLOCK.test(line)) {
+      li = collectBraceBody(lines, li, line.slice(line.indexOf('{') + 1)).li;
+      continue;
+    }
 
     // Relationships are matched BEFORE the '{' entity-block check: a
     // cardinality token can itself contain a brace (`CUSTOMER ||--o{ ORDER`),
@@ -431,6 +447,12 @@ export function parseEr(lines, lineOffset = 0) {
     // bracket (`a b(c)`, `"a"(b)`), and one holding a square bracket an alias
     // Mermaid refuses (`a[b c]`, `a[]`, `a[b`), as Mermaid refuses them
     else if (!line.includes(':') && /[()[\]]/.test(line.replace(RE_QUOTED, ''))) {
+      failWith('mermaid/er/relationship', { line: written }, lineOffset + li + 1);
+    }
+    // a line holding a `:` outside quotes that no statement reads is
+    // refused, as Mermaid refuses it (`a : x`, `A one to manyB : x`,
+    // `A ||-- B : x`), where it read nothing; a statement's word keeps its own
+    else if (RE_LABEL_COLON.test(line.replace(RE_QUOTED, '')) && !RE_ER_DIRECTIVE.test(line)) {
       failWith('mermaid/er/relationship', { line: written }, lineOffset + li + 1);
     }
   }

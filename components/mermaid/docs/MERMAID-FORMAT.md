@@ -558,7 +558,11 @@ them; an unquoted alias opening with a digit is refused (`a[2x]`). A lone
 letter, a digit, `_` or a quote follows it, on its line or the next that
 holds a statement, and is refused there, as Mermaid's lexer reads it
 (`1 A`, `1` then `A`); before anything else, or nothing, it is a name (`1`,
-`A 1`, `1x` is `1` and `x`).
+`A 1`, `1x` is `1` and `x`). Any other line holding a `:` outside quotes that no statement
+reads is refused, as Mermaid refuses it (`A one to manyB : x`, `A ||-- B : x`,
+`a : x`), where it read nothing; an accessible title or description, on its
+line or in an `accDescr { … }` block, is read and set aside, and a statement's
+word keeps its own `:` (`classDef k fill:#f00`).
 A name holding a bracket is refused too (`a(b)`, `a)`, `a b(c)`, `a(b) {`, an
 alias holding one, `a[b(c)]`, and an alias on a relationship's name,
 `a[b] ||--o{ B : x`), as Mermaid refuses it; quoted, it reads (`"a(b)"`,
