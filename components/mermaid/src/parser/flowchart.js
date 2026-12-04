@@ -852,7 +852,11 @@ function readVertexGroup(s, pos, lineNo, ensureNode, classes, cut) {
   for (;;) {
     pos = skipSpace(s, pos);
     const v = readVertex(s, pos, lineNo, cut);
-    if (v === null) return ids.length === 0 ? null : { ids, pos };
+    if (v === null) {
+      // an `&` with no node after it, as Mermaid refuses it (`a & x-->y`)
+      if (ids.length > 0) failWith('mermaid/flowchart/expected-node', {}, lineNo);
+      return null;
+    }
     ensureNode(v.id, v.label, v.shape);
     if (v.className !== null) classes.push(flowClass(v.id, v.className));
     ids.push(v.id);
@@ -875,6 +879,9 @@ function readVertexGroup(s, pos, lineNo, ensureNode, classes, cut) {
  * @returns {{ id: string, label: string|null, shape: string|null, className: string|null, pos: number } | null}
  */
 function readVertex(s, pos, lineNo, cut = false) {
+  // a lone `x` or `o` before a link's run is that link's head mark, as
+  // Mermaid lexes it (`x-->y` opens with a link), so no node starts there
+  if ((s[pos] === 'x' || s[pos] === 'o') && readEdge(s, pos) !== null) return null;
   RE_VERTEX_KEYWORD.lastIndex = pos;
   const keyword = RE_VERTEX_KEYWORD.exec(s);
   if (keyword !== null && !(cut && keyword[2] !== undefined && RE_VERTEX_KEYWORD.lastIndex === s.length)) {

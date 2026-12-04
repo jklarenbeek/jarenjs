@@ -171,7 +171,12 @@ links to the next line's first node (`A -->`, then `B`). A line that opens
 with a link where no chain ended the line before (none, a `;` after it, a
 keyword line, a subgraph's `end`) is refused
 (`mermaid/flowchart/link-first`), and so is a link with a `|…|` label at a
-line's end (`A -->|x|`, then `B`), as Mermaid refuses both. A plain link is one of
+line's end (`A -->|x|`, then `B`), as Mermaid refuses both. A lone `x` or `o`
+right before a link's run is that link's mark wherever a node is due, as
+Mermaid's lexer reads it, so no node starts there: `x-->y` opens with a link
+(refused where no chain goes on to it), and `a --> x-->y` and `a & x-->y` are
+refused (`mermaid/flowchart/expected-node`); `x --> y`, `xo-->y` and
+`x[t]-->y` read the node `x`, `xo`. A plain link is one of
 Mermaid's link runs — a `-` or `=` run of two or more before one more of its
 kind or a head mark, or a dotted run ended by a `-` — so `A .. B`, `A =- B`
 and `A .= B` are refused, as Mermaid refuses them. A keyword where an id

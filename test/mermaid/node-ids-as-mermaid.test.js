@@ -104,8 +104,9 @@ describe('flowchart — a node id holding what Mermaid\'s lexer joins into one',
     assert.deepEqual(read(F('A <==> B')).edges, [['A', 'B', 'thick', 'arrow', 'arrow']]);
     assert.deepEqual(read(F('A ----> B')).edges, [['A', 'B', 'solid', 'arrow', 'none']]);
     assert.deepEqual(read(F('A:::cls')), { ids: ['A'], edges: [], classes: [['A', 'cls']] });
-    // where an id starts, a tail mark's letter stays the id's (Mermaid refuses `x-->y`)
-    assert.deepEqual(read(F('x-->y')).edges, [['x', 'y', 'solid', 'arrow', 'none']]);
+    // where an id starts, a lone `x` or `o` before a link's run is the link's
+    // mark, as Mermaid lexes it, so `x-->y` opens with a link and is refused
+    assert.throws(() => read(F('x-->y')), { name: 'MermaidParseError', msgid: 'mermaid/flowchart/link-first' });
   });
 
   it('reads a class name after `:::` the same way', () => {
