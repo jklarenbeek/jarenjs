@@ -1090,6 +1090,7 @@ export const zhTW = {
   'mermaid/class/annotation-unwritten': "'{line}' 註記了類別 '{name}'，但之前沒有任何一行寫出它：請先寫出這個類別",
   'mermaid/class/colon': "'{line}' 含有 Mermaid 在此任何類別陳述中都不讀取的 ':'：成員行在類別名稱之後只接受一個，類別陳述則一個也不接受；其餘請寫成 #58;",
   'mermaid/class/hash-name': "類別名稱 '{name}' 含有 Mermaid 在任何未加引號的名稱中都不讀取的 '#'：請以反引號括住名稱",
+  'mermaid/class/keyword-inside': "類別名稱 '{name}' 在詞的開頭含有 '{word}'，Mermaid 在此會將它讀作自己的關鍵字：請以反引號括住名稱，{coded}",
   'mermaid/class/semicolon': "'{line}' 含有 ';'，Mermaid 在引號、反引號或類別主體之外的任何類別陳述式中都不讀它：在標籤或成員中請寫成 #59;，在名稱中則拿掉",
   'mermaid/er/relationship': "'{line}' 不是關係：格式為 LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' 不屬於 pie 這一行：格式為 pie，接著 showData，再接 title 與標題文字，皆為選用",

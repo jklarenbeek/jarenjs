@@ -437,7 +437,11 @@ them (`mermaid/class/colon`), where the class read a name or a member holding
 it; a member in a class's body keeps its own, and `toMermaid` prints a
 member line's as `#58;`. A bare name takes no `#` outside its generic
 (`class A#x`, `A#B --> C`, `mermaid/class/hash-name`), which backticks spell
-(`` `A#x` ``). A bare class name that opens with a keyword of Mermaid's class
+(`` `A#x` ``). Nor does it take a keyword of the lexer where a later word
+starts, after a character that ends a word (`A-note`, `énote`, `x._self`;
+`A-notes` and `A_note` are words), or where its generic starts (`A~note~`),
+as Mermaid reads that keyword there (`mermaid/class/keyword-inside`, which
+gives the name in backticks); `toMermaid` prints such a name in backticks. A bare class name that opens with a keyword of Mermaid's class
 lexer (`cssClass`, `callback`, `link`, `click`, `note`, `href`, `_self`,
 `_blank`, `_parent`, `_top`, as a word of its own: `notes` and `A_self` are
 names) is refused wherever it is written, as Mermaid refuses it (`class note`,

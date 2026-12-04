@@ -95,6 +95,16 @@ const RE_DIRECTIVE = /^(?:note|classDef|cssClass|style|link|callback|direction|n
  */
 export const RE_KEYWORD_NAME = /^(?:cssClass|callback|link|click|note|href|_self|_blank|_parent|_top)\b/;
 
+/**
+ * A keyword of Mermaid's class lexer where a later word of a bare name starts,
+ * after a character that ends a word (`A-note`, `énote`, `x._self`), which
+ * it reads as that keyword there; `A_note`, `A-notes` and `A-NOTE` are words.
+ */
+export const RE_INNER_KEYWORD = /[^\w~`](cssClass|callback|link|click|note|href|_self|_blank|_parent|_top)(?!\w)/;
+
+/** A keyword the lexer reads where a bare name's generic starts (`A~note~`). */
+export const RE_GENERIC_KEYWORD = /^(cssClass|callback|link|click|note|href)(?!\w)/;
+
 /** An entity code (`#59;`), which Mermaid's class lexer reads in no bare name. */
 const RE_ENTITY_CODE = /#\w+;/;
 
@@ -134,6 +144,11 @@ function className(name, lineNo, line, statement = false) {
   if (RE_ENTITY_CODE.test(name.split('~')[0])) failWith('mermaid/class/semicolon', { line }, lineNo);
   // a `#` outside an entity code, which Mermaid's lexer reads in no bare name
   if (name.split('~')[0].includes('#')) failWith('mermaid/class/hash-name', { name }, lineNo);
+  // a keyword where a later word starts, or where the generic starts, which
+  // Mermaid's lexer reads as that keyword; backticks around the name read
+  const [base, generic] = name.split('~');
+  const inner = RE_INNER_KEYWORD.exec(base) ?? (generic === undefined ? null : RE_GENERIC_KEYWORD.exec(generic));
+  if (inner !== null) failWith('mermaid/class/keyword-inside', { name, word: inner[1], coded: `\`${name}\`` }, lineNo);
   refuseNestedGeneric(name, lineNo);
   return bareName(name.replace(/\s+/g, ''), lineNo);
 }

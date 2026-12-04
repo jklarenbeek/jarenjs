@@ -1098,6 +1098,7 @@ export const et = {
   'mermaid/class/annotation-unwritten': "'{line}' annoteerib klassi '{name}', mida ükski varasem rida ei kirjuta: kirjutage esmalt klass",
   'mermaid/class/colon': "'{line}' sisaldab ':', mida Mermaid ei loe seal üheski klassilauses: liikmerida võtab ühe, klassi nime järel, ja klassilause mitte ühtegi; kirjutage muu kujul #58;",
   'mermaid/class/hash-name': "klassinimi '{name}' sisaldab '#', mida Mermaid ei loe üheski paljas nimes: kirjutage nimi tagurpidi ülakomade vahele",
+  'mermaid/class/keyword-inside': "klassinimi '{name}' sisaldab sõna alguses '{word}', mida Mermaid loeb seal oma võtmesõnana: kirjutage nimi tagurpidi ülakomade vahele, {coded}",
   'mermaid/class/semicolon': "'{line}' sisaldab märki ';', mida Mermaid ei loe üheski klassilauses väljaspool jutumärke, tagurpidi ülakomasid või klassi keha: kirjutage see sildis või liikmes kujul #59; ja jätke nimest välja",
   'mermaid/er/relationship': "'{line}' ei ole seos: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' ei kuulu pie-reale: see on pie, siis showData, siis title ja pealkirja tekst, igaüks valikuline",

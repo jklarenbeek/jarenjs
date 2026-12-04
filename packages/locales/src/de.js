@@ -1092,6 +1092,7 @@ export const de = {
   'mermaid/class/annotation-unwritten': "'{line}' annotiert die Klasse '{name}', die keine Zeile davor schreibt: die Klasse zuerst schreiben",
   'mermaid/class/colon': "'{line}' enthält ein ':', das Mermaid dort in keiner Klassenanweisung liest: eine Memberzeile nimmt eines nach dem Klassennamen, eine Klassenanweisung keines; ein weiteres als #58; schreiben",
   'mermaid/class/hash-name': "Klassenname '{name}' enthält ein '#', das Mermaid in keinem bloßen Namen liest: den Namen in Backticks schreiben",
+  'mermaid/class/keyword-inside': "Klassenname '{name}' enthält '{word}' am Anfang eines Wortes, das Mermaid dort als sein Schlüsselwort liest: den Namen in Backticks schreiben, {coded}",
   'mermaid/class/semicolon': "'{line}' enthält ein ';', das Mermaid in keiner Klassenanweisung außerhalb von Anführungszeichen, Backticks oder einem Klassenrumpf liest: es in einer Beschriftung oder einem Member als #59; schreiben und aus einem Namen weglassen",
   'mermaid/er/relationship': "'{line}' ist keine Beziehung: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' gehört nicht in die pie-Zeile: sie lautet pie, dann showData, dann title und der Titeltext, jeweils optional",

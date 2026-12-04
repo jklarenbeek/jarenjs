@@ -1087,6 +1087,7 @@ export const ja = {
   'mermaid/class/annotation-unwritten': "'{line}' はクラス '{name}' に注釈を付けますが、それより前の行はこのクラスを書いていません: 先にクラスを書いてください",
   'mermaid/class/colon': "'{line}' には、Mermaid がそこでどのクラス文でも読まない ':' が含まれています: メンバー行はクラス名の後に 1 つだけ取り、クラス文は 1 つも取りません。それ以外は #58; と書いてください",
   'mermaid/class/hash-name': "クラス名 '{name}' には、Mermaid がどの裸の名前でも読まない '#' が含まれています: 名前をバッククォートで囲んでください",
+  'mermaid/class/keyword-inside': "クラス名 '{name}' には語の始まりに '{word}' があり、Mermaid はそこでそれを自分のキーワードとして読みます: 名前をバッククォートで囲んでください、{coded}",
   'mermaid/class/semicolon': "'{line}' には ';' があり、Mermaid は引用符、バッククォート、クラス本体の外のどのクラス文でもこれを読みません: ラベルやメンバーでは #59; と書き、名前からは取り除いてください",
   'mermaid/er/relationship': "'{line}' はリレーションシップではありません: LEFT <cardinality>--<cardinality> RIGHT : label の形式です",
   'mermaid/pie/header': "'{word}' は pie の行には書けません: pie、showData、title とタイトル文字列の順で、いずれも省略可能です",

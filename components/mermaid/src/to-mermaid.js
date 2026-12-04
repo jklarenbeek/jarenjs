@@ -22,7 +22,7 @@
 
 import { parseState, stateStatements, stateDeclaration } from './parser/state.js';
 import { printClick, printNodeClick } from './parser/click.js';
-import { RE_BACKTICK_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
+import { RE_BACKTICK_KEYWORD, RE_GENERIC_KEYWORD, RE_INNER_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
 import { stateAliases } from './state-names.js';
 import { flowchartAliases } from './flowchart-names.js';
@@ -486,7 +486,7 @@ const RE_ENTITY_CODE = /#\w+;/g;
 function printClass(ast) {
   const out = ['classDiagram'];
   // a name only words may spell is written bare; any other in backticks
-  const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n);
+  const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n) && !RE_INNER_KEYWORD.test(n);
   const name = (/** @type {string} */ n) => (bare(n) ? n : `\`${backtickClassName(n)}\``);
   // a relation or a member line reads a statement's word as that statement,
   // where a class statement reads it as a name (`class style`, `` `style` --> B ``)
@@ -499,7 +499,8 @@ function printClass(ast) {
     // `List`)
     const generic = cls.generic == null ? null : genericText(cls.generic, '#lt;', '#gt;');
     const written = generic === null ? name(cls.name)
-      : bare(cls.name) && RE_BARE_GENERIC.test(generic.replace(RE_ENTITY_CODE, '')) ? `${cls.name}~${generic}~`
+      : bare(cls.name) && RE_BARE_GENERIC.test(generic.replace(RE_ENTITY_CODE, '')) && !RE_GENERIC_KEYWORD.test(generic)
+        ? `${cls.name}~${generic}~`
         : `\`${backtickClassName(cls.name)}~${generic}~\``;
     const head = `class ${written}${cls.label !== cls.name ? `[${inQuotes(cls.label)}]` : ''}`;
     // an annotation is a body line, which takes any text but the `}` that

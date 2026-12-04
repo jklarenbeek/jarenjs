@@ -86,6 +86,7 @@ const CASES = {
   'mermaid/class/backtick-lead': 'classDiagram\nclass `note A`',
   'mermaid/class/colon': 'classDiagram\nA : +x:int',
   'mermaid/class/hash-name': 'classDiagram\nclass A#x',
+  'mermaid/class/keyword-inside': 'classDiagram\nclass A-note',
   'mermaid/class/semicolon': 'classDiagram\nA --> B : a;b',
   'mermaid/class/annotation': 'classDiagram\nclass A\n<<x y>> A',
   'mermaid/class/annotation-unwritten': 'classDiagram\n<<x>> A',

@@ -1096,6 +1096,7 @@ export const hi = {
   'mermaid/class/annotation-unwritten': "'{line}' क्लास '{name}' को एनोटेट करता है, जिसे इससे पहले की कोई पंक्ति नहीं लिखती: पहले क्लास लिखें",
   'mermaid/class/colon': "'{line}' में एक ':' है जिसे Mermaid वहाँ किसी क्लास कथन में नहीं पढ़ता: सदस्य पंक्ति क्लास के नाम के बाद एक लेती है, और क्लास कथन एक भी नहीं; बाकी को #58; लिखें",
   'mermaid/class/hash-name': "क्लास नाम '{name}' में एक '#' है, जिसे Mermaid किसी सादे नाम में नहीं पढ़ता: नाम को बैकटिक में लिखें",
+  'mermaid/class/keyword-inside': "क्लास नाम '{name}' में किसी शब्द की शुरुआत में '{word}' है, जिसे Mermaid वहाँ अपना कीवर्ड पढ़ता है: नाम को बैकटिक में लिखें, {coded}",
   'mermaid/class/semicolon': "'{line}' में ';' है, जिसे Mermaid उद्धरण-चिह्नों, बैकटिक या क्लास बॉडी के बाहर किसी भी क्लास कथन में नहीं पढ़ता: लेबल या सदस्य में इसे #59; के रूप में लिखें, और नाम से इसे हटा दें",
   'mermaid/er/relationship': "'{line}' कोई संबंध नहीं है: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie पंक्ति में नहीं आता: वह पंक्ति pie, फिर showData, फिर title और शीर्षक का पाठ है, हर भाग वैकल्पिक",

@@ -1098,6 +1098,7 @@ export const bn = {
   'mermaid/class/annotation-unwritten': "'{line}' ক্লাস '{name}'-কে অ্যানোটেট করে, যা এর আগের কোনো লাইন লেখে না: আগে ক্লাসটি লিখুন",
   'mermaid/class/colon': "'{line}'-এ একটি ':' আছে যা Mermaid সেখানে কোনো ক্লাস বিবৃতিতে পড়ে না: সদস্য লাইন ক্লাসের নামের পরে একটি নেয়, আর ক্লাস বিবৃতি একটিও নয়; বাকিগুলো #58; লিখুন",
   'mermaid/class/hash-name': "ক্লাসের নাম '{name}'-এ একটি '#' আছে, যা Mermaid কোনো খালি নামে পড়ে না: নামটি ব্যাকটিকের মধ্যে লিখুন",
+  'mermaid/class/keyword-inside': "ক্লাসের নাম '{name}'-এ একটি শব্দের শুরুতে '{word}' আছে, যা Mermaid সেখানে তার কীওয়ার্ড হিসেবে পড়ে: নামটি ব্যাকটিকের মধ্যে লিখুন, {coded}",
   'mermaid/class/semicolon': "'{line}'-এ একটি ';' আছে, যা Mermaid উদ্ধৃতিচিহ্ন, ব্যাকটিক বা ক্লাস বডির বাইরে কোনো ক্লাস বিবৃতিতে পড়ে না: লেবেল বা সদস্যে এটি #59; হিসেবে লিখুন, আর নাম থেকে এটি বাদ দিন",
   'mermaid/er/relationship': "'{line}' কোনো সম্পর্ক নয়: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie লাইনে আসে না: সেই লাইনটি হলো pie, তারপর showData, তারপর title ও শিরোনামের টেক্সট, প্রতিটি ঐচ্ছিক",

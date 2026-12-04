@@ -300,10 +300,7 @@ delete it or fix it.
     refuses still read: a name holding a brace or a comma (`a{b}`, `a,b`), a
     block never closed (`a{`), an alias holding a blank (`a[b c]`), a quoted
     name holding `%` or `\` (`"a%b"`);
-  - class: lines Mermaid refuses still read: a keyword of its lexer where a
-    later word of a bare name starts (`class A-note`, `class énote`,
-    `class x._self`, `class A~note~`); and a generic's blanks are dropped
-    (`A~T note~` is `Tnote`).
+  - class: a generic's blanks are dropped (`A~T note~` is `Tnote`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):
