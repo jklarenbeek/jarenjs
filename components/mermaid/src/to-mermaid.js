@@ -24,6 +24,7 @@ import { parseState, stateStatements, stateDeclaration } from './parser/state.js
 import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_GENERIC_KEYWORD, RE_INNER_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
+import { RE_ID_BRACKET } from './parser/flowchart.js';
 import { stateAliases } from './state-names.js';
 import { flowchartAliases } from './flowchart-names.js';
 import { isMarkdownString, genericText } from './label-text.js';
@@ -105,11 +106,6 @@ const RE_EDGE_NEEDS_QUOTE = /[|;[\](){}@]|^[\s"']|[\s"']$/;
  */
 const RE_TITLE_NEEDS_QUOTE = /[[\](){};@]|^[\s"']|[\s"']$/;
 
-/**
- * What a subgraph id before its bracketed title needs its quotes for: a
- * bracket, `<`, `>` or `|`, which Mermaid reads in no unquoted id.
- */
-const RE_SUBGRAPH_ID_NEEDS_QUOTE = /[()[\]{}<>|]/;
 
 /**
  * A label as source text that reads back as the same label. A line break
@@ -226,7 +222,7 @@ function printFlowchart(ast) {
   const inner = nestedSubgraphs(ast);
   const printSubgraph = (/** @type {any} */ sg, /** @type {string} */ indent) => {
     out.push(indent + (sg.label && sg.label !== ''
-      ? `subgraph ${RE_SUBGRAPH_ID_NEEDS_QUOTE.test(sg.id) ? `"${sg.id}"` : sg.id} [${labelSource(sg.label, RE_TITLE_NEEDS_QUOTE)}]`
+      ? `subgraph ${RE_ID_BRACKET.test(sg.id) ? `"${sg.id}"` : sg.id} [${labelSource(sg.label, RE_TITLE_NEEDS_QUOTE)}]`
       : `subgraph ${sg.id}`));
     if (sg.direction) out.push(indent + '  direction ' + sg.direction);
     for (const id of sg.nodes) {

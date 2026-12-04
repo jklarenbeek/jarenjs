@@ -60,8 +60,39 @@ export function collectBraceBody(lines, li, head) {
   return { body: parts.join('\n'), li, closed: false };
 }
 
+/**
+ * An accessible title or description on a line of its own (`accTitle: …`,
+ * `accDescr: …`), which Mermaid reads to the line's end.
+ */
+export const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
+
+/** A line that opens an accessible description Mermaid reads up to its `}`, `accDescr {`. */
+export const RE_ACC_BLOCK = /^accDescr\s*\{/;
+
+/**
+ * The line that closes an accessible description block opened on
+ * `lines[li]`: the first from it holding a `}`, or the last line when none
+ * does (the block's text is its own, read and set aside).
+ * @param {string[]} lines
+ * @param {number} li the line the block opens on
+ * @returns {number}
+ */
+export function accBlockEnd(lines, li) {
+  while (!lines[li].includes('}') && li + 1 < lines.length) li++;
+  return li;
+}
+
+/**
+ * Global: a `;` or an entity code ending in one (`#59;`, `#quot;`), which is
+ * part of the text; a reader that ends a statement at a `;` skips the codes.
+ */
+export const RE_SEPARATOR = /#[A-Za-z0-9]+;|;/g;
+
 /** A lone `:`, which opens a label (`:::` names a style class). */
-const RE_LONE_COLON = /(?<!:):(?!:)/;
+export const RE_LONE_COLON = /(?<!:):(?!:)/;
+
+/** The numbering an alias takes where its name is taken already: `_2`, `_3`, …. */
+export const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
 
 /**
  * Where a `%%` comment starts, outside a label (the text after a lone `:`

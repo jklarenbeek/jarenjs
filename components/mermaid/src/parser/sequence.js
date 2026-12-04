@@ -14,7 +14,7 @@ import {
   seqParticipant, seqMessage, seqNote, seqActivation, seqBlock, sequenceAst,
 } from '../ast.js';
 import { failWith } from '../errors.js';
-import { firstToken } from '../utils.js';
+import { RE_SEPARATOR, accBlockEnd, firstToken } from '../utils.js';
 
 /**
  * A message's arrow, as Mermaid spells them: `->>`, `->`, `-x`, `-)`, the
@@ -42,8 +42,6 @@ const OPEN_BLOCKS = new Set(['loop', 'opt', 'alt', 'par', 'critical', 'break', '
 const STATEMENT_WORDS = new Set([...OPEN_BLOCKS, 'participant', 'actor', 'create', 'destroy', 'activate',
   'deactivate', 'else', 'and', 'option', 'end', 'autonumber']);
 
-/** A `;` that ends an entity code (`#59;`, `#quot;`) is part of the text. */
-const RE_SEPARATOR = /#[A-Za-z0-9]+;|;/g;
 
 /**
  * Statements Mermaid reads after a `;` that this reader passes over: a
@@ -318,7 +316,7 @@ export function parseSequence(lines, lineOffset) {
     const lineNo = lineOffset + li + 1;
     if (RE_ACC_BLOCK.test(whole) && !whole.includes('}')) {
       // an accessible description over lines, up to the line holding its `}`
-      while (li + 1 < lines.length && !lines[li].includes('}')) li++;
+      li = accBlockEnd(lines, li);
       continue;
     }
     for (const line of sequenceStatements(whole, lineNo)) read(line, lineNo);

@@ -12,6 +12,8 @@
  * holds the three equal).
  */
 
+import { RE_ALIAS_NUMBER } from './utils.js';
+
 /**
  * What no state id Mermaid's state lexer reads may hold: a `-`, a `:`, a `{`
  * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which an id
@@ -28,8 +30,6 @@ const RE_STATE_ID_REFUSED = /[-:{\s";]|^#|^%%/g;
  */
 const RE_STATE_ID_KEYWORD = /^(?:(?:click|href|default)\b|(?:state|note|class|classDef|style|scale|stateDiagram|accTitle|accDescr)$)/;
 
-/** The numbering `stateAliases` adds where an alias is taken: `_2`, `_3`, …. */
-const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
 
 /**
  * The alias a state name prints by, before any numbering: the name with each

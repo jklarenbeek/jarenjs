@@ -17,6 +17,7 @@ import {
 } from '../ast.js';
 import { failWith } from '../errors.js';
 import { MERMAID_LETTERS } from '../mermaid-letters.js';
+import { RE_ACC_BLOCK, RE_ACC_LINE, accBlockEnd } from '../utils.js';
 import { readNodeClick } from './click.js';
 import { countCharCode } from '@jarenjs/core/string';
 
@@ -115,7 +116,6 @@ const RE_ID_LINK = /[xo<]?(?:--|==|-\.|\.+-)/y;
  */
 const RE_ID_KEYWORD = /(?:style|linkStyle|interpolate|classDef|class|graph|flowchart|subgraph|end|_self|_blank|_parent|_top)\b|(?:href|click|call)\s|(?:flowchart-elk|swimlane-beta)\b/y;
 /** A line that is an accessible title or a one-line description. */
-const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
 
 /**
  * A link's run, which Mermaid's lexer reads as a link wherever it stands, so
@@ -124,8 +124,6 @@ const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
  * `-` is an id's character (`style -a fill:red`).
  */
 const RE_LINK_RUN = /--|-\.|->|==|~~~/;
-/** A line that opens an accessible description block, `accDescr {`. */
-const RE_ACC_BLOCK = /^accDescr\s*\{/;
 
 /**
  * Sticky: a keyword Mermaid's lexer reads where a node id would start, which
@@ -349,7 +347,7 @@ export function parseFlowchart(lines, lineOffset, direction) {
     }
     if (RE_ACC_BLOCK.test(line)) {
       endChain();
-      while (!lines[li].includes('}') && li + 1 < lines.length) li++;
+      li = accBlockEnd(lines, li);
       continue;
     }
     // a quoted label may run over lines (a markdown string's line breaks are
@@ -1159,8 +1157,12 @@ function edgeLabel(written, piped = false) {
 /** A bracket of a shape (`(`, `)`, `[`, `]`, `{`, `}`), which Mermaid refuses in a pipe label or title that is not quoted. */
 const RE_BRACKET = /[()[\]{}]/;
 
-/** What Mermaid's lexer reads as no part of a subgraph id: a bracket, `<`, `>` or `|`. */
-const RE_ID_BRACKET = /[()[\]{}<>|]/;
+/**
+ * What Mermaid's lexer reads as no part of a subgraph id before a bracketed
+ * title, unquoted: a bracket, `<`, `>` or `|` (the printer quotes an id
+ * holding one).
+ */
+export const RE_ID_BRACKET = /[()[\]{}<>|]/;
 
 /**
  * Read a link operator, plain or labeled; `stray` tells a label holding a

@@ -13,6 +13,7 @@
 import { stripQuotes } from './flowchart.js';
 import { decodeEntityCodes } from '../label-text.js';
 import { failWith } from '../errors.js';
+import { RE_ACC_BLOCK, RE_ACC_LINE, accBlockEnd } from '../utils.js';
 
 /**
  * `"label" : 42` (the label quoted, with `"` or `'`; the value a number of
@@ -24,11 +25,6 @@ import { failWith } from '../errors.js';
  */
 const RE_SLICE = /^("[^"]*"|'[^']*')\s*:\s*((?:0|[1-9][0-9]*)(?:\.[0-9]+)?)\s*(?:%%.*)?$/;
 
-/** An accessibility line, `accTitle: …` or `accDescr: …`, which this tree does not keep. */
-const RE_ACCESSIBILITY = /^acc(?:Title|Descr)\s*:/;
-
-/** A multi-line accessible description's opener, `accDescr {`, up to its `}`. */
-const RE_DESCRIPTION_BLOCK = /^accDescr\s*\{/;
 
 /** The header's `title` keyword, after `pie` and any `showData`. */
 const RE_HEADER_TITLE = /[\t ]title(?:[\t ]|$)/;
@@ -64,10 +60,10 @@ export function parsePie(lines, lineOffset, header) {
   const slices = [];
   for (let li = 0; li < lines.length; li++) {
     const line = lines[li].trim();
-    if (line === '' || RE_ACCESSIBILITY.test(line)) continue;
-    if (RE_DESCRIPTION_BLOCK.test(line)) {
-      // the block's text is its own, up to the line that closes it
-      while (!lines[li].includes('}') && li < lines.length - 1) li++;
+    // an accessibility line or block, which this tree does not keep
+    if (line === '' || RE_ACC_LINE.test(line)) continue;
+    if (RE_ACC_BLOCK.test(line)) {
+      li = accBlockEnd(lines, li);
       continue;
     }
     const own = RE_TITLE.exec(line);

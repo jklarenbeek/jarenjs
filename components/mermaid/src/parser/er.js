@@ -12,7 +12,7 @@
  * tokens are preserved verbatim for a faithful, geometry-free model.
  */
 
-import { collectBraceBody } from '../utils.js';
+import { RE_ACC_BLOCK, RE_ACC_LINE, RE_LONE_COLON, accBlockEnd, collectBraceBody } from '../utils.js';
 import { failWith } from '../errors.js';
 
 /** An entity name: a run of non-space characters, or a quoted name that may hold spaces. */
@@ -66,14 +66,6 @@ const RE_NAMES = new RegExp(`^(?!(?:direction|classDef|class|style|accTitle|accD
 /** A line of two or more words, quoted or not, which a line of names would be. */
 const RE_WORDS = /^(?:"[^"]*"|[^\s"])+(?:\s+(?:"[^"]*"|[^\s"])+)+$/;
 
-/** An accessible title or description on its line (`accTitle: …`, `accDescr: …`), which Mermaid reads to the line's end. */
-const RE_ACC_LINE = /^acc(?:Title|Descr)\s*:/;
-
-/** A line that opens an accessible description Mermaid reads up to its `}`. */
-const RE_ACC_BLOCK = /^accDescr\s*\{/;
-
-/** A `:` that is no `:::style`'s. */
-const RE_LABEL_COLON = /(?<!:):(?!:)/;
 
 /** A line opening with a statement's word, which is that statement (`direction TB`, `style a fill:#f00`). */
 const RE_ER_DIRECTIVE = /^(?:direction|classDef|class|style|accTitle|accDescr)\s/;
@@ -357,7 +349,7 @@ export function parseEr(lines, lineOffset = 0) {
     // line, or an `accDescr { … }` block up to its `}`
     if (RE_ACC_LINE.test(line)) continue;
     if (RE_ACC_BLOCK.test(line)) {
-      li = collectBraceBody(lines, li, line.slice(line.indexOf('{') + 1)).li;
+      li = accBlockEnd(lines, li);
       continue;
     }
 
@@ -452,7 +444,7 @@ export function parseEr(lines, lineOffset = 0) {
     // a line holding a `:` outside quotes that no statement reads is
     // refused, as Mermaid refuses it (`a : x`, `A one to manyB : x`,
     // `A ||-- B : x`), where it read nothing; a statement's word keeps its own
-    else if (RE_LABEL_COLON.test(line.replace(RE_QUOTED, '')) && !RE_ER_DIRECTIVE.test(line)) {
+    else if (RE_LONE_COLON.test(line.replace(RE_QUOTED, '')) && !RE_ER_DIRECTIVE.test(line)) {
       failWith('mermaid/er/relationship', { line: written }, lineOffset + li + 1);
     }
   }

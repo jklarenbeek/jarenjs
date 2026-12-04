@@ -15,6 +15,7 @@
 
 import { parseFlowchart } from './parser/flowchart.js';
 import { MERMAID_LETTERS } from './mermaid-letters.js';
+import { RE_ALIAS_NUMBER } from './utils.js';
 
 /** An id Mermaid reads as itself in every place the printer writes one. */
 const RE_PLAIN_ID = /^[A-Za-z0-9_]+$/;
@@ -39,8 +40,6 @@ const RE_NOT_ID_CHAR = new RegExp(`[^${MERMAID_LETTERS}\\w]`, 'gu');
 /** A character past U+FFFF, which no id Mermaid reads holds (`𐐀`, `😀`). */
 const RE_ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 
-/** The numbering `flowchartAliases` adds where an alias is taken: `_2`, `_3`, …. */
-const RE_ALIAS_NUMBER = /^(?:[2-9]|[1-9][0-9]+)$/;
 
 /**
  * Whether the printer may write `id` as it stands: a node of that id, its

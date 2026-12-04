@@ -18,7 +18,7 @@
  */
 
 import { failWith } from '../errors.js';
-import { commentStart, firstToken } from '../utils.js';
+import { RE_LONE_COLON, RE_SEPARATOR, commentStart, firstToken } from '../utils.js';
 
 /**
  * Read a transition label's UML parts: `event [guard] / effect`, every
@@ -67,10 +67,6 @@ const RE_STATE_AS = /^state\s+"([^"]*)"\s+as\s+(\S+)\s*$/;
 /** `id : description`, the id's `:::class` dropped. */
 const RE_STATE_DESC = /^(\S+?)(?::::[\w-]+)?\s*:(?!::)\s*(.*)$/;
 
-/** A `;` that ends an entity code (`#59;`, `#quot;`) is part of the text. */
-const RE_SEPARATOR = /#[A-Za-z0-9]+;|;/g;
-/** A lone `:`, which opens a label or a description (`:::` names a style class). */
-const RE_LONE_COLON = /(?<!:):(?!:)/;
 /** A character a state name may hold on either side of a `;` in it. */
 const RE_NAME_CHAR = /[^\s:;]/;
 /**
