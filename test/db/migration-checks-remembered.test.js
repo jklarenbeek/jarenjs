@@ -12,6 +12,8 @@ import { checkMigrationDocument, shapeHash, migrationChecksum, migrate, migratio
 import { nodeDriver } from '@jarenjs/db/node';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { tempDbPath } from './helpers.js';
+import { receiptText, admittedDocument } from '../../packages/db/src/migration-history.js';
+import { deepFreeze } from '@jarenjs/core/object';
 
 const model = (n) => ({ $model: '0.1', collections: Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i}`, {
   key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: 'integer' } } },
@@ -32,6 +34,33 @@ describe('migration checks remembered across calls', () => {
     const loose = { ...doc, identity: { ...doc.identity, to: JSON.stringify(model(2), null, 1) } };
     assert.throws(() => checkMigrationDocument(loose), (error) => error.code === 'JD0023' && /identity\.to/.test(error.message));
     checkMigrationDocument(doc);
+  });
+
+  it('builds a receipt exactly as the canonical text of its document and row', () => {
+    const doc = { ...exact(model(1), model(2)), id: 'naïve "quoted" \\ \u2028 \u{1F600} \n' };
+    const row = canonicalizeJson({ id: doc.id, applied_at: '1', steps: '0', checksum: migrationChecksum(doc), from_hash: doc.from, to_hash: doc.to });
+    const expected = canonicalizeJson({ document: canonicalizeJson(doc), row });
+    assert.equal(receiptText(doc, row), expected);
+    assert.equal(receiptText(admittedDocument(structuredClone(doc)), row), expected, 'from an admitted copy, its quoted text remembered');
+  });
+
+  it('reuses a frozen chain\'s copies and still refuses a caller\'s document edited in place', async (t) => {
+    const { dbPath: path, cleanup } = tempDbPath();
+    t.after(cleanup);
+    await (await openStore(model(1), { driver: nodeDriver(), path })).close();
+    const frozen = [1, 2].map((n) => deepFreeze(planMigration(model(n), model(n + 1), { dialect: sqliteDialect, id: `f${n}` }).migration));
+    await migrate({ driver: nodeDriver(), path }, frozen.slice(0, 1), { baseline: model(1), model: model(2), shadowDriver: nodeDriver() });
+    await migrate({ driver: nodeDriver(), path }, frozen, { baseline: model(1), model: model(3), shadowDriver: nodeDriver() });
+    for (let i = 0; i < 2; i++) {
+      const status = await migrationStatus({ driver: nodeDriver(), path }, frozen, { model: model(3), shadowDriver: nodeDriver() });
+      assert.deepEqual([status.upToDate, status.applied], [true, ['f1', 'f2']]);
+    }
+    // the same documents, not frozen: an edit made in place after a run is seen at the next
+    const loose = frozen.map((doc) => structuredClone(doc));
+    assert.equal((await migrationStatus({ driver: nodeDriver(), path }, loose, { model: model(3), shadowDriver: nodeDriver() })).upToDate, true);
+    loose[0].steps.push({ kind: 'sql', sql: 'SELECT 1', note: 'edited in place' });
+    await assert.rejects(migrationStatus({ driver: nodeDriver(), path }, loose, { model: model(3), shadowDriver: nodeDriver() }),
+      (error) => error.code === 'JD0022');
   });
 
   it('runs a chain twice on its private frozen copies and leaves the caller\'s documents untouched', async (t) => {

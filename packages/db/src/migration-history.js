@@ -47,7 +47,7 @@ function parseCanonical(text, label) {
  * checksum and receipt, the shadow replays the chain — and a document's
  * canonical text holds its two endpoint models whole, so each is serialized
  * once per copy rather than at every comparison.
- * @type {WeakMap<object, { text?: string, checksum?: string }>}
+ * @type {WeakMap<object, { text?: string, checksum?: string, quoted?: string }>}
  */
 const ADMITTED = new WeakMap();
 
@@ -73,6 +73,19 @@ export function documentText(document) {
   const memo = document !== null && typeof document === 'object' ? ADMITTED.get(document) : undefined;
   if (memo === undefined) return canonicalizeJson(document);
   return memo.text ??= canonicalizeJson(document);
+}
+
+/**
+ * The canonical receipt of a document's history row: the text of
+ * `{ document, row }` as `canonicalizeJson` writes it — its two members in
+ * key order, each a JSON string — built from the document's canonical text
+ * quoted once per admitted copy.
+ * @param {any} migration @param {string} rowText - the row's canonical text @returns {string}
+ */
+export function receiptText(migration, rowText) {
+  const memo = migration !== null && typeof migration === 'object' ? ADMITTED.get(migration) : undefined;
+  const quoted = memo === undefined ? JSON.stringify(documentText(migration)) : (memo.quoted ??= JSON.stringify(documentText(migration)));
+  return `{"document":${quoted},"row":${JSON.stringify(rowText)}}`;
 }
 
 /** The unchanged persisted short checksum, never an exact identity. */
@@ -256,7 +269,7 @@ export function historyHeader(legacyCount = 0, legacyModel = null, legacyTarget 
 /** Side rows have deterministic key order just like the observation projection. */
 export function identityRows(migrations, rows, header) {
   return [{ key: 'header', value: canonicalizeJson(header) }, ...rows.map((row, at) => ({
-    key: `receipt:${at}`, value: canonicalizeJson({ document: documentText(migrations[at]), row: canonicalizeJson(row) }),
+    key: `receipt:${at}`, value: receiptText(migrations[at], canonicalizeJson(row)),
   }))].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
@@ -308,10 +321,16 @@ export function checkHistoryIdentity(observed, migrations, replay = undefined, f
     invalid('shadow legacy boundary changed during replay');
   if (map.size !== rows.length + (partial ? 0 : 1)) invalid('migration identity coverage is incomplete or contains extra rows');
   for (let at = from; at < rows.length; at++) {
-    const receipt = parseCanonical(map.get(`receipt:${at}`), `migration identity receipt ${at}`);
     const migration = migrations[at];
-    if (!keys(receipt, ['document', 'row']) || receipt.document !== documentText(migration)
-      || receipt.row !== canonicalizeJson(rows[at])) invalid(`migration identity receipt ${at} differs from its exact document or stored row`);
+    const stored = map.get(`receipt:${at}`);
+    // the receipt the document and its row make, compared whole: equal, it
+    // is canonical and holds exactly them; otherwise it is read to say how
+    if (!(typeof stored === 'string' && migration !== null && typeof migration === 'object'
+      && stored === receiptText(migration, canonicalizeJson(rows[at])))) {
+      const receipt = parseCanonical(stored, `migration identity receipt ${at}`);
+      if (!keys(receipt, ['document', 'row']) || receipt.document !== documentText(migration)
+        || receipt.row !== canonicalizeJson(rows[at])) invalid(`migration identity receipt ${at} differs from its exact document or stored row`);
+    }
     if (migration.$migration !== (at < header.legacyCount ? '0.1' : '0.2')) invalid(`migration identity receipt ${at} has the wrong format version`);
   }
   return header;

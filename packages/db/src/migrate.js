@@ -42,7 +42,7 @@ import { createQueryEngine, createQueryState } from './query.js';
 import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
-import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
+import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
 export { HISTORY_TABLE, ENGINE_TABLES };
 import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS } from './ddl.js';
@@ -265,12 +265,56 @@ function snapshotMigrationInputs(migrations, options) {
   for (const name of ['baseline', 'model', 'physicalTarget', 'observed']) {
     if (copy[name] !== undefined) copy[name] = snapshot(copy[name]);
   }
-  // a list a run already admitted — the shadow replay's — is its own copy
-  // still; any other is checked and copied, each document then admitted
-  const documents = Array.isArray(migrations) && Object.keys(migrations).length === migrations.length
-    && migrations.every(isAdmittedDocument) ? [...migrations] : snapshot(migrations);
-  if (Array.isArray(documents)) documents.forEach(admittedDocument);
+  // a list whose every document is an admitted copy — the shadow replay's —
+  // or a caller's document that cannot change, admitted before, is taken as
+  // those copies; any other is checked and copied, each document then admitted
+  const known = Array.isArray(migrations) && Object.keys(migrations).length === migrations.length
+    ? migrations.map((document) => (isAdmittedDocument(document) ? document : IMMUTABLE_ADMITTED.get(document))) : [];
+  if (Array.isArray(migrations) && known.length === migrations.length && known.every((document) => document !== undefined))
+    return [known, copy];
+  const documents = snapshot(migrations);
+  if (Array.isArray(documents)) {
+    documents.forEach((document, at) => {
+      admittedDocument(document);
+      const source = migrations[at];
+      if (source !== null && typeof source === 'object' && immutableJson(source)) IMMUTABLE_ADMITTED.set(source, document);
+    });
+  }
   return [documents, copy];
+}
+
+/**
+ * The admitted copy of each caller's document that cannot change: frozen
+ * through and through, with plain prototypes and data members only. Such a
+ * document checked and copied once is the same document at every later
+ * call, so a host that passes the same frozen chain again and again (a store
+ * prepared per tenant) has it checked, copied and serialized once.
+ * @type {WeakMap<object, any>}
+ */
+const IMMUTABLE_ADMITTED = new WeakMap();
+
+/**
+ * Whether a JSON value can never change: every object in it frozen, an array
+ * or a plain object, every member a data member. A frozen object's data
+ * members can neither be written nor redefined, and a proxy of a frozen
+ * target must answer them as the target holds them.
+ * @param {any} value @returns {boolean}
+ */
+function immutableJson(value) {
+  /** @type {any[]} */
+  const stack = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === null || typeof node !== 'object') continue;
+    if (!Object.isFrozen(node)) return false;
+    const proto = Object.getPrototypeOf(node);
+    if (Array.isArray(node) ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) return false;
+    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(node))) {
+      if (!Object.hasOwn(descriptor, 'value')) return false;
+      stack.push(descriptor.value);
+    }
+  }
+  return true;
 }
 
 /**
@@ -5983,9 +6027,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               throw refuse('JD0022', 'a migration changed its existing history or identity metadata');
             // the rows before this link's are the attested ones: its own is checked
             checkAppliedRows(current, migrations, at);
-            const entries = [{ key: `receipt:${at}`, value: canonicalizeJson({
-              document: documentText(migration), row: canonicalizeJson(rows[at]),
-            }) }];
+            const entries = [{ key: `receipt:${at}`, value: receiptText(migration, canonicalizeJson(rows[at])) }];
             const publish = replay === undefined ? !current.identity.present : at + 1 === header.legacyCount;
             if (publish) entries.push({ key: 'header', value: canonicalizeJson(header) });
             // what the identity table reads once the entries are in, in its key order
