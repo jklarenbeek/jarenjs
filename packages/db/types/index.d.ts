@@ -2704,7 +2704,11 @@ export interface JobsApi {
    * the read and the commit. SQLite's writer already keeps a claim out,
    * so there it is the plain read. */
   get(id: string, options?: { lock?: boolean }): Promise<JobRecord | undefined>;
-  counts(): Promise<JobCounts>;
+  /** The jobs of each state and the pending or failed ones of each kind:
+   * the whole store's, or with `kinds` only those of the kinds named
+   * (exact names, a non-empty array), as a host sharing a store counts
+   * its own queue. */
+  counts(options?: { kinds?: string[] }): Promise<JobCounts>;
   /** The low-level guarded claim the worker itself uses (§3). It mints
    * the fence: a fresh token and the next generation. */
   claim(options: { kinds: string[]; owner: string; leaseMs?: number }):
@@ -2779,9 +2783,11 @@ export interface JobsAdminApi {
    * pending; a live lease refuses `JD2068`, unknown or done `JD2065`. */
   requeue(id: string, options?: { signal?: AbortSignal; deadline?: number }): Promise<boolean>;
   /** Delete settled jobs (done, dead, cancelled) last changed before
-   * `settledBefore`, oldest first, at most `limit`, with their
-   * checkpoints; a second identical sweep answers `{ removed: 0 }`. */
-  sweep(options: { settledBefore: number; limit?: number; signal?: AbortSignal; deadline?: number }):
+   * `settledBefore`, of the `kinds` named when given (exact names, a
+   * non-empty array; every kind otherwise), oldest first, at most
+   * `limit`, with their checkpoints; a second identical sweep answers
+   * `{ removed: 0 }`. */
+  sweep(options: { settledBefore: number; kinds?: string[]; limit?: number; signal?: AbortSignal; deadline?: number }):
     Promise<{ removed: number }>;
 }
 

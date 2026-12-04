@@ -55,6 +55,8 @@ export function jobStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
   const cancelled = `state='cancelled', last_error='cancelled', ${release}, updated_at=${p(1)}`;
   const readCheckpoint = (columns, where) => `SELECT ${columns} FROM ${checkpoints} WHERE run_id=${p(1)} AND ${where}`;
   const checkLease = `SELECT id FROM ${jobs} WHERE id=${p(1)} AND ${fence(2)}${strategy.rowLock ?? ''}`;
+  /** `count` kind parameters from `$first` on. @param {number} count @param {number} first */
+  const kindList = (count, first) => Array.from({ length: count }, (_, i) => p(i + first)).join(', ');
   return {
     schema: jobSchema(dialect, names),
     enqueue: `INSERT INTO ${jobs} (id,kind,payload,state,run_at,max_attempts,created_at,updated_at) VALUES (${p(1)},${p(2)},${p(3)},'pending',${p(4)},${p(5)},${p(6)},${p(7)}) ON CONFLICT (id) DO NOTHING`,
@@ -62,6 +64,9 @@ export function jobStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
     getLocked: `SELECT * FROM ${jobs} WHERE id=${p(1)}${strategy.rowLock ?? ''}`,
     counts: `SELECT state, COUNT(*) AS n FROM ${jobs} GROUP BY state`,
     pendingKinds: `SELECT kind, COUNT(*) AS n FROM ${jobs} WHERE state IN ('pending', 'failed') GROUP BY kind`,
+    // the same two reads over the jobs of `count` kinds, named from $1
+    countsOf: (count) => `SELECT state, COUNT(*) AS n FROM ${jobs} WHERE kind IN (${kindList(count, 1)}) GROUP BY state`,
+    pendingKindsOf: (count) => `SELECT kind, COUNT(*) AS n FROM ${jobs} WHERE state IN ('pending', 'failed') AND kind IN (${kindList(count, 1)}) GROUP BY kind`,
     // One statement claims the earliest eligible row. An expired lease at an
     // exhausted budget is a crashed final attempt: the same statement
     // dead-letters it (fence generation moved, lease cleared, attempts kept)
@@ -70,7 +75,7 @@ export function jobStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
       const spent = "(state='leased' AND attempts>=max_attempts)";
       // an untyped parameter beside NULL in a CASE has no type to infer from
       const choose = (live, dead) => `CASE WHEN ${spent} THEN ${dead} ELSE ${live} END`;
-      return update(`state=${choose("'leased'", "'dead'")}, lease_owner=${choose(p(1), 'lease_owner')}, lease_until=${choose(strategy.numericType ? `CAST(${p(2)} AS ${strategy.numericType})` : p(2), 'NULL')}, lease_generation=lease_generation+1, lease_token=${choose(p(3), 'NULL')}, last_error=${choose('last_error', "COALESCE(last_error, 'lease expired')")}, attempts=${choose('attempts+1', 'attempts')}, updated_at=${p(4)}`, `id = (SELECT id FROM ${jobs} WHERE (state='pending' OR state='failed' OR (state='leased' AND lease_until<${p(5)})) AND run_at<=${p(6)} AND kind IN (${Array.from({ length: count }, (_, i) => p(i + 7)).join(', ')}) ORDER BY run_at, created_at, id LIMIT 1${strategy.claimLock ?? ''})`, ' RETURNING *');
+      return update(`state=${choose("'leased'", "'dead'")}, lease_owner=${choose(p(1), 'lease_owner')}, lease_until=${choose(strategy.numericType ? `CAST(${p(2)} AS ${strategy.numericType})` : p(2), 'NULL')}, lease_generation=lease_generation+1, lease_token=${choose(p(3), 'NULL')}, last_error=${choose('last_error', "COALESCE(last_error, 'lease expired')")}, attempts=${choose('attempts+1', 'attempts')}, updated_at=${p(4)}`, `id = (SELECT id FROM ${jobs} WHERE (state='pending' OR state='failed' OR (state='leased' AND lease_until<${p(5)})) AND run_at<=${p(6)} AND kind IN (${kindList(count, 7)}) ORDER BY run_at, created_at, id LIMIT 1${strategy.claimLock ?? ''})`, ' RETURNING *');
     },
     fenceRow: `SELECT state, lease_token, lease_until, lease_generation FROM ${jobs} WHERE id=${p(1)}`,
     assertLease: checkLease,
@@ -96,8 +101,11 @@ export function jobStatements(dialect, names = DEFAULT_ENGINE_NAMES) {
       params.push(limit);
       return { sql: `SELECT * FROM ${jobs} WHERE ${conditions.join(' AND ')} ORDER BY id LIMIT ${p(params.length)}`, params };
     },
-    sweep: (bounded) => {
-      const selection = `SELECT id FROM ${jobs} WHERE state IN ('done', 'dead', 'cancelled') AND updated_at<${p(1)} ORDER BY updated_at, id${bounded ? ` LIMIT ${p(2)}` : ''}`;
+    // a sweep of `kinds` kinds (0 for every kind) names them between the
+    // horizon and the limit, the order its parameters are written in
+    sweep: (bounded, kinds = 0) => {
+      const only = kinds === 0 ? '' : ` AND kind IN (${kindList(kinds, 2)})`;
+      const selection = `SELECT id FROM ${jobs} WHERE state IN ('done', 'dead', 'cancelled') AND updated_at<${p(1)}${only} ORDER BY updated_at, id${bounded ? ` LIMIT ${p(kinds + 2)}` : ''}`;
       return strategy.sweep ? [strategy.sweep(selection, jobs, checkpoints)] : [
         `DELETE FROM ${checkpoints} WHERE run_id IN (${selection})`,
         `DELETE FROM ${jobs} WHERE id IN (${selection})`,

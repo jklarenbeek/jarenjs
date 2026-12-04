@@ -252,6 +252,29 @@ describe('PostgreSQL jobs and transactional outbox', { skip: !url && 'JAREN_PG_U
     });
   });
 
+  it('counts and sweeps the jobs of the kinds named, with numbered parameters in the order written', async () => {
+    await fixture(async ({ open, now, advance }) => {
+      const store = await open();
+      for (const [id, kind] of [['a1', 'a.run'], ['a2', 'a.fire'], ['a3', 'a.run'], ['b1', 'b.run']]) {
+        await store.jobs.enqueue(kind, {}, { id });
+        const job = await store.jobs.claim({ kinds: [kind], owner: 'w' });
+        await store.jobs.complete(job.lease, {});
+        advance(10);
+      }
+      await store.jobs.enqueue('a.run', {}, { id: 'a4' });
+      const zero = { pending: 0, leased: 0, done: 0, failed: 0, dead: 0, cancelled: 0 };
+      assert.deepEqual(await store.jobs.counts({ kinds: ['a.run', 'a.fire'] }),
+        { ...zero, pending: 1, done: 3, pendingKinds: { 'a.run': 1 } });
+      assert.deepEqual(await store.jobs.counts({ kinds: ['b.run'] }), { ...zero, done: 1, pendingKinds: {} });
+      assert.deepEqual(await store.jobs.sweep({ settledBefore: now() + 1, kinds: ['a.run', 'a.fire'], limit: 2 }), { removed: 2 });
+      assert.equal(await store.jobs.get('a1'), undefined);
+      assert.equal(await store.jobs.get('a2'), undefined);
+      assert.deepEqual(await store.jobs.sweep({ settledBefore: now() + 1, kinds: ['a.run', 'a.fire'] }), { removed: 1 });
+      assert.equal((await store.jobs.get('b1')).state, 'done', 'the other kinds\' settled jobs stay');
+      assert.equal((await store.jobs.get('a4')).state, 'pending');
+    });
+  });
+
   it('preserves historical queue rows and checkpoint values across concurrent forward upgrades', async () => {
     await fixture(async ({ open, pool, schema, advance }) => {
       const first = await open();

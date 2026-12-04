@@ -696,13 +696,23 @@ a cancellation policy, a retry policy are the host's.
   it is dead again). `false` when the job already was pending; a live
   lease refuses `JD2068` (requeue is not a steal); unknown or done
   `JD2065`.
-- **`sweep({ settledBefore, limit })`** — deletes settled jobs (`done`,
-  `dead`, `cancelled`) whose last change is older than the horizon,
-  oldest first, at most `limit` of them, together with their
+- **`sweep({ settledBefore, kinds, limit })`** — deletes settled jobs
+  (`done`, `dead`, `cancelled`) whose last change is older than the
+  horizon, oldest first, at most `limit` of them, together with their
   checkpoints, in one transaction; answers `{ removed }`, and a second
   identical sweep answers `{ removed: 0 }`. The horizon is REQUIRED: a
-  sweep with none is a retention policy. Live jobs' checkpoints and the
-  change log's watermark are untouched.
+  sweep with none is a retention policy. `kinds`, when given, is a
+  non-empty array of exact job kinds and limits the sweep to their jobs,
+  so hosts sharing one store each keep their own retention. Live jobs'
+  checkpoints and the change log's watermark are untouched.
+
+`counts({ kinds })` answers the same shape as `counts()` — the jobs of
+each state, and `pendingKinds`, the pending or failed jobs of each kind —
+over the jobs of the kinds named (exact names, a non-empty array), so a
+host that shares a store with others counts its own queue in one
+grouped read rather than by paging. Both refuse an empty or malformed
+`kinds` with a `TypeError`: an empty list would answer nothing, never
+what was meant.
 
 `cancelled` is a sixth job state, terminal like `done` and `dead`, set
 only by `cancel()`; `counts()` reports it. A transaction view's `jobs`

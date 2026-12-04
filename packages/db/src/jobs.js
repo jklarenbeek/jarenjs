@@ -59,7 +59,8 @@ const PAGE_OPTIONS = ['state', 'kind', 'after', 'limit', 'signal', 'deadline', '
 const CANCEL_OPTIONS = ['lease', 'signal', 'deadline'];
 const REQUEUE_OPTIONS = ['signal', 'deadline'];
 const RESET_OPTIONS = ['expectedGeneration', 'signal', 'deadline'];
-const SWEEP_OPTIONS = ['settledBefore', 'limit', 'signal', 'deadline'];
+const SWEEP_OPTIONS = ['settledBefore', 'kinds', 'limit', 'signal', 'deadline'];
+const COUNTS_OPTIONS = ['kinds'];
 const WORKER_OPTIONS = ['handlers', 'concurrency', 'pollInterval', 'leaseMs', 'owner', 'renew', 'onOutcome',
   'effectSafety', 'backoffBase', 'backoffCap', 'stopGraceMs', 'tick'];
 /** What a worker's `tick` object reads: the tick's own (§11). */
@@ -427,20 +428,46 @@ export function createJobEngine(options) {
     prepared(options?.lock === true ? 'getLocked' : 'get').get([id]),
     (row) => (row === undefined ? undefined : publicJob(row)));
 
-  const counts = () => chain(
-    prepared('counts').all([]),
-    (states) => chain(
-      prepared('pendingKinds').all([]),
-      (kinds) => {
-        const out = {
-          pending: 0, leased: 0, done: 0, failed: 0, dead: 0, cancelled: 0,
-          /** @type {Record<string, number>} */
-          pendingKinds: {},
-        };
-        for (const row of states) out[row.state] = Number(row.n);
-        for (const row of kinds) out.pendingKinds[row.kind] = Number(row.n);
-        return out;
-      }));
+  /**
+   * A `kinds` option read: undefined for every kind, else its distinct
+   * names. A non-array, an empty array or a name that is not a non-empty
+   * string is a TypeError: an empty list would answer nothing, never
+   * what a host meant.
+   * @param {string} what @param {unknown} kinds @returns {string[] | undefined}
+   */
+  const kindsOption = (what, kinds) => {
+    if (kinds === undefined) return undefined;
+    if (!Array.isArray(kinds) || kinds.length === 0 || !kinds.every((kind) => typeof kind === 'string' && kind !== ''))
+      throw new TypeError(`${what}: "kinds" is a non-empty array of job kinds`);
+    return [...new Set(kinds)];
+  };
+
+  /**
+   * The jobs of each state, and the pending or failed ones of each kind:
+   * the whole store's, or with `{ kinds }` only those of the kinds it
+   * names (exact names), as a host that shares a store with others counts
+   * its own queue.
+   * @param {{ kinds?: string[] }} [countsOptions]
+   */
+  const counts = (countsOptions) => {
+    readOptionsOrNull(countsOptions, COUNTS_OPTIONS, 'jobs.counts');
+    const kinds = kindsOption('counts', countsOptions?.kinds);
+    const n = kinds?.length ?? 0;
+    return chain(
+      (n === 0 ? prepared('counts') : prepared(`counts:${n}`, sql.countsOf(n))).all(kinds ?? []),
+      (states) => chain(
+        (n === 0 ? prepared('pendingKinds') : prepared(`pendingKinds:${n}`, sql.pendingKindsOf(n))).all(kinds ?? []),
+        (kindRows) => {
+          const out = {
+            pending: 0, leased: 0, done: 0, failed: 0, dead: 0, cancelled: 0,
+            /** @type {Record<string, number>} */
+            pendingKinds: {},
+          };
+          for (const row of states) out[row.state] = Number(row.n);
+          for (const row of kindRows) out.pendingKinds[row.kind] = Number(row.n);
+          return out;
+        }));
+  };
 
   /**
    * §3: the single guarded claim; expired leases are claimable — the
@@ -924,11 +951,12 @@ export function createJobEngine(options) {
 
   /**
    * Delete settled jobs (done, dead, cancelled) whose last change is
-   * older than `settledBefore`, oldest first, at most `limit` of them,
-   * with their checkpoints — one transaction. The horizon is required:
+   * older than `settledBefore`, of the `kinds` it names when it names
+   * some (exact names; every kind otherwise), oldest first, at most
+   * `limit` of them, with their checkpoints — one transaction. The horizon is required:
    * a sweep with none is retention policy, which is the host's. A
    * second identical sweep answers `{ removed: 0 }`.
-   * @param {{ settledBefore: number, limit?: number, signal?: AbortSignal, deadline?: number }} sweepOptions
+   * @param {{ settledBefore: number, kinds?: string[], limit?: number, signal?: AbortSignal, deadline?: number }} sweepOptions
    */
   const sweep = (sweepOptions) => {
     readOptionsOrNull(sweepOptions, SWEEP_OPTIONS, 'jobs.sweep');
@@ -938,10 +966,11 @@ export function createJobEngine(options) {
     const limit = sweepOptions?.limit;
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1))
       throw new TypeError('sweep: limit is a positive integer');
+    const kinds = kindsOption('sweep', sweepOptions?.kinds) ?? [];
     refuseCancelled(sweepOptions, now, { abortCode: 'JD2081', aborted: 'sweep() ran', passed: 'sweep() ran' });
-    const statements = sql.sweep(limit !== undefined);
-    const params = limit === undefined ? [horizon] : [horizon, limit];
-    const next = (i) => chain(prepared(`sweep:${limit !== undefined}:${i}`, statements[i]).run(params),
+    const statements = sql.sweep(limit !== undefined, kinds.length);
+    const params = [horizon, ...kinds, ...(limit === undefined ? [] : [limit])];
+    const next = (i) => chain(prepared(`sweep:${limit !== undefined}:${kinds.length}:${i}`, statements[i]).run(params),
       (out) => i + 1 < statements.length ? next(i + 1) : { removed: Number(out.changes ?? 0) });
     return connection.transaction(() => next(0));
   };

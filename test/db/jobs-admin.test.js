@@ -278,6 +278,39 @@ describe('requeue', () => {
   });
 });
 
+describe('counts', () => {
+  it('counts the jobs of the kinds it names, by state and pending kind, or the whole store\'s', async () => {
+    const clock = makeClock();
+    const store = await open({ now: clock });
+    for (let i = 0; i < 3; i++) await store.jobs.enqueue('a.run', {}, { id: `a${i}` });
+    await store.jobs.enqueue('a.fire', {}, { id: 'af' });
+    for (let i = 0; i < 2; i++) await store.jobs.enqueue('b.run', {}, { id: `b${i}` });
+    const claimed = await store.jobs.claim({ kinds: ['a.run'], owner: 'w' });
+    await store.jobs.complete(claimed.lease, {});
+    await store.jobs.claim({ kinds: ['b.run'], owner: 'w' });
+    await store.jobs.cancel('a2');
+    const zero = { pending: 0, leased: 0, done: 0, failed: 0, dead: 0, cancelled: 0 };
+    assert.deepStrictEqual(await store.jobs.counts({ kinds: ['a.run', 'a.fire'] }),
+      { ...zero, pending: 2, done: 1, cancelled: 1, pendingKinds: { 'a.run': 1, 'a.fire': 1 } });
+    assert.deepStrictEqual(await store.jobs.counts({ kinds: ['b.run'] }),
+      { ...zero, pending: 1, leased: 1, pendingKinds: { 'b.run': 1 } });
+    assert.deepStrictEqual(await store.jobs.counts({ kinds: ['none'] }), { ...zero, pendingKinds: {} }, 'a kind with no jobs counts none');
+    assert.deepStrictEqual(await store.jobs.counts({ kinds: ['b.run', 'b.run'] }), await store.jobs.counts({ kinds: ['b.run'] }), 'a kind named twice counts once');
+    assert.deepStrictEqual(await store.jobs.counts(), await store.jobs.counts({}), 'no kinds is the whole store');
+    assert.deepStrictEqual(await store.jobs.counts(),
+      { ...zero, pending: 3, leased: 1, done: 1, cancelled: 1, pendingKinds: { 'a.run': 1, 'a.fire': 1, 'b.run': 1 } });
+    for (const kinds of [[], [1], 'a.run', [''], null]) {
+      await assert.rejects(async () => store.jobs.counts({ kinds: /** @type {any} */ (kinds) }), TypeError, String(kinds));
+    }
+    await assert.rejects(async () => store.jobs.counts(/** @type {any} */ ({ kind: 'a.run' })), /JD0013|kind/, 'an unknown member is refused');
+    await store.transaction(async (tx) => {
+      await tx.jobs.enqueue('b.run', {}, { id: 'b-tx' });
+      assert.deepStrictEqual((await tx.jobs.counts({ kinds: ['b.run'] })).pending, 2, 'the outbox view counts its own write');
+    });
+    await store.close();
+  });
+});
+
 describe('sweep', () => {
   it('removes settled jobs older than the horizon with their checkpoints, bounded, and reports zero the second time', async () => {
     const clock = makeClock();
@@ -321,6 +354,31 @@ describe('sweep', () => {
     assert.deepStrictEqual(await store.jobs.sweep({ settledBefore: clock() }), { removed: 1 }, 's1 cancelled goes; s4 leased and s3 failed stay');
     assert.deepStrictEqual((await store.jobs.counts()).leased, 1);
     assert.deepStrictEqual((await store.jobs.counts()).failed, 1);
+    await store.close();
+  });
+
+  it('sweeps only the kinds it names, so hosts sharing a store keep their own retention', async () => {
+    const clock = makeClock();
+    const store = await open({ now: clock });
+    // two hosts on one store: one runs `a.run` and its fire kind, the other `b.run`
+    for (const [id, kind] of [['a1', 'a.run'], ['a2', 'a.fire'], ['b1', 'b.run'], ['b2', 'b.run']]) {
+      await store.jobs.enqueue(kind, {}, { id });
+      const claimed = await store.jobs.claim({ kinds: [kind], owner: 'w' });
+      await store.jobs.complete(claimed.lease, {});
+      clock.advance(10);
+    }
+    const horizon = clock() + 1;
+    for (const kinds of [[], ['a.run', 7], 'a.run', ['']]) {
+      await assert.rejects(async () => store.jobs.sweep({ settledBefore: horizon, kinds: /** @type {any} */ (kinds) }), TypeError);
+    }
+    // a bounded sweep of one host's kinds takes its oldest first and never the other's
+    assert.deepStrictEqual(await store.jobs.sweep({ settledBefore: horizon, kinds: ['a.run', 'a.fire'], limit: 1 }), { removed: 1 });
+    assert.strictEqual(await store.jobs.get('a1'), undefined);
+    assert.deepStrictEqual(await store.jobs.sweep({ settledBefore: horizon, kinds: ['a.run', 'a.fire', 'a.run'] }), { removed: 1 });
+    assert.deepStrictEqual(await store.jobs.sweep({ settledBefore: horizon, kinds: ['a.run', 'a.fire'] }), { removed: 0 }, 'two-run');
+    assert.notStrictEqual(await store.jobs.get('b1'), undefined, 'the other host\'s settled jobs stay');
+    assert.deepStrictEqual((await store.jobs.counts({ kinds: ['b.run'] })).done, 2);
+    assert.deepStrictEqual(await store.jobs.sweep({ settledBefore: horizon }), { removed: 2 }, 'a sweep naming no kinds takes every kind');
     await store.close();
   });
 

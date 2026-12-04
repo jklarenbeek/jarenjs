@@ -1828,6 +1828,9 @@ const copy = await store.backupTo('backups/app.db', {
 
 for await (const job of store.jobs.page({ state: 'failed', kind: 'mail' })) await store.jobs.requeue(job.id);
 await store.jobs.sweep({ settledBefore: Date.now() - 7 * 24 * 3600 * 1000 });
+// a host sharing the store with others counts and keeps only its own kinds
+const mine = await store.jobs.counts({ kinds: ['mail', 'mail.fire'] }); // { pending, leased, done, …, pendingKinds }
+await store.jobs.sweep({ settledBefore: Date.now() - 30 * 24 * 3600 * 1000, kinds: ['mail', 'mail.fire'] });
 
 try {
   await store.collection('users').insert(user);

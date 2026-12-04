@@ -5234,7 +5234,7 @@ export function openStore(model, options) {
             jobs: jobsEngine === null ? undefined : Object.freeze({
               enqueue: rootJobCall('enqueue', 'a root job enqueue'),
               get: rootJobCall('get', 'a root job read'),
-              counts: lift(() => gated(() => jobsEngine.counts(), 'a root job read')),
+              counts: lift((countsOptions) => gated(() => jobsEngine.counts(countsOptions), 'a root job read')),
               claim: rootJobCall('claim', 'a root job claim'),
               assertLease: rootJobCall('assertLease', 'a root lease check'),
               renew: rootJobCall('renew', 'a root lease renewal'),
@@ -5906,7 +5906,7 @@ export function openStore(model, options) {
               state.jobs = once(() => Object.freeze({
                 enqueue: scopedCall(identity, jobsEngine, 'enqueue'),
                 get: scopedCall(identity, jobsEngine, 'get'),
-                counts: lift(() => runScoped(identity, () => jobsEngine.counts())),
+                counts: lift((countsOptions) => runScoped(identity, () => jobsEngine.counts(countsOptions))),
                 claim: scopedCall(identity, jobsEngine, 'claim'),
                 assertLease: scopedCall(identity, jobsEngine, 'assertLease'),
                 renew: scopedCall(identity, jobsEngine, 'renew'),
