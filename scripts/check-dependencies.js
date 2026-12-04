@@ -187,6 +187,7 @@ export const KNOWN_TOOLING_ADVISORIES = Object.freeze({
   'GHSA-mrhx-c7xc-m3w5': { package: 'zod', severity: 'high', reason: ZOD3 },
   'GHSA-ghv9-86vm-4v8m': { package: 'cross-spawn', severity: 'critical', reason: CROSS_SPAWN },
   'GHSA-m6qr-m48x-3xhh': { package: 'cross-spawn', severity: 'high', reason: CROSS_SPAWN },
+  'GHSA-w3gc-668g-rf8f': { package: 'cross-spawn', severity: 'high', reason: CROSS_SPAWN },
   'GHSA-hrxw-jjj6-2g2j': { package: 'dompurify', severity: 'high', reason: DOMPURIFY },
   'GHSA-qxr8-q827-836c': { package: 'glob', severity: 'moderate', reason: GLOB_TOOLING },
   'GHSA-c859-jr93-m5j4': { package: 'minimatch', severity: 'moderate', reason: GLOB_TOOLING },
