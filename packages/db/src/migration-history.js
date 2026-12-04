@@ -3,7 +3,7 @@
  * bind canonical documents to losslessly observed rows in their stored order. */
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { hashContent } from '@jarenjs/core/string';
-import { isJsonObject } from '@jarenjs/core/object';
+import { isJsonObject, deepFreeze } from '@jarenjs/core/object';
 import { chain, inOrder, useStatementOnce } from './driver.js';
 import { DbCompileError } from './errors.js';
 import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
@@ -40,8 +40,47 @@ function parseCanonical(text, label) {
   }
 }
 
+/**
+ * The migration documents a run admitted: frozen private copies, each with
+ * its canonical text and checksum once they are first read. A run reads them
+ * again and again — the history check compares each applied document's
+ * checksum and receipt, the shadow replays the chain — and a document's
+ * canonical text holds its two endpoint models whole, so each is serialized
+ * once per copy rather than at every comparison.
+ * @type {WeakMap<object, { text?: string, checksum?: string }>}
+ */
+const ADMITTED = new WeakMap();
+
+/**
+ * A run's private copy of a migration document, frozen so that the text and
+ * checksum it remembers stay its own. @param {any} document @returns {any}
+ */
+export function admittedDocument(document) {
+  if (document !== null && typeof document === 'object' && !ADMITTED.has(document)) {
+    deepFreeze(document);
+    ADMITTED.set(document, {});
+  }
+  return document;
+}
+
+/** Whether a value is a document a run admitted ({@link admittedDocument}). @param {unknown} value */
+export function isAdmittedDocument(value) {
+  return value !== null && typeof value === 'object' && ADMITTED.has(value);
+}
+
+/** A document's canonical text: an admitted one's computed once. @param {any} document @returns {string} */
+export function documentText(document) {
+  const memo = document !== null && typeof document === 'object' ? ADMITTED.get(document) : undefined;
+  if (memo === undefined) return canonicalizeJson(document);
+  return memo.text ??= canonicalizeJson(document);
+}
+
 /** The unchanged persisted short checksum, never an exact identity. */
-export function migrationChecksum(migration) { return hashContent(canonicalizeJson(migration)); }
+export function migrationChecksum(migration) {
+  const memo = migration !== null && typeof migration === 'object' ? ADMITTED.get(migration) : undefined;
+  if (memo === undefined) return hashContent(canonicalizeJson(migration));
+  return memo.checksum ??= hashContent(documentText(migration));
+}
 
 /** Shared dialect builders for original rows and exact side receipts, over
  * the history tables `names` gives (the default namespace's when absent).
@@ -217,7 +256,7 @@ export function historyHeader(legacyCount = 0, legacyModel = null, legacyTarget 
 /** Side rows have deterministic key order just like the observation projection. */
 export function identityRows(migrations, rows, header) {
   return [{ key: 'header', value: canonicalizeJson(header) }, ...rows.map((row, at) => ({
-    key: `receipt:${at}`, value: canonicalizeJson({ document: canonicalizeJson(migrations[at]), row: canonicalizeJson(row) }),
+    key: `receipt:${at}`, value: canonicalizeJson({ document: documentText(migrations[at]), row: canonicalizeJson(row) }),
   }))].sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
@@ -271,7 +310,7 @@ export function checkHistoryIdentity(observed, migrations, replay = undefined, f
   for (let at = from; at < rows.length; at++) {
     const receipt = parseCanonical(map.get(`receipt:${at}`), `migration identity receipt ${at}`);
     const migration = migrations[at];
-    if (!keys(receipt, ['document', 'row']) || receipt.document !== canonicalizeJson(migration)
+    if (!keys(receipt, ['document', 'row']) || receipt.document !== documentText(migration)
       || receipt.row !== canonicalizeJson(rows[at])) invalid(`migration identity receipt ${at} differs from its exact document or stored row`);
     if (migration.$migration !== (at < header.legacyCount ? '0.1' : '0.2')) invalid(`migration identity receipt ${at} has the wrong format version`);
   }
@@ -288,7 +327,7 @@ export function checkHistoryChain(migrations, applied, header, options = {}, rep
       throw new DbCompileError('JD0028', `migration '${migration.id}' is legacy 0.1 pending work; preserve applied artifacts and author new work as 0.2`);
     (inspect ? checkMigrationStructure : checkMigrationDocument)(migration);
     if (migration.$migration === '0.1') {
-      if (replay !== undefined && replay.documents[at] !== canonicalizeJson(migration)) invalid('shadow legacy document differs from its verified receipt');
+      if (replay !== undefined && replay.documents[at] !== documentText(migration)) invalid('shadow legacy document differs from its verified receipt');
       if (fingerprint !== null && migration.from !== fingerprint)
         throw new DbCompileError('JD0020', `migration '${migration.id}' does not connect to the baseline or preceding migration`);
       fingerprint = migration.to;

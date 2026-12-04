@@ -42,7 +42,7 @@ import { createQueryEngine, createQueryState } from './query.js';
 import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
-import { migrationChecksum, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
+import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
 export { HISTORY_TABLE, ENGINE_TABLES };
 import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS } from './ddl.js';
@@ -264,7 +264,12 @@ function snapshotMigrationInputs(migrations, options) {
   for (const name of ['baseline', 'model', 'physicalTarget', 'observed']) {
     if (copy[name] !== undefined) copy[name] = snapshot(copy[name]);
   }
-  return [snapshot(migrations), copy];
+  // a list a run already admitted — the shadow replay's — is its own copy
+  // still; any other is checked and copied, each document then admitted
+  const documents = Array.isArray(migrations) && Object.keys(migrations).length === migrations.length
+    && migrations.every(isAdmittedDocument) ? [...migrations] : snapshot(migrations);
+  if (Array.isArray(documents)) documents.forEach(admittedDocument);
+  return [documents, copy];
 }
 
 /**
@@ -5951,7 +5956,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             // the rows before this link's are the attested ones: its own is checked
             checkAppliedRows(current, migrations, at);
             const entries = [{ key: `receipt:${at}`, value: canonicalizeJson({
-              document: canonicalizeJson(migration), row: canonicalizeJson(rows[at]),
+              document: documentText(migration), row: canonicalizeJson(rows[at]),
             }) }];
             const publish = replay === undefined ? !current.identity.present : at + 1 === header.legacyCount;
             if (publish) entries.push({ key: 'header', value: canonicalizeJson(header) });
