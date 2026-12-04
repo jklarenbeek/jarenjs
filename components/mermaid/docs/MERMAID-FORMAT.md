@@ -549,6 +549,11 @@ opening with a keyword (`one ||--o{ B : x`, `A many`, a line `to`), and a name
 after the connector opening with a digit that is no number (`A ||--o{ 2nd :
 x`; `2` and `1.5` are names), as Mermaid refuses each, all
 `mermaid/er/relationship`; quoted, each reads (`: "one"`, `"to" ||--o{ B : x`).
+Elsewhere a word opening with a number is two names, the number and the
+rest (`2nd` is `2` and `nd`, `1.2.3` is `1.2` and `.3`; `2.5` is one), on a
+line of names, after a label and in a block's head, whose names before the
+block's own are entities of their own (`a b {`, `2x {`), as Mermaid reads
+them; an unquoted alias opening with a digit is refused (`a[2x]`).
 A name holding a bracket is refused too (`a(b)`, `a)`, `a b(c)`, `a(b) {`, an
 alias holding one, `a[b(c)]`, and an alias on a relationship's name,
 `a[b] ||--o{ B : x`), as Mermaid refuses it; quoted, it reads (`"a(b)"`,

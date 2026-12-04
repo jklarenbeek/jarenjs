@@ -46,10 +46,11 @@ const RE_LOOSE_REL = new RegExp(`^${NAME}\\s+[|}{oO]{1,2}(?:--|\\.\\.)[|}{oO]{1,
 
 /**
  * An alias as Mermaid's lexer reads one after a name, blanks before it or
- * not: quoted, or one word, its padding not kept (`a[b]`, `a [b]`,
- * `a[ b ]`, `a["b c"]`; `a[b c]` and `a[]` it refuses).
+ * not: quoted, or one word that opens with no digit, its padding not kept
+ * (`a[b]`, `a [b]`, `a[ b ]`, `a["b c"]`; `a[b c]`, `a[]` and `a[2x]` it
+ * refuses).
  */
-const ALIAS = '\\s*\\[\\s*(?:"[^"]*"|[^\\]"\\s]+)\\s*\\]';
+const ALIAS = '\\s*\\[\\s*(?:"[^"]*"|[^\\]"\\s0-9][^\\]"\\s]*)\\s*\\]';
 /** One entity as a line of names writes it: its name, an optional alias and `:::class`. */
 const NAME_UNIT = `(?:[\\w*.\\u0080-\\uffff-]+|"[^"]*")(?:${ALIAS})?(?::::[\\w-]+(?:,[\\w-]+)*)?`;
 
@@ -130,6 +131,27 @@ function opensWithKeyword(text) {
 
 /** A word opening with a digit, which Mermaid's lexer reads as a number first (`2nd` is `2`, then `nd`). */
 const RE_NUMBER_LEAD = /^[0-9]/;
+
+/**
+ * A number that opens a word outside quotes and an alias, which Mermaid's
+ * lexer reads as a token of its own, the rest of the word the next
+ * (`2nd` is `2` and `nd`, `1.2.3` is `1.2` and `.3`): the quoted strings and
+ * aliases a line holds, kept, or such a number, with what follows it.
+ */
+const RE_NUMBER_SPLIT = /"[^"]*"|\[[^\]]*\]|(?<![^\s])([0-9]+(?:\.[0-9]+)?)/g;
+
+/**
+ * A line with a blank after each number that opens a word, as Mermaid's
+ * lexer reads the number as a token of its own (`2nd x` reads `2 nd x`).
+ * @param {string} line
+ * @returns {string}
+ */
+function numbersApart(line) {
+  // the number is taken whole before what follows it is looked at, so `2.5`
+  // stays one number where `2.x` is `2` and `.x`
+  return line.replace(RE_NUMBER_SPLIT, (whole, number, at) => (
+    number === undefined || at + number.length >= line.length || /\s/.test(line[at + number.length]) ? whole : `${number} `));
+}
 
 /** A number Mermaid reads as an entity name of its own (`2`, `1.5`). */
 const RE_NUMBER_NAME = /^[0-9]+(?:\.[0-9]+)?$/;
@@ -263,6 +285,25 @@ export function parseEr(lines, lineOffset = 0) {
     return ent;
   };
 
+  /**
+   * Each of several names an entity, as Mermaid reads them, a keyword where
+   * one starts refused, as Mermaid refuses it (`A one`, `zero or more`), and
+   * so is a name its lexer spells no way.
+   * @param {string} text the names, each a keyword's start to the end of the text
+   * @param {number} lineNo
+   * @param {string} line
+   * @param {boolean} [last] whether the text's last name is read too
+   * @returns {string} the last name as written
+   */
+  const readNames = (text, lineNo, line, last = true) => {
+    const names = [...text.matchAll(RE_NAME_UNITS)];
+    if (names.some((m) => (m[0][0] !== '"' && opensWithKeyword(text.slice(m.index))) || unreadName(entityName(m[0]).written))) {
+      failWith('mermaid/er/relationship', { line }, lineNo);
+    }
+    for (const [written] of last ? names : names.slice(0, -1)) if (entityName(written).name !== '') ensure(written);
+    return names.at(-1)?.[0] ?? text;
+  };
+
   // what follows a relationship's label on its line, read as the statements
   // after it, as Mermaid reads them
   /** @type {string | null} */
@@ -320,8 +361,12 @@ export function parseEr(lines, lineOffset = 0) {
 
     if (brace !== -1) {
       const opened = lineOffset + li + 1;
-      refuseEntityName(head.trim(), line, opened);
-      const ent = ensure(head.trim());
+      // names before the block's own are entities of their own (`a b {`,
+      // `2x {` is `2` and `x`), as Mermaid reads them
+      const names = numbersApart(head.trim());
+      const own = RE_NAMES.test(names) ? readNames(names, opened, line, false) : head.trim();
+      refuseEntityName(own, line, opened);
+      const ent = ensure(own);
       const block = collectBraceBody(lines, li, line.slice(brace + 1));
       li = block.li;
       // a block no `}` closes is refused, as Mermaid refuses it
@@ -330,6 +375,8 @@ export function parseEr(lines, lineOffset = 0) {
       continue;
     }
 
+    // a number that opens a word is a name of its own (`2nd` is `2`, `nd`)
+    line = numbersApart(line);
     // a bare entity line: one name (quoted or not) and nothing else
     const bare = RE_BARE.exec(line);
     if (bare !== null && entityName(bare[1]).name !== '') {
@@ -339,11 +386,7 @@ export function parseEr(lines, lineOffset = 0) {
     // several names, each an entity, as Mermaid reads them, a keyword
     // where one starts refused, as Mermaid refuses it (`A one`, `zero or more`)
     else if (RE_NAMES.test(line)) {
-      const names = [...line.matchAll(RE_NAME_UNITS)];
-      if (names.some((m) => (m[0][0] !== '"' && opensWithKeyword(line.slice(m.index))) || unreadName(entityName(m[0]).written))) {
-        failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
-      }
-      for (const [written] of names) if (entityName(written).name !== '') ensure(written);
+      readNames(line, lineOffset + li + 1, line);
     }
     // a line of words, one of which no name of Mermaid's lexer spells
     // (`a,b c`), is refused, as Mermaid refuses it, where it read nothing
