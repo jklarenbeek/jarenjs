@@ -304,11 +304,7 @@ delete it or fix it.
     (`A : +x:int`), and a relation from a statement's keyword (`note --> B`,
     `cssClass --> B`, `style --> B`, read as nothing); `direction --> B`
     reads nothing (Mermaid: a class `direction`), and a generic's blanks are
-    dropped (`A~T note~` is `Tnote`);
-  - sequence: a `link` or `links` line declares no participant (Mermaid
-    declares one); a message keeps a `#` comment in its text
-    (`A->>B: x #y`, Mermaid's text is `x`); `accTitle: a; A->>B: x` reads a
-    message where Mermaid reads the whole line as the accessible title.
+    dropped (`A~T note~` is `Tnote`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):

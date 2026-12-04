@@ -61,6 +61,24 @@ const RE_ENDS_AT_SEMICOLON = /^(?:title:?\s|(?:links?|properties|details)\s)/i;
 /** A `#` outside an entity code, which Mermaid's lexer reads as a comment to the line's end. */
 const RE_COMMENT = /#(?![A-Za-z0-9]+;)/;
 
+/**
+ * An accessible title or description on one line, which Mermaid reads to
+ * the line's end, `;` and `#` and all (`accTitle: a; A->>B: x` is a title).
+ */
+const RE_ACC_LINE = /^acc(?:Title\s*:|Descr\s*[:{])/i;
+
+/** A line that opens an accessible description Mermaid reads up to its `}`, over lines. */
+const RE_ACC_BLOCK = /^accDescr\s*\{/i;
+
+/** A `link`, `links`, `properties` or `details` line's participant, which the line declares. */
+const RE_LINK_ACTOR = /^(?:links?|properties|details)\s+([^:]+?)\s*:/i;
+
+/** The words whose text runs from after the word: a title's, a block's and a branch's. */
+const RE_TEXT_AFTER_WORD = /^(?:title:?(?=\s|$)|(?:loop|opt|alt|par|critical|break|rect|else|and|option)(?=\s|$))/;
+
+/** A participant declaration, whose text is the label after `as`. */
+const RE_DECLARATION = /^(?:create\s+)?(?:participant|actor)\s/;
+
 /** A statement that is a comment to the line's end, as Mermaid's lexer reads one: a `%` (but `%{`) or such a `#`. */
 const RE_COMMENT_STATEMENT = /^(?:%(?!\{)|#(?![A-Za-z0-9]+;))/;
 
@@ -80,7 +98,8 @@ const RE_COMMENT_STATEMENT = /^(?:%(?!\{)|#(?![A-Za-z0-9]+;))/;
  * @returns {string[]}
  */
 export function sequenceStatements(line, lineNo) {
-  if (line.indexOf(';') === -1) return [line];
+  if (RE_ACC_LINE.test(line)) return [line];
+  if (line.indexOf(';') === -1) return [withoutComment(line)];
   /** @type {{ text: string, at: number }[]} */
   const pieces = [];
   let start = 0;
@@ -93,6 +112,12 @@ export function sequenceStatements(line, lineNo) {
   const all = pieces.filter((piece) => piece.text !== '');
   const comment = all.findIndex((piece) => RE_COMMENT_STATEMENT.test(piece.text));
   const statements = comment === -1 ? all : all.slice(0, comment);
+  // a `#` in a statement's text opens a comment that runs over the `;`s after it
+  const inText = statements.findIndex((piece) => textCommentAt(piece.text) !== -1);
+  if (inText !== -1) {
+    statements.length = inText + 1;
+    statements[inText] = { text: withoutComment(statements[inText].text), at: statements[inText].at };
+  }
   const unread = statements.findIndex((piece) => !readsAsStatement(piece.text) && !RE_IGNORED_STATEMENT.test(piece.text));
   if (unread === -1) return statements.map((piece) => piece.text);
   const hash = line.search(RE_COMMENT);
@@ -100,7 +125,43 @@ export function sequenceStatements(line, lineNo) {
     && (readsAsStatement(statements[0].text) || RE_ENDS_AT_SEMICOLON.test(statements[0].text))) {
     failWith('mermaid/sequence/semicolon', { rest: statements[unread].text }, lineNo);
   }
-  return [line];
+  return [withoutComment(line)];
+}
+
+/**
+ * Where a `#` in a statement's text opens a comment, as Mermaid's lexer reads
+ * one: a message's or note's text after its `:`, a title's, block's or
+ * branch's text after its word, a participant's label after `as`, or a link
+ * line's text after its `:` (`A->>B: x #y` is the message `x`); -1 where
+ * there is none. A `#` in a name is part of the name (`A#b->>B: x`,
+ * `participant A #b`), and an entity code is part of the text (`x #59; y`).
+ * @param {string} statement
+ * @returns {number}
+ */
+function textCommentAt(statement) {
+  let start = -1;
+  const word = RE_TEXT_AFTER_WORD.exec(statement);
+  if (word !== null) start = word[0].length;
+  else if (RE_DECLARATION.test(statement)) {
+    const as = statement.indexOf(' as ');
+    if (as !== -1) start = as + 4;
+  } else if (RE_LINK_ACTOR.test(statement) || RE_NOTE.test(statement) || RE_MSG.test(statement)) {
+    start = statement.indexOf(':') + 1;
+  }
+  if (start === -1) return -1;
+  const at = statement.slice(start).search(RE_COMMENT);
+  return at === -1 ? -1 : start + at;
+}
+
+/**
+ * A statement with the comment its text opens cut off (`A->>B: x #y` →
+ * `A->>B: x`), or the statement as it stands.
+ * @param {string} statement
+ * @returns {string}
+ */
+function withoutComment(statement) {
+  const at = textCommentAt(statement);
+  return at === -1 ? statement : statement.slice(0, at).trimEnd();
 }
 
 /**
@@ -143,6 +204,15 @@ export function parseSequence(lines, lineOffset) {
     const firstWord = firstToken(line);
 
     if (line === 'autonumber') { autonumber = true; return; }
+
+    // a title, link, links, properties, details or accessibility line, read
+    // before any other form (`title A->>B: x` is a title); a link line
+    // declares the participant it names, as a message does
+    if (RE_IGNORED_STATEMENT.test(line)) {
+      const link = RE_LINK_ACTOR.exec(line);
+      if (link !== null) declare(link[1], link[1], 'participant');
+      return;
+    }
 
     // `create participant A` declares A where the line stands
     const declaration = firstWord === 'create' ? line.slice('create'.length).trim() : line;
@@ -242,6 +312,11 @@ export function parseSequence(lines, lineOffset) {
     const whole = lines[li].trim();
     if (whole === '') continue;
     const lineNo = lineOffset + li + 1;
+    if (RE_ACC_BLOCK.test(whole) && !whole.includes('}')) {
+      // an accessible description over lines, up to the line holding its `}`
+      while (li + 1 < lines.length && !lines[li].includes('}')) li++;
+      continue;
+    }
     for (const line of sequenceStatements(whole, lineNo)) read(line, lineNo);
   }
 

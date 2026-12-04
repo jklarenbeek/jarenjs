@@ -400,6 +400,19 @@ message, a note, a block label and a participant alias as `#59;`, which
 Mermaid reads there, so a tree reads back as the statements it holds (the
 text spelled with the code) and draws the same text.
 
+A `#` outside an entity code in a statement's text opens a comment to the end
+of the line, `;`s and all, as Mermaid's lexer reads it: a message's or note's
+text after its `:`, a title's, block's or branch's text after its word, and a
+participant's label after `as` (`A->>B: x #y` is the message `x`,
+`A->>B: x #c d; B->>A: y` one message, `loop l #c` the label `l`). A `#` in a
+name is part of the name (`A#b->>B: x`, `participant A #b`), and an entity code
+is text (`x #59; y`). `toMermaid` prints such a `#` as `#35;`, which reads back
+the same way. A title, `link`, `links`, `properties` or `details` line is read
+before any other form (`title A->>B: x` is a title), and a link line declares
+the participant it names (`link A: x @ http://a`), as Mermaid does; an
+accessible title or description holds the rest of its line (`accTitle: a;
+A->>B: x` is a title), and an `accDescr {` block every line up to its `}`.
+
 ### 4.3 class / er / state / pie
 
 Class: `{ classes:[{ name, label, members[], generic?, annotations? }], relations[], clicks[] }`, a

@@ -8,7 +8,8 @@
  * character Mermaid reads nowhere it stands, which reads back spelled with
  * its entity code: a label's or tooltip's `"` as `#34;` (`labelSource`,
  * `inQuotes`), a `;` in sequence text or a class relation label as `#59;`
- * (`semicolonsCoded`), a class generic's nesting as `#lt;`/`#gt;`; and for
+ * (`semicolonsCoded`), a `#` in sequence text as `#35;`
+ * (`sequenceTextCoded`), a class generic's nesting as `#lt;`/`#gt;`; and for
  * a flowchart node or a state whose id Mermaid reads nowhere, which reads
  * back with an alias for its id and its name for its label:
  * `flowchartAliases`, `stateAliases`).
@@ -335,7 +336,7 @@ function printSequence(ast) {
   for (const p of ast.participants) {
     const decl = p.kind === 'actor' ? 'actor' : 'participant';
     const type = p.type == null ? '' : `@{ "type": "${p.type}" }`;
-    out.push(p.label === p.id ? `${decl} ${p.id}${type}` : `${decl} ${p.id}${type} as ${semicolonsCoded(p.label)}`);
+    out.push(p.label === p.id ? `${decl} ${p.id}${type}` : `${decl} ${p.id}${type} as ${sequenceTextCoded(p.label)}`);
   }
   printSeqStatements(ast.statements, out, 0);
   return out.join('\n') + '\n';
@@ -354,10 +355,10 @@ function printSeqStatements(statements, out, depth) {
       const act = stmt.activation === 'activate' ? '+' : stmt.activation === 'deactivate' ? '-' : '';
       const fromMark = stmt.central === 'from' || stmt.central === 'both' ? '()' : '';
       const toMark = stmt.central === 'to' || stmt.central === 'both' ? '()' : '';
-      out.push(`${pad}${stmt.from}${fromMark}${arrow}${act}${toMark}${stmt.to}: ${semicolonsCoded(stmt.text)}`);
+      out.push(`${pad}${stmt.from}${fromMark}${arrow}${act}${toMark}${stmt.to}: ${sequenceTextCoded(stmt.text)}`);
     }
     else if (stmt.kind === 'note') {
-      out.push(`${pad}note ${stmt.placement} ${stmt.actors.join(',')}: ${semicolonsCoded(stmt.text)}`);
+      out.push(`${pad}note ${stmt.placement} ${stmt.actors.join(',')}: ${sequenceTextCoded(stmt.text)}`);
     }
     else if (stmt.kind === 'activate' || stmt.kind === 'deactivate') {
       out.push(`${pad}${stmt.kind} ${stmt.actor}`);
@@ -366,11 +367,11 @@ function printSeqStatements(statements, out, depth) {
       const branchWord = stmt.blockType === 'par' ? 'and'
         : stmt.blockType === 'critical' ? 'option' : 'else';
       const b0 = stmt.branches[0];
-      out.push(`${pad}${stmt.blockType}${b0.label ? ' ' + semicolonsCoded(b0.label) : ''}`);
+      out.push(`${pad}${stmt.blockType}${b0.label ? ' ' + sequenceTextCoded(b0.label) : ''}`);
       printSeqStatements(b0.statements, out, depth + 1);
       for (let i = 1; i < stmt.branches.length; i++) {
         const b = stmt.branches[i];
-        out.push(`${pad}${branchWord}${b.label ? ' ' + semicolonsCoded(b.label) : ''}`);
+        out.push(`${pad}${branchWord}${b.label ? ' ' + sequenceTextCoded(b.label) : ''}`);
         printSeqStatements(b.statements, out, depth + 1);
       }
       out.push(`${pad}end`);
@@ -404,6 +405,18 @@ function oneStatement(head, text, statements) {
  */
 function semicolonsCoded(text) {
   return text.replace(/(#[A-Za-z0-9]+;)|;/g, (m, code) => code ?? '#59;');
+}
+
+/**
+ * A sequence message's, note's, block label's or participant alias's text:
+ * every `;` prints as `#59;` and every `#` outside an entity code as `#35;`,
+ * which the drawing decodes, since Mermaid ends the statement at a `;` and
+ * reads a comment from such a `#` (MERMAID-FORMAT §4.2).
+ * @param {string} text
+ * @returns {string}
+ */
+function sequenceTextCoded(text) {
+  return text.replace(/(#[A-Za-z0-9]+;)|[;#]/g, (m, code) => code ?? (m === ';' ? '#59;' : '#35;'));
 }
 
 /** Each half-arrow head's marks, written after the line or (`-reverse`) before it. */
