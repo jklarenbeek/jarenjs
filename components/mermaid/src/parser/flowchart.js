@@ -305,15 +305,31 @@ export function parseFlowchart(lines, lineOffset, direction) {
     return line.startsWith('linkStyle ');
   };
 
+  // a chain of nodes reads on across lines, as Mermaid reads it: the last
+  // node group of a chain that ends its line (no `;` after it), and a link
+  // that ends its line, carry over blank and comment lines to the next line
+  /** @type {ChainEnd | null} */
+  let carry = null;
   for (let li = 0; li < lines.length; li++) {
     let line = lines[li].trim();
     if (line === '') continue;
     const lineNo = lineOffset + li + 1;
+    const incoming = carry;
+    carry = null;
+    // a line no chain reads ends the chain; a link left open before it is
+    // refused, as Mermaid refuses it
+    const endChain = () => {
+      if (incoming !== null && incoming.edge !== null) failWith('mermaid/flowchart/expected-node', {}, incoming.lineNo);
+    };
     // an accessible title or description is read whole and set aside, as
     // Mermaid reads it (`accTitle: a --> b` is a title): `accTitle: …`,
     // `accDescr: …`, and `accDescr { … }` up to the line holding its `}`
-    if (RE_ACC_LINE.test(line)) continue;
+    if (RE_ACC_LINE.test(line)) {
+      endChain();
+      continue;
+    }
     if (RE_ACC_BLOCK.test(line)) {
+      endChain();
       while (!lines[li].includes('}') && li + 1 < lines.length) li++;
       continue;
     }
@@ -336,7 +352,10 @@ export function parseFlowchart(lines, lineOffset, direction) {
       failWith('mermaid/flowchart/subgraph-empty-title', {}, lineNo);
     }
     // a line that opens with a keyword is that one statement, read whole
-    if (readKeyword(line, lineNo)) continue;
+    if (readKeyword(line, lineNo)) {
+      endChain();
+      continue;
+    }
     // an inline label no link of its kind ends on its line reads on to the
     // line whose link ends it, as Mermaid lexes it (`A -- a` then `--> B`)
     const linked = linkTextLines(lines, li, line);
@@ -349,18 +368,26 @@ export function parseFlowchart(lines, lineOffset, direction) {
     // ending the line is refused there as on a line of its own
     const stmts = splitStatements(line);
     const cutLast = line.endsWith(';');
+    let into = incoming;
     for (let si = 0; si < stmts.length; si++) {
       const stmt = stmts[si];
       if (stmt === 'subgraph' && RE_BARE_SUBGRAPH_AFTER.test(lines[li])) {
         failWith('mermaid/flowchart/subgraph-unnamed', {}, lineNo);
       }
-      if (readKeyword(stmt, lineNo)) continue;
+      const cut = si < stmts.length - 1 || cutLast;
       // an edge id's `e1@{ … }` styles that edge; any other `id@{ … }` is a node
       const meta = RE_EDGE_META.exec(stmt);
-      if (meta !== null && edgeIds.has(meta[1])) continue;
-      parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, si < stmts.length - 1 || cutLast);
+      if (readKeyword(stmt, lineNo) || (meta !== null && edgeIds.has(meta[1]))) {
+        if (si === 0) endChain();
+        into = null;
+        continue;
+      }
+      const end = parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut, into);
+      into = null;
+      carry = cut ? null : end;
     }
   }
+  if (carry !== null && carry.edge !== null) failWith('mermaid/flowchart/expected-node', {}, carry.lineNo);
 
   // a subgraph no `end` closes Mermaid refuses
   const open = subgraphStack.at(-1);
@@ -710,7 +737,17 @@ const RE_BLANK = /\s/;
 const MAX_EDGES = 10000;
 
 /**
- * Parse one vertex/edge chain: `A[x] --> B & C -->|l| D`.
+ * Where a chain of nodes ended its line: its last node group, and the link
+ * after it when a link ended the line (`A -->`, then `B`).
+ * @typedef {{ ids: string[], edge: ReturnType<typeof readEdge>, lineNo: number }} ChainEnd
+ */
+
+/**
+ * Parse one vertex/edge chain: `A[x] --> B & C -->|l| D`. A chain may go on
+ * from the line before it (`carry`): its open link's target, or a link that
+ * opens this line from its last node group (`A --> B`, then `--> C`). A line
+ * that opens with a link and nothing to go on from is refused, as Mermaid
+ * refuses it.
  * @param {string} stmt
  * @param {number} lineNo
  * @param {(id: string, label: string|null, shape: string|null) => object} ensureNode
@@ -718,37 +755,58 @@ const MAX_EDGES = 10000;
  * @param {object[]} classes
  * @param {Set<string>} edgeIds the edge ids read so far
  * @param {boolean} cut whether a `;` ends the statement, not the line's end
+ * @param {ChainEnd | null} [carry] where the chain on the line before ended
+ * @returns {ChainEnd | null} where this chain ends, null for an empty statement
  */
-function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut) {
+function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut, carry = null) {
   const s = stmt;
   let pos = skipSpace(s, 0);
-  let prevGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
-  if (prevGroup === null) return; // empty
-  pos = prevGroup.pos;
+  /** @type {{ ids: string[], pos: number } | null} */
+  let prevGroup = null;
+  let pending = null;
+  if (carry !== null && (carry.edge !== null || readEdge(s, pos) !== null)) {
+    prevGroup = { ids: carry.ids, pos };
+    pending = carry.edge;
+  }
+  else {
+    prevGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
+    if (prevGroup === null) {
+      if (readEdge(s, pos) !== null) failWith('mermaid/flowchart/link-first', {}, lineNo);
+      return null;
+    }
+    pos = prevGroup.pos;
+  }
 
   // Standalone vertex (no edge): already ensured; done.
   for (;;) {
-    pos = skipSpace(s, pos);
-    if (pos >= s.length) break;
-    RE_EDGE_ID.lastIndex = pos;
-    if (RE_EDGE_ID.test(s)) {
-      edgeIds.add(s.slice(pos, RE_EDGE_ID.lastIndex - 1));
-      pos = RE_EDGE_ID.lastIndex;
+    let edge = pending;
+    pending = null;
+    if (edge === null) {
+      pos = skipSpace(s, pos);
+      if (pos >= s.length) break;
+      RE_EDGE_ID.lastIndex = pos;
+      if (RE_EDGE_ID.test(s)) {
+        edgeIds.add(s.slice(pos, RE_EDGE_ID.lastIndex - 1));
+        pos = RE_EDGE_ID.lastIndex;
+      }
+      edge = readEdge(s, pos);
+      // what follows a node is a link or nothing, as in Mermaid: trailing text
+      // is refused, where it was dropped without a word
+      // and so is an inline label no link of its kind ends (`A -- a ==> B`,
+      // `A -- B`), as Mermaid refuses it
+      if (edge === null || edge.unclosed) failWith('mermaid/flowchart/expected-link', { rest: s.slice(pos) }, lineNo);
+      // a `"` in a link's label that opens with no quote, and a label with
+      // nothing in it, as Mermaid refuses them
+      if (edge.stray) failWith('mermaid/flowchart/quote-in-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
+      if (edge.empty) failWith('mermaid/flowchart/empty-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
+      if (edge.bracket) failWith('mermaid/flowchart/bracket-in-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
+      if (edge.run !== null) failWith('mermaid/flowchart/link-in-link-label', { from: prevGroup.ids.join(' & '), run: edge.run }, lineNo);
+      pos = edge.pos;
+      pos = skipSpace(s, pos);
+      // a link that ends the line links to the next line's first node, but
+      // one with a `|…|` label (`A -->|x|`, then `B`), which Mermaid refuses
+      if (pos >= s.length && !cut && !s.trimEnd().endsWith('|')) return { ids: prevGroup.ids, edge, lineNo };
     }
-    const edge = readEdge(s, pos);
-    // what follows a node is a link or nothing, as in Mermaid: trailing text
-    // is refused, where it was dropped without a word
-    // and so is an inline label no link of its kind ends (`A -- a ==> B`,
-    // `A -- B`), as Mermaid refuses it
-    if (edge === null || edge.unclosed) failWith('mermaid/flowchart/expected-link', { rest: s.slice(pos) }, lineNo);
-    // a `"` in a link's label that opens with no quote, and a label with
-    // nothing in it, as Mermaid refuses them
-    if (edge.stray) failWith('mermaid/flowchart/quote-in-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
-    if (edge.empty) failWith('mermaid/flowchart/empty-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
-    if (edge.bracket) failWith('mermaid/flowchart/bracket-in-link-label', { from: prevGroup.ids.join(' & ') }, lineNo);
-    if (edge.run !== null) failWith('mermaid/flowchart/link-in-link-label', { from: prevGroup.ids.join(' & '), run: edge.run }, lineNo);
-    pos = edge.pos;
-    pos = skipSpace(s, pos);
     const nextGroup = readVertexGroup(s, pos, lineNo, ensureNode, classes, cut);
     if (nextGroup === null) failWith('mermaid/flowchart/expected-node', {}, lineNo);
     pos = nextGroup.pos;
@@ -764,6 +822,7 @@ function parseChain(stmt, lineNo, ensureNode, edges, classes, edgeIds, cut) {
     }
     prevGroup = nextGroup;
   }
+  return { ids: prevGroup.ids, edge: null, lineNo };
 }
 
 /**

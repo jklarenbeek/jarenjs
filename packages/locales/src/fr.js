@@ -1072,6 +1072,7 @@ export const fr = {
   'mermaid/flowchart/bracket-in-title': "un sous-graphe contient une parenthèse ou un crochet dans un titre sans guillemets : mettez tout le titre entre guillemets",
   'mermaid/flowchart/bracket-in-subgraph-id': "le sous-graphe '{id}' a une parenthèse ou un crochet, '<', '>' ou '|' dans son identifiant : mettez l'identifiant entre guillemets, ou retirez le caractère",
   'mermaid/flowchart/keyword-id': "'{word}' est un mot-clé de Mermaid et ne peut pas être l'identifiant d'un nœud : donnez au nœud un autre identifiant, avec '{word}' comme étiquette",
+  'mermaid/flowchart/link-first': "la ligne commence par un lien, mais la ligne précédente ne se termine par aucune chaîne de nœuds à poursuivre : écrivez le nœud d'où part le lien",
   'mermaid/sequence/outside-block': "'{word}' en dehors d'un bloc",
   'mermaid/sequence/stray-end': "'end' inattendu",
   'mermaid/sequence/semicolon': "un ';' termine une instruction, et '{rest}' qui le suit n'en est pas une : écrivez le ';' sous la forme #59; pour le garder dans le texte",

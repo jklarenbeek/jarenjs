@@ -1070,6 +1070,7 @@ export const pt = {
   'mermaid/flowchart/bracket-in-title': "um subgrafo tem um parêntese ou colchete dentro de um título sem aspas: coloque o título inteiro entre aspas",
   'mermaid/flowchart/bracket-in-subgraph-id': "o subgrafo '{id}' tem um parêntese ou colchete, '<', '>' ou '|' no id: coloque o id entre aspas ou retire o carácter",
   'mermaid/flowchart/keyword-id': "'{word}' é uma palavra-chave do Mermaid e não pode ser o id de um nó: dê ao nó outro id, com '{word}' como rótulo",
+  'mermaid/flowchart/link-first': "a linha começa com uma ligação, mas a linha anterior não termina numa cadeia de nós a continuar: escreva o nó de onde parte a ligação",
   'mermaid/sequence/outside-block': "'{word}' fora de um bloco",
   'mermaid/sequence/stray-end': "'end' inesperado",
   'mermaid/sequence/semicolon': "um ';' termina uma instrução, e '{rest}' depois dele não é uma: escreva o ';' como #59; para o manter no texto",

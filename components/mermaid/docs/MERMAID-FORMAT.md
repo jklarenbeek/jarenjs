@@ -162,7 +162,16 @@ there (`a:end`, `1end`), a `"`, an entity code (`t#58;a`, whose `;` then
 separates nothing) and any other character (`=`, `@`, `~`, `^`, `<`, `>`, `|`,
 a blank) end it too, and what follows is refused as no link. A `&` joins a
 group only with blanks on both sides (`A & B`; `A&B` is one id, `A &B` and
-`A[x]&B` are refused, as Mermaid refuses them). A plain link is one of
+`A[x]&B` are refused, as Mermaid refuses them). A chain of nodes reads on
+across lines, as Mermaid reads it: a line that opens with a link goes on from
+the last node group of the chain that ended the line before it, blank and
+comment lines between (`A --> B`, then `--> C`, is `B --> C` too; a tail
+mark's letter there is the link's, `o--o C`), and a link that ends a line
+links to the next line's first node (`A -->`, then `B`). A line that opens
+with a link where no chain ended the line before (none, a `;` after it, a
+keyword line, a subgraph's `end`) is refused
+(`mermaid/flowchart/link-first`), and so is a link with a `|…|` label at a
+line's end (`A -->|x|`, then `B`), as Mermaid refuses both. A plain link is one of
 Mermaid's link runs — a `-` or `=` run of two or more before one more of its
 kind or a head mark, or a dotted run ended by a `-` — so `A .. B`, `A =- B`
 and `A .= B` are refused, as Mermaid refuses them. A keyword where an id

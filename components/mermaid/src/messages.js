@@ -81,6 +81,7 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/flowchart/bracket-in-title': 'a subgraph has a bracket inside a title that is not quoted: quote the whole title',
   'mermaid/flowchart/bracket-in-subgraph-id': 'subgraph \'{id}\' has a bracket, \'<\', \'>\' or \'|\' in its id: quote the id, or leave the character out',
   'mermaid/flowchart/keyword-id': '\'{word}\' is a keyword in Mermaid and cannot be a node id: give the node another id, with \'{word}\' as its label',
+  'mermaid/flowchart/link-first': 'this line opens with a link, but the line before it ends no chain of nodes to go on from: write the node the link starts from',
   'mermaid/sequence/outside-block': '\'{word}\' outside a block',
   'mermaid/sequence/stray-end': 'unexpected \'end\'',
   'mermaid/sequence/semicolon': 'a \';\' ends a statement, and \'{rest}\' after it is none: write the \';\' as #59; to keep it in the text',

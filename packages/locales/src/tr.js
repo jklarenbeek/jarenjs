@@ -1069,6 +1069,7 @@ export const tr = {
   'mermaid/flowchart/bracket-in-title': "bir alt grafiğin tırnaksız başlığında bir parantez var: başlığın tamamını tırnak içine alın",
   'mermaid/flowchart/bracket-in-subgraph-id': "'{id}' alt grafiğinin kimliğinde bir parantez, '<', '>' ya da '|' var: kimliği tırnak içine alın ya da karakteri çıkarın",
   'mermaid/flowchart/keyword-id': "'{word}' Mermaid'de bir anahtar sözcüktür ve bir düğümün kimliği olamaz: düğüme başka bir kimlik verin, '{word}' de etiketi olsun",
+  'mermaid/flowchart/link-first': "satır bir bağlantıyla başlıyor, ancak önceki satır sürdürülecek bir düğüm zinciriyle bitmiyor: bağlantının çıktığı düğümü yazın",
   'mermaid/sequence/outside-block': "'{word}' bir bloğun dışında",
   'mermaid/sequence/stray-end': "beklenmeyen 'end'",
   'mermaid/sequence/semicolon': "';' bir deyimi bitirir ve ondan sonraki '{rest}' bir deyim değildir: metinde tutmak için ';' işaretini #59; olarak yazın",

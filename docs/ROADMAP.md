@@ -264,9 +264,9 @@ delete it or fix it.
 
 - [ ] **Mermaid forms still read differently from Mermaid** — measured against
   Mermaid 11.16.1:
-  - flowchart: a line that opens with a link continues the line before it in
-    Mermaid (`A --> B`, then `--> C`), and reads nothing here; `x-->y` still
-    reads the node `x` (Mermaid lexes `x--` as a link and refuses the line);
+  - flowchart: `x-->y` still reads the node `x` (Mermaid lexes `x--` as a
+    link and refuses the line), and so does `o--o C` where no chain ends the
+    line before;
     an id's letters are Unicode's letters of today, where Mermaid's lexer
     holds an older table: about 520 newer letters read here and Mermaid
     refuses them (`ՠ`, U+0560; `ࡠ`, U+0860), and U+1885 and U+1886, letters

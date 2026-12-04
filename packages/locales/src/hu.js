@@ -1073,6 +1073,7 @@ export const hu = {
   'mermaid/flowchart/bracket-in-title': 'egy algráf idézőjel nélküli címében zárójel áll: tegye idézőjelbe a teljes címet',
   'mermaid/flowchart/bracket-in-subgraph-id': "a(z) '{id}' algráf azonosítójában zárójel, '<', '>' vagy '|' áll: tegye idézőjelbe az azonosítót, vagy hagyja el a karaktert",
   'mermaid/flowchart/keyword-id': "a(z) '{word}' kulcsszó a Mermaidben, ezért nem lehet csomópont azonosítója: adjon a csomópontnak másik azonosítót, és legyen '{word}' a címkéje",
+  'mermaid/flowchart/link-first': "a sor kapcsolattal kezdődik, de az előző sor nem csomópontlánccal végződik, amelyet folytatna: írja be a csomópontot, amelyből a kapcsolat indul",
   'mermaid/sequence/outside-block': "'{word}' blokkon kívül",
   'mermaid/sequence/stray-end': "váratlan 'end'",
   'mermaid/sequence/semicolon': "a ';' lezár egy utasítást, és az utána álló '{rest}' nem utasítás: írja a ';' jelet #59; alakban, hogy a szövegben maradjon",
