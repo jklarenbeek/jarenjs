@@ -1853,8 +1853,9 @@ export interface MigrateOptions {
    * not replay the chain again, and its report says `shadowRemembered`.
    * Passing one states that each host's `version` names its code and that a
    * function passed again is the same function, for the cache's life. A
-   * `shadowFixture`, a `shadowPath` other than `':memory:'` or an adopted
-   * legacy boundary always replays. */
+   * `shadowFixture`, a `shadowPath` other than `':memory:'`, an adopted
+   * legacy boundary or a PostgreSQL run always replays; a cache serves one
+   * kind of shadow driver. */
   shadowCache?: ShadowCache;
   /** Called once per batch a data step walks (transform, derive, or a
    * per-document assertion). */

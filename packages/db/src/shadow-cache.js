@@ -17,7 +17,7 @@
  * short list of numbers compared exactly, with no digest that could collide.
  * A key is kept only once a replay of it passed; the cache holds at most
  * `max` of them, dropping the least recently used, and the texts it numbered
- * up to `max` times as many, starting over when full.
+ * up to four times as many, starting over when full.
  */
 
 import { canonicalizeJson } from '@jarenjs/json/canonical';
@@ -77,7 +77,7 @@ function numberOf(state, text) {
   let id = state.texts.get(text);
   if (id === undefined) {
     // a key holding a number dropped here can never match again: numbers are not reused
-    if (state.texts.size >= state.max * 64) state.texts.clear();
+    if (state.texts.size >= state.max * 4) state.texts.clear();
     id = state.next++;
     state.texts.set(text, id);
   }
@@ -90,7 +90,7 @@ function numberOf(state, text) {
  * @param {ShadowCacheState} state
  * @param {{ dialect: string, namespace: string | undefined, baseline: unknown, model: unknown, physicalTarget: unknown,
  *   batchSize: number, assertionBounds: unknown, hosts: Record<string, { version: string }>,
- *   compileSchema: unknown, registerFunctions: unknown, expressions: Record<string, unknown> | undefined }} inputs
+ *   compileSchema: unknown, registerFunctions: unknown, expressions: Record<string, unknown> | undefined, runtime?: unknown }} inputs
  * @param {string[]} documents - each document's canonical text, in order
  * @returns {string}
  */
@@ -103,6 +103,7 @@ export function shadowKey(state, inputs, documents) {
     compileSchema: identityOf(state, inputs.compileSchema), registerFunctions: identityOf(state, inputs.registerFunctions),
     expressions: inputs.expressions === undefined ? null
       : Object.keys(inputs.expressions).sort().map((name) => [name, identityOf(state, inputs.expressions?.[name])]),
+    runtime: identityOf(state, inputs.runtime),
   });
   return [numberOf(state, head), ...documents.map((text) => numberOf(state, text))].join(',');
 }

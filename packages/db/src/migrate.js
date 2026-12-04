@@ -4283,44 +4283,57 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
       difference ?? ownedTableDrift(connection, model, expressions));
   }
   const state = shadowStateOf(shadowCache) ?? null;
-  // the model's shape in a throwaway reference database, holding what the
-  // database already holds of earlier releases' shapes
-  const plannedShape = (/** @type {any} */ legacy) => withMigrationConnection({ driver, path: ':memory:' }, (reference) =>
+  const namespace = namespaceOfModel(model);
+  /** The difference between the planned shape and the database's, outside the physical layouts' tables.
+   * @param {any[]} planned @param {Set<string>} tables */
+  const against = (planned, tables) => chain(schemaShapeOf(connection, { columnOrder: 'ignore' }, namespace), (held) => {
+    const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name);
+    const wanted = planned.filter(layout), actual = held.filter(layout);
+    const wantedText = JSON.stringify(wanted);
+    const actualText = JSON.stringify(actual);
+    if (wantedText === actualText) return null;
+    const byKey = (/** @type {any[]} */ rows) => new Map(rows.map(
+      (row) => [`${row.type}:${row.name}`, row.sql]));
+    const wantedMap = byKey(wanted);
+    const actualMap = byKey(actual);
+    for (const [key, sql] of wantedMap) {
+      if (!actualMap.has(key)) return `missing ${key}`;
+      if (actualMap.get(key) !== sql)
+        return `${key} differs: have [${actualMap.get(key)}], want [${sql}]`;
+    }
+    for (const key of actualMap.keys()) {
+      if (!wantedMap.has(key)) return `unexpected ${key}`;
+    }
+    return 'schemas differ in ordering only';
+  });
+  /** The reference database, its functions registered, then `body` on it. @param {(reference: any) => any} body */
+  const onReference = (body) => withMigrationConnection({ driver, path: ':memory:' }, (reference) =>
     chain(chain(registerDeriveFunctions(reference),
-      () => (registerFunctions !== undefined ? registerFunctions(reference) : null)), () =>
-      chain(createShapeHolding(reference, model, expressions, legacy), () =>
-        schemaShapeOf(reference, { columnOrder: 'ignore' }, namespaceOfModel(model)))));
-  // a physical layout is verified by its shape, as its open verifies it: an
-  // application spells its tables its own way, which no reference text holds
+      () => (registerFunctions !== undefined ? registerFunctions(reference) : null)), () => body(reference)));
+  /** The model's shape on a reference, holding what the database already holds of earlier releases' shapes.
+   * @param {any} reference @param {any} legacy */
+  const plannedOn = (reference, legacy) => chain(createShapeHolding(reference, model, expressions, legacy), () =>
+    schemaShapeOf(reference, { columnOrder: 'ignore' }, namespace));
+  if (state === null) {
+    // the reference opens and registers first, as it always has: a host's
+    // registration that fails is its refusal, whatever the database holds
+    return onReference((reference) =>
+      // a physical layout is verified by its shape, as its open verifies it: an
+      // application spells its tables its own way, which no reference text holds
+      chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
+        : chain(legacyShapeOf(connection, model, expressions), (legacy) =>
+          chain(plannedOn(reference, legacy), (planned) => against(planned, tables))))));
+  }
+  // with a cache, the database is read first: a reference shape the cache
+  // made before from the same inputs is read from it, and no reference opens
   return chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
     : chain(legacyShapeOf(connection, model, expressions), (legacy) => {
-      const key = state === null ? null
-        : referenceKey(state, { dialect: connection.dialect.name, model, legacy, registerFunctions, expressions });
-      const known = key === null ? undefined : rememberedReference(/** @type {any} */ (state), key);
-      return chain(known ?? chain(plannedShape(legacy), (/** @type {any[]} */ shape) => {
-        if (key !== null) rememberReference(/** @type {any} */ (state), key, shape);
+      const key = referenceKey(state, { dialect: connection.dialect.name, model, legacy, registerFunctions, expressions });
+      const known = rememberedReference(state, key);
+      return chain(known ?? chain(onReference((reference) => plannedOn(reference, legacy)), (/** @type {any[]} */ shape) => {
+        rememberReference(state, key, shape);
         return shape;
-      }), (/** @type {any[]} */ planned) =>
-            chain(schemaShapeOf(connection, { columnOrder: 'ignore' }, namespaceOfModel(model)), (held) => {
-              const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name);
-              const wanted = planned.filter(layout), actual = held.filter(layout);
-              const wantedText = JSON.stringify(wanted);
-              const actualText = JSON.stringify(actual);
-              if (wantedText === actualText) return null;
-              const byKey = (rows) => new Map(rows.map(
-                (row) => [`${row.type}:${row.name}`, row.sql]));
-              const wantedMap = byKey(wanted);
-              const actualMap = byKey(actual);
-              for (const [key, sql] of wantedMap) {
-                if (!actualMap.has(key)) return `missing ${key}`;
-                if (actualMap.get(key) !== sql)
-                  return `${key} differs: have [${actualMap.get(key)}], want [${sql}]`;
-              }
-              for (const key of actualMap.keys()) {
-                if (!wantedMap.has(key)) return `unexpected ${key}`;
-              }
-              return 'schemas differ in ordering only';
-            }));
+      }), (/** @type {any[]} */ planned) => against(planned, tables));
     })));
 }
 
@@ -5925,13 +5938,15 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           && options.model !== undefined && options.physicalTarget === undefined && !pending.some((m) => m.physical)
           ? refuseAbsentBaseline(connection, options.baseline, options.expressions, names.namespace) : null;
         // a replay a host's cache saw pass with these very inputs is not run
-        // again; a fixture, a file or an adopted boundary always replays
+        // again; a fixture, a file, an adopted boundary or a shadow the host
+        // provisions on a server (anything but SQLite's private memory) always replays
         const shadowState = shadowStateOf(options.shadowCache) ?? null;
         const memo = options.shadow === false || shadowState === null || options.shadowFixture !== undefined
-          || header.legacyCount !== 0 || (options.shadowPath ?? ':memory:') !== ':memory:' ? null
+          || header.legacyCount !== 0 || (options.shadowPath ?? ':memory:') !== ':memory:' || dialect.name !== 'sqlite' ? null
           : shadowKey(shadowState, { dialect: dialect.name, namespace: names.namespace, baseline: options.baseline,
             model: options.model, physicalTarget: options.physicalTarget, batchSize, assertionBounds: runOptions.assertionBounds,
             hosts, compileSchema: options.compileSchema, registerFunctions: options.registerFunctions, expressions: options.expressions,
+            runtime: options.runtime,
           }, migrations.map((migration) => documentText(migration)));
         const remembered = memo !== null && shadowPassed(/** @type {any} */ (shadowState), memo);
         const reported = shadowState === null ? {} : { shadowRemembered: remembered };

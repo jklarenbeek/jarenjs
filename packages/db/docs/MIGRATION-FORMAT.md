@@ -854,10 +854,14 @@ no host `run` with `shadow: true`.
 Passing a cache is the host's statement, for the cache's life, that a host's
 `version` names its code (as the version check already reads it) and that a
 function passed again is the same function. A replay that failed is never
-remembered, and a `shadowFixture`, a `shadowPath` other than `':memory:'` or an
-adopted legacy boundary always replays. The cache keeps at most `max` passed
+remembered, and a `shadowFixture`, a `shadowPath` other than `':memory:'`, an
+adopted legacy boundary or a PostgreSQL run (whose shadow is a schema or database
+the host provisions, outside what the cache can key) always replays. A cache
+serves one kind of shadow driver — the replay's outcome is the engine's — and
+the `runtime` a run passes is part of the key by identity. The cache keeps at most `max` passed
 replays (default 256), the least recently used going first; it numbers each
-text it has seen once, so its keys compare exactly and nothing is digested.
+text it has seen once, up to four times `max` texts before it starts over, so
+its keys compare exactly and nothing is digested.
 
 The same cache serves the model comparison of `migrationStatus` (and of a
 run's model acceptance, where it compares): passed as `shadowCache`, the
