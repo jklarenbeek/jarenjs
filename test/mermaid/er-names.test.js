@@ -61,10 +61,10 @@ describe('erDiagram — quoted entity names', function () {
     assert.deepEqual(again.ast, doc.ast);
   });
 
-  it('an empty quoted name names nothing', () => {
-    const doc = parseMermaid('erDiagram\n  "" ||--o{ A : x\n  ""\n  B');
-    assert.deepEqual(doc.ast.entities.map((/** @type {any} */ e) => e.name), ['B']);
-    assert.deepEqual(doc.ast.relationships, []);
+  it('refuses an empty quoted name or alias, as Mermaid refuses it', () => {
+    for (const body of ['""', '"" ||--o{ A : x', 'A ||--o{ "" : x', '"" B', '"" {\n  string x\n}', 'A[""]']) {
+      assert.throws(() => parseMermaid(`erDiagram\n  ${body}`), { name: 'MermaidParseError', msgid: 'mermaid/er/relationship' }, body);
+    }
   });
 });
 

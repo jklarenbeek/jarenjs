@@ -551,8 +551,9 @@ label `places` and an entity `order`; `say"hi"` is `say` and an entity `hi`;
 no statement refused (`a(b)`, `a, b`, `a"b`, `mermaid/er/relationship`).
 A bare name is what Mermaid's ER lexer reads as one: word characters, `*`,
 `.`, `-`, characters past ASCII and entity codes (`a*b`, `aé`, `a#59;b`);
-a quoted one holds no `%` or `\` (a quoted relationship label may), and any
-other name is refused, alone, on a line of names or in a relationship
+a quoted one holds no `%` or `\` and is not empty (a quoted relationship
+label may be either), and any other name is refused, an empty quoted alias
+too (`""`, `A[""]`), alone, on a line of names or in a relationship
 (`a,b`, `a&b`, `a,b c`, `"a%b"`, `mermaid/er/relationship`), where it read.
 Mermaid's ER lexer, case-insensitive, reads a keyword first where a word
 starts — a cardinality word (`one`, `many`, `only one`, `zero or more`, …),

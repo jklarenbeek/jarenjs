@@ -50,7 +50,7 @@ const RE_LOOSE_REL = new RegExp(`^${NAME}\\s+[|}{oO]{1,2}(?:--|\\.\\.)[|}{oO]{1,
  * (`a[b]`, `a [b]`, `a[ b ]`, `a["b c"]`; `a[b c]`, `a[]` and `a[2x]` it
  * refuses).
  */
-const ALIAS = '\\s*\\[\\s*(?:"[^"]*"|[^\\]"\\s0-9][^\\]"\\s]*)\\s*\\]';
+const ALIAS = '\\s*\\[\\s*(?:"[^"]+"|[^\\]"\\s0-9][^\\]"\\s]*)\\s*\\]';
 /** One entity as a line of names writes it: its name, an optional alias and `:::class`. */
 const NAME_UNIT = `(?:[\\w*.\\u0080-\\uffff-]+|"[^"]*")(?:${ALIAS})?(?::::[\\w-]+(?:,[\\w-]+)*)?`;
 
@@ -206,13 +206,13 @@ const RE_UNQUOTED_CHAR = /[%\\]/;
 /**
  * Whether Mermaid's lexer reads a name as written as no name: a bare one
  * holding a character outside its words (`a,b`, `a&b`, `a;b`), a quoted one
- * holding `%` or `\` (`"a%b"`). A bracket is left to the callers, which
- * name it.
+ * holding `%` or `\` (`"a%b"`) or nothing (`""`). A bracket is left to the
+ * callers, which name it.
  * @param {string} name
  * @returns {boolean}
  */
 function unreadName(name) {
-  if (name.startsWith('"')) return RE_UNQUOTED_CHAR.test(name);
+  if (name.startsWith('"')) return name === '""' || RE_UNQUOTED_CHAR.test(name);
   return !RE_WORD_NAME.test(name.replace(/[()[\]]/g, 'x'));
 }
 
@@ -365,7 +365,7 @@ export function parseEr(lines, lineOffset = 0) {
     if (rel !== null) {
       const left = entityName(rel[1]).name;
       const right = entityName(rel[5]).name;
-      if (left === '' || right === '') continue; // an empty name names nothing
+      // an empty quoted name is refused, as Mermaid refuses it
       refuseRelName(rel[1], false, line, lineOffset + li + 1);
       refuseRelName(rel[5], true, line, lineOffset + li + 1);
       ensure(rel[1]);
@@ -420,7 +420,7 @@ export function parseEr(lines, lineOffset = 0) {
     line = numbersApart(line);
     // a bare entity line: one name (quoted or not) and nothing else
     const bare = RE_BARE.exec(line);
-    if (bare !== null && entityName(bare[1]).name !== '') {
+    if (bare !== null) {
       refuseEntityName(bare[1], written, lineOffset + li + 1);
       if (bare[1] === '1' && cardinalityOne('', lineOffset + li + 1)) failWith('mermaid/er/relationship', { line: written }, lineOffset + li + 1);
       ensure(bare[1]);
