@@ -302,11 +302,8 @@ delete it or fix it.
     name holding `%` or `\` (`"a%b"`);
   - class: lines Mermaid refuses still read: a keyword of its lexer where a
     later word of a bare name starts (`class A-note`, `class énote`,
-    `class x._self`, `class A~note~`), a `#` outside an entity code in a bare
-    name (`class A#x`, `A#B --> C`), a member line holding a second `:`
-    (`A : +x:int`), and a class statement with a member after a `:`
-    (`class A : x`, read as the class `A:x`); and a generic's blanks are
-    dropped (`A~T note~` is `Tnote`).
+    `class x._self`, `class A~note~`); and a generic's blanks are dropped
+    (`A~T note~` is `Tnote`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):

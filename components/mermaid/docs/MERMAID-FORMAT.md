@@ -430,7 +430,14 @@ is one token of Mermaid's lexer, up to a `:`, so one holding another `:`,
 quoted or not, is refused (`A --> B : a:b`, `A --> B : "a:b"`,
 `mermaid/class/relation`). `toMermaid` prints a `;` in a relation label or a
 `Name : member` line as `#59;`, and a `:` in a relation label as `#58;`, which
-Mermaid reads. A bare class name that opens with a keyword of Mermaid's class
+Mermaid reads. A class statement's head takes no `:` outside a backtick name,
+a quoted label or a `:::style` (`class A : x`), and a `Name : member` line one,
+after the name (`A : +x:int` and `A : "x:y"` are refused), as Mermaid reads
+them (`mermaid/class/colon`), where the class read a name or a member holding
+it; a member in a class's body keeps its own, and `toMermaid` prints a
+member line's as `#58;`. A bare name takes no `#` outside its generic
+(`class A#x`, `A#B --> C`, `mermaid/class/hash-name`), which backticks spell
+(`` `A#x` ``). A bare class name that opens with a keyword of Mermaid's class
 lexer (`cssClass`, `callback`, `link`, `click`, `note`, `href`, `_self`,
 `_blank`, `_parent`, `_top`, as a word of its own: `notes` and `A_self` are
 names) is refused wherever it is written, as Mermaid refuses it (`class note`,

@@ -1087,6 +1087,8 @@ export const tr = {
   'mermaid/class/backtick-lead': "{name} sınıf adı, Mermaid'in ters tırnak içinde kendi sözdizimi olarak okuduğu '{lead}' ile başlıyor: bunu {coded} olarak yazın",
   'mermaid/class/annotation': "'{line}' bir ek açıklama değil: <<sözcük>> Sınıf ya da class Sınıf <<sözcük>> biçimindedir, ek açıklama tek sözcüktür (sınıf gövdesi <<herhangi bir metin>> alır)",
   'mermaid/class/annotation-unwritten': "'{line}', kendisinden önceki hiçbir satırın yazmadığı '{name}' sınıfına ek açıklama ekliyor: önce sınıfı yazın",
+  'mermaid/class/colon': "'{line}' Mermaid'in orada hiçbir sınıf deyiminde okumadığı bir ':' içeriyor: üye satırı sınıf adından sonra bir tane alır, sınıf deyimi hiç almaz; diğerini #58; olarak yazın",
+  'mermaid/class/hash-name': "'{name}' sınıf adı Mermaid'in hiçbir yalın adda okumadığı bir '#' içeriyor: adı ters tırnak içinde yazın",
   'mermaid/class/semicolon': "'{line}' bir ';' içeriyor; Mermaid bunu tırnak, ters tırnak ya da sınıf gövdesi dışındaki hiçbir sınıf deyiminde okumaz: bir etikette ya da üyede #59; olarak yazın, bir addan ise çıkarın",
   'mermaid/er/relationship': "'{line}' bir ilişki değil: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' pie satırına ait değil: satır pie, ardından showData, ardından title ve başlık metninden oluşur; her biri isteğe bağlıdır",

@@ -99,6 +99,8 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/class/backtick-lead': 'class name {name} opens with \'{lead}\', which Mermaid reads as its own syntax inside backticks: write it as {coded}',
   'mermaid/class/annotation': '\'{line}\' is no annotation: it is <<word>> Class, or class Class <<word>>, the annotation one word (a class body takes <<any text>>)',
   'mermaid/class/annotation-unwritten': '\'{line}\' annotates class \'{name}\', which no line before it writes: write the class first',
+  'mermaid/class/colon': '\'{line}\' holds a \':\' Mermaid reads in no class statement there: a member line takes one, after the class\'s name, and a class statement none; write another as #58;',
+  'mermaid/class/hash-name': 'class name \'{name}\' holds a \'#\', which Mermaid reads in no bare name: write the name in backticks',
   'mermaid/class/semicolon': '\'{line}\' holds a \';\', which Mermaid reads in no class statement outside quotes, backticks or a class body: write it as #59; in a label or member, and leave it out of a name',
   'mermaid/er/relationship': '\'{line}\' is no relationship: LEFT <cardinality>--<cardinality> RIGHT : label',
 

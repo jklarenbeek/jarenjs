@@ -1089,6 +1089,8 @@ export const nl = {
   'mermaid/class/backtick-lead': "klassenaam {name} begint met '{lead}', dat Mermaid tussen backticks als zijn eigen syntaxis leest: schrijf het als {coded}",
   'mermaid/class/annotation': "'{line}' is geen annotatie: die luidt <<woord>> Klasse, of class Klasse <<woord>>, de annotatie één woord (een klassenblok neemt <<willekeurige tekst>>)",
   'mermaid/class/annotation-unwritten': "'{line}' annoteert klasse '{name}', die geen regel ervoor schrijft: schrijf eerst de klasse",
+  'mermaid/class/colon': "'{line}' bevat een ':' die Mermaid daar in geen klasse-opdracht leest: een memberregel neemt er één, na de klassenaam, en een klasse-opdracht geen; schrijf een andere als #58;",
+  'mermaid/class/hash-name': "klassenaam '{name}' bevat een '#', die Mermaid in geen kale naam leest: schrijf de naam tussen backticks",
   'mermaid/class/semicolon': "'{line}' bevat een ';', die Mermaid in geen enkele klasse-opdracht buiten aanhalingstekens, backticks of een klassenblok leest: schrijf hem in een label of member als #59;, en laat hem uit een naam weg",
   'mermaid/er/relationship': "'{line}' is geen relatie: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' hoort niet op de pie-regel: die is pie, dan showData, dan title en de titeltekst, elk optioneel",

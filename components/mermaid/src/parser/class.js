@@ -61,6 +61,28 @@ const RE_WORD_AS_NAME = /^(?:note|classDef|cssClass|style|link|callback|directio
  */
 export const RE_STATEMENT_WORD = /^(?:style|classDef|namespace)\b/;
 
+/** What may hold a `:` Mermaid reads in a class statement's head: a backtick name, a quoted label, a `:::style`. */
+const RE_HEAD_COLON_HOLDER = /`[^`]*`|"[^"]*"|:::[\w-]+/g;
+
+/** What may hold one in a `Name : member` line: a backtick name, a `:::style` (a quoted member keeps none). */
+const RE_MEMBER_COLON_HOLDER = /`[^`]*`|:::[\w-]+/g;
+
+/**
+ * Refuse a `:` Mermaid reads in no class statement: one in a class
+ * statement's head (`class A : x`), and a second in a `Name : member` line
+ * (`A : +x:int`, `A : "x:y"`), whose member takes none, where the class read
+ * a name or a member holding it; a member in a class's body keeps its `:`s.
+ * @param {string} text the head, or the member line
+ * @param {number} colons how many the text may hold
+ * @param {RegExp} holders what may hold a `:` Mermaid reads
+ * @param {string} line
+ * @param {number} lineNo
+ */
+function refuseColon(text, colons, holders, line, lineNo) {
+  const masked = text.replace(holders, (held) => '_'.repeat(held.length));
+  if (masked.split(':').length - 1 > colons) failWith('mermaid/class/colon', { line }, lineNo);
+}
+
 /** A class statement's word, a word of its own. */
 const RE_CLASS_STATEMENT = /^class\s/;
 
@@ -110,6 +132,8 @@ function className(name, lineNo, line, statement = false) {
     failWith('mermaid/class/backtick-lead', { name, lead: keyword[0], coded: `\`${coded}\`` }, lineNo);
   }
   if (RE_ENTITY_CODE.test(name.split('~')[0])) failWith('mermaid/class/semicolon', { line }, lineNo);
+  // a `#` outside an entity code, which Mermaid's lexer reads in no bare name
+  if (name.split('~')[0].includes('#')) failWith('mermaid/class/hash-name', { name }, lineNo);
   refuseNestedGeneric(name, lineNo);
   return bareName(name.replace(/\s+/g, ''), lineNo);
 }
@@ -335,6 +359,7 @@ export function parseClass(lines, lineOffset = 0) {
       const brace = rest.indexOf('{');
       const written = classStatementHead(rest);
       refuseSemicolon(written, line, lineOffset + li + 1);
+      refuseColon(written, 0, RE_HEAD_COLON_HOLDER, line, lineOffset + li + 1);
       const head = classHead(written, lineOffset + li + 1, line);
       const cls = ensure(head.name);
       if (head.label !== null) cls.label = head.label;
@@ -402,6 +427,7 @@ export function parseClass(lines, lineOffset = 0) {
     // a class statement is no member line, but a name that opens with `class` is (`classA : x`)
     if (ml !== null && !RE_CLASS_STATEMENT.test(line)) {
       refuseSemicolon(line, line, lineOffset + li + 1);
+      refuseColon(line, 1, RE_MEMBER_COLON_HOLDER, line, lineOffset + li + 1);
       ensure(className(ml[1], lineOffset + li + 1, line)).members.push(member(ml[2].trim()));
       continue;
     }

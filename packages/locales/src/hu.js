@@ -1091,6 +1091,8 @@ export const hu = {
   'mermaid/class/backtick-lead': "a(z) {name} osztálynév ezzel kezdődik: '{lead}', amelyet a Mermaid backtickek között saját szintaxisként olvas: írja így: {coded}",
   'mermaid/class/annotation': "'{line}' nem annotáció: alakja <<szó>> Osztály vagy class Osztály <<szó>>, az annotáció egyetlen szó (egy osztálytörzs <<tetszőleges szöveget>> is elfogad)",
   'mermaid/class/annotation-unwritten': "'{line}' a(z) '{name}' osztályt annotálja, amelyet egyetlen korábbi sor sem ír le: előbb írja le az osztályt",
+  'mermaid/class/colon': "a(z) '{line}' egy ':' jelet tartalmaz, amelyet a Mermaid ott egyetlen osztályutasításban sem olvas: a tagsor egyet fogad el, az osztály neve után, az osztályutasítás egyet sem; a többit #58; alakban írja",
+  'mermaid/class/hash-name': "a(z) '{name}' osztálynév egy '#' jelet tartalmaz, amelyet a Mermaid egyetlen csupasz névben sem olvas: írja a nevet backtickek közé",
   'mermaid/class/semicolon': "'{line}' ';' jelet tartalmaz, amelyet a Mermaid egyetlen osztályutasításban sem olvas idézőjeleken, backtickeken vagy osztálytörzsön kívül: címkében vagy tagban írja #59; alakban, a névből pedig hagyja ki",
   'mermaid/er/relationship': "'{line}' nem kapcsolat: LEFT <cardinality>--<cardinality> RIGHT : label",
   'mermaid/pie/header': "'{word}' nem tartozik a pie sorba: alakja pie, majd showData, majd title és a cím szövege, mindegyik opcionális",

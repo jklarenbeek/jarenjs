@@ -512,8 +512,8 @@ function printClass(ast) {
       // a body ends at its first `}` and drops comment-looking lines, so
       // such a member can only be written as a `Name : member` line
       out.push(...(annotations.length === 0 ? [head] : [`${head} {`, ...annotations, '}']));
-      // and a `;` there is refused, so it prints as its code
-      for (const m of cls.members) out.push(`${named(cls.name)} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`)}`);
+      // and a `;` or `:` there is refused, so each prints as its code
+      for (const m of cls.members) out.push(`${named(cls.name)} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`).replaceAll(':', '#58;')}`);
     }
     else {
       out.push(`${head} {`, ...annotations);
