@@ -11,7 +11,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { migrationIdentity } from './migration-fixture.js';
-import { openStore, migrate, createShadowCache, createModelShape, planMigration, shapeHash, sqliteDialect } from '@jarenjs/db';
+import { openStore, migrate, migrationStatus, createShadowCache, createModelShape, planMigration, shapeHash, sqliteDialect } from '@jarenjs/db';
+import { DatabaseSync } from 'node:sqlite';
 import { nodeDriver } from '@jarenjs/db/node';
 import { JarenValidator } from '@jarenjs/validate';
 import { tempDbPath } from './helpers.js';
@@ -35,6 +36,9 @@ const hosts = (calls, failShadow = false) => ({ truncate: { version: '1', run(/*
   if (failShadow && ctx.shadow) throw new Error('the shadow refuses');
   return scope.collection('docs').update((/** @type {any} */ doc) => (doc.name.length > 3 ? { ...doc, name: doc.name.slice(0, 3) } : undefined));
 } } });
+
+/** The replay half of a cache's stats. @param {any} cache */
+const replays = (cache) => { const { entries, max, hits, misses } = cache.stats(); return { entries, max, hits, misses }; };
 
 /** A seeded file on V1. @param {import('node:test').TestContext} t */
 async function seeded(t) {
@@ -67,7 +71,7 @@ describe('a shadow cache remembers passed replays', () => {
     assert.deepEqual(b.map((r) => /** @type {any} */ (r).shadowRemembered), [true, true]);
     assert.deepEqual(b.map((r) => /** @type {any} */ (r).applied), [['repair'], ['add']]);
     assert.deepEqual(second, [false], 'no replay ran the host on the shadow; the real link ran it');
-    assert.deepEqual(cache.stats(), { entries: 2, max: 256, hits: 2, misses: 2 });
+    assert.deepEqual(replays(cache), { entries: 2, max: 256, hits: 2, misses: 2 });
     const store = await openStore(V3, { driver: nodeDriver(), path });
     assert.deepEqual(await store.collection('docs').all(), [{ id: 'a', name: 'abc' }]);
     await store.close();
@@ -94,7 +98,7 @@ describe('a shadow cache remembers passed replays', () => {
         { baseline: V1, model: V2, compileSchema, hosts: hosts(calls, true), shadowCache: cache }), /the shadow refuses/);
     }
     assert.deepEqual(calls, [true, true], 'the second run replayed again');
-    assert.deepEqual(cache.stats(), { entries: 0, max: 256, hits: 0, misses: 2 });
+    assert.deepEqual(replays(cache), { entries: 0, max: 256, hits: 0, misses: 2 });
     const fixtureCalls = [];
     const shadowFixture = (/** @type {any} */ shadow) => createModelShape(shadow, V1);
     for (let i = 0; i < 2; i++) {
@@ -103,7 +107,7 @@ describe('a shadow cache remembers passed replays', () => {
       assert.equal(/** @type {any} */ (report).shadowRemembered, false);
     }
     assert.deepEqual(fixtureCalls, [true, false, true, false]);
-    assert.deepEqual(cache.stats(), { entries: 0, max: 256, hits: 0, misses: 2 }, 'a fixture run looks nothing up');
+    assert.deepEqual(replays(cache), { entries: 0, max: 256, hits: 0, misses: 2 }, 'a fixture run looks nothing up');
   });
 
   it('keeps at most max replays, the least recently used going first', async (t) => {
@@ -115,6 +119,26 @@ describe('a shadow cache remembers passed replays', () => {
     assert.equal(/** @type {any} */ (again).shadowRemembered, false, 'the one-document chain was dropped for the two-document one');
     cache.clear();
     assert.equal(cache.stats().entries, 0);
+  });
+
+  it('builds a model\'s reference shape once for the statuses that compare to it, and still reports drift', async (t) => {
+    const cache = createShadowCache();
+    const paths = [await seeded(t), await seeded(t)];
+    for (const path of paths) await prepare(path, { shadowCache: cache }, []);
+    const status = (/** @type {string} */ path) => migrationStatus({ driver: nodeDriver(), path }, [REPAIR, ADD], { model: V3, shadowDriver: nodeDriver(), shadowCache: cache });
+    assert.deepEqual(await status(paths[0]).then((s) => [s.upToDate, s.drift]), [true, null]);
+    const before = cache.stats();
+    assert.deepEqual(await status(paths[1]).then((s) => [s.upToDate, s.drift]), [true, null]);
+    const after = cache.stats();
+    assert.deepEqual([after.referenceHits - before.referenceHits, after.referenceMisses - before.referenceMisses, after.references - before.references],
+      [1, 0, 0], 'the second store\'s status read the shape the first one\'s made');
+    // a hand-made index is drift, whatever the cache remembers of the model
+    const raw = new DatabaseSync(paths[1]);
+    raw.exec('CREATE INDEX "by_hand" ON "notes" ("key")');
+    raw.close();
+    const drifted = await migrationStatus({ driver: nodeDriver(), path: paths[1] }, [REPAIR, ADD], { model: V3, shadowDriver: nodeDriver(), shadowCache: cache });
+    assert.equal(drifted.upToDate, false);
+    assert.match(String(drifted.drift), /by_hand/);
   });
 
   it('refuses what is not a cache, and reports nothing without one', async (t) => {

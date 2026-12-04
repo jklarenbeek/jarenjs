@@ -859,6 +859,15 @@ adopted legacy boundary always replays. The cache keeps at most `max` passed
 replays (default 256), the least recently used going first; it numbers each
 text it has seen once, so its keys compare exactly and nothing is digested.
 
+The same cache serves the model comparison of `migrationStatus` (and of a
+run's model acceptance, where it compares): passed as `shadowCache`, the
+reference shape a comparison builds in a throwaway database — from the model,
+what the file already holds of earlier releases' shapes, and the functions the
+creation calls — is kept, and a comparison with the same inputs reads it
+rather than building it again. The file's own shape is read every time, so
+drift is reported as without the cache. `stats()` counts these apart as
+`references`, `referenceHits` and `referenceMisses`.
+
 ## 5. History and checksums
 
 ```

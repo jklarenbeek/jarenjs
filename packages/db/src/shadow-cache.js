@@ -25,6 +25,7 @@ import { readOptionsOrNull } from './options.js';
 
 /**
  * @typedef {{ max: number, passed: Map<string, true>, hits: number, misses: number,
+ *   references: Map<string, readonly any[]>, referenceHits: number, referenceMisses: number,
  *   ids: WeakMap<object, number>, texts: Map<string, number>, next: number }} ShadowCacheState
  */
 
@@ -34,17 +35,20 @@ const STATES = new WeakMap();
 /**
  * A cache of passed shadow replays for `migrate({ shadowCache })`.
  * @param {{ max?: number }} [options] - `max` passed replays kept (default 256)
- * @returns {{ stats(): { entries: number, max: number, hits: number, misses: number }, clear(): void }}
+ * @returns {{ stats(): { entries: number, max: number, hits: number, misses: number,
+ *   references: number, referenceHits: number, referenceMisses: number }, clear(): void }}
  */
 export function createShadowCache(options = undefined) {
   readOptionsOrNull(options, ['max'], 'createShadowCache()');
   const max = options?.max ?? 256;
   if (!Number.isSafeInteger(max) || max < 1) throw new TypeError('createShadowCache: max is a positive integer');
   /** @type {ShadowCacheState} */
-  const state = { max, passed: new Map(), hits: 0, misses: 0, ids: new WeakMap(), texts: new Map(), next: 1 };
+  const state = { max, passed: new Map(), hits: 0, misses: 0, references: new Map(), referenceHits: 0, referenceMisses: 0,
+    ids: new WeakMap(), texts: new Map(), next: 1 };
   const cache = Object.freeze({
-    stats: () => ({ entries: state.passed.size, max: state.max, hits: state.hits, misses: state.misses }),
-    clear: () => { state.passed.clear(); state.texts.clear(); },
+    stats: () => ({ entries: state.passed.size, max: state.max, hits: state.hits, misses: state.misses,
+      references: state.references.size, referenceHits: state.referenceHits, referenceMisses: state.referenceMisses }),
+    clear: () => { state.passed.clear(); state.references.clear(); state.texts.clear(); },
   });
   STATES.set(cache, state);
   return cache;
@@ -117,4 +121,53 @@ export function shadowPassed(state, key) {
 export function rememberShadow(state, key) {
   if (!state.passed.has(key) && state.passed.size >= state.max) state.passed.delete(/** @type {string} */ (state.passed.keys().next().value));
   state.passed.set(key, true);
+}
+
+/**
+ * A value read for a key: its Maps as entry lists and its Sets as lists, each
+ * in key order, so two equal holdings give one text.
+ * @param {unknown} value @returns {unknown}
+ */
+function plain(value) {
+  const byKey = (/** @type {any[]} */ a, /** @type {any[]} */ b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
+  if (value instanceof Map) return [...value].map(([key, item]) => [key, plain(item)]).sort(byKey);
+  if (value instanceof Set) return [...value].map(plain).sort();
+  if (Array.isArray(value)) return value.map(plain);
+  if (value !== null && typeof value === 'object')
+    return Object.fromEntries(Object.keys(value).map((key) => [key, plain(/** @type {any} */ (value)[key])]));
+  return value;
+}
+
+/**
+ * The key of a model's reference shape: what the reference database is made
+ * from — the engine, the model, what the database already holds of earlier
+ * releases' shapes (`legacy`), and the functions its creation calls.
+ * @param {ShadowCacheState} state
+ * @param {{ dialect: string, model: unknown, legacy: unknown, registerFunctions: unknown, expressions: Record<string, unknown> | undefined }} inputs
+ * @returns {string}
+ */
+export function referenceKey(state, inputs) {
+  return String(numberOf(state, canonicalizeJson({
+    dialect: inputs.dialect, model: inputs.model ?? null, legacy: plain(inputs.legacy),
+    registerFunctions: identityOf(state, inputs.registerFunctions),
+    expressions: inputs.expressions === undefined ? null
+      : Object.keys(inputs.expressions).sort().map((name) => [name, identityOf(state, inputs.expressions?.[name])]),
+  })));
+}
+
+/** A reference shape made before for this key, or undefined; counts the hit or the miss. @param {ShadowCacheState} state @param {string} key */
+export function rememberedReference(state, key) {
+  const shape = state.references.get(key);
+  if (shape === undefined) { state.referenceMisses++; return undefined; }
+  state.referenceHits++;
+  state.references.delete(key);
+  state.references.set(key, shape);
+  return shape;
+}
+
+/** Remember a reference shape, frozen. @param {ShadowCacheState} state @param {string} key @param {any[]} shape */
+export function rememberReference(state, key, shape) {
+  if (!state.references.has(key) && state.references.size >= state.max)
+    state.references.delete(/** @type {string} */ (state.references.keys().next().value));
+  state.references.set(key, Object.freeze(shape.map((row) => Object.freeze({ ...row }))));
 }

@@ -59,7 +59,7 @@ import { applyTableMigration, tablePlanDifference } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { withMigrationConnection, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
-import { shadowStateOf, shadowKey, shadowPassed, rememberShadow } from './shadow-cache.js';
+import { shadowStateOf, shadowKey, shadowPassed, rememberShadow, referenceKey, rememberedReference, rememberReference } from './shadow-cache.js';
 import { withNamespaceCatalog } from './namespace-catalog.js';
 import { nonCodePointEncoding, verifyPhysical, namespacePrograms, heldPrograms, earlierSpellings, sameTriggerText } from './physical.js';
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './dialects/program-spellings.js';
@@ -4221,9 +4221,11 @@ export function schemaShapeOf(connection, options = undefined, namespace = undef
  * @param {any} model - the target model
  * @param {((connection: any) => any) | undefined} registerFunctions
  * @param {Record<string, any>} [expressions] - the host's index-expression functions
+ * @param {unknown} [shadowCache] - a host's `createShadowCache()`: a reference shape it made
+ *   before from the same model, legacy holdings and functions is read from it, not built again
  * @returns {any} value-or-promise of `string | null`
  */
-export function compareShapeToModel(driver, connection, model, registerFunctions, expressions) {
+export function compareShapeToModel(driver, connection, model, registerFunctions, expressions, shadowCache = undefined) {
   // The comparison IS a text comparison: it builds the model's shape in
   // a reference database and compares the two engines' stored CREATE
   // statements. An engine that keeps none has no text to compare: it
@@ -4236,15 +4238,25 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
     return chain(physicalLayoutDrift(connection, model, expressions), ({ difference }) =>
       difference ?? ownedTableDrift(connection, model, expressions));
   }
-  return withMigrationConnection({ driver, path: ':memory:' }, (reference) =>
+  const state = shadowStateOf(shadowCache) ?? null;
+  // the model's shape in a throwaway reference database, holding what the
+  // database already holds of earlier releases' shapes
+  const plannedShape = (/** @type {any} */ legacy) => withMigrationConnection({ driver, path: ':memory:' }, (reference) =>
     chain(chain(registerDeriveFunctions(reference),
       () => (registerFunctions !== undefined ? registerFunctions(reference) : null)), () =>
-      // a physical layout is verified by its shape, as its open verifies it: an
-      // application spells its tables its own way, which no reference text holds
-      chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
-      : chain(legacyShapeOf(connection, model, expressions), (legacy) =>
-        chain(createShapeHolding(reference, model, expressions, legacy), () =>
-          chain(schemaShapeOf(reference, { columnOrder: 'ignore' }, namespaceOfModel(model)), (planned) =>
+      chain(createShapeHolding(reference, model, expressions, legacy), () =>
+        schemaShapeOf(reference, { columnOrder: 'ignore' }, namespaceOfModel(model)))));
+  // a physical layout is verified by its shape, as its open verifies it: an
+  // application spells its tables its own way, which no reference text holds
+  return chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
+    : chain(legacyShapeOf(connection, model, expressions), (legacy) => {
+      const key = state === null ? null
+        : referenceKey(state, { dialect: connection.dialect.name, model, legacy, registerFunctions, expressions });
+      const known = key === null ? undefined : rememberedReference(/** @type {any} */ (state), key);
+      return chain(known ?? chain(plannedShape(legacy), (/** @type {any[]} */ shape) => {
+        if (key !== null) rememberReference(/** @type {any} */ (state), key, shape);
+        return shape;
+      }), (/** @type {any[]} */ planned) =>
             chain(schemaShapeOf(connection, { columnOrder: 'ignore' }, namespaceOfModel(model)), (held) => {
               const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name);
               const wanted = planned.filter(layout), actual = held.filter(layout);
@@ -4264,7 +4276,8 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
                 if (!wantedMap.has(key)) return `unexpected ${key}`;
               }
               return 'schemas differ in ordering only';
-            }))))))));
+            }));
+    })));
 }
 
 /**
@@ -4924,7 +4937,7 @@ function acceptMigrationModel(connection, model, options, driver, physical, targ
     if (typeof driver?.open !== 'function') throw refuse('JD0021', 'borrowed model comparison requires shadowDriver or a complete physicalTarget');
     if (connection.dialect.capabilities.declaredSqlText !== true)
       return chain(acceptJoinTables(connection, model), () => acceptTables(connection, model, options.expressions));
-    return chain(compareShapeToModel(driver, connection, model, options.registerFunctions, options.expressions), (difference) => {
+    return chain(compareShapeToModel(driver, connection, model, options.registerFunctions, options.expressions, options.shadowCache), (difference) => {
       if (difference !== null) throw refuse('JD0023', `the migrated shape does not equal the target model's: ${difference}`);
     });
   });
@@ -5306,7 +5319,7 @@ function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model
         physicalTarget: options.physicalTarget, signal: options.signal,
         deadline: options.deadline, runtime: options.runtime,
         baseline, model, shadow: false, shadowDriver: driver,
-        shadowFixture: undefined, hosts: shadowHosts(options.hosts),
+        shadowFixture: undefined, hosts: shadowHosts(options.hosts), shadowCache: options.shadowCache,
         registerFunctions: options.registerFunctions === undefined ? undefined
           : (reference) => reference === shadow ? null : options.registerFunctions(reference),
       }, replay, true))))))));
@@ -5357,7 +5370,7 @@ export function migrationStatus(target, migrations, options = {}) {
   checkMigrationTarget(target);
   const names = engineNames(target.namespace);
   try {
-    readOptions(options, ['model', 'physicalTarget', 'shadowDriver', 'registerFunctions', 'expressions', 'runtime', 'signal', 'deadline'], 'migrationStatus()');
+    readOptions(options, ['model', 'physicalTarget', 'shadowDriver', 'shadowCache', 'registerFunctions', 'expressions', 'runtime', 'signal', 'deadline'], 'migrationStatus()');
     readMigrationControls(options, 'migrationStatus()');
     if (!Array.isArray(migrations)) throw new TypeError('migrationStatus needs the full ordered migration list');
     [migrations, options] = snapshotMigrationInputs(migrations, options);
@@ -5396,7 +5409,7 @@ export function migrationStatus(target, migrations, options = {}) {
         if (physicalTarget === undefined && typeof driver?.open !== 'function')
           throw refuse('JD0021', 'borrowed model comparison requires shadowDriver or a complete physicalTarget');
         return chain(physicalTarget !== undefined ? comparePhysicalTarget(connection, physicalTarget, names.namespace)
-          : compareShapeToModel(driver, connection, inNamespace(options.model, names.namespace), options.registerFunctions, options.expressions),
+          : compareShapeToModel(driver, connection, inNamespace(options.model, names.namespace), options.registerFunctions, options.expressions, options.shadowCache),
         (difference) => ({ applied, pending, drift: difference, upToDate: difference === null, baseline }));
       }));
   }), (error) => runFailure(error, 'the migration status could not be read'));
@@ -5782,7 +5795,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
       onProgress: options.onProgress, onAssertionPlan: options.onAssertionPlan,
       registerFunctions: options.registerFunctions, expressions: options.expressions,
       compileSchema: options.compileSchema, physicalTarget: options.physicalTarget,
-      shadowFixture: options.shadowFixture, model: options.model, hosts,
+      shadowFixture: options.shadowFixture, model: options.model, hosts, shadowCache: options.shadowCache,
       signal: options.signal, deadline: options.deadline, runtime, check, namespace: names.namespace,
       // the primary renders a namespace's table plans again; the shadow replays what it admitted
       replanTables: !shadowReplay };

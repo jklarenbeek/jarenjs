@@ -1960,7 +1960,9 @@ export interface AppliedMigrationReport {
 /** Passed shadow replays a host keeps for `migrate({ shadowCache })`. */
 export interface ShadowCache {
   /** Remembered replays, the bound, and lookups that found one or none. */
-  stats(): { entries: number; max: number; hits: number; misses: number };
+  stats(): { entries: number; max: number; hits: number; misses: number;
+    /** Reference shapes remembered for model comparisons, and lookups that found one or none. */
+    references: number; referenceHits: number; referenceMisses: number };
   /** Forget every remembered replay. */
   clear(): void;
 }
@@ -2164,6 +2166,10 @@ export interface MigrationStatusOptions {
   physicalTarget?: PhysicalMigrationTarget;
   /** Reference driver required by borrowed model-only comparison. */
   shadowDriver?: Driver;
+  /** A host's `createShadowCache()`: the model's reference shape, once made
+   * from the same model, held definitions and functions, is read from it
+   * rather than built again in a throwaway database. */
+  shadowCache?: ShadowCache;
   registerFunctions?: (connection: unknown) => unknown;
   /** The host's declared index-expression functions, which the model's
    * shape is planned with. */
@@ -2266,11 +2272,13 @@ export declare function schemaShapeOf(connection: unknown, options?: DeclaredSql
  * table the store owns verified as the open verifies it (the driver is then
  * not used). `expressions` are the host's declared index-expression
  * functions, which the model's shape is planned with; without one the model
- * calls, it is refused JD0004. */
+ * calls, it is refused JD0004. A `shadowCache` keeps the reference shape
+ * it made from the same model, held definitions and functions. */
 export declare function compareShapeToModel(
   driver: Driver | undefined, connection: unknown, model: unknown,
   registerFunctions?: (connection: unknown) => unknown,
   expressions?: Record<string, unknown>,
+  shadowCache?: ShadowCache,
 ): Promise<string | null> | string | null;
 export declare function shapeHash(model: unknown): string;
 export declare function migrationChecksum(migration: unknown): string;
