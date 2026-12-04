@@ -59,6 +59,7 @@ import { applyTableMigration, tablePlanDifference } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { withMigrationConnection, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
+import { shadowStateOf, shadowKey, shadowPassed, rememberShadow } from './shadow-cache.js';
 import { withNamespaceCatalog } from './namespace-catalog.js';
 import { nonCodePointEncoding, verifyPhysical, namespacePrograms, heldPrograms, earlierSpellings, sameTriggerText } from './physical.js';
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './dialects/program-spellings.js';
@@ -324,6 +325,8 @@ function readMigrationControls(options, owner) {
   }
   if (options.shadowPath !== undefined && typeof options.shadowPath !== 'string')
     throw malformed('shadowPath', 'must be a database path');
+  if (options.shadowCache !== undefined && shadowStateOf(options.shadowCache) === undefined)
+    throw malformed('shadowCache', 'must be a cache createShadowCache() made');
 }
 
 /**
@@ -5749,7 +5752,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
   let batchSize, runtime, check, hosts, atomic, runOptions;
   try {
     readOptions(options, ['baseline', 'model', 'compileSchema', 'dryRun', 'batchSize', 'onProgress',
-      'shadow', 'shadowPath', 'shadowDriver', 'shadowFixture', 'physicalTarget', 'registerFunctions',
+      'shadow', 'shadowPath', 'shadowDriver', 'shadowFixture', 'shadowCache', 'physicalTarget', 'registerFunctions',
       'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic'], 'migrate()');
     readMigrationControls(options, 'migrate()');
     if (!Array.isArray(migrations)) throw new TypeError('migrate needs the full ordered migration list');
@@ -5864,9 +5867,21 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
         const baselineHeld = appliedRows.length === 0 && header.legacyCount === 0 && !shadowReplay
           && options.model !== undefined && options.physicalTarget === undefined && !pending.some((m) => m.physical)
           ? refuseAbsentBaseline(connection, options.baseline, options.expressions, names.namespace) : null;
-        const shadowRun = chain(baselineHeld, () => options.shadow === false ? null : replayOnShadow(connection, referenceDriver,
+        // a replay a host's cache saw pass with these very inputs is not run
+        // again; a fixture, a file or an adopted boundary always replays
+        const shadowState = shadowStateOf(options.shadowCache) ?? null;
+        const memo = options.shadow === false || shadowState === null || options.shadowFixture !== undefined
+          || header.legacyCount !== 0 || (options.shadowPath ?? ':memory:') !== ':memory:' ? null
+          : shadowKey(shadowState, { dialect: dialect.name, namespace: names.namespace, baseline: options.baseline,
+            model: options.model, physicalTarget: options.physicalTarget, batchSize, assertionBounds: runOptions.assertionBounds,
+            hosts, compileSchema: options.compileSchema, registerFunctions: options.registerFunctions, expressions: options.expressions,
+          }, migrations.map((migration) => documentText(migration)));
+        const remembered = memo !== null && shadowPassed(/** @type {any} */ (shadowState), memo);
+        const reported = shadowState === null ? {} : { shadowRemembered: remembered };
+        const shadowRun = chain(baselineHeld, () => options.shadow === false || remembered ? null : chain(replayOnShadow(connection, referenceDriver,
           options.shadowPath ?? ':memory:', options.baseline, migrations, options.model, runOptions,
-          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names));
+          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names),
+        () => { if (memo !== null) rememberShadow(/** @type {any} */ (shadowState), memo); }));
         return chain(shadowRun, () => {
           if (options.dryRun === true) {
             const rendered = [], counts = {};
@@ -5936,7 +5951,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             return chain(asserts ? nonCodePointEncoding(connection) : null, (encoding) => {
               textEncoding = encoding;
               return chain(inOrder(pending.length, collect), () => ({ dryRun: true, pending: pending.map((m) => m.id),
-                statements: rendered, counts, shadowValidated: options.shadow !== false }));
+                statements: rendered, counts, shadowValidated: options.shadow !== false, ...reported }));
             });
           }
           const applied = [];
@@ -6079,7 +6094,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           receiptStamp(runtime, 'migrate()', 'no step ran');
           return chain(atomic ? applyAtomically() : inOrder(pending.length, applyNext),
             () => ({ applied, skipped: appliedRows.map((row) => row.id), shape: expectedFrom,
-              held: applied.filter((id) => heldLinks.has(id)) }));
+              held: applied.filter((id) => heldLinks.has(id)), ...reported }));
         });
       });
     })));

@@ -1848,6 +1848,14 @@ export interface MigrateOptions {
    * with the same schema name, roles and extensions. The baseline shape the
    * replay creates would otherwise collide with the real store's. */
   shadowDriver?: Driver;
+  /** Passed shadow replays this host remembers (`createShadowCache`): a run
+   * whose replay would receive exactly what a remembered one received does
+   * not replay the chain again, and its report says `shadowRemembered`.
+   * Passing one states that each host's `version` names its code and that a
+   * function passed again is the same function, for the cache's life. A
+   * `shadowFixture`, a `shadowPath` other than `':memory:'` or an adopted
+   * legacy boundary always replays. */
+  shadowCache?: ShadowCache;
   /** Called once per batch a data step walks (transform, derive, or a
    * per-document assertion). */
   onProgress?: (progress: MigrationProgress) => void;
@@ -1944,7 +1952,21 @@ export interface AppliedMigrationReport {
    * held each one's target model, which a writable open of it reaches ahead of the
    * link (MIGRATION-FORMAT §3). */
   held: string[];
+  /** With a `shadowCache`: whether the shadow replay was skipped because the
+   * cache remembered it passing with these very inputs. */
+  shadowRemembered?: boolean;
 }
+
+/** Passed shadow replays a host keeps for `migrate({ shadowCache })`. */
+export interface ShadowCache {
+  /** Remembered replays, the bound, and lookups that found one or none. */
+  stats(): { entries: number; max: number; hits: number; misses: number };
+  /** Forget every remembered replay. */
+  clear(): void;
+}
+/** A cache of passed shadow replays, at most `max` (default 256) kept; the
+ * least recently used goes first. */
+export declare function createShadowCache(options?: { max?: number }): ShadowCache;
 export interface UpToDateMigrationReport {
   applied: [];
   skipped: string[];
@@ -1958,6 +1980,8 @@ export interface DryRunMigrationReport {
    * not exist yet. These are not predictions after pending SQL runs. */
   counts: Record<string, number | null>;
   shadowValidated: boolean;
+  /** With a `shadowCache`: whether the replay was remembered, not run. */
+  shadowRemembered?: boolean;
 }
 export type MigrationResult = AppliedMigrationReport | UpToDateMigrationReport | DryRunMigrationReport;
 /** Whether an assertion step is a per-document predicate (a FLWOR over

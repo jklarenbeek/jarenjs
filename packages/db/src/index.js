@@ -104,6 +104,7 @@ export { REPLICATION_VERSION, REPLICATION_DEFAULTS, normalizeFrontier,
 
 export { planInvariants } from './ddl.js';
 export { planPhysicalMigration } from './migrate.js';
+export { createShadowCache } from './shadow-cache.js';
 export { moveIntoNamespace, dropNamespace } from './move.js';
 export { physicalObjectKey } from './migration-target.js';
 export { sql, planRelational, relational } from './relational.js';

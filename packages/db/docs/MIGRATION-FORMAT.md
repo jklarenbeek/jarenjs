@@ -818,6 +818,47 @@ connections before their DDL. No replay or fixture initialization is needed
 when the full chain is already applied; a supplied complete target is still
 checked at repeated startup.
 
+### 4.1 Remembering a passed replay
+
+A host that prepares many stores through one chain — each a document at a
+time, as a store per tenant is — replays every prefix of the chain on the
+shadow for every store. A replay's outcome depends only on what it receives,
+so a host may keep the replays it has seen pass and pass them as
+`shadowCache`:
+
+```js
+import { migrate, createShadowCache } from '@jarenjs/db';
+
+const shadowCache = createShadowCache({ max: 256 });     // the host's, for the process
+for (const tenant of tenants) {
+  for (let k = 1; k <= chain.length; k++) {
+    const report = await migrate({ driver, path: tenant.path }, chain.slice(0, k),
+      { baseline, model: models[k], hosts, shadowCache });
+    // the first tenant replays each prefix; the next ones say report.shadowRemembered === true
+  }
+}
+shadowCache.stats();                                      // { entries, max, hits, misses }
+```
+
+A run whose replay would receive exactly what a remembered one received
+does not replay again: the engine, the namespace, the baseline and target
+models, the physical target, `batchSize`, the assertion bounds, each host's
+name and `version`, the `compileSchema`, `registerFunctions` and
+`expressions` it would call (the same function, by identity) and every
+document's canonical text. Only the replay is skipped: every refusal before
+it, the real run's history checks, its steps and its model acceptance run as
+always, and its report says `shadowRemembered: true`. On such a run the shadow's
+hooks are not called — no `onProgress` or `onAssertionPlan` for the shadow, and
+no host `run` with `shadow: true`.
+
+Passing a cache is the host's statement, for the cache's life, that a host's
+`version` names its code (as the version check already reads it) and that a
+function passed again is the same function. A replay that failed is never
+remembered, and a `shadowFixture`, a `shadowPath` other than `':memory:'` or an
+adopted legacy boundary always replays. The cache keeps at most `max` passed
+replays (default 256), the least recently used going first; it numbers each
+text it has seen once, so its keys compare exactly and nothing is digested.
+
 ## 5. History and checksums
 
 ```
