@@ -149,6 +149,9 @@
     ["an array", "developer-facing"],
     ["an object", "developer-facing"]
   ],
+  "components/mermaid/src/flowchart-names.js": [
+    ["subgraph probe_group_", "not-prose"]
+  ],
   "components/mermaid/src/layout/sequence.js": [
     ["left of", "not-prose"],
     ["right of", "not-prose"]
