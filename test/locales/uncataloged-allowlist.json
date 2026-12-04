@@ -158,7 +158,7 @@
   ],
   "components/mermaid/src/parser/er.js": [
     ["one or zero|zero or one|one or more|one or many|many\\\\(1\\\\)|1\\\\+|zero or more|zero or many", "not-prose"],
-    ["|many\\\\(0\\\\)|0\\\\+|only one|1", "not-prose"]
+    ["|many\\\\(0\\\\)|0\\\\+|only one|1|one|many", "not-prose"]
   ],
   "components/mermaid/src/parser/state.js": [
     ["end note", "not-prose"]

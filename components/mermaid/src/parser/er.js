@@ -17,30 +17,32 @@ import { failWith } from '../errors.js';
 
 /** An entity name: a run of non-space characters, or a quoted name that may hold spaces. */
 const NAME = '("[^"]*"|\\S+)';
-/** One of Mermaid's cardinality symbols, which either end may write (`o{--||` reads). */
+/** One of Mermaid's cardinality symbols, which either end may write (`o{--||` reads), its `o` in either case. */
 const CARD = '(\\|o|o\\||\\|\\||\\}o|o\\{|\\}\\||\\|\\{)';
 /** `LEFT <cardl>--<cardr> RIGHT : label` (relationship); a missing label is caught after. */
-const RE_REL = new RegExp(`^${NAME}\\s+${CARD}(--|\\.\\.)${CARD}\\s+${NAME}(?:\\s*:\\s*(.*))?$`);
+const RE_REL = new RegExp(`^${NAME}\\s+${CARD}(--|\\.\\.)${CARD}\\s+${NAME}(?:\\s*:\\s*(.*))?$`, 'i');
 
-/** A cardinality's word aliases, as Mermaid lists them (each is one of the four symbol pairs). */
+/** A cardinality's word aliases, as Mermaid lists them (each is one of the four symbol pairs: `one` is `||`, `many` is `}o`). */
 const CARD_WORDS = 'one or zero|zero or one|one or more|one or many|many\\(1\\)|1\\+|zero or more|zero or many'
-  + '|many\\(0\\)|0\\+|only one|1';
+  + '|many\\(0\\)|0\\+|only one|1|one|many';
 /**
  * The same relationship with every spelling Mermaid reads: the symbol pairs
  * with or without blanks around them (`A||--o{B`), the word aliases
- * (`zero or more`, `1+`, `only one`, …), and `to` / `optionally to` for
- * `--` / `..`. The names are the shortest that let the rest read, and hold
- * no cardinality character, so a long line of connectors reads in linear time.
+ * (`zero or more`, `1+`, `only one`, `one`, `many`, …), and `to` /
+ * `optionally to` for `--` / `..`, each in any case, as Mermaid's lexer reads
+ * them (`A One TO Many B`, `A ||--O{ B`). The names are the shortest that
+ * let the rest read, and hold no cardinality character, so a long line of
+ * connectors reads in linear time.
  */
 const RE_REL_ANY = new RegExp(`^${NAME.replace('\\S+', '[^\\s"|{}]+?')}\\s*(\\|o|\\|\\||\\}o|\\}\\||(?<=\\s)(?:${CARD_WORDS}))`
   + '(\\s*(?:--|\\.\\.)\\s*|\\s+(?:to|optionally\\s+to)\\s+)'
-  + `(o\\||\\|\\||o\\{|\\|\\{|(?:${CARD_WORDS})(?=\\s))\\s*${NAME.replace('\\S+', '[^\\s":|{}]+')}(?:\\s*:\\s*(.*))?$`);
+  + `(o\\||\\|\\||o\\{|\\|\\{|(?:${CARD_WORDS})(?=\\s))\\s*${NAME.replace('\\S+', '[^\\s":|{}]+')}(?:\\s*:\\s*(.*))?$`, 'i');
 
 /** One of Mermaid's connectors, a cardinality pair around `--` or `..` (`A--` is a name). */
-const RE_CONNECTOR = /(?:\|o|\|\||\}o|\}\|)(?:--|\.\.)(?:o\||\|\||o\{|\|\{)/;
+const RE_CONNECTOR = /(?:\|o|\|\||\}o|\}\|)(?:--|\.\.)(?:o\||\|\||o\{|\|\{)/i;
 
 /** A spaced connector of cardinality characters, Mermaid's or not (`A }}--{{ B : x`). */
-const RE_LOOSE_REL = new RegExp(`^${NAME}\\s+[|}{o]{1,2}(?:--|\\.\\.)[|}{o]{1,2}\\s+${NAME}(?:\\s*:.*)?$`);
+const RE_LOOSE_REL = new RegExp(`^${NAME}\\s+[|}{oO]{1,2}(?:--|\\.\\.)[|}{oO]{1,2}\\s+${NAME}(?:\\s*:.*)?$`);
 
 /**
  * A line of entity names Mermaid reads one by one (`A B C`, `A o--o B`):
@@ -251,7 +253,7 @@ export function parseEr(lines, lineOffset = 0) {
       refuseRelName(rel[5], true, line, lineOffset + li + 1);
       ensure(rel[1]);
       ensure(rel[5]);
-      const connector = rel[3].trim();
+      const connector = rel[3].trim().toLowerCase();
       const role = roleOf(rel[6], line, lineOffset + li + 1);
       relationships.push({
         left,

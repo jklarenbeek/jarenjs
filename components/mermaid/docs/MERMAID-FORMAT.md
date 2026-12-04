@@ -494,10 +494,12 @@ read, and a tree without `clicks` reads as none. ER:
 `{ entities:[{ name, attributes[], alias? }], relationships[] }` (`alias` from
 `p[Person]` or `p["A person"]`; a `:::style` is not kept), a relationship
 reading with or without blanks (`A||--o{B`) and with Mermaid's word
-cardinalities (`only one`, `zero or more`, `1+`, `many(0)`, …) and `to` /
-`optionally to` for `--` / `..`, each kept as written, a cardinality symbol
-being one of Mermaid's seven (`|o`, `o|`, `||`, `}o`, `o{`, `}|`, `|{`) at
-either end (`A o{--|| B : x` reads); a relationship's label is the one word
+cardinalities (`one`, `many`, `only one`, `zero or more`, `1+`, `many(0)`, …)
+and `to` / `optionally to` for `--` / `..`, each kept as written, a cardinality
+symbol being one of Mermaid's seven (`|o`, `o|`, `||`, `}o`, `o{`, `}|`, `|{`)
+at either end (`A o{--|| B : x` reads), words and symbols mixed
+(`A ||--many B : x`), and each word, `to` and a symbol's `o` in any case, as
+Mermaid's lexer reads them (`A ONE TO MANY B : x`, `A |O--O{ B : x`); a relationship's label is the one word
 (letters, digits, `_`, `-`, `*`, `.`, non-ASCII letters, entity codes) or the
 one quoted string after the `:`, and the rest of its line reads as the
 statements after it, as Mermaid reads them (`A ||--o{ B : places order` is the

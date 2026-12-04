@@ -291,9 +291,10 @@ delete it or fix it.
   - ER: a word opening with a digit where a statement starts reads as one
     name, where Mermaid reads the number and then a second name (`2nd`, `1x`,
     `A ||--o{ B : x 2nd`); a line `1` before one opening with a letter or a
-    digit, which Mermaid reads as a cardinality, still reads; `A one to many
-    B : x` reads nothing (Mermaid: a relationship), and so do names beside an
-    alias (`a[b] c`, `a [b]`, `a b[c]`; Mermaid: entities); lines Mermaid
+    digit, which Mermaid reads as a cardinality, still reads; names beside an
+    alias read nothing (`a[b] c`, `a [b]`, `a b[c]`; Mermaid: entities), and
+    so do word relationships Mermaid refuses (`Aone to many B : x`,
+    `A one to manyB : x`, `many to one : x`); lines Mermaid
     refuses still read: a name holding a brace or a comma (`a{b}`, `a,b`), a
     block never closed (`a{`), an alias holding a blank (`a[b c]`), a quoted
     name holding `%` or `\` (`"a%b"`);
