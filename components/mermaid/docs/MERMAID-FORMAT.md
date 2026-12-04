@@ -613,7 +613,10 @@ transition label's `;` as `#59;` and a description holding one in the quoted
 `state "a;b" as X` form. A state line reads its statements one after another,
 as Mermaid's does: `A --> B C --> D` is two transitions, `A B --> C` a state
 and a transition, a name on a line of its own declares that state (and each of
-several names on one, `y z`, unless the first is a keyword: `direction LR`), and a
+several names on one, `y z`, unless the first is a keyword: `direction LR`), a
+name and a lone `:` after another statement describe that state to the end of
+the statement, `-->` and all (`[*] --> a b : x` is a transition and the state
+`b` described `x`; `a b : x`, `a --> b c : y --> z`), and a
 `%%` outside a label and outside the quoted label of a `state "…"` line starts
 a comment (`state "%%a" as _a` labels `_a` with `%%a`, as Mermaid reads it). A
 line holding `-->` names its states as Mermaid's state lexer reads a name

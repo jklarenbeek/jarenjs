@@ -173,6 +173,15 @@ const LONE_ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)(?:[^\\s:;]|;(?=[^\\s:;])))*[
  * character of a name (`run-a` and `a{b` alone on a line are refused).
  */
 const RE_LONE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
+/**
+ * Sticky: a state named after another statement on its line and described
+ * there, its `:::class` optional and apart or not (`a --> b c : x`,
+ * `a b :::k : x`): the description runs to the end of the line, `-->` and
+ * all, as Mermaid reads it.
+ */
+const RE_DESCRIBED_AT = new RegExp(`${STRICT_ID}(?:\\s*:::[\\w-]+)?\\s*:(?!::)(.*)`, 'y');
+/** Sticky: the same in a line that opens with `state`, its name as a head writes it. */
+const RE_HEAD_DESCRIBED_AT = new RegExp(`${ID}(?:\\s*:::[\\w-]+)?\\s*:(?!::)(.*)`, 'y');
 /** Sticky: one transition in a line that opens with `state`, its names as a head writes them. */
 const RE_HEAD_TRANSITION_AT = new RegExp(`${ID}\\s*-->\\s*${ID}(?:\\s*:(?!::)(.*))?`, 'y');
 /** Sticky: one state named on its own in a line that opens with `state` and holds `-->`. */
@@ -208,7 +217,8 @@ const RE_END_NOTE = /^end note(?=\s|$)/i;
  * Read a statement holding `-->` as Mermaid does: transitions and lone
  * state names follow one another, separated by blanks (`A --> B C --> D` is
  * two transitions, `A B --> C` a state and a transition), and a label runs to
- * the end of the line. A line holding `-->` names its states as Mermaid's
+ * the end of the line, as does a description of a state named after another
+ * item (`A --> B C : x` is a transition and the state `C` described `x`). A line holding `-->` names its states as Mermaid's
  * lexer reads them (`NAME`), unless it opens with `state` (`ID`, as this
  * reader reads a head); a line without one names them as `RE_LONE_STATE_AT` does.
  * @param {string} line
@@ -220,6 +230,7 @@ function transitionsOf(line) {
   const head = arrow && line.startsWith('state ');
   const transitionAt = head ? RE_HEAD_TRANSITION_AT : arrow ? RE_TRANSITION_AT : null;
   const stateAt = head ? RE_HEAD_STATE_AT : arrow ? RE_STATE_AT : RE_LONE_STATE_AT;
+  const describedAt = head ? RE_HEAD_DESCRIBED_AT : RE_DESCRIBED_AT;
   const out = [];
   let at = 0;
   while (at < line.length) {
@@ -231,6 +242,16 @@ function transitionsOf(line) {
       out.push({ from: tr[1], to: tr[2], label: tr[3] === undefined ? null : tr[3].trim() });
       at = /** @type {RegExp} */ (transitionAt).lastIndex;
       continue;
+    }
+    if (out.length > 0) {
+      describedAt.lastIndex = at;
+      const described = describedAt.exec(line);
+      if (described !== null) {
+        const text = described[2].trim();
+        if (!RE_DESCRIPTION.test(text)) return null;
+        out.push({ state: described[1], label: text });
+        break;
+      }
     }
     stateAt.lastIndex = at;
     const st = stateAt.exec(line);
@@ -453,7 +474,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       // it was dropped without a word
       if (read === null) failWith('mermaid/state/transition', { line }, lineNo);
       for (const item of read) {
-        if (item.state !== undefined) { ensure(item.state, null); continue; }
+        if (item.state !== undefined) { ensure(item.state, item.label ?? null); continue; }
         const { from, to } = /** @type {{ from: string, to: string }} */ (item);
         ensure(from, null);
         ensure(to, null);
@@ -479,7 +500,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // that opens with a keyword (`direction LR`, `hide empty description`) is that keyword's
     const named = transitionsOf(line);
     if (named !== null && (named.length === 1 || (named.length > 1 && !KEYWORDS.has(firstToken(line))))) {
-      for (const item of named) ensure(/** @type {string} */ (item.state), null, true);
+      for (const item of named) ensure(/** @type {string} */ (item.state), item.label ?? null, true);
       return;
     }
 
