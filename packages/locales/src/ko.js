@@ -1074,6 +1074,7 @@ export const ko = {
   'mermaid/flowchart/no-node': "문장이 '{char}'로 시작하는데, Mermaid에서는 어떤 노드 ID에도 이 문자가 들어갈 수 없습니다: 노드 ID를 먼저 쓰고 이 문자는 레이블에 넣으세요",
   'mermaid/flowchart/link-first': "줄이 링크로 시작하지만 앞 줄이 이어 갈 노드 연결로 끝나지 않습니다: 링크가 시작되는 노드를 쓰세요",
   'mermaid/sequence/outside-block': "블록 밖에 '{word}'이(가) 있습니다",
+  'mermaid/sequence/branch': "'{word}'는 '{block}' 블록의 분기를 열지 않습니다: else는 alt, and는 par, option은 critical에 속합니다",
   'mermaid/sequence/stray-end': "예기치 않은 'end'",
   'mermaid/sequence/semicolon': "';'는 문장을 끝내는데, 그 뒤의 '{rest}'는 문장이 아닙니다: 텍스트에 남기려면 ';'를 #59;로 쓰세요",
   'mermaid/state/transition': "'{line}'은(는) 전이가 아닙니다: From --> To 형식이며, ': label'은 선택 사항입니다",

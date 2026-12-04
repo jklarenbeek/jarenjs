@@ -1075,6 +1075,7 @@ export const nl = {
   'mermaid/flowchart/no-node': "een opdracht begint met '{char}', dat in Mermaid in geen knoop-id staat: schrijf eerst de id van de knoop, en het teken in zijn label",
   'mermaid/flowchart/link-first': "de regel begint met een verbinding, maar de regel ervoor eindigt niet op een keten van knopen om voort te zetten: schrijf de knoop waar de verbinding van uitgaat",
   'mermaid/sequence/outside-block': "'{word}' buiten een blok",
+  'mermaid/sequence/branch': "'{word}' opent geen tak van een '{block}'-blok: else hoort bij alt, and bij par, option bij critical",
   'mermaid/sequence/stray-end': "onverwachte 'end'",
   'mermaid/sequence/semicolon': "een ';' beëindigt een opdracht, en '{rest}' erna is er geen: schrijf de ';' als #59; om hem in de tekst te houden",
   'mermaid/state/transition': "'{line}' is geen overgang: From --> To, met een optioneel ': label'",

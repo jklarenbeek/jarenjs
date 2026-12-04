@@ -85,6 +85,7 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/flowchart/no-node': 'a statement opens with \'{char}\', which no node\'s id holds in Mermaid: write the node\'s id first, and the character in its label',
   'mermaid/flowchart/link-first': 'this line opens with a link, but the line before it ends no chain of nodes to go on from: write the node the link starts from',
   'mermaid/sequence/outside-block': '\'{word}\' outside a block',
+  'mermaid/sequence/branch': '\'{word}\' opens no branch of a \'{block}\' block: else belongs to alt, and to par, option to critical',
   'mermaid/sequence/stray-end': 'unexpected \'end\'',
   'mermaid/sequence/semicolon': 'a \';\' ends a statement, and \'{rest}\' after it is none: write the \';\' as #59; to keep it in the text',
   'mermaid/state/transition': '\'{line}\' is no transition: From --> To, with an optional \': label\'',

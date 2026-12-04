@@ -1082,6 +1082,7 @@ export const bn = {
   'mermaid/flowchart/no-node': "একটি বিবৃতি '{char}' দিয়ে শুরু হয়েছে, যা Mermaid-এ কোনো নোডের id-তে থাকে না: আগে নোডের id লিখুন, আর অক্ষরটি তার লেবেলে",
   'mermaid/flowchart/link-first': "লাইনটি একটি লিংক দিয়ে শুরু হয়েছে, কিন্তু আগের লাইনটি এমন কোনো নোড-শৃঙ্খলে শেষ হয়নি যা এটি চালিয়ে যাবে: লিংকটি যে নোড থেকে শুরু হয় সেটি লিখুন",
   'mermaid/sequence/outside-block': "কোনো ব্লকের বাইরে '{word}'",
+  'mermaid/sequence/branch': "'{word}' কোনো '{block}' ব্লকের শাখা খোলে না: else alt-এর, and par-এর, option critical-এর",
   'mermaid/sequence/stray-end': "অপ্রত্যাশিত 'end'",
   'mermaid/sequence/semicolon': "';' একটি বিবৃতি শেষ করে, আর এর পরের '{rest}' কোনো বিবৃতি নয়: টেক্সটে রাখতে ';' কে #59; হিসেবে লিখুন",
   'mermaid/state/transition': "'{line}' কোনো ট্রানজিশন নয়: From --> To, ঐচ্ছিক ': label' সহ",

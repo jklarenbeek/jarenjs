@@ -1074,6 +1074,7 @@ export const pt = {
   'mermaid/flowchart/no-node': "uma instrução começa com '{char}', que nenhum id de nó contém no Mermaid: escreva primeiro o id do nó e o caractere no seu rótulo",
   'mermaid/flowchart/link-first': "a linha começa com uma ligação, mas a linha anterior não termina numa cadeia de nós a continuar: escreva o nó de onde parte a ligação",
   'mermaid/sequence/outside-block': "'{word}' fora de um bloco",
+  'mermaid/sequence/branch': "'{word}' não abre nenhum ramo de um bloco '{block}': else pertence a alt, and a par, option a critical",
   'mermaid/sequence/stray-end': "'end' inesperado",
   'mermaid/sequence/semicolon': "um ';' termina uma instrução, e '{rest}' depois dele não é uma: escreva o ';' como #59; para o manter no texto",
   'mermaid/state/transition': "'{line}' não é uma transição: From --> To, com um ': label' opcional",

@@ -1074,6 +1074,7 @@ export const zhTW = {
   'mermaid/flowchart/no-node': "陳述以 '{char}' 開頭，而 Mermaid 中沒有任何節點 id 含有此字元：請先寫節點的 id，並將此字元放在其標籤中",
   'mermaid/flowchart/link-first': "這一行以連結開頭，但上一行並未以可接續的節點鏈結尾：請寫出連結起始的節點",
   'mermaid/sequence/outside-block': "'{word}' 位於區塊之外",
+  'mermaid/sequence/branch': "'{word}' 不會開啟 '{block}' 區塊的分支：else 屬於 alt，and 屬於 par，option 屬於 critical",
   'mermaid/sequence/stray-end': "非預期的 'end'",
   'mermaid/sequence/semicolon': "';' 會結束一個陳述式，而其後的 '{rest}' 不是陳述式：要把它留在文字中，請把 ';' 寫成 #59;",
   'mermaid/state/transition': "'{line}' 不是轉換：格式為 From --> To，並可加上選用的 ': label'",

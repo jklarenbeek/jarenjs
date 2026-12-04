@@ -383,7 +383,10 @@ the line stops), a `note`
 (`{ kind, placement, actors[], text }`), an `activate`/`deactivate`
 (`{ kind, actor }`), or a `block`
 (`{ kind:'block', blockType, branches:[{ label, statements[] }] }`) for
-loop/opt/alt/par/critical/break. A message's `line` is `solid` or `dotted`
+loop/opt/alt/par/critical/break, whose branch words open branches of their
+own block only, as Mermaid reads them (`else` of an `alt`, `and` of a `par`,
+`option` of a `critical`; `else` in a `loop` is refused,
+`mermaid/sequence/branch`). A message's `line` is `solid` or `dotted`
 (`--`) and its `head` one of `arrow` (`->>`), `open` (`->`), `cross` (`-x`),
 `point` (`-)`), `both` (`<<->>`), and the half arrows `half-top` (`-|\`),
 `half-bottom` (`-|/`), `stick-top` (`-\\`), `stick-bottom` (`-//`) and,

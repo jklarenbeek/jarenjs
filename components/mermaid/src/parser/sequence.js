@@ -35,6 +35,9 @@ const RE_META_TYPE = /"type"\s*:\s*"(actor|participant|boundary|control|entity|d
 /** `note left of A: t` / `note right of A: t` / `note over A,B: t`. */
 const RE_NOTE = /^[Nn]ote\s+(left of|right of|over)\s+([^:]+):\s*(.*)$/;
 
+/** The block each branch word opens a branch of, as Mermaid's grammar reads it. */
+const BRANCH_BLOCK = /** @type {Record<string, string>} */ ({ __proto__: null, else: 'alt', and: 'par', option: 'critical' });
+
 /** Block openers whose first word starts a frame. */
 const OPEN_BLOCKS = new Set(['loop', 'opt', 'alt', 'par', 'critical', 'break', 'rect']);
 
@@ -274,6 +277,11 @@ export function parseSequence(lines, lineOffset) {
       const top = stack[stack.length - 1];
       if (top === undefined || top.block === null) {
         failWith('mermaid/sequence/outside-block', { word: firstWord }, lineNo);
+      }
+      // a branch word opens a branch of its own block only (`else` of an
+      // `alt`), as Mermaid refuses `else` in a `loop`
+      if (top.block.blockType !== BRANCH_BLOCK[firstWord]) {
+        failWith('mermaid/sequence/branch', { word: firstWord, block: top.block.blockType }, lineNo);
       }
       const branch = { label: line.slice(firstWord.length).trim(), statements: [] };
       top.block.branches.push(branch);

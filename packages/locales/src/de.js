@@ -1076,6 +1076,7 @@ export const de = {
   'mermaid/flowchart/no-node': "eine Anweisung beginnt mit '{char}', das in Mermaid keine Knotenkennung enthält: zuerst die Kennung des Knotens schreiben, das Zeichen in seine Beschriftung",
   'mermaid/flowchart/link-first': "die Zeile beginnt mit einer Verbindung, aber die Zeile davor endet mit keiner Knotenkette, die sie fortsetzt: den Knoten schreiben, von dem die Verbindung ausgeht",
   'mermaid/sequence/outside-block': "'{word}' außerhalb eines Blocks",
+  'mermaid/sequence/branch': "'{word}' öffnet keinen Zweig eines '{block}'-Blocks: else gehört zu alt, and zu par, option zu critical",
   'mermaid/sequence/stray-end': "unerwartetes 'end'",
   'mermaid/sequence/semicolon': "ein ';' beendet eine Anweisung, und '{rest}' danach ist keine: das ';' als #59; schreiben, um es im Text zu behalten",
   'mermaid/state/transition': "'{line}' ist kein Übergang: From --> To, mit optionalem ': label'",

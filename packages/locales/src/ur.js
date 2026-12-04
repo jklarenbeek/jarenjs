@@ -1121,6 +1121,7 @@ export const ur = {
   'mermaid/flowchart/no-node': "ایک بیان ⁨'{char}'⁩ سے شروع ہوتا ہے، جو Mermaid میں کسی نوڈ کی id میں نہیں ہوتا: پہلے نوڈ کی id لکھیں، اور یہ حرف اس کے لیبل میں",
   'mermaid/flowchart/link-first': "سطر ایک لنک سے شروع ہوتی ہے، مگر پچھلی سطر نوڈز کی کسی ایسی زنجیر پر ختم نہیں ہوتی جسے یہ آگے بڑھائے: وہ نوڈ لکھیں جس سے لنک شروع ہوتا ہے",
   'mermaid/sequence/outside-block': "کسی بلاک کے باہر ⁨'{word}'⁩",
+  'mermaid/sequence/branch': "⁨'{word}'⁩ کسی ⁨'{block}'⁩ بلاک کی کوئی شاخ نہیں کھولتا: ⁨else⁩ ⁨alt⁩ کا ہے، ⁨and⁩ ⁨par⁩ کا، ⁨option⁩ ⁨critical⁩ کا",
   'mermaid/sequence/stray-end': "غیر متوقع ⁨'end'⁩",
   'mermaid/sequence/semicolon': "⁨';'⁩ ایک بیان ختم کرتا ہے، اور اس کے بعد کا ⁨'{rest}'⁩ کوئی بیان نہیں ہے: متن میں رکھنے کے لیے ⁨';'⁩ کو ⁨#59;⁩ کی صورت میں لکھیں",
   'mermaid/state/transition': "⁨'{line}'⁩ کوئی ٹرانزیشن نہیں ہے: ⁨From --> To⁩، اختیاری ⁨': label'⁩ کے ساتھ",

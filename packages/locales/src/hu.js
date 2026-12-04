@@ -1077,6 +1077,7 @@ export const hu = {
   'mermaid/flowchart/no-node': "egy utasítás '{char}' jellel kezdődik, amelyet a Mermaidben egyetlen csomópont-azonosító sem tartalmaz: először a csomópont azonosítóját írja, a jelet pedig a címkéjébe",
   'mermaid/flowchart/link-first': "a sor kapcsolattal kezdődik, de az előző sor nem csomópontlánccal végződik, amelyet folytatna: írja be a csomópontot, amelyből a kapcsolat indul",
   'mermaid/sequence/outside-block': "'{word}' blokkon kívül",
+  'mermaid/sequence/branch': "a(z) '{word}' nem nyit ágat egy '{block}' blokkban: az else az alt-hoz, az and a par-hoz, az option a critical-hoz tartozik",
   'mermaid/sequence/stray-end': "váratlan 'end'",
   'mermaid/sequence/semicolon': "a ';' lezár egy utasítást, és az utána álló '{rest}' nem utasítás: írja a ';' jelet #59; alakban, hogy a szövegben maradjon",
   'mermaid/state/transition': "'{line}' nem átmenet: From --> To, opcionális ': label' résszel",

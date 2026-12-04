@@ -1076,6 +1076,7 @@ export const fr = {
   'mermaid/flowchart/no-node': "une instruction commence par '{char}', qu'aucun id de nœud ne contient dans Mermaid : écrivez d'abord l'id du nœud, et le caractère dans son libellé",
   'mermaid/flowchart/link-first': "la ligne commence par un lien, mais la ligne précédente ne se termine par aucune chaîne de nœuds à poursuivre : écrivez le nœud d'où part le lien",
   'mermaid/sequence/outside-block': "'{word}' en dehors d'un bloc",
+  'mermaid/sequence/branch': "'{word}' n'ouvre aucune branche d'un bloc '{block}' : else appartient à alt, and à par, option à critical",
   'mermaid/sequence/stray-end': "'end' inattendu",
   'mermaid/sequence/semicolon': "un ';' termine une instruction, et '{rest}' qui le suit n'en est pas une : écrivez le ';' sous la forme #59; pour le garder dans le texte",
   'mermaid/state/transition': "'{line}' n'est pas une transition : From --> To, avec un ': label' facultatif",

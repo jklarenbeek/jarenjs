@@ -72,6 +72,7 @@ const CASES = {
   'mermaid/flowchart/link-first': 'flowchart TD\n--> b',
   'mermaid/flowchart/link-in-link-label': 'flowchart TD\nA -- a -- b --> B',
   'mermaid/sequence/outside-block': 'sequenceDiagram\nelse x',
+  'mermaid/sequence/branch': 'sequenceDiagram\nloop x\nA->>B: m\nelse y\nend',
   'mermaid/sequence/stray-end': 'sequenceDiagram\nend',
   'mermaid/sequence/semicolon': 'sequenceDiagram\nA->>B: a;b',
   'mermaid/state/transition': 'stateDiagram-v2\nA --> ',

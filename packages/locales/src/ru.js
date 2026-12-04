@@ -1096,6 +1096,7 @@ export const ru = {
   'mermaid/flowchart/no-node': "оператор начинается с '{char}', который в Mermaid не входит ни в один id узла: сначала напишите id узла, а символ — в его подписи",
   'mermaid/flowchart/link-first': "строка начинается со связи, но предыдущая строка не заканчивается цепочкой узлов, которую можно продолжить: напишите узел, из которого выходит связь",
   'mermaid/sequence/outside-block': "'{word}' вне блока",
+  'mermaid/sequence/branch': "'{word}' не открывает ветвь блока '{block}': else относится к alt, and — к par, option — к critical",
   'mermaid/sequence/stray-end': "неожиданный 'end'",
   'mermaid/sequence/semicolon': "';' завершает инструкцию, а '{rest}' после неё инструкцией не является: запишите ';' как #59;, чтобы оставить его в тексте",
   'mermaid/state/transition': "'{line}' не является переходом: From --> To, с необязательной ': label'",

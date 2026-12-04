@@ -1071,6 +1071,7 @@ export const ja = {
   'mermaid/flowchart/no-node': "文が '{char}' で始まっていますが、Mermaid ではどのノード ID もこの文字を含みません: まずノードの ID を書き、この文字はラベルに入れてください",
   'mermaid/flowchart/link-first': "行がリンクで始まっていますが、前の行は続けられるノードの連なりで終わっていません: リンクの始まりとなるノードを書いてください",
   'mermaid/sequence/outside-block': "ブロックの外に '{word}' があります",
+  'mermaid/sequence/branch': "'{word}' は '{block}' ブロックの分岐を開きません: else は alt、and は par、option は critical に属します",
   'mermaid/sequence/stray-end': "予期しない 'end'",
   'mermaid/sequence/semicolon': "';' は文を終わらせますが、その後の '{rest}' は文ではありません: テキストに残すには ';' を #59; と書いてください",
   'mermaid/state/transition': "'{line}' は遷移ではありません: From --> To の形式で、': label' は省略可能です",

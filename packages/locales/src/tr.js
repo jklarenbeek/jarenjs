@@ -1073,6 +1073,7 @@ export const tr = {
   'mermaid/flowchart/no-node': "bir deyim '{char}' ile başlıyor; Mermaid'de hiçbir düğüm kimliği bunu içermez: önce düğümün kimliğini, karakteri de etiketine yazın",
   'mermaid/flowchart/link-first': "satır bir bağlantıyla başlıyor, ancak önceki satır sürdürülecek bir düğüm zinciriyle bitmiyor: bağlantının çıktığı düğümü yazın",
   'mermaid/sequence/outside-block': "'{word}' bir bloğun dışında",
+  'mermaid/sequence/branch': "'{word}' bir '{block}' bloğunun hiçbir dalını açmaz: else alt'a, and par'a, option critical'a aittir",
   'mermaid/sequence/stray-end': "beklenmeyen 'end'",
   'mermaid/sequence/semicolon': "';' bir deyimi bitirir ve ondan sonraki '{rest}' bir deyim değildir: metinde tutmak için ';' işaretini #59; olarak yazın",
   'mermaid/state/transition': "'{line}' bir geçiş değil: From --> To, isteğe bağlı ': label' ile",

@@ -1081,6 +1081,7 @@ export const ta = {
   'mermaid/flowchart/no-node': "ஒரு கூற்று '{char}' உடன் தொடங்குகிறது, அது Mermaid இல் எந்த முனை id இலும் இருக்காது: முதலில் முனையின் id ஐ எழுதுங்கள், அந்த எழுத்தை அதன் லேபிளில் வையுங்கள்",
   'mermaid/flowchart/link-first': "வரி ஓர் இணைப்புடன் தொடங்குகிறது, ஆனால் முந்தைய வரி தொடரக்கூடிய கணுச் சங்கிலியுடன் முடியவில்லை: இணைப்பு தொடங்கும் கணுவை எழுதுங்கள்",
   'mermaid/sequence/outside-block': "ஒரு தொகுதிக்கு வெளியே '{word}'",
+  'mermaid/sequence/branch': "'{word}' ஒரு '{block}' தொகுதியின் எந்தக் கிளையையும் திறக்காது: else alt க்கும், and par க்கும், option critical க்கும் உரியவை",
   'mermaid/sequence/stray-end': "எதிர்பாராத 'end'",
   'mermaid/sequence/semicolon': "';' ஒரு கூற்றை முடிக்கிறது, அதன் பின் வரும் '{rest}' ஒரு கூற்று அல்ல: உரையில் வைத்திருக்க ';' ஐ #59; என எழுதுங்கள்",
   'mermaid/state/transition': "'{line}' ஒரு நிலைமாற்றம் அல்ல: From --> To, விருப்பமான ': label' உடன்",

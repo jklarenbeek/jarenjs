@@ -780,9 +780,9 @@ describe('tooltips — a sequence diagram\'s notes, block frames and their secti
     assert.strictEqual(heading.getAttribute('aria-describedby'), null);
 
     // a heading or a label broken at `<br>` reads as one line
-    const broken = figure('sequenceDiagram\n  loop one<br>two\n    A->>B: x\n  else three<br/>four\n    B->>A: y\n  end');
+    const broken = figure('sequenceDiagram\n  alt one<br>two\n    A->>B: x\n  else three<br/>four\n    B->>A: y\n  end');
     attachDiagramTooltips(broken.el, { document: broken.document });
-    assert.strictEqual(say(broken, broken.svg.querySelector('.mm-block-group')), 'loop [one two]');
+    assert.strictEqual(say(broken, broken.svg.querySelector('.mm-block-group')), 'alt [one two]');
     assert.strictEqual(say(broken, broken.svg.querySelector('.mm-block-divider-label')), '[three four]');
     // the parts are no nodes or edges: the actors and messages say what they said
     assert.strictEqual(f.svg.querySelectorAll('.mm-node').length, 4);

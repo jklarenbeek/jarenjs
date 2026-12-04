@@ -1134,6 +1134,7 @@ export const ar = {
   'mermaid/flowchart/no-node': "تبدأ عبارة بـ⁨'{char}'⁩، ولا يحويه أي معرّف عقدة في Mermaid: اكتب معرّف العقدة أولًا، والحرف في تسميتها",
   'mermaid/flowchart/link-first': "يبدأ السطر برابط، لكن السطر الذي قبله لا ينتهي بسلسلة عقد يكملها: اكتب العقدة التي يبدأ منها الرابط",
   'mermaid/sequence/outside-block': "⁨'{word}'⁩ خارج أي كتلة",
+  'mermaid/sequence/branch': "لا يفتح ⁨'{word}'⁩ أي فرع لكتلة ⁨'{block}'⁩: ⁨else⁩ يتبع ⁨alt⁩، و⁨and⁩ يتبع ⁨par⁩، و⁨option⁩ يتبع ⁨critical⁩",
   'mermaid/sequence/stray-end': "⁨'end'⁩ غير متوقعة",
   'mermaid/sequence/semicolon': "⁨';'⁩ تُنهي العبارة، و⁨'{rest}'⁩ بعدها ليست عبارة: اكتب ⁨';'⁩ على هيئة ⁨#59;⁩ لتبقى في النص",
   'mermaid/state/transition': "ليس ⁨'{line}'⁩ انتقالًا: ⁨From --> To⁩، مع ⁨': label'⁩ اختيارية",

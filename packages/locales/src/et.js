@@ -1082,6 +1082,7 @@ export const et = {
   'mermaid/flowchart/no-node': "lause algab märgiga '{char}', mida Mermaidis ükski sõlme id ei sisalda: kirjutage kõigepealt sõlme id ja märk selle sildile",
   'mermaid/flowchart/link-first': "rida algab seosega, kuid eelmine rida ei lõpe sõlmede ahelaga, mida see jätkaks: kirjutage sõlm, millest seos algab",
   'mermaid/sequence/outside-block': "'{word}' väljaspool plokki",
+  'mermaid/sequence/branch': "'{word}' ei ava ühtegi '{block}'-ploki haru: else kuulub alt-ile, and par-ile, option critical-ile",
   'mermaid/sequence/stray-end': "ootamatu 'end'",
   'mermaid/sequence/semicolon': "';' lõpetab lause ja sellele järgnev '{rest}' ei ole lause: kirjutage ';' kujul #59;, et see tekstis alles jääks",
   'mermaid/state/transition': "'{line}' ei ole üleminek: From --> To, valikulise ': label'-iga",

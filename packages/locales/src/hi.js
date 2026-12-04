@@ -1080,6 +1080,7 @@ export const hi = {
   'mermaid/flowchart/no-node': "एक कथन '{char}' से शुरू होता है, जो Mermaid में किसी नोड की id में नहीं होता: पहले नोड की id लिखें, और यह वर्ण उसके लेबल में",
   'mermaid/flowchart/link-first': "पंक्ति एक लिंक से शुरू होती है, पर पिछली पंक्ति नोड की किसी ऐसी शृंखला पर ख़त्म नहीं होती जिसे यह आगे बढ़ाए: वह नोड लिखें जिससे लिंक शुरू होता है",
   'mermaid/sequence/outside-block': "किसी ब्लॉक के बाहर '{word}'",
+  'mermaid/sequence/branch': "'{word}' किसी '{block}' ब्लॉक की कोई शाखा नहीं खोलता: else alt का है, and par का, option critical का",
   'mermaid/sequence/stray-end': "अनपेक्षित 'end'",
   'mermaid/sequence/semicolon': "';' एक कथन समाप्त करता है, और उसके बाद का '{rest}' कोई कथन नहीं है: पाठ में रखने के लिए ';' को #59; के रूप में लिखें",
   'mermaid/state/transition': "'{line}' कोई ट्रांज़िशन नहीं है: From --> To, वैकल्पिक ': label' के साथ",
