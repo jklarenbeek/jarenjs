@@ -311,6 +311,19 @@ describe('counts', () => {
   });
 });
 
+describe('kinds', () => {
+  it('a claim and a worker refuse a kind no enqueue accepts, on every engine alike', async () => {
+    const store = await open();
+    await store.jobs.enqueue('1', {}, { id: 'one' });
+    for (const kinds of [[1], [''], ['k', null]]) {
+      await assert.rejects(async () => store.jobs.claim({ kinds: /** @type {any} */ (kinds), owner: 'w' }), TypeError, JSON.stringify(kinds));
+    }
+    assert.throws(() => store.jobs.createWorker({ handlers: { '': () => null } }), TypeError);
+    assert.strictEqual((await store.jobs.claim({ kinds: ['1', '1'], owner: 'w' })).id, 'one', 'a kind named twice claims once');
+    await store.close();
+  });
+});
+
 describe('sweep', () => {
   it('removes settled jobs older than the horizon with their checkpoints, bounded, and reports zero the second time', async () => {
     const clock = makeClock();

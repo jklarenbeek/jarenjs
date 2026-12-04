@@ -477,11 +477,15 @@ export function createJobEngine(options) {
    */
   const claim = (claimOptions) => {
     readOptionsOrNull(claimOptions, CLAIM_OPTIONS, 'jobs.claim');
-    const { kinds, owner } = claimOptions ?? {};
-    if (!Array.isArray(kinds) || kinds.length === 0
+    const owner = claimOptions?.owner;
+    if (!Array.isArray(claimOptions?.kinds) || claimOptions.kinds.length === 0
       || typeof owner !== 'string' || owner === '') {
       throw new TypeError('claim: needs a non-empty "kinds" array and an "owner"');
     }
+    // a kind no enqueue accepts (an empty or non-string name) is refused as
+    // counts and sweep refuse it: bound as a parameter, a number matched a
+    // text kind on one engine and nothing on the other
+    const kinds = /** @type {string[]} */ (kindsOption('claim', claimOptions.kinds));
     requireMilliseconds('claim', 'leaseMs', claimOptions.leaseMs, { positive: true });
     const at = now();
     // the claim MINTS the fence: a fresh token for this attempt, and a
@@ -1050,6 +1054,7 @@ export function createJobEngine(options) {
     }
     readOptions(workerOptions, WORKER_OPTIONS, 'jobs.createWorker');
     const kinds = Object.keys(handlers);
+    if (kinds.includes('')) throw new TypeError('createWorker: a handler\'s kind is a non-empty string, as enqueue reads one');
     if (workerOptions.owner != null && (typeof workerOptions.owner !== 'string' || workerOptions.owner === ''))
       throw new TypeError('createWorker: "owner" is a non-empty string');
     if (workerOptions.renew != null && typeof workerOptions.renew !== 'boolean')
