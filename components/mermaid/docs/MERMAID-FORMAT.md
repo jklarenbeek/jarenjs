@@ -553,7 +553,12 @@ Elsewhere a word opening with a number is two names, the number and the
 rest (`2nd` is `2` and `nd`, `1.2.3` is `1.2` and `.3`; `2.5` is one), on a
 line of names, after a label and in a block's head, whose names before the
 block's own are entities of their own (`a b {`, `2x {`), as Mermaid reads
-them; an unquoted alias opening with a digit is refused (`a[2x]`).
+them; an unquoted alias opening with a digit is refused (`a[2x]`). A lone
+`1` a blank parts from what follows is the cardinality `1` where an ASCII
+letter, a digit, `_` or a quote follows it, on its line or the next that
+holds a statement, and is refused there, as Mermaid's lexer reads it
+(`1 A`, `1` then `A`); before anything else, or nothing, it is a name (`1`,
+`A 1`, `1x` is `1` and `x`).
 A name holding a bracket is refused too (`a(b)`, `a)`, `a b(c)`, `a(b) {`, an
 alias holding one, `a[b(c)]`, and an alias on a relationship's name,
 `a[b] ||--o{ B : x`), as Mermaid refuses it; quoted, it reads (`"a(b)"`,

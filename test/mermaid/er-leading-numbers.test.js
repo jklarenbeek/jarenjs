@@ -5,7 +5,9 @@
  * `2` and `nd`, `1.2.3` is `1.2` and `.3`, `2.5` stays one), on a line of
  * names, after a relationship's label and in a block's head, where names
  * before the block's own are entities of their own (`a b {`); an unquoted
- * alias opening with a digit is refused (`a[2x]`). Each reading and refusal
+ * alias opening with a digit is refused (`a[2x]`); a lone `1` before a
+ * letter, a digit, `_` or a quote, on its line or the next, is Mermaid's
+ * cardinality `1`, and refused there (`1 A`). Each reading and refusal
  * here was checked against Mermaid 11.
  */
 import { describe, it } from 'node:test';
@@ -26,6 +28,15 @@ describe('ER — a word that opens with a number', () => {
   it('reads the names before a block\'s own as entities of their own', () => {
     assert.deepEqual(entities(E('a b {\nstring c\n}\n2x {\nstring d\n}\ne f[g] {\nstring h\n}')), [
       ['a', null, 0], ['b', null, 1], ['2', null, 0], ['x', null, 1], ['e', null, 0], ['f', 'g', 1]]);
+  });
+
+  it('reads a lone `1` as Mermaid\'s cardinality `1` before a letter, a digit, `_` or a quote, and refuses it there', () => {
+    for (const source of ['1\nA', '1\n2', '1\n\nA', '1 A', '1\n%% c\nA', '1\n"a"', '1\n_x', 'x 1\nA', '1\nA ||--o{ B : x']) {
+      assert.throws(() => parseMermaid(E(source)), { name: 'MermaidParseError', msgid: 'mermaid/er/relationship' }, source);
+    }
+    assert.deepEqual(entities(E('1')).map((e) => e[0]), ['1']);
+    assert.deepEqual(entities(E('A 1\n-x')).map((e) => e[0]), ['A', '1', '-x']);
+    assert.deepEqual(entities(E('1x\n1.0\nA\n1\né')).map((e) => e[0]), ['1', 'x', '1.0', 'A', 'é']);
   });
 
   it('refuses a number before a connector\'s run, and an alias that opens with a digit', () => {
