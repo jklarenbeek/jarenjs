@@ -1087,6 +1087,7 @@ export const bn = {
   'mermaid/state/note': "'{line}' কোনো নোট নয়: note left of|right of <state> সহ ': text' বা 'end note' পর্যন্ত একটি ব্লক, অথবা note \"text\" as <id>",
   'mermaid/state/unclosed-note': "এখানে খোলা নোট কখনো 'end note' দিয়ে বন্ধ করা হয়নি",
   'mermaid/state/brace-unopened': "এই '{' কোনো অবস্থা খোলে না: এটি 'state X'-এর পরে আসে, একই লাইনে বা পরের লাইনে",
+  'mermaid/state/composite-unclosed': "স্টেট '{id}' এখানে একটি '{{' খোলে, যা কোনো '}' বন্ধ করে না",
   'mermaid/state/stereotype-composite': "অবস্থা '{id}' একটি <<{kind}>>, যার ভেতরে কোনো অবস্থা থাকে না: এর সাথে '{' আসে না",
   'mermaid/class/relation': "'{line}' কোনো সম্পর্ক নয়: From [\"cardinality\"] <operator> [\"cardinality\"] To, প্রতি লাইনে একটি, ঐচ্ছিক ': label' সহ",
   'mermaid/class/nested-generic': "ক্লাস '{name}' একটি জেনেরিকের ভেতরে আরেকটি নেস্ট করে: ক্লাসের নামে একটিই স্তর থাকে (Name~T~), আর শুধু কোনো সদস্যের টাইপ নেস্ট হতে পারে",

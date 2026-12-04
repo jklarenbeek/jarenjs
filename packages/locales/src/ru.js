@@ -1101,6 +1101,7 @@ export const ru = {
   'mermaid/state/note': "'{line}' не является заметкой: note left of|right of <state> с ': text' или блоком до 'end note', либо note \"text\" as <id>",
   'mermaid/state/unclosed-note': "заметка, открытая здесь, не закрыта с помощью 'end note'",
   'mermaid/state/brace-unopened': "эта '{' не открывает никакого состояния: она ставится после 'state X', в той же или следующей строке",
+  'mermaid/state/composite-unclosed': "состояние '{id}' открывает здесь '{{', которую не закрывает ни одна '}'",
   'mermaid/state/stereotype-composite': "состояние '{id}' — это <<{kind}>>, оно не содержит состояний: '{' к нему не ставится",
   'mermaid/class/relation': "'{line}' не является связью: From [\"cardinality\"] <operator> [\"cardinality\"] To, по одной в строке, с необязательной ': label'",
   'mermaid/class/nested-generic': "класс '{name}' вкладывает один обобщённый тип в другой: имя класса допускает один уровень (Name~T~), вкладывать может только тип члена",

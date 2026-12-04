@@ -90,6 +90,7 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/state/note': '\'{line}\' is no note: note left of|right of <state> with \': text\' or a block up to \'end note\', or note "text" as <id>',
   'mermaid/state/unclosed-note': 'a note opened here is never closed with \'end note\'',
   'mermaid/state/brace-unopened': 'this \'{\' opens no state: it belongs after \'state X\', on its line or the next',
+  'mermaid/state/composite-unclosed': 'state \'{id}\' opens a \'{{\' here that no \'}\' closes',
   'mermaid/state/stereotype-composite': 'state \'{id}\' is a <<{kind}>>, which holds no states: it takes no \'{\'',
   'mermaid/class/relation': '\'{line}\' is no relation: From ["cardinality"] <operator> ["cardinality"] To, one per line, with an optional \': label\'',
   'mermaid/class/nested-generic': 'class \'{name}\' nests one generic in another: a class name takes one level (Name~T~), and only a member\'s type may nest',

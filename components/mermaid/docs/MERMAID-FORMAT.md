@@ -543,7 +543,15 @@ refused; an empty line a comment follows reads);
 a `{` that follows no `state X` is refused, as Mermaid refuses it
 (`mermaid/state/brace-unopened`; it read as a state `{`), and so is the `{`
 of a choice, fork or join (`state X <<choice>> {`,
-`mermaid/state/stereotype-composite`), which holds no states. A state's
+`mermaid/state/stereotype-composite`), which holds no states. A composite
+reads on one line as on many, as Mermaid's lexer reads its braces: what
+follows a head's `{` reads inside it (`state x { y --> z }`), and inside a
+composite a `}` that opens a token (a line's first character, or after a
+blank) closes it, what follows reading after it (`y }`, `state x { y } z`),
+but not in a description or a label, whose `:` reads to the end of the line
+(`y : d }` keeps its `}`); outside every composite a `}` is a state's name
+(`a }`), `end` is one anywhere and closes nothing, and a composite no `}` closes is refused (`state x {y}`, whose `y}`
+is a name; `mermaid/state/composite-unclosed`). A state's
 name holds no blank, `:`, `-` or `{`, on a line of its own as in a
 transition, as Mermaid's lexer reads it (`state run-a` and `state "run-a" as
 run_a` declare such a name), and a line no form reads, opening with no

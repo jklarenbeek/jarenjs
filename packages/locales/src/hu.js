@@ -1082,6 +1082,7 @@ export const hu = {
   'mermaid/state/note': "'{line}' nem megjegyzés: note left of|right of <state> ': text' résszel vagy 'end note'-ig tartó blokkal, illetve note \"text\" as <id>",
   'mermaid/state/unclosed-note': "az itt megnyitott megjegyzést sosem zárja le 'end note'",
   'mermaid/state/brace-unopened': "ez a '{' nem nyit állapotot: a 'state X' után a helye, ugyanabban vagy a következő sorban",
+  'mermaid/state/composite-unclosed': "a(z) '{id}' állapot itt megnyit egy '{{' jelet, amelyet egyetlen '}' sem zár le",
   'mermaid/state/stereotype-composite': "a(z) '{id}' állapot <<{kind}>> típusú, amely nem tartalmaz állapotokat: nem tartozik hozzá '{'",
   'mermaid/class/relation': "'{line}' nem kapcsolat: From [\"cardinality\"] <operator> [\"cardinality\"] To, soronként egy, opcionális ': label' résszel",
   'mermaid/class/nested-generic': "a(z) '{name}' osztály egymásba ágyaz két generikus típust: egy osztálynév egy szintet visel (Name~T~), és csak egy tag típusa ágyazható egymásba",

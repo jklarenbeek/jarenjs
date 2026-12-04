@@ -1079,6 +1079,7 @@ export const zhTW = {
   'mermaid/state/note': "'{line}' 不是註記：格式為 note left of|right of <state> 加上 ': text' 或直到 'end note' 的區塊，或 note \"text\" as <id>",
   'mermaid/state/unclosed-note': "此處開啟的註記從未以 'end note' 結束",
   'mermaid/state/brace-unopened': "這個 '{' 沒有開啟任何狀態：它應放在 'state X' 之後，同一行或下一行",
+  'mermaid/state/composite-unclosed': "狀態 '{id}' 在此開啟的 '{{' 沒有任何 '}' 關閉",
   'mermaid/state/stereotype-composite': "狀態 '{id}' 是 <<{kind}>>，不包含狀態：不能加 '{'",
   'mermaid/class/relation': "'{line}' 不是關係：格式為 From [\"cardinality\"] <operator> [\"cardinality\"] To，每行一個，並可加上選用的 ': label'",
   'mermaid/class/nested-generic': "類別 '{name}' 將一個泛型巢狀於另一個之中：類別名稱只能有一層（Name~T~），只有成員的型別可以巢狀",

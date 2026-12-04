@@ -1078,6 +1078,7 @@ export const tr = {
   'mermaid/state/note': "'{line}' bir not değil: ': text' ile ya da 'end note' satırına kadar süren bir blokla note left of|right of <state>, veya note \"text\" as <id>",
   'mermaid/state/unclosed-note': "burada açılan not hiçbir zaman 'end note' ile kapatılmıyor",
   'mermaid/state/brace-unopened': "bu '{' hiçbir durumu açmıyor: 'state X' satırının sonunda ya da bir sonraki satırda yer alır",
+  'mermaid/state/composite-unclosed': "'{id}' durumu burada bir '{{' açıyor, ama onu hiçbir '}' kapatmıyor",
   'mermaid/state/stereotype-composite': "'{id}' durumu bir <<{kind}>>, durum içermez: '{' almaz",
   'mermaid/class/relation': "'{line}' bir ilişki değil: From [\"cardinality\"] <operator> [\"cardinality\"] To, satır başına bir tane, isteğe bağlı ': label' ile",
   'mermaid/class/nested-generic': "'{name}' sınıfı bir genel türü başka birinin içine yerleştiriyor: sınıf adı tek düzey alır (Name~T~), yalnızca bir üyenin türü iç içe olabilir",

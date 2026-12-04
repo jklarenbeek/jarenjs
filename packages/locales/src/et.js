@@ -1087,6 +1087,7 @@ export const et = {
   'mermaid/state/note': "'{line}' ei ole märkus: note left of|right of <state> koos ': text'-iga või plokiga kuni 'end note', või note \"text\" as <id>",
   'mermaid/state/unclosed-note': "siin avatud märkust ei suleta kunagi sõnaga 'end note'",
   'mermaid/state/brace-unopened': "see '{' ei ava ühtki olekut: see kuulub pärast 'state X', samale või järgmisele reale",
+  'mermaid/state/composite-unclosed': "olek '{id}' avab siin '{{', mida ükski '}' ei sulge",
   'mermaid/state/stereotype-composite': "olek '{id}' on <<{kind}>>, mis ei sisalda olekuid: sellele ei järgne '{'",
   'mermaid/class/relation': "'{line}' ei ole seos: From [\"cardinality\"] <operator> [\"cardinality\"] To, üks rea kohta, valikulise ': label'-iga",
   'mermaid/class/nested-generic': "klass '{name}' pesastab üht geneerilist tüüpi teise sisse: klassinimel on üks tase (Name~T~) ja pesastuda tohib ainult liikme tüüp",

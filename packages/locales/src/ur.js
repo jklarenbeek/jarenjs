@@ -1126,6 +1126,7 @@ export const ur = {
   'mermaid/state/note': "⁨'{line}'⁩ کوئی نوٹ نہیں ہے: ⁨note left of|right of <state>⁩ کے ساتھ ⁨': text'⁩ یا ⁨'end note'⁩ تک کا بلاک، یا ⁨note \"text\" as <id>⁩",
   'mermaid/state/unclosed-note': "یہاں کھولا گیا نوٹ کبھی ⁨'end note'⁩ سے بند نہیں کیا گیا",
   'mermaid/state/brace-unopened': "یہ ⁨'{'⁩ کوئی حالت نہیں کھولتا: یہ ⁨'state X'⁩ کے بعد آتا ہے، اسی سطر میں یا اگلی سطر میں",
+  'mermaid/state/composite-unclosed': "اسٹیٹ ⁨'{id}'⁩ یہاں ایک ⁨'{{'⁩ کھولتی ہے جسے کوئی ⁨'}'⁩ بند نہیں کرتا",
   'mermaid/state/stereotype-composite': "حالت ⁨'{id}'⁩ ایک ⁨<<{kind}>>⁩ ہے، جس میں کوئی حالت نہیں ہوتی: اس کے ساتھ ⁨'{'⁩ نہیں آتا",
   'mermaid/class/relation': "⁨'{line}'⁩ کوئی تعلق نہیں ہے: ⁨From [\"cardinality\"] <operator> [\"cardinality\"] To⁩، ہر سطر میں ایک، اختیاری ⁨': label'⁩ کے ساتھ",
   'mermaid/class/nested-generic': "کلاس ⁨'{name}'⁩ ایک جنیرک کو دوسرے میں نیسٹ کرتی ہے: کلاس کے نام میں ایک ہی درجہ ہوتا ہے ⁨(Name~T~)⁩، اور صرف کسی رکن کی قسم نیسٹ ہو سکتی ہے",

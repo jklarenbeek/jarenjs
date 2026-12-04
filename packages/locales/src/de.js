@@ -1081,6 +1081,7 @@ export const de = {
   'mermaid/state/note': "'{line}' ist keine Notiz: note left of|right of <state> mit ': text' oder einem Block bis 'end note', oder note \"text\" as <id>",
   'mermaid/state/unclosed-note': "eine hier geöffnete Notiz wird nie mit 'end note' geschlossen",
   'mermaid/state/brace-unopened': "diese '{' öffnet keinen Zustand: sie gehört hinter 'state X', in dieselbe oder die nächste Zeile",
+  'mermaid/state/composite-unclosed': "Zustand '{id}' öffnet hier eine '{{', die keine '}' schließt",
   'mermaid/state/stereotype-composite': "Zustand '{id}' ist ein <<{kind}>> und enthält keine Zustände: er nimmt keine '{'",
   'mermaid/class/relation': "'{line}' ist keine Beziehung: From [\"cardinality\"] <operator> [\"cardinality\"] To, eine pro Zeile, mit optionalem ': label'",
   'mermaid/class/nested-generic': "Klasse '{name}' verschachtelt einen generischen Typ in einem anderen: ein Klassenname trägt eine Ebene (Name~T~), verschachteln darf nur der Typ eines Mitglieds",

@@ -204,8 +204,8 @@ describe('stateDiagram — a label\'s `;`, and `state X` alone', () => {
   });
 
   it('prints a keyword-named state and a label holding a `;` in the quoted form', () => {
-    assert.equal(printsBack('stateDiagram-v2\n  state "end" as end\n  state "a;b" as X\n  A --> B'),
-      'stateDiagram-v2\nstate "end" as end\nstate "a;b" as X\nA --> B\n');
+    assert.equal(printsBack('stateDiagram-v2\n  state "hide" as hide\n  state "a;b" as X\n  A --> B'),
+      'stateDiagram-v2\nstate "hide" as hide\nstate "a;b" as X\nA --> B\n');
   });
 });
 

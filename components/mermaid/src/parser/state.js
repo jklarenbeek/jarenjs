@@ -241,6 +241,39 @@ function transitionsOf(line) {
   return out;
 }
 
+/**
+ * A statement that opens a composite state and what follows its `{` on the
+ * line, which reads inside it (`state x { y --> z }`): the head, a quoted
+ * `state "…" as X` or a name without a `{`, with an optional `<<kind>>`,
+ * as Mermaid's lexer reads a head up to its `{`.
+ */
+const RE_OPEN_COMPOSITE = /^(state\s+(?:"[^"]*"\s+as\s+[^\s{]+|[^\s{"]+)(?:\s+<<\w+>>)?)\s*\{(.*)$/;
+
+/**
+ * Where a `}` closes the composite state a statement stands in, as Mermaid's
+ * lexer reads one: a `}` that opens a token (the start, or after a blank;
+ * `y }`, `}a`), outside quotes and before any description or label, whose
+ * `:` reads to the end of the line (`y : d }` keeps its `}`); -1 where none
+ * does (`z}` is a name).
+ * @param {string} line
+ * @returns {number}
+ */
+function closingBraceAt(line) {
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (ch === ':') {
+      // a `:::class` or `::` is no description's `:`
+      if (line[i + 1] !== ':') return -1;
+      i += line.startsWith(':::', i) ? 2 : 1;
+    }
+    else if (ch === '}' && (i === 0 || line[i - 1] === ' ' || line[i - 1] === '\t')) return i;
+  }
+  return -1;
+}
+
 /** A line Mermaid's lexer reads to its end as styles, a `#` in it a colour's. */
 const RE_STYLE_LINE = /^(?:style|classDef)\s/;
 
@@ -269,7 +302,7 @@ function hashCommentStart(line) {
 }
 
 /** First words a line of its own does not read as a state name. */
-const KEYWORDS = new Set(['end', 'state', 'note', 'direction', 'classDef', 'class', 'style', 'click',
+const KEYWORDS = new Set(['state', 'note', 'direction', 'classDef', 'class', 'style', 'click',
   'accTitle', 'accDescr', 'hide', 'scale']);
 
 /**
@@ -326,6 +359,8 @@ export function parseState(lines, lineOffset = 0, removed = []) {
   const transitions = [];
   /** @type {string[]} */
   const parentStack = [];
+  /** @type {number[]} the line each composite still open opened on */
+  const openedOn = [];
 
   // A state cannot sit inside itself or inside one of its own descendants:
   // re-declaring an ancestor from within keeps it where it was. Only a state
@@ -360,12 +395,21 @@ export function parseState(lines, lineOffset = 0, removed = []) {
    * Open a composite state: the state its `state …` head names (a
    * `state "description" as X` head names X), whose `{` follows the head.
    * @param {string} head the opener without its `{`
+   * @param {number} lineNo the line it opens on
    */
-  const openComposite = (head) => {
+  const openComposite = (head, lineNo) => {
+    // a choice, fork or join holds no states: Mermaid refuses its `{`
+    const kind = RE_STEREOTYPE_HEAD.exec(head);
+    if (kind !== null) failWith('mermaid/state/stereotype-composite', { id: kind[1], kind: kind[2] }, lineNo);
     const sa = RE_STATE_AS.exec(head);
     const id = sa !== null ? sa[2] : head.slice('state '.length).trim().split(/\s+/)[0];
     ensure(id, sa !== null ? sa[1] : null, true);
     parentStack.push(id);
+    openedOn.push(lineNo);
+  };
+  const closeComposite = () => {
+    parentStack.pop();
+    openedOn.pop();
   };
 
   /**
@@ -374,20 +418,12 @@ export function parseState(lines, lineOffset = 0, removed = []) {
    * @param {number} lineNo
    */
   const read = (line, lineNo) => {
-    if (line === 'end' || line === '}') { parentStack.pop(); return; }
+    // a `}` outside every composite is a state's name, and so is `end`
+    // anywhere, as Mermaid reads them
+    if (line === '}' && parentStack.length > 0) { closeComposite(); return; }
     // a `{` that follows no `state X` (on its line or the next) opens
     // nothing, and Mermaid refuses it, where it was read as a state `{`
     if (line.startsWith('{')) failWith('mermaid/state/brace-unopened', {}, lineNo);
-
-    // Composite state opener: `state Foo {`, `state "Long name" as Foo {`
-    if (line.startsWith('state ') && line.endsWith('{')) {
-      const head = line.slice(0, -1).trim();
-      // a choice, fork or join holds no states: Mermaid refuses its `{`
-      const kind = RE_STEREOTYPE_HEAD.exec(head);
-      if (kind !== null) failWith('mermaid/state/stereotype-composite', { id: kind[1], kind: kind[2] }, lineNo);
-      openComposite(head);
-      return;
-    }
 
     const sa = RE_STATE_AS.exec(line);
     if (sa !== null) { ensure(sa[2], sa[1], true); return; }
@@ -458,6 +494,33 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (!KEYWORDS.has(firstToken(line))) failWith('mermaid/state/statement', { line }, lineNo);
   };
 
+  /**
+   * Read one line's statements, a composite opened and closed on it in
+   * turn: `state X {` opens X and what follows its `{` reads inside it, and a
+   * `}` that opens a token closes the composite open there, what follows it
+   * reading after (`state x { y --> z } w`), as Mermaid's lexer reads them.
+   * @param {string} line
+   * @param {number} lineNo
+   */
+  const readLine = (line, lineNo) => {
+    let rest = line;
+    while (rest !== '') {
+      const open = RE_OPEN_COMPOSITE.exec(rest);
+      if (open !== null) {
+        openComposite(open[1], lineNo);
+        rest = open[2].trim();
+        continue;
+      }
+      const close = parentStack.length > 0 ? closingBraceAt(rest) : -1;
+      if (close === -1) break;
+      const before = rest.slice(0, close).trim();
+      if (before !== '') for (const statement of stateStatements(before)) read(statement, lineNo);
+      closeComposite();
+      rest = rest.slice(close + 1).trim();
+    }
+    if (rest !== '') for (const statement of stateStatements(rest)) read(statement, lineNo);
+  };
+
   /** @type {number|null} the line that opened a block note still open */
   let noteOpenedAt = null;
   let inDescription = false;
@@ -499,14 +562,18 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // only comment lines between, opens X as `state X {` does
     const brace = RE_STATE_PLAIN.test(line) || RE_STATE_AS.test(line) ? braceLineAfter(lines, li, removed) : -1;
     if (brace !== -1) {
-      openComposite(line);
+      openComposite(line, lineNo);
       li = brace;
       line = lines[li].trim().slice(1).trim();
       if (line === '') continue;
     }
-    for (const statement of stateStatements(line)) read(statement, lineOffset + li + 1);
+    readLine(line, lineOffset + li + 1);
   }
   if (noteOpenedAt !== null) failWith('mermaid/state/unclosed-note', {}, noteOpenedAt);
+  // a composite no `}` closes is refused, as Mermaid refuses it
+  if (parentStack.length > 0) {
+    failWith('mermaid/state/composite-unclosed', { id: /** @type {string} */ (parentStack.at(-1)) }, /** @type {number} */ (openedOn.at(-1)));
+  }
 
   return { states: order.map((id) => stateMap.get(id)), transitions };
 }

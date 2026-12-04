@@ -77,6 +77,7 @@ const CASES = {
   'mermaid/state/note': 'stateDiagram-v2\nnote over A',
   'mermaid/state/unclosed-note': 'stateDiagram-v2\nnote left of A\ntext',
   'mermaid/state/brace-unopened': 'stateDiagram-v2\n{\na --> b\n}',
+  'mermaid/state/composite-unclosed': 'stateDiagram-v2\nstate x {\ny',
   'mermaid/state/stereotype-composite': 'stateDiagram-v2\nstate X <<choice>> {\na --> b\n}',
   'mermaid/class/relation': 'classDiagram\nA <|-- ',
   'mermaid/class/nested-generic': 'classDiagram\nclass List~List~int~~',

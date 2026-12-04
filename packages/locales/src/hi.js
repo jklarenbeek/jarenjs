@@ -1085,6 +1085,7 @@ export const hi = {
   'mermaid/state/note': "'{line}' कोई नोट नहीं है: note left of|right of <state> के साथ ': text' या 'end note' तक का ब्लॉक, या note \"text\" as <id>",
   'mermaid/state/unclosed-note': "यहाँ खोला गया नोट कभी 'end note' से बंद नहीं किया गया",
   'mermaid/state/brace-unopened': "यह '{' कोई अवस्था नहीं खोलता: यह 'state X' के बाद आता है, उसी पंक्ति में या अगली पंक्ति में",
+  'mermaid/state/composite-unclosed': "स्टेट '{id}' यहाँ एक '{{' खोलता है जिसे कोई '}' बंद नहीं करता",
   'mermaid/state/stereotype-composite': "अवस्था '{id}' एक <<{kind}>> है, जिसमें कोई अवस्था नहीं होती: इसके साथ '{' नहीं आता",
   'mermaid/class/relation': "'{line}' कोई संबंध नहीं है: From [\"cardinality\"] <operator> [\"cardinality\"] To, हर पंक्ति में एक, वैकल्पिक ': label' के साथ",
   'mermaid/class/nested-generic': "क्लास '{name}' एक जेनेरिक को दूसरे में नेस्ट करती है: क्लास के नाम में एक ही स्तर होता है (Name~T~), और केवल किसी सदस्य का प्रकार नेस्ट हो सकता है",

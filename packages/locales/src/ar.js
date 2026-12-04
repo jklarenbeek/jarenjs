@@ -1139,6 +1139,7 @@ export const ar = {
   'mermaid/state/note': "ليس ⁨'{line}'⁩ ملاحظة: ⁨note left of|right of <state>⁩ مع ⁨': text'⁩ أو كتلة حتى ⁨'end note'⁩، أو ⁨note \"text\" as <id>⁩",
   'mermaid/state/unclosed-note': "ملاحظة فُتحت هنا ولا تُغلق أبدًا بـ ⁨'end note'⁩",
   'mermaid/state/brace-unopened': "هذا القوس ⁨'{'⁩ لا يفتح أي حالة: موضعه بعد ⁨'state X'⁩، في السطر نفسه أو في السطر التالي",
+  'mermaid/state/composite-unclosed': "الحالة ⁨'{id}'⁩ تفتح هنا ⁨'{{'⁩ لا تغلقها أي ⁨'}'⁩",
   'mermaid/state/stereotype-composite': "الحالة ⁨'{id}'⁩ من نوع ⁨<<{kind}>>⁩، ولا تحوي حالات: لا يُكتب بعدها ⁨'{'⁩",
   'mermaid/class/relation': "ليس ⁨'{line}'⁩ علاقة: ⁨From [\"cardinality\"] <operator> [\"cardinality\"] To⁩، واحدة في كل سطر، مع ⁨': label'⁩ اختيارية",
   'mermaid/class/nested-generic': "تضع الفئة ⁨'{name}'⁩ نوعًا عامًا داخل آخر: يقبل اسم الفئة مستوى واحدًا ⁨(Name~T~)⁩، ولا يتداخل إلا نوع العضو",

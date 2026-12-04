@@ -1079,6 +1079,7 @@ export const es = {
   'mermaid/state/note': "'{line}' no es una nota: note left of|right of <state> con ': text' o un bloque hasta 'end note', o note \"text\" as <id>",
   'mermaid/state/unclosed-note': "una nota abierta aquí nunca se cierra con 'end note'",
   'mermaid/state/brace-unopened': "esta '{' no abre ningún estado: va después de 'state X', en su línea o en la siguiente",
+  'mermaid/state/composite-unclosed': "el estado '{id}' abre aquí una '{{' que ninguna '}' cierra",
   'mermaid/state/stereotype-composite': "el estado '{id}' es un <<{kind}>>, que no contiene estados: no admite '{'",
   'mermaid/class/relation': "'{line}' no es una relación: From [\"cardinality\"] <operator> [\"cardinality\"] To, una por línea, con un ': label' opcional",
   'mermaid/class/nested-generic': "la clase '{name}' anida un genérico dentro de otro: un nombre de clase admite un nivel (Name~T~), y solo el tipo de un miembro puede anidar",

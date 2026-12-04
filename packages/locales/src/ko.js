@@ -1079,6 +1079,7 @@ export const ko = {
   'mermaid/state/note': "'{line}'은(는) 노트가 아닙니다: note left of|right of <state> 뒤에 ': text'를 붙이거나 'end note'까지 블록을 쓰거나, note \"text\" as <id> 형식으로 씁니다",
   'mermaid/state/unclosed-note': "여기서 연 노트가 'end note'로 닫히지 않았습니다",
   'mermaid/state/brace-unopened': "이 '{'는 어떤 상태도 열지 않습니다: 'state X' 줄 끝이나 그다음 줄에 둡니다",
+  'mermaid/state/composite-unclosed': "상태 '{id}'가 여기서 연 '{{'를 닫는 '}'가 없습니다",
   'mermaid/state/stereotype-composite': "상태 '{id}'은(는) <<{kind}>>이며 상태를 담지 않습니다: '{'를 붙일 수 없습니다",
   'mermaid/class/relation': "'{line}'은(는) 관계가 아닙니다: From [\"cardinality\"] <operator> [\"cardinality\"] To 형식으로 한 줄에 하나씩 쓰며, ': label'은 선택 사항입니다",
   'mermaid/class/nested-generic': "클래스 '{name}'은(는) 제네릭 안에 제네릭을 중첩합니다: 클래스 이름에는 한 단계(Name~T~)만 쓸 수 있으며, 중첩은 멤버의 타입에서만 가능합니다",

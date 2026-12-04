@@ -1080,6 +1080,7 @@ export const nl = {
   'mermaid/state/note': "'{line}' is geen notitie: note left of|right of <state> met ': text' of een blok tot 'end note', of note \"text\" as <id>",
   'mermaid/state/unclosed-note': "een hier geopende notitie wordt nooit gesloten met 'end note'",
   'mermaid/state/brace-unopened': "deze '{' opent geen toestand: hij hoort na 'state X', op dezelfde of de volgende regel",
+  'mermaid/state/composite-unclosed': "toestand '{id}' opent hier een '{{' die geen '}' sluit",
   'mermaid/state/stereotype-composite': "toestand '{id}' is een <<{kind}>> en bevat geen toestanden: er hoort geen '{' bij",
   'mermaid/class/relation': "'{line}' is geen relatie: From [\"cardinality\"] <operator> [\"cardinality\"] To, één per regel, met een optioneel ': label'",
   'mermaid/class/nested-generic': "klasse '{name}' nest het ene generieke type in het andere: een klassenaam draagt één niveau (Name~T~), en alleen het type van een lid mag nesten",

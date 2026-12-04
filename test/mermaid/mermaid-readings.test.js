@@ -108,13 +108,11 @@ describe('stateDiagram — notes, comments and statement forms', () => {
       { states: ['run-a', 'b', 'run-c'], transitions: [] });
   });
 
-  it('reads a `;` before a blank or the end of the line, a quoted description and a one-line `state` head as before', () => {
-    // where Mermaid reads `B;` and `E;` as states, `;b"` as a state after the description `"a`, and `x` as a composite
+  it('reads a `;` before a blank or the end of the line and a quoted description as before', () => {
+    // where Mermaid reads `B;` and `E;` as states, and `;b"` as a state after the description `"a`
     assert.deepEqual(read('stateDiagram-v2\n A --> B; B --> C\n D --> E;'),
       { states: ['A', 'B', 'C', 'D', 'E'], transitions: [['A', 'B', null], ['B', 'C', null], ['D', 'E', null]] });
     assert.deepEqual(parseMermaid('stateDiagram-v2\n x : "a;b"').ast.states, [{ id: 'x', label: '"a;b"' }]);
-    assert.deepEqual(read('stateDiagram-v2\n state x { y --> z }'),
-      { states: ['state', 'x', '{', 'y', 'z', '}'], transitions: [['y', 'z', null]] });
     // a name on a line of its own holding a `-` or a `{` is refused, as Mermaid refuses it
     refused('stateDiagram-v2\n run-a', 2, /^'run-a' is no state statement/);
     refused('stateDiagram-v2\n a{b : c', 2, /^'a\{b : c' is no state statement/);
@@ -136,7 +134,9 @@ describe('stateDiagram — notes, comments and statement forms', () => {
   });
 
   it('prints a lone state as its name, which Mermaid reads as that state, and `state "X" as X` for a keyword', () => {
-    assert.equal(printsBack('stateDiagram-v2\n X\n state "end" as end\n A --> B'), 'stateDiagram-v2\nX\nstate "end" as end\nA --> B\n');
+    assert.equal(printsBack('stateDiagram-v2\n X\n state "hide" as hide\n A --> B'), 'stateDiagram-v2\nX\nstate "hide" as hide\nA --> B\n');
+    // `end` is a state's name, as Mermaid reads it, and prints so
+    assert.equal(printsBack('stateDiagram-v2\n X\n end\n A --> B'), 'stateDiagram-v2\nX\nend\nA --> B\n');
   });
 });
 

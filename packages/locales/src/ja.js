@@ -1076,6 +1076,7 @@ export const ja = {
   'mermaid/state/note': "'{line}' はノートではありません: note left of|right of <state> に ': text' を付けるか 'end note' までのブロックを続けるか、note \"text\" as <id> と書きます",
   'mermaid/state/unclosed-note': "ここで開いたノートが 'end note' で閉じられていません",
   'mermaid/state/brace-unopened': "この '{' はどの状態も開きません: 'state X' の行末か、その次の行に置きます",
+  'mermaid/state/composite-unclosed': "状態 '{id}' はここで '{{' を開いていますが、それを閉じる '}' がありません",
   'mermaid/state/stereotype-composite': "状態 '{id}' は <<{kind}>> で、状態を含みません: '{' は付けられません",
   'mermaid/class/relation': "'{line}' は関連ではありません: From [\"cardinality\"] <operator> [\"cardinality\"] To の形式で 1 行に 1 つ書き、': label' は省略可能です",
   'mermaid/class/nested-generic': "クラス '{name}' はジェネリックを入れ子にしています: クラス名には 1 階層だけ (Name~T~) 書け、入れ子にできるのはメンバーの型だけです",

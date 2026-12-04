@@ -1086,6 +1086,7 @@ export const ta = {
   'mermaid/state/note': "'{line}' ஒரு குறிப்பு அல்ல: note left of|right of <state> உடன் ': text' அல்லது 'end note' வரையிலான ஒரு தொகுதி, அல்லது note \"text\" as <id>",
   'mermaid/state/unclosed-note': "இங்கு திறக்கப்பட்ட குறிப்பு ஒருபோதும் 'end note' மூலம் மூடப்படவில்லை",
   'mermaid/state/brace-unopened': "இந்த '{' எந்த நிலையையும் திறக்கவில்லை: இது 'state X' க்குப் பின், அதே வரியிலோ அடுத்த வரியிலோ வர வேண்டும்",
+  'mermaid/state/composite-unclosed': "நிலை '{id}' இங்கு ஒரு '{{' ஐத் திறக்கிறது, அதை எந்த '}' உம் மூடவில்லை",
   'mermaid/state/stereotype-composite': "'{id}' நிலை ஒரு <<{kind}>>, இதில் நிலைகள் இருக்காது: இதற்குப் பின் '{' வராது",
   'mermaid/class/relation': "'{line}' ஓர் உறவு அல்ல: From [\"cardinality\"] <operator> [\"cardinality\"] To, ஒரு வரிக்கு ஒன்று, விருப்பமான ': label' உடன்",
   'mermaid/class/nested-generic': "'{name}' கிளாஸ் ஒரு ஜெனரிக்கை மற்றொன்றுக்குள் உள்ளமைக்கிறது: கிளாஸ் பெயரில் ஒரே நிலை இருக்கும் (Name~T~), ஒரு உறுப்பின் வகை மட்டுமே உள்ளமையலாம்",
