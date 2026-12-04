@@ -464,8 +464,10 @@ class of the same name is not taken as it. A class is named without its generic
 wherever the generic is written (`class Square~Shape~`, `class Square~Shape~ {`,
 `Square~Shape~ <|-- Rect`, `Square~Shape~ : x` all name `Square`), as Mermaid
 names it, and keeps the generic it is first written with as `generic`
-(`Shape`; `class A` then `class A~T~` keeps none, as in Mermaid), which
-`toMermaid` prints after the name and the panel draws as Mermaid does
+(`Shape`; `class A` then `class A~T~` keeps none, as in Mermaid), its blanks
+as written while a name's words join (`class A B~T note~` is `AB` of
+`T note`), which `toMermaid` prints after the name (in backticks where it
+holds a blank) and the panel draws as Mermaid does
 (`Square<Shape>`, `Map<K,V>`). A bare name reads its `~`s as Mermaid's lexer
 does: each `~` opens a generic the next `~` closes, an empty `~~` is dropped
 (`A~~B~~` is the class `AB`, `A~~B~T~` is `AB` of `T`), and the generic ends

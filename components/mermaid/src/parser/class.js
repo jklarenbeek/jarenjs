@@ -113,7 +113,7 @@ const RE_ENTITY_CODE = /#\w+;/;
  * written `Name~T~` after it: a backtick-quoted name without its backticks,
  * split at its `~`s with the first two parts kept (`` `Grid~List~int~~` `` is
  * `Grid` of `List`); words without the blanks between them, each empty `~~`
- * dropped (`A~~B~~` is `AB`). A bare name that opens with a keyword of
+ * dropped (`A~~B~~` is `AB`), a generic keeping its own (`A~T note~`). A bare name that opens with a keyword of
  * Mermaid's lexer, or holds an entity code before its generic, is refused, as
  * Mermaid refuses it; backticks spell either (`` `#110;ote` ``, `` `_self` ``,
  * `` `A#59;` ``).
@@ -150,7 +150,11 @@ function className(name, lineNo, line, statement = false) {
   const inner = RE_INNER_KEYWORD.exec(base) ?? (generic === undefined ? null : RE_GENERIC_KEYWORD.exec(generic));
   if (inner !== null) failWith('mermaid/class/keyword-inside', { name, word: inner[1], coded: `\`${name}\`` }, lineNo);
   refuseNestedGeneric(name, lineNo);
-  return bareName(name.replace(/\s+/g, ''), lineNo);
+  // the words of a name join (`A B` is `AB`), and a generic keeps its blanks
+  // as written (`A~T note~` is `A` of `T note`), as Mermaid reads them
+  const tilde = name.indexOf('~');
+  const joined = tilde === -1 ? name.replace(/\s+/g, '') : name.slice(0, tilde).replace(/\s+/g, '') + name.slice(tilde);
+  return bareName(joined, lineNo);
 }
 
 /**
