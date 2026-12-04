@@ -62,6 +62,12 @@ const NAME_UNIT = `(?:[\\w*.\\u0080-\\uffff-]+|"[^"]*")(?:${ALIAS})?(?::::[\\w-]
  */
 const RE_NAMES = new RegExp(`^(?!(?:direction|classDef|class|style|accTitle|accDescr)\\s)${NAME_UNIT}(?:(?:\\s+|(?<=["\\]])|(?="))${NAME_UNIT})+$`);
 
+/** A line of two or more words, quoted or not, which a line of names would be. */
+const RE_WORDS = /^(?:"[^"]*"|[^\s"])+(?:\s+(?:"[^"]*"|[^\s"])+)+$/;
+
+/** A line opening with a statement's word, which is that statement (`direction TB`, `style a fill:#f00`). */
+const RE_ER_DIRECTIVE = /^(?:direction|classDef|class|style|accTitle|accDescr)\s/;
+
 /** Each entity of a line of names. */
 const RE_NAME_UNITS = new RegExp(NAME_UNIT, 'g');
 
@@ -75,13 +81,14 @@ const RE_BARE = new RegExp(`^((?:"[^"]*"|[^\\s"[]+)(?:${ALIAS})?(?::::[\\w-]+(?:
  * An entity as a line names it: `NAME`, `NAME[alias]` or `NAME["an alias"]`,
  * with an optional `:::class` this tree does not keep.
  * @param {string} written
- * @returns {{ name: string, alias: string|null }}
+ * @returns {{ name: string, alias: string|null, written: string }} `written`
+ *   the name as written, quotes and all
  */
 function entityName(written) {
   const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
   const m = /^([^[]+?)\s*\[\s*(?:"([^"]*)"|([^\]"]*?))\s*\]$/.exec(bare);
-  if (m === null) return { name: unquote(bare), alias: null };
-  return { name: unquote(m[1]), alias: m[2] ?? m[3] };
+  if (m === null) return { name: unquote(bare), alias: null, written: bare };
+  return { name: unquote(m[1]), alias: m[2] ?? m[3], written: m[1] };
 }
 
 /**
@@ -152,10 +159,29 @@ const RE_QUOTED = /"[^"]*"/g;
  */
 function refuseRelName(written, right, line, lineNo) {
   const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
-  if (RE_NAME_BRACKET.test(bare.replace(RE_QUOTED, '')) || (!bare.startsWith('"') && (RE_ER_KEYWORD.test(bare)
+  if (unreadName(bare) || RE_NAME_BRACKET.test(bare.replace(RE_QUOTED, '')) || (!bare.startsWith('"') && (RE_ER_KEYWORD.test(bare)
     || (right && RE_NUMBER_LEAD.test(bare) && !RE_NUMBER_NAME.test(bare))))) {
     failWith('mermaid/er/relationship', { line }, lineNo);
   }
+}
+
+/** A bare name as Mermaid's ER lexer reads one: word characters, `*`, `.`, `-`, non-ASCII characters and entity codes. */
+const RE_WORD_NAME = /^(?:#\w+;|[\w*.\u0080-\uffff-])+$/;
+
+/** A character Mermaid's lexer reads in no quoted name, as its quoted string excludes it. */
+const RE_UNQUOTED_CHAR = /[%\\]/;
+
+/**
+ * Whether Mermaid's lexer reads a name as written as no name: a bare one
+ * holding a character outside its words (`a,b`, `a&b`, `a;b`), a quoted one
+ * holding `%` or `\` (`"a%b"`). A bracket is left to the callers, which
+ * name it.
+ * @param {string} name
+ * @returns {boolean}
+ */
+function unreadName(name) {
+  if (name.startsWith('"')) return RE_UNQUOTED_CHAR.test(name);
+  return !RE_WORD_NAME.test(name.replace(/[()[\]]/g, 'x'));
 }
 
 /**
@@ -171,7 +197,7 @@ function refuseEntityName(written, line, lineNo) {
   const bare = written.replace(/:::[\w-]+(?:,[\w-]+)*$/, '');
   const alias = /^((?:"[^"]*"|[^"[])*)\[(?:"[^"]*"|([^\]"]*))\]$/.exec(bare);
   const name = alias === null ? bare : alias[1];
-  if ((!name.startsWith('"') && RE_ER_KEYWORD.test(name)) || RE_NAME_BRACKET.test(name.replace(RE_QUOTED, ''))
+  if (unreadName(name.trim()) || (!name.startsWith('"') && RE_ER_KEYWORD.test(name)) || RE_NAME_BRACKET.test(name.replace(RE_QUOTED, ''))
     || (alias !== null && RE_PAREN.test(alias[2] ?? ''))) {
     failWith('mermaid/er/relationship', { line }, lineNo);
   }
@@ -320,10 +346,15 @@ export function parseEr(lines, lineOffset = 0) {
     // where one starts refused, as Mermaid refuses it (`A one`, `zero or more`)
     else if (RE_NAMES.test(line)) {
       const names = [...line.matchAll(RE_NAME_UNITS)];
-      if (names.some((m) => m[0][0] !== '"' && opensWithKeyword(line.slice(m.index)))) {
+      if (names.some((m) => (m[0][0] !== '"' && opensWithKeyword(line.slice(m.index))) || unreadName(entityName(m[0]).written))) {
         failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
       }
       for (const [written] of names) if (entityName(written).name !== '') ensure(written);
+    }
+    // a line of words, one of which no name of Mermaid's lexer spells
+    // (`a,b c`), is refused, as Mermaid refuses it, where it read nothing
+    else if (!line.includes(':') && RE_WORDS.test(line) && !RE_ER_DIRECTIVE.test(line)) {
+      failWith('mermaid/er/relationship', { line }, lineOffset + li + 1);
     }
     // any other line holding a parenthesis outside quotes is names holding a
     // bracket (`a b(c)`, `"a"(b)`), and one holding a square bracket an alias

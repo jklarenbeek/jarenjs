@@ -296,8 +296,9 @@ delete it or fix it.
     digit, which Mermaid reads as a cardinality, still reads; word
     relationships Mermaid refuses read nothing (`Aone to many B : x`,
     `A one to manyB : x`, `many to one : x`); lines Mermaid refuses still
-    read: a name holding a brace or a comma (`a{b}`, `a,b`), a block never
-    closed (`a{`), a quoted name holding `%` or `\` (`"a%b"`).
+    read: a one-line block holding a word that is no attribute (`a{b}`), a
+    block never closed (`a{`), and an attribute line without a type
+    (`a {`, `b`, `}`).
 - [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):
