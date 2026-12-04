@@ -1097,6 +1097,7 @@ export const ru = {
   'mermaid/sequence/stray-end': "неожиданный 'end'",
   'mermaid/sequence/semicolon': "';' завершает инструкцию, а '{rest}' после неё инструкцией не является: запишите ';' как #59;, чтобы оставить его в тексте",
   'mermaid/state/transition': "'{line}' не является переходом: From --> To, с необязательной ': label'",
+  'mermaid/state/statement': "'{line}' — не оператор состояния: имя состояния не содержит пробелов, ':', '-' и '{'; запишите такое имя как state \"…\" as some_id",
   'mermaid/state/note': "'{line}' не является заметкой: note left of|right of <state> с ': text' или блоком до 'end note', либо note \"text\" as <id>",
   'mermaid/state/unclosed-note': "заметка, открытая здесь, не закрыта с помощью 'end note'",
   'mermaid/state/brace-unopened': "эта '{' не открывает никакого состояния: она ставится после 'state X', в той же или следующей строке",

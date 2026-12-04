@@ -157,18 +157,22 @@ const ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)[^\\s:;"])*[^\\s:;"-])?)(?::::[\\w
 const NAME = '[^\\s:;"{-](?:[^\\s:;{-]|;(?=[^\\s:;{-]))*';
 /** A state name in a line holding `-->`, `[*]` or a `NAME`, its `:::class` optional. */
 const STRICT_ID = `(\\[\\*\\]|${NAME})(?::::[\\w-]+)?`;
-/**
- * A state name on a line without `-->`, as this reader has read one there:
- * the head's run, which may also hold a `"` past its first character and a
- * `;` between two of its characters.
- */
-const LONE_ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)(?:[^\\s:;]|;(?=[^\\s:;])))*[^\\s:;-])?)(?::::[\\w-]+)?';
 /** Sticky: one transition, `From --> To`, its label (`: …` to the end of the line) optional. */
 const RE_TRANSITION_AT = new RegExp(`${STRICT_ID}\\s*-->\\s*${STRICT_ID}(?:\\s*:(?!::)(.*))?`, 'y');
 /** Sticky: one state named on its own in a line holding `-->`, ended by a blank or the end of the line. */
 const RE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
-/** Sticky: one state named on its own in a line without `-->`. */
-const RE_LONE_STATE_AT = new RegExp(`${LONE_ID}(?=\\s|$)`, 'y');
+/**
+ * A state name after `state` on a line without `-->`: the head's run, which
+ * may also hold a `-`, a `"` past its first character and a `;` between two
+ * of its characters (`state run-a` declares `run-a`, as Mermaid reads it).
+ */
+const LONE_ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)(?:[^\\s:;]|;(?=[^\\s:;])))*[^\\s:;-])?)(?::::[\\w-]+)?';
+/**
+ * Sticky: one state named on its own in a line without `-->`, a name as a
+ * line holding `-->` writes it: Mermaid's lexer reads a `-` or a `{` as no
+ * character of a name (`run-a` and `a{b` alone on a line are refused).
+ */
+const RE_LONE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
 /** Sticky: one transition in a line that opens with `state`, its names as a head writes them. */
 const RE_HEAD_TRANSITION_AT = new RegExp(`${ID}\\s*-->\\s*${ID}(?:\\s*:(?!::)(.*))?`, 'y');
 /** Sticky: one state named on its own in a line that opens with `state` and holds `-->`. */
@@ -206,7 +210,7 @@ const RE_END_NOTE = /^end note(?=\s|$)/i;
  * two transitions, `A B --> C` a state and a transition), and a label runs to
  * the end of the line. A line holding `-->` names its states as Mermaid's
  * lexer reads them (`NAME`), unless it opens with `state` (`ID`, as this
- * reader reads a head); a line without one names them as `LONE_ID` does.
+ * reader reads a head); a line without one names them as `RE_LONE_STATE_AT` does.
  * @param {string} line
  * @returns {{ from?: string, to?: string, label?: string|null, state?: string }[] | null}
  *   null when a piece of the line reads as neither
@@ -417,7 +421,14 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     }
 
     const sd = RE_STATE_DESC.exec(line);
-    if (sd !== null && sd[1] !== '[*]') ensure(sd[1], sd[2].trim());
+    if (sd !== null && sd[1] !== '[*]' && RE_NAME.test(sd[1])) {
+      ensure(sd[1], sd[2].trim());
+      return;
+    }
+    // a line no form reads is refused, as Mermaid refuses it, where it was
+    // dropped without a word (`run-a`, `a{b : c`, `a - b`); a line that opens
+    // with a keyword is that keyword's
+    if (!KEYWORDS.has(firstToken(line))) failWith('mermaid/state/statement', { line }, lineNo);
   };
 
   /** @type {number|null} the line that opened a block note still open */

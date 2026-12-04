@@ -1083,6 +1083,7 @@ export const bn = {
   'mermaid/sequence/stray-end': "অপ্রত্যাশিত 'end'",
   'mermaid/sequence/semicolon': "';' একটি বিবৃতি শেষ করে, আর এর পরের '{rest}' কোনো বিবৃতি নয়: টেক্সটে রাখতে ';' কে #59; হিসেবে লিখুন",
   'mermaid/state/transition': "'{line}' কোনো ট্রানজিশন নয়: From --> To, ঐচ্ছিক ': label' সহ",
+  'mermaid/state/statement': "'{line}' কোনো স্টেট বিবৃতি নয়: স্টেটের নামে ফাঁকা স্থান, ':', '-' বা '{' থাকে না; এমন নাম state \"…\" as একটি_id রূপে লিখুন",
   'mermaid/state/note': "'{line}' কোনো নোট নয়: note left of|right of <state> সহ ': text' বা 'end note' পর্যন্ত একটি ব্লক, অথবা note \"text\" as <id>",
   'mermaid/state/unclosed-note': "এখানে খোলা নোট কখনো 'end note' দিয়ে বন্ধ করা হয়নি",
   'mermaid/state/brace-unopened': "এই '{' কোনো অবস্থা খোলে না: এটি 'state X'-এর পরে আসে, একই লাইনে বা পরের লাইনে",

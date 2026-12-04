@@ -1075,6 +1075,7 @@ export const ko = {
   'mermaid/sequence/stray-end': "예기치 않은 'end'",
   'mermaid/sequence/semicolon': "';'는 문장을 끝내는데, 그 뒤의 '{rest}'는 문장이 아닙니다: 텍스트에 남기려면 ';'를 #59;로 쓰세요",
   'mermaid/state/transition': "'{line}'은(는) 전이가 아닙니다: From --> To 형식이며, ': label'은 선택 사항입니다",
+  'mermaid/state/statement': "'{line}'는 상태 문장이 아닙니다: 상태 이름에는 공백, ':', '-', '{'가 들어갈 수 없습니다. 그런 이름은 state \"…\" as an_id로 쓰세요",
   'mermaid/state/note': "'{line}'은(는) 노트가 아닙니다: note left of|right of <state> 뒤에 ': text'를 붙이거나 'end note'까지 블록을 쓰거나, note \"text\" as <id> 형식으로 씁니다",
   'mermaid/state/unclosed-note': "여기서 연 노트가 'end note'로 닫히지 않았습니다",
   'mermaid/state/brace-unopened': "이 '{'는 어떤 상태도 열지 않습니다: 'state X' 줄 끝이나 그다음 줄에 둡니다",

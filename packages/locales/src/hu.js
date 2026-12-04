@@ -1078,6 +1078,7 @@ export const hu = {
   'mermaid/sequence/stray-end': "váratlan 'end'",
   'mermaid/sequence/semicolon': "a ';' lezár egy utasítást, és az utána álló '{rest}' nem utasítás: írja a ';' jelet #59; alakban, hogy a szövegben maradjon",
   'mermaid/state/transition': "'{line}' nem átmenet: From --> To, opcionális ': label' résszel",
+  'mermaid/state/statement': "a(z) '{line}' nem állapotutasítás: az állapot nevében nincs szóköz, ':', '-' vagy '{'; az ilyen nevet state \"…\" as egy_azonosító alakban írja",
   'mermaid/state/note': "'{line}' nem megjegyzés: note left of|right of <state> ': text' résszel vagy 'end note'-ig tartó blokkal, illetve note \"text\" as <id>",
   'mermaid/state/unclosed-note': "az itt megnyitott megjegyzést sosem zárja le 'end note'",
   'mermaid/state/brace-unopened': "ez a '{' nem nyit állapotot: a 'state X' után a helye, ugyanabban vagy a következő sorban",

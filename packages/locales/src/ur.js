@@ -1122,6 +1122,7 @@ export const ur = {
   'mermaid/sequence/stray-end': "غیر متوقع ⁨'end'⁩",
   'mermaid/sequence/semicolon': "⁨';'⁩ ایک بیان ختم کرتا ہے، اور اس کے بعد کا ⁨'{rest}'⁩ کوئی بیان نہیں ہے: متن میں رکھنے کے لیے ⁨';'⁩ کو ⁨#59;⁩ کی صورت میں لکھیں",
   'mermaid/state/transition': "⁨'{line}'⁩ کوئی ٹرانزیشن نہیں ہے: ⁨From --> To⁩، اختیاری ⁨': label'⁩ کے ساتھ",
+  'mermaid/state/statement': "⁨'{line}'⁩ کوئی اسٹیٹ بیان نہیں: اسٹیٹ کے نام میں خالی جگہ، ⁨':'⁩، ⁨'-'⁩ یا ⁨'{'⁩ نہیں ہوتا؛ ایسا نام ⁨state \"…\" as an_id⁩ کی صورت میں لکھیں",
   'mermaid/state/note': "⁨'{line}'⁩ کوئی نوٹ نہیں ہے: ⁨note left of|right of <state>⁩ کے ساتھ ⁨': text'⁩ یا ⁨'end note'⁩ تک کا بلاک، یا ⁨note \"text\" as <id>⁩",
   'mermaid/state/unclosed-note': "یہاں کھولا گیا نوٹ کبھی ⁨'end note'⁩ سے بند نہیں کیا گیا",
   'mermaid/state/brace-unopened': "یہ ⁨'{'⁩ کوئی حالت نہیں کھولتا: یہ ⁨'state X'⁩ کے بعد آتا ہے، اسی سطر میں یا اگلی سطر میں",

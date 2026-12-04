@@ -1082,6 +1082,7 @@ export const ta = {
   'mermaid/sequence/stray-end': "எதிர்பாராத 'end'",
   'mermaid/sequence/semicolon': "';' ஒரு கூற்றை முடிக்கிறது, அதன் பின் வரும் '{rest}' ஒரு கூற்று அல்ல: உரையில் வைத்திருக்க ';' ஐ #59; என எழுதுங்கள்",
   'mermaid/state/transition': "'{line}' ஒரு நிலைமாற்றம் அல்ல: From --> To, விருப்பமான ': label' உடன்",
+  'mermaid/state/statement': "'{line}' ஒரு நிலைக் கூற்று அல்ல: நிலையின் பெயரில் இடைவெளி, ':', '-' அல்லது '{' இருக்காது; அத்தகைய பெயரை state \"…\" as ஒரு_id என எழுதுங்கள்",
   'mermaid/state/note': "'{line}' ஒரு குறிப்பு அல்ல: note left of|right of <state> உடன் ': text' அல்லது 'end note' வரையிலான ஒரு தொகுதி, அல்லது note \"text\" as <id>",
   'mermaid/state/unclosed-note': "இங்கு திறக்கப்பட்ட குறிப்பு ஒருபோதும் 'end note' மூலம் மூடப்படவில்லை",
   'mermaid/state/brace-unopened': "இந்த '{' எந்த நிலையையும் திறக்கவில்லை: இது 'state X' க்குப் பின், அதே வரியிலோ அடுத்த வரியிலோ வர வேண்டும்",

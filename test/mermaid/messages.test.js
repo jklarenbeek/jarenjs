@@ -73,6 +73,7 @@ const CASES = {
   'mermaid/sequence/stray-end': 'sequenceDiagram\nend',
   'mermaid/sequence/semicolon': 'sequenceDiagram\nA->>B: a;b',
   'mermaid/state/transition': 'stateDiagram-v2\nA --> ',
+  'mermaid/state/statement': 'stateDiagram-v2\nrun-a',
   'mermaid/state/note': 'stateDiagram-v2\nnote over A',
   'mermaid/state/unclosed-note': 'stateDiagram-v2\nnote left of A\ntext',
   'mermaid/state/brace-unopened': 'stateDiagram-v2\n{\na --> b\n}',

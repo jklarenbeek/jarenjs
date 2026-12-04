@@ -1076,6 +1076,7 @@ export const nl = {
   'mermaid/sequence/stray-end': "onverwachte 'end'",
   'mermaid/sequence/semicolon': "een ';' beëindigt een opdracht, en '{rest}' erna is er geen: schrijf de ';' als #59; om hem in de tekst te houden",
   'mermaid/state/transition': "'{line}' is geen overgang: From --> To, met een optioneel ': label'",
+  'mermaid/state/statement': "'{line}' is geen toestandsopdracht: een toestandsnaam bevat geen spatie, ':', '-' of '{'; schrijf zo'n naam als state \"…\" as een_id",
   'mermaid/state/note': "'{line}' is geen notitie: note left of|right of <state> met ': text' of een blok tot 'end note', of note \"text\" as <id>",
   'mermaid/state/unclosed-note': "een hier geopende notitie wordt nooit gesloten met 'end note'",
   'mermaid/state/brace-unopened': "deze '{' opent geen toestand: hij hoort na 'state X', op dezelfde of de volgende regel",

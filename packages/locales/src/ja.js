@@ -1072,6 +1072,7 @@ export const ja = {
   'mermaid/sequence/stray-end': "予期しない 'end'",
   'mermaid/sequence/semicolon': "';' は文を終わらせますが、その後の '{rest}' は文ではありません: テキストに残すには ';' を #59; と書いてください",
   'mermaid/state/transition': "'{line}' は遷移ではありません: From --> To の形式で、': label' は省略可能です",
+  'mermaid/state/statement': "'{line}' は状態の文ではありません: 状態名に空白、':'、'-'、'{' は含められません。そのような名前は state \"…\" as an_id と書いてください",
   'mermaid/state/note': "'{line}' はノートではありません: note left of|right of <state> に ': text' を付けるか 'end note' までのブロックを続けるか、note \"text\" as <id> と書きます",
   'mermaid/state/unclosed-note': "ここで開いたノートが 'end note' で閉じられていません",
   'mermaid/state/brace-unopened': "この '{' はどの状態も開きません: 'state X' の行末か、その次の行に置きます",

@@ -1075,6 +1075,7 @@ export const zhTW = {
   'mermaid/sequence/stray-end': "非預期的 'end'",
   'mermaid/sequence/semicolon': "';' 會結束一個陳述式，而其後的 '{rest}' 不是陳述式：要把它留在文字中，請把 ';' 寫成 #59;",
   'mermaid/state/transition': "'{line}' 不是轉換：格式為 From --> To，並可加上選用的 ': label'",
+  'mermaid/state/statement': "'{line}' 不是狀態陳述：狀態名稱不含空白、':'、'-' 或 '{'；這種名稱請寫成 state \"…\" as an_id",
   'mermaid/state/note': "'{line}' 不是註記：格式為 note left of|right of <state> 加上 ': text' 或直到 'end note' 的區塊，或 note \"text\" as <id>",
   'mermaid/state/unclosed-note': "此處開啟的註記從未以 'end note' 結束",
   'mermaid/state/brace-unopened': "這個 '{' 沒有開啟任何狀態：它應放在 'state X' 之後，同一行或下一行",

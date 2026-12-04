@@ -1074,6 +1074,7 @@ export const tr = {
   'mermaid/sequence/stray-end': "beklenmeyen 'end'",
   'mermaid/sequence/semicolon': "';' bir deyimi bitirir ve ondan sonraki '{rest}' bir deyim değildir: metinde tutmak için ';' işaretini #59; olarak yazın",
   'mermaid/state/transition': "'{line}' bir geçiş değil: From --> To, isteğe bağlı ': label' ile",
+  'mermaid/state/statement': "'{line}' bir durum deyimi değil: bir durum adında boşluk, ':', '-' ya da '{' bulunmaz; böyle bir adı state \"…\" as bir_kimlik biçiminde yazın",
   'mermaid/state/note': "'{line}' bir not değil: ': text' ile ya da 'end note' satırına kadar süren bir blokla note left of|right of <state>, veya note \"text\" as <id>",
   'mermaid/state/unclosed-note': "burada açılan not hiçbir zaman 'end note' ile kapatılmıyor",
   'mermaid/state/brace-unopened': "bu '{' hiçbir durumu açmıyor: 'state X' satırının sonunda ya da bir sonraki satırda yer alır",

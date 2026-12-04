@@ -528,7 +528,12 @@ refused; an empty line a comment follows reads);
 a `{` that follows no `state X` is refused, as Mermaid refuses it
 (`mermaid/state/brace-unopened`; it read as a state `{`), and so is the `{`
 of a choice, fork or join (`state X <<choice>> {`,
-`mermaid/state/stereotype-composite`), which holds no states; a transition's `label` is the verbatim
+`mermaid/state/stereotype-composite`), which holds no states. A state's
+name holds no blank, `:`, `-` or `{`, on a line of its own as in a
+transition, as Mermaid's lexer reads it (`state run-a` and `state "run-a" as
+run_a` declare such a name), and a line no form reads, opening with no
+keyword, is refused (`run-a`, `a{b : c`, `a - b`,
+`mermaid/state/statement`), where it was dropped without a word; a transition's `label` is the verbatim
 text after `:` (what renderers draw and `toMermaid` prints), and
 `event`/`guard`/`effect` are its UML reading, parsed as
 `event [guard] / effect` with every part optional: the first `[` opens

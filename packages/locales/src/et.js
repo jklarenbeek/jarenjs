@@ -1083,6 +1083,7 @@ export const et = {
   'mermaid/sequence/stray-end': "ootamatu 'end'",
   'mermaid/sequence/semicolon': "';' lõpetab lause ja sellele järgnev '{rest}' ei ole lause: kirjutage ';' kujul #59;, et see tekstis alles jääks",
   'mermaid/state/transition': "'{line}' ei ole üleminek: From --> To, valikulise ': label'-iga",
+  'mermaid/state/statement': "'{line}' ei ole olekulause: oleku nimes ei ole tühikut, ':', '-' ega '{'; kirjutage selline nimi kujul state \"…\" as mingi_id",
   'mermaid/state/note': "'{line}' ei ole märkus: note left of|right of <state> koos ': text'-iga või plokiga kuni 'end note', või note \"text\" as <id>",
   'mermaid/state/unclosed-note': "siin avatud märkust ei suleta kunagi sõnaga 'end note'",
   'mermaid/state/brace-unopened': "see '{' ei ava ühtki olekut: see kuulub pärast 'state X', samale või järgmisele reale",

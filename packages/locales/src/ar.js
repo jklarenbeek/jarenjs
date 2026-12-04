@@ -1135,6 +1135,7 @@ export const ar = {
   'mermaid/sequence/stray-end': "⁨'end'⁩ غير متوقعة",
   'mermaid/sequence/semicolon': "⁨';'⁩ تُنهي العبارة، و⁨'{rest}'⁩ بعدها ليست عبارة: اكتب ⁨';'⁩ على هيئة ⁨#59;⁩ لتبقى في النص",
   'mermaid/state/transition': "ليس ⁨'{line}'⁩ انتقالًا: ⁨From --> To⁩، مع ⁨': label'⁩ اختيارية",
+  'mermaid/state/statement': "ليس ⁨'{line}'⁩ عبارة حالة: لا يحوي اسم الحالة مسافة ولا ⁨':'⁩ ولا ⁨'-'⁩ ولا ⁨'{'⁩؛ اكتب مثل هذا الاسم بالصيغة ⁨state \"…\" as an_id⁩",
   'mermaid/state/note': "ليس ⁨'{line}'⁩ ملاحظة: ⁨note left of|right of <state>⁩ مع ⁨': text'⁩ أو كتلة حتى ⁨'end note'⁩، أو ⁨note \"text\" as <id>⁩",
   'mermaid/state/unclosed-note': "ملاحظة فُتحت هنا ولا تُغلق أبدًا بـ ⁨'end note'⁩",
   'mermaid/state/brace-unopened': "هذا القوس ⁨'{'⁩ لا يفتح أي حالة: موضعه بعد ⁨'state X'⁩، في السطر نفسه أو في السطر التالي",

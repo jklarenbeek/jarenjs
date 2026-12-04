@@ -1075,6 +1075,7 @@ export const pt = {
   'mermaid/sequence/stray-end': "'end' inesperado",
   'mermaid/sequence/semicolon': "um ';' termina uma instrução, e '{rest}' depois dele não é uma: escreva o ';' como #59; para o manter no texto",
   'mermaid/state/transition': "'{line}' não é uma transição: From --> To, com um ': label' opcional",
+  'mermaid/state/statement': "'{line}' não é uma instrução de estado: um nome de estado não tem espaços, ':', '-' nem '{'; escreva esse nome como state \"…\" as um_id",
   'mermaid/state/note': "'{line}' não é uma nota: note left of|right of <state> com ': text' ou um bloco até 'end note', ou note \"text\" as <id>",
   'mermaid/state/unclosed-note': "uma nota aberta aqui nunca é fechada com 'end note'",
   'mermaid/state/brace-unopened': "esta '{' não abre nenhum estado: ela vem depois de 'state X', na mesma linha ou na seguinte",

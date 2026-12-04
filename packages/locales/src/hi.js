@@ -1081,6 +1081,7 @@ export const hi = {
   'mermaid/sequence/stray-end': "अनपेक्षित 'end'",
   'mermaid/sequence/semicolon': "';' एक कथन समाप्त करता है, और उसके बाद का '{rest}' कोई कथन नहीं है: पाठ में रखने के लिए ';' को #59; के रूप में लिखें",
   'mermaid/state/transition': "'{line}' कोई ट्रांज़िशन नहीं है: From --> To, वैकल्पिक ': label' के साथ",
+  'mermaid/state/statement': "'{line}' कोई स्टेट कथन नहीं है: स्टेट के नाम में रिक्त स्थान, ':', '-' या '{' नहीं होता; ऐसा नाम state \"…\" as कोई_id के रूप में लिखें",
   'mermaid/state/note': "'{line}' कोई नोट नहीं है: note left of|right of <state> के साथ ': text' या 'end note' तक का ब्लॉक, या note \"text\" as <id>",
   'mermaid/state/unclosed-note': "यहाँ खोला गया नोट कभी 'end note' से बंद नहीं किया गया",
   'mermaid/state/brace-unopened': "यह '{' कोई अवस्था नहीं खोलता: यह 'state X' के बाद आता है, उसी पंक्ति में या अगली पंक्ति में",

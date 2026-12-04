@@ -275,8 +275,7 @@ delete it or fix it.
     (`style --> z`), which Mermaid refuses; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
-  - state: a name on a line of its own still reads with a `-` or a `{` in it
-    (`run-a`, `a{b : c`; Mermaid refuses both); a `;` that opens or closes a
+  - state: a `;` that opens or closes a
     name ends the statement or is refused (`A --> B; C`, `a; --> b`,
     `a --> ;a`), where Mermaid reads it into the name (`B;`, `a;`, `;a`),
     and Mermaid reads the `;` that ends a label as a state `;`; a name that

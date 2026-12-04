@@ -115,8 +115,9 @@ describe('stateDiagram — notes, comments and statement forms', () => {
     assert.deepEqual(parseMermaid('stateDiagram-v2\n x : "a;b"').ast.states, [{ id: 'x', label: '"a;b"' }]);
     assert.deepEqual(read('stateDiagram-v2\n state x { y --> z }'),
       { states: ['state', 'x', '{', 'y', 'z', '}'], transitions: [['y', 'z', null]] });
-    // a name on a line of its own still holds a `-` or a `{`, where Mermaid refuses it
-    assert.deepEqual(read('stateDiagram-v2\n run-a\n a{b : c'), { states: ['run-a', 'a{b'], transitions: [] });
+    // a name on a line of its own holding a `-` or a `{` is refused, as Mermaid refuses it
+    refused('stateDiagram-v2\n run-a', 2, /^'run-a' is no state statement/);
+    refused('stateDiagram-v2\n a{b : c', 2, /^'a\{b : c' is no state statement/);
   });
 
   it('reads a name and a lone `:` as a description, `-->` and all, as Mermaid does', () => {

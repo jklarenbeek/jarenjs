@@ -1077,6 +1077,7 @@ export const de = {
   'mermaid/sequence/stray-end': "unerwartetes 'end'",
   'mermaid/sequence/semicolon': "ein ';' beendet eine Anweisung, und '{rest}' danach ist keine: das ';' als #59; schreiben, um es im Text zu behalten",
   'mermaid/state/transition': "'{line}' ist kein Übergang: From --> To, mit optionalem ': label'",
+  'mermaid/state/statement': "'{line}' ist keine Zustandsanweisung: ein Zustandsname enthält kein Leerzeichen, ':', '-' oder '{'; einen solchen Namen als state \"…\" as eine_kennung schreiben",
   'mermaid/state/note': "'{line}' ist keine Notiz: note left of|right of <state> mit ': text' oder einem Block bis 'end note', oder note \"text\" as <id>",
   'mermaid/state/unclosed-note': "eine hier geöffnete Notiz wird nie mit 'end note' geschlossen",
   'mermaid/state/brace-unopened': "diese '{' öffnet keinen Zustand: sie gehört hinter 'state X', in dieselbe oder die nächste Zeile",

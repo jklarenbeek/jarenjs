@@ -86,6 +86,7 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   'mermaid/sequence/stray-end': 'unexpected \'end\'',
   'mermaid/sequence/semicolon': 'a \';\' ends a statement, and \'{rest}\' after it is none: write the \';\' as #59; to keep it in the text',
   'mermaid/state/transition': '\'{line}\' is no transition: From --> To, with an optional \': label\'',
+  'mermaid/state/statement': '\'{line}\' is no state statement: a state\'s name holds no blank, \':\', \'-\' or \'{\'; write such a name as state "…" as an_id',
   'mermaid/state/note': '\'{line}\' is no note: note left of|right of <state> with \': text\' or a block up to \'end note\', or note "text" as <id>',
   'mermaid/state/unclosed-note': 'a note opened here is never closed with \'end note\'',
   'mermaid/state/brace-unopened': 'this \'{\' opens no state: it belongs after \'state X\', on its line or the next',
