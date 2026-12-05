@@ -779,8 +779,9 @@ an explicit independent driver. `shadowPath` defaults to `':memory:'` and
 must name a disposable database independent of the primary. The acquired
 shadow closes after success, initialization failure or replay failure.
 
-Before shadow registration, fixture callbacks or replay, Node and Bun compare
-the opened files by device and inode, rejecting relative-path, dot-path, symlink
+Before shadow registration, fixture callbacks or replay, Node and Bun (and
+the Node worker, pool and process hosts, which pin at the first identity
+call) compare the opened files by device and inode, rejecting relative-path, dot-path, symlink
 and hardlink aliases of the primary, including borrowed primary connections.
 Separate private `:memory:` connections are allowed. The identity is the file a
 connection opened: the driver pins its device and inode at `open()` (a

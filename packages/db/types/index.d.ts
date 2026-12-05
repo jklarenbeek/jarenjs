@@ -1401,7 +1401,8 @@ export interface StoreOwnerLease {
  * held store follows it: every call is admitted only as that store's would
  * be — refused while the lease is lapsed and cannot renew, and for good once
  * it is taken over or its store closes. A held store in another
- * thread or process follows nothing. */
+ * thread or process follows nothing; the thread is the one the store was
+ * opened in, whichever driver runs its SQL. */
 export interface StoreOwnerHeld {
   held: true;
   id: string;
@@ -1592,7 +1593,8 @@ export interface Driver {
   readonly supportsSharedReads?: boolean | ((path: string, options?: { readOnly?: boolean }) => boolean | undefined);
   /** Optional storage identity for shadow isolation. Equal non-null values
    * identify the same database; private memory databases return null. Native
-   * SQLite bindings use filesystem device/inode identity, pinned at open: a
+   * SQLite bindings use filesystem device/inode identity, pinned at open (the
+   * Node worker, pool and process hosts at the first identity call): a
    * path that no longer names the pinned file is refused (`JD0021`). */
   databaseIdentity?(connection: unknown): string | null | Promise<string | null>;
   /** Open a connection (value-or-promise) at `path` (`':memory:'` for

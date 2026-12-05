@@ -1597,7 +1597,9 @@ is. Where a lease store of the host's own id holds the same file in the
 same thread, a host-held store follows it: it is admitted only as that store
 would be, refusing `JD2061` while that lease is lapsed and cannot renew,
 and for good once it was taken over or its store closed ([HOSTS.md](HOSTS.md#the-owner-lease));
-a held store of another thread or process follows nothing. `held` is `true`
+a held store of another thread or process follows nothing. The thread is
+the one a store was opened in, whichever driver runs its SQL (a worker
+thread, a pool, a supervised process). `held` is `true`
 or absent, takes no `leaseMs` or `onLost`, and, like a lease, needs a
 writable store: each is `JD0009` before the driver opens. On PostgreSQL a
 host-held store takes and reads no session lock. A lease's `onLost` is told

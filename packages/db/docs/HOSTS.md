@@ -199,8 +199,12 @@ that took it and went) or its Store closed, every call refuses `JD2061` for
 good. The link is per thread, as Stores are: a held
 Store in a worker thread or another process follows nothing and keeps only
 the check at its open, so a host that needs the whole file fenced opens its
-held Stores in the lease Store's thread. A held Store opened with no lease of
-its id in its thread is unchanged.
+held Stores in the lease Store's thread. The thread is the one a Store was
+opened in, not the one its SQL runs in: a held Store opened beside the lease
+Store over `nodeWorkerDriver`, `nodeWorkerPoolDriver` or `nodeProcessDriver`
+follows it as one over `nodeDriver` does, whichever of these the lease Store
+runs on, since each names the file by its device and inode. A held Store
+opened with no lease of its id in its thread is unchanged.
 
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is

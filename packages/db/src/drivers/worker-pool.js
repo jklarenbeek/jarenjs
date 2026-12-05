@@ -6,6 +6,7 @@ import { sqliteDialect } from '../dialects/sqlite.js';
 import { positiveOption } from './worker-protocol.js';
 import { workerQueue } from './worker-queue.js';
 import { createAsyncContext } from './async-context.js';
+import { nativeDatabaseIdentity } from './file-identity.js';
 
 /**
  * Reads explicitly classified by their compiled operation may use a read worker.
@@ -30,6 +31,7 @@ export function workerPoolDriver(configuration, driverFactory) {
   const graceMs = positiveOption('graceMs', configuration.graceMs, 5000);
   return Object.freeze({
     name: 'node-worker-pool-sqlite', dialect: sqliteDialect,
+    databaseIdentity: nativeDatabaseIdentity,
     supportsSharedReads: (path, options) => options?.readOnly === true
       || (path !== ':memory:' && path !== '' && readers > 0),
     open: async (path = ':memory:', options = {}) => {

@@ -3,6 +3,7 @@
 import { lazyOpen } from '../driver.js';
 import { sqliteDialect } from '../dialects/sqlite.js';
 import { createWorkerConnection } from './worker-client.js';
+import { nativeDatabaseIdentity } from './file-identity.js';
 import { WORKER_ENDPOINT_MARK, WORKER_OPTIONS, refuseUnknownDriverOptions, workerSettings } from './worker-protocol.js';
 
 /**
@@ -58,6 +59,7 @@ export function nodeWorkerDriver(configuration = {}) {
   let generation = 0;
   const driver = {
     name: 'node-worker-sqlite', dialect: sqliteDialect,
+    databaseIdentity: nativeDatabaseIdentity,
     supportsSharedReads: false,
     open: (path = ':memory:', options = {}) => lazyOpen('node:worker_threads',
       'Node worker threads are unavailable on this runtime', async ({ Worker }) => {

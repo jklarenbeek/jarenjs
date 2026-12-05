@@ -4,6 +4,7 @@ import { sqliteDialect } from '../dialects/sqlite.js';
 import { sqlTokens } from '../dialects/check-read.js';
 import { DbCompileError, DbRuntimeError } from '../errors.js';
 import { createWorkerConnection } from './worker-client.js';
+import { nativeDatabaseIdentity } from './file-identity.js';
 import { positiveOption, queueFailure, refuseUnknownDriverOptions, rowBytes, workerSettings,
   PROCESS_DEFAULTS, PROCESS_OPTIONS } from './worker-protocol.js';
 
@@ -31,6 +32,7 @@ export function nodeProcessDriver(configuration = {}) {
   let generation = 0;
   const driver = {
     name: 'node-process-sqlite', dialect: sqliteDialect,
+    databaseIdentity: nativeDatabaseIdentity,
     supportsSharedReads: false,
     metrics: () => Object.freeze({ capacity: maxOwners, owners: owners.size,
       quarantined: [...owners].filter((owner) => owner.status === 'quarantined').length,

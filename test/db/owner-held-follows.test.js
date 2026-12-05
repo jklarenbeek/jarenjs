@@ -14,6 +14,9 @@ import * as assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
+import { nodeWorkerDriver } from '@jarenjs/db/node-worker';
+import { nodeWorkerPoolDriver } from '@jarenjs/db/node-pool';
+import { nodeProcessDriver } from '@jarenjs/db/node-process';
 import { tempDbPath } from './helpers.js';
 
 const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
@@ -144,4 +147,37 @@ describe('a held store follows its thread\'s lease of its id', () => {
     await lease.close();
     await held.close();
   }));
+});
+
+/** The drivers a store of the one file may run its SQL through, each naming the file by its device and inode. */
+const HOSTS = [
+  ['node:sqlite in this thread', () => nodeDriver()],
+  ['a worker thread', () => nodeWorkerDriver()],
+  ['a worker pool', () => nodeWorkerPoolDriver()],
+  ['a supervised process', () => nodeProcessDriver()],
+];
+
+describe('a held store follows its thread\'s lease whichever driver either store runs its SQL through', () => {
+  for (const [leaseHost, leaseDriver] of HOSTS) for (const [heldHost, heldDriver] of HOSTS) {
+    if (leaseHost === heldHost && leaseHost === HOSTS[0][0]) continue;
+    it(`a lease over ${leaseHost}, the held store over ${heldHost}: refused for good once another holder took the lease`, () => onFile(async (path) => {
+      const clock = { offset: 0 };
+      const lease = await openStore(SUITE, { driver: /** @type {any} */ (leaseDriver)(), path, namespace: 'suite',
+        owner: { id: 'A', leaseMs: 1000 }, runtime: { now: () => Date.now() + clock.offset } });
+      const held = await openStore(PRODUCT, { driver: /** @type {any} */ (heldDriver)(), path, namespace: 'product',
+        owner: { held: true, id: 'A' } });
+      try {
+        await held.collection('items').insert({ id: 'before' });
+        clock.offset = 5000;
+        const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
+          runtime: { now: () => Date.now() + 3_600_000 } });
+        try { await assert.rejects(held.collection('items').insert({ id: 'after' }), takenBy('B')); }
+        finally { await other.close(); }
+      }
+      finally {
+        await held.close().catch(() => undefined);
+        await lease.close().catch(() => undefined);
+      }
+    }));
+  }
 });
