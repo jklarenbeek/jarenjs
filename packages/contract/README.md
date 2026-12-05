@@ -195,6 +195,14 @@ of the class that compiled the contract, so the client of a contract
 `@jarenjs/contract/core` compiled holds no query engine either; its
 `validator` option names another.
 
+Nor does `@jarenjs/contract/core` carry the normalizer that turns an HTTP
+binding's path, query and header strings into their declared types: an
+operation it compiles has `input.transport.normalize` `null`, and
+`serveHttp` builds that coercion, loading the normalizer once, before its
+first request. A contract used in process, over a port or through
+`openHttpClient` never loads it; one compiled by `@jarenjs/contract` has
+its coercion built at compile, as before.
+
 ## Serve it over HTTP
 
 ```js

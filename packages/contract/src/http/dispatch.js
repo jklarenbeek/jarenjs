@@ -146,6 +146,7 @@ import {
  * @property {readonly string[]} headerNames - the lowercase header of each
  * @property {readonly boolean[]} headerArray - array-typed, per header member
  * @property {((value: any) => any) | null} normalize
+ * @property {{ schema: any, Validator: any } | null} coercion - an operation compiled without its HTTP coercion: what the server builds it from before the first request
  * @property {((value: unknown) => any) | null} validateInput
  * @property {(value: unknown) => any} validateOutput
  * @property {'none' | 'paths' | 'full'} details

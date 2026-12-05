@@ -15,6 +15,8 @@ import * as full from '@jarenjs/contract';
 import * as core from '@jarenjs/contract/core';
 import { JarenValidator } from '@jarenjs/validate';
 import { openHttpClient } from '@jarenjs/contract/client';
+import { serveHttp } from '@jarenjs/contract/http';
+import { toFetchHandler } from '@jarenjs/contract/fetch';
 
 /** A contract whose input reaches a `$query` through a reference, beside a member and an example named `$query`. */
 const PRICED = {
@@ -79,6 +81,25 @@ describe('the core contract compiler and the one with the query vocabulary', () 
     const fromDuck = openHttpClient(full.compileContract(paged({ type: 'integer', minimum: 1 }), { validator: /** @type {any} */ (ducked) }), { baseUrl: 'http://x' });
     assert.equal(fromDuck.url('item.list', { shelf: 'a', page: 2 }), 'http://x/shelves/a?page=2');
     assert.throws(() => fromDuck.url('item.list', { shelf: 'a', page: 0 }), { code: 'JC1008' });
+  });
+
+  it('the core compiler leaves an operation\'s HTTP coercion to the server that serves it, which coerces as the full one does', async () => {
+    const shelf = { $contract: '0.1', operations: { 'item.list': { kind: 'read', output: { type: 'array' },
+      input: { type: 'object', properties: { shelf: { type: 'integer' }, page: { type: 'integer' }, open: { type: 'boolean' } } },
+      http: { method: 'GET', path: '/shelves/{shelf}' } } } };
+    const fromCore = /** @type {any} */ (core.compileContract(shelf));
+    const transport = fromCore.operations['item.list'].input.transport;
+    assert.equal(transport.normalize, null, 'no normalizer is compiled, so a bundle that never serves HTTP holds none');
+    assert.deepEqual(Object.keys(transport.coercion).sort(), ['Validator', 'schema']);
+    assert.equal(typeof (/** @type {any} */ (full.compileContract(shelf)).operations['item.list'].input.transport.normalize), 'function');
+    for (const contract of [fromCore, full.compileContract(shelf)]) {
+      /** @type {any} */
+      let seen;
+      const handler = toFetchHandler(serveHttp(contract, { 'item.list': (/** @type {any} */ input) => { seen = input; return []; } }));
+      const response = await handler(new Request('http://x/shelves/7?page=2&open=true'));
+      assert.equal(response.status, 200);
+      assert.deepEqual(seen, { shelf: 7, page: 2, open: true }, 'the path and query strings arrive typed');
+    }
   });
 
   it('the core entry exports the compiler and the bindings the full entry exports, lint aside', () => {

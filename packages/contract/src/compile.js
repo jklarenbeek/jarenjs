@@ -32,9 +32,9 @@ import { splitNullable, ANNOTATION_KEYWORDS } from '@jarenjs/core/schema';
 // hands it the validator that also compiles `$query`
 import { JarenValidator } from '@jarenjs/validate/core';
 import {
-  compileNormalizer, collectSameDocumentAnchors, resolveSameDocumentRef,
+  collectSameDocumentAnchors, resolveSameDocumentRef,
   indexSchemaResources, resolveSchemaReference,
-} from '@jarenjs/validate/normalize/core';
+} from '@jarenjs/validate/references';
 import { encodeJSONPointerSegment, parseJSONPointer } from '@jarenjs/json/pointer';
 
 import { ContractCompileError } from './errors.js';
@@ -605,8 +605,15 @@ function checkRefs(node, docPath, scope, isRoot) {
  * commas; JSON query encoding takes precedence for query members). Body members
  * are never here. `schemas` and `required` describe every transport
  * member for URL validation, including those excluded from normalization.
+ * The coercing normalizer is built where the contract is compiled with one
+ * (`@jarenjs/contract`), or where it is served over HTTP: compiled through
+ * `@jarenjs/contract/core`, which carries no normalizer, `normalize` is
+ * `null` and `coercion` holds what the HTTP server builds it from, so a
+ * contract used over a port or in process never loads it.
  * @typedef {Object} InputTransport
- * @property {(value: any) => any} normalize
+ * @property {((value: any) => any) | null} normalize
+ * @property {{ schema: any, Validator: any }} coercion - the sub-schema the
+ *   normalizer coerces and the validator class it compiles with
  * @property {{ path: readonly string[], query: readonly string[], header: readonly string[], repeated: readonly string[] }} members
  * @property {readonly string[]} queryJson - query members with a declared
  *   object/array type, encoded as one JSON value (including nullable unions)
@@ -1222,7 +1229,7 @@ function checkHttp(http, id, kind, members, base) {
  * });
  * contract.match('GET', '/api/catalog').op.id; // 'catalog.load'
  */
-export function compileContract(doc, options = {}, Validator = JarenValidator) {
+export function compileContract(doc, options = {}, Validator = JarenValidator, compileCoercion = undefined) {
   const validator = options.validator ?? new Validator({ collectErrors: true, skipErrors: false });
   if (options.schemas !== undefined) {
     if (!Array.isArray(options.schemas)) throw new TypeError('compileContract: options.schemas must be an array of schemas with $id');
@@ -1441,10 +1448,11 @@ export function compileContract(doc, options = {}, Validator = JarenValidator) {
         // body: validate them verbatim, never coerce their descendants.
         const scalarPick = Object.fromEntries(Object.entries(decodePick).filter(([name]) => !queryJson.includes(name)));
         const sub = { ...src, ...heldDefinitions(scope), type: 'object', properties: scalarPick };
-        const normalize = compileNormalizer(sub, { coerceTypes: true }, Validator);
+        const normalize = compileCoercion === undefined ? null : compileCoercion(sub, { coerceTypes: true }, Validator);
         const declaredRequired = Array.isArray(p.inputEffective.required) ? p.inputEffective.required : [];
         transport = {
           normalize,
+          coercion: { schema: sub, Validator },
           members: { path: pathMembers, query: queryMembers, header: headerMembers, repeated },
           queryJson,
           schemas: pick,

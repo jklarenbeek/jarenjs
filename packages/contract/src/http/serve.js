@@ -259,6 +259,9 @@ function prepare(op, handler, tag, closedQuery) {
     headerNames,
     headerArray,
     normalize: transport === null ? null : transport.normalize,
+    // an operation compiled through `@jarenjs/contract/core` carries no
+    // coercion: the server builds it before the first request (`coerced`)
+    coercion: transport === null || transport.normalize !== null ? null : transport.coercion,
     validateInput: input === null ? null : input.validate,
     validateOutput: op.output.validate,
     details: op.policy.errors.details,
@@ -389,8 +392,22 @@ export function serveHttp(contract, handlers, options = {}) {
     cancel: 'signal',
   });
 
+  // the coercion of the operations compiled without it, built once, before the
+  // first request, from a normalizer loaded only then: a server whose
+  // contracts carry theirs, and a bundle that never serves, load none
+  const uncoerced = [...routes].filter(([, route]) => route.coercion !== null);
+  /** @type {Promise<void> | null} */
+  let coercing = null;
+  const coerced = () => (coercing ??= import('@jarenjs/validate/normalize/core').then(({ compileNormalizer }) => {
+    for (const [id, route] of uncoerced) {
+      const { schema, Validator } = /** @type {{ schema: any, Validator: any }} */ (route.coercion);
+      routes.set(id, Object.freeze({ ...route, normalize: compileNormalizer(schema, { coerceTypes: true }, Validator), coercion: null }));
+    }
+  }));
+
   return Object.freeze({
-    dispatch: (request) => dispatch(server, request),
+    dispatch: uncoerced.length === 0 ? (request) => dispatch(server, request)
+      : (request) => coerced().then(() => dispatch(server, request)),
     capabilities,
     contract,
     describe: () => contract.describe(),
