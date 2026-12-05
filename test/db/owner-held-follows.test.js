@@ -12,12 +12,14 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import * as fs from 'node:fs';
 import { openStore } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { nodeWorkerDriver } from '@jarenjs/db/node-worker';
 import { nodeWorkerPoolDriver } from '@jarenjs/db/node-pool';
 import { nodeProcessDriver } from '@jarenjs/db/node-process';
-import { tempDbPath } from './helpers.js';
+import * as nodePath from 'node:path';
+import { symlinkOrSkip, tempDbPath } from './helpers.js';
 
 const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
 const SUITE = { $model: '0.1', collections: { identities: collection() } };
@@ -178,6 +180,37 @@ describe('a held store follows its thread\'s lease whichever driver either store
         await held.close().catch(() => undefined);
         await lease.close().catch(() => undefined);
       }
+    }));
+  }
+});
+
+describe('a held store follows its thread\'s lease of the same file however the path to it is spelled', () => {
+  for (const [heldHost, heldDriver] of HOSTS.slice(0, 2)) {
+    it(`over ${heldHost}: through a symbolic link to the data directory, and through a path with a ./ in it`, (t) => onFile(async (path) => {
+      const dir = nodePath.dirname(path);
+      const link = `${dir}-link`;
+      if (!symlinkOrSkip(t, dir, link)) return;
+      try {
+        const spellings = [nodePath.join(link, nodePath.basename(path)), `${dir}${nodePath.sep}.${nodePath.sep}${nodePath.basename(path)}`];
+        const clock = { offset: 0 };
+        const lease = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite',
+          owner: { id: 'A', leaseMs: 1000 }, runtime: { now: () => Date.now() + clock.offset } });
+        const held = await Promise.all(spellings.map((spelled) => openStore(PRODUCT, { driver: /** @type {any} */ (heldDriver)(),
+          path: spelled, namespace: 'product', owner: { held: true, id: 'A' } })));
+        try {
+          for (const store of held) await store.collection('items').get('x');
+          clock.offset = 5000;
+          const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
+            runtime: { now: () => Date.now() + 3_600_000 } });
+          try { for (const store of held) await assert.rejects(store.collection('items').insert({ id: 'after' }), takenBy('B')); }
+          finally { await other.close(); }
+        }
+        finally {
+          for (const store of held) await store.close().catch(() => undefined);
+          await lease.close().catch(() => undefined);
+        }
+      }
+      finally { fs.rmSync(link, { force: true }); }
     }));
   }
 });
