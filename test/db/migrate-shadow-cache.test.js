@@ -16,6 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { nodeDriver } from '@jarenjs/db/node';
 import { JarenValidator } from '@jarenjs/validate';
 import { tempDbPath } from './helpers.js';
+import { createShadowCache as createCache, referenceKey, shadowStateOf } from '../../packages/db/src/shadow-cache.js';
 
 const compileSchema = (/** @type {any} */ schema) => {
   const validate = new JarenValidator({ collectErrors: true }).compile(schema);
@@ -139,6 +140,19 @@ describe('a shadow cache remembers passed replays', () => {
     const drifted = await migrationStatus({ driver: nodeDriver(), path: paths[1] }, [REPAIR, ADD], { model: V3, shadowDriver: nodeDriver(), shadowCache: cache });
     assert.equal(drifted.upToDate, false);
     assert.match(String(drifted.drift), /by_hand/);
+  });
+
+  it('keys a reference shape by what the file holds, whatever order its holdings were read in', () => {
+    const state = /** @type {any} */ (shadowStateOf(createCache()));
+    const inputs = (/** @type {any} */ legacy) => ({ dialect: 'sqlite', model: V3, legacy, registerFunctions: undefined, expressions: undefined });
+    const held = (/** @type {string[]} */ tables) => ({
+      columns: new Map(tables.map((table) => [table, new Map([['b', 'TEXT'], ['a', 'INTEGER']])])),
+      bareJoins: new Set([...tables].reverse()),
+      earlierKeys: new Map(), containers: new Map(tables.map((table) => [table, new Set(['y', 'x'])])),
+    });
+    const one = referenceKey(state, inputs(held(['docs', 'notes'])));
+    assert.equal(referenceKey(state, inputs(held(['notes', 'docs']))), one, 'the same holdings read in another order');
+    assert.notEqual(referenceKey(state, inputs(held(['docs']))), one, 'other holdings');
   });
 
   it('refuses what is not a cache, and reports nothing without one', async (t) => {
