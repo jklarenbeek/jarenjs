@@ -203,8 +203,13 @@ held Stores in the lease Store's thread. The thread is the one a Store was
 opened in, not the one its SQL runs in: a held Store opened beside the lease
 Store over `nodeWorkerDriver`, `nodeWorkerPoolDriver` or `nodeProcessDriver`
 follows it as one over `nodeDriver` does, whichever of these the lease Store
-runs on, since each names the file by its device and inode. A held Store
-opened with no lease of its id in its thread is unchanged.
+runs on, since each names the file by its device and inode. Nor is the link
+per copy of the package: a program whose suite and products resolve
+`@jarenjs/db` from their own installs loads it more than once, and a held
+Store of one copy follows a lease Store of another in its thread (the
+copies must both carry this link; an older copy keeps its own and follows
+nothing). A held Store opened with no lease of its id in its thread is
+unchanged.
 
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is

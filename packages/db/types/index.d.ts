@@ -1402,7 +1402,8 @@ export interface StoreOwnerLease {
  * be — refused while the lease is lapsed and cannot renew, and for good once
  * it is taken over or its store closes. A held store in another
  * thread or process follows nothing; the thread is the one the store was
- * opened in, whichever driver runs its SQL. */
+ * opened in, whichever driver runs its SQL and whichever copy of the
+ * package opened it. */
 export interface StoreOwnerHeld {
   held: true;
   id: string;

@@ -71,10 +71,26 @@ function notOwner(reason, holder, retryable) {
  * follows the lease store here (`heldOwner`): it is admitted only as that
  * store would be, so a lease taken over or lapsed fences both. A worker
  * thread has a registry of its own, as it has its own stores.
+ *
+ * The registry is the thread's, not this module's: it lives on `globalThis`
+ * under one registered symbol, so a program that loads two copies of this
+ * package — a suite and a product resolving it from their own installs —
+ * still links a held store of one copy to the lease store of the other. The
+ * symbol names the entry's shape and the key's spelling below; a release
+ * that changes either changes the symbol, and copies on either side of that
+ * change link no more.
  * @type {Map<string, { guard: (synchronous: boolean) => any, admitted: () => void, released: () => boolean }>}
  */
-const THREAD_LEASES = new Map();
-/** @param {string} file @param {string} id */
+const THREAD_LEASES = (() => {
+  const slot = Symbol.for('@jarenjs/db thread leases 1');
+  const shared = /** @type {any} */ (globalThis)[slot];
+  if (shared instanceof Map) return shared;
+  const created = new Map();
+  Object.defineProperty(globalThis, slot, { value: created, configurable: false, enumerable: false, writable: false });
+  return created;
+})();
+/** The registry key: the file's identity (its device and inode where the
+ * driver names it so) and the owner id, apart. @param {string} file @param {string} id */
 const leaseKey = (file, id) => `${file}\u0000${id}`;
 
 /**
@@ -305,6 +321,8 @@ function tableLease(strategy, context, owner, now) {
   const { connection, bracket, exclusively, renewsInline, adopt, identify } = context;
   /** The key this store is registered under in `THREAD_LEASES`, once it holds the lease. @type {string | null} */
   let registered = null;
+  /** This store's entry under `registered`. @type {any} */
+  let entry = null;
   // A token of this Store alone: two Stores of one process are two owners,
   // under one id or not. The platform's own generator, never an injected
   // one — a deterministic identifier can repeat across processes.
@@ -444,8 +462,9 @@ function tableLease(strategy, context, owner, now) {
       return chain(identify === undefined ? null : identify(connection), (file) => {
         if (typeof file !== 'string' || file === '' || stopped) return;
         registered = leaseKey(file, owner.id);
-        THREAD_LEASES.set(registered, { guard: (synchronous) => lease.guard(synchronous), admitted: () => lease.admitted(),
-          released: () => stopped });
+        entry = { guard: (synchronous) => lease.guard(synchronous), admitted: () => lease.admitted(),
+          released: () => stopped };
+        THREAD_LEASES.set(registered, entry);
       });
     }),
     /** @param {boolean} synchronous - the caller cannot wait for a renewal */
@@ -481,7 +500,9 @@ function tableLease(strategy, context, owner, now) {
       stopped = true;
       // a held store already following this lease learns it closed
       // (`released`); one that looks after this finds no lease to follow
-      if (registered !== null) THREAD_LEASES.delete(registered);
+      // only its own entry: a lease store of another copy may have
+      // registered the same file and id since
+      if (registered !== null && THREAD_LEASES.get(registered) === entry) THREAD_LEASES.delete(registered);
       registered = null;
       if (timer !== null) clearTimeout(timer);
       timer = null;
