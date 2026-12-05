@@ -58,7 +58,9 @@ describe('a held store follows its thread\'s lease of its id', () => {
     try {
       // the first call on waking is the product's write: it renews the lease first, finds B, and runs nothing
       await assert.rejects(held.collection('items').insert({ id: 'after' }), takenBy('B'));
-      await assert.rejects(held.collection('items').get('before'), takenBy('B'));
+      // the refusal says the lease's own reason first, the new holder named near its start
+      await assert.rejects(held.collection('items').get('before'), (/** @type {any} */ error) => takenBy('B')(error)
+        && error.reason.indexOf("'B'") < 80 && error.reason.endsWith("(this host-held store follows its thread's lease of 'A')"));
       await assert.rejects(lease.collection('identities').get('x'), takenBy('B'));
       await new Promise((resolve) => setTimeout(resolve, 10));
       assert.deepEqual(told.map((holder) => holder.owner), ['B'], 'onLost once, naming the new holder');

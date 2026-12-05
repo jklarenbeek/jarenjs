@@ -184,8 +184,8 @@ function heldOwner(strategy, owner, now, connection, identify) {
    * lease was taken over, passed on while it is only lapsed and may renew. @param {any} error */
   const refused = (error) => {
     if (error?.code !== 'JD2061') throw error;
-    const said = notOwner(`this host-held store follows its thread's lease of '${owner.id}', which refuses: `
-      + `${error.reason ?? error.message}`, { owner: error.owner ?? null, expiresAt: error.expiresAt ?? null }, error.retryable === true);
+    const said = notOwner(`${error.reason ?? error.message} (this host-held store follows its thread's lease of `
+      + `'${owner.id}')`, { owner: error.owner ?? null, expiresAt: error.expiresAt ?? null }, error.retryable === true);
     if (error.retryable !== true) refusal = said;
     throw said;
   };
