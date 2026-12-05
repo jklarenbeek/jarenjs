@@ -18,6 +18,9 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { nodeWorkerDriver } from '@jarenjs/db/node-worker';
 import { nodeWorkerPoolDriver } from '@jarenjs/db/node-pool';
 import { nodeProcessDriver } from '@jarenjs/db/node-process';
+
+/** The Bun binding, read only under Bun. */
+const bunDriver = process.versions.bun ? (await import('@jarenjs/db/bun')).bunDriver : () => null;
 import * as nodePath from 'node:path';
 import { symlinkOrSkip, tempDbPath } from './helpers.js';
 
@@ -151,13 +154,15 @@ describe('a held store follows its thread\'s lease of its id', () => {
   }));
 });
 
-/** The drivers a store of the one file may run its SQL through, each naming the file by its device and inode. */
-const HOSTS = [
-  ['node:sqlite in this thread', () => nodeDriver()],
-  ['a worker thread', () => nodeWorkerDriver()],
-  ['a worker pool', () => nodeWorkerPoolDriver()],
-  ['a supervised process', () => nodeProcessDriver()],
-];
+/** The drivers a store of the one file may run its SQL through, each naming the file by its device and inode:
+ * under Bun, `node:sqlite` beside `bun:sqlite`, as a Bun program whose suite and products chose apart. */
+const HOSTS = /** @type {[string, () => any][]} */ (process.versions.bun
+  ? [['node:sqlite in this thread', () => nodeDriver()],
+    ['bun:sqlite in this thread', () => bunDriver()]]
+  : [['node:sqlite in this thread', () => nodeDriver()],
+    ['a worker thread', () => nodeWorkerDriver()],
+    ['a worker pool', () => nodeWorkerPoolDriver()],
+    ['a supervised process', () => nodeProcessDriver()]]);
 
 describe('a held store follows its thread\'s lease whichever driver either store runs its SQL through', () => {
   for (const [leaseHost, leaseDriver] of HOSTS) for (const [heldHost, heldDriver] of HOSTS) {
