@@ -4945,15 +4945,19 @@ function validateTargetState(connection, model, options) {
       }
     }, false, entityMapping));
   };
+  // one read of each catalog serves every collection's table, as at the open:
+  // the steps have run, and verifying a table changes none
+  const columnMapping = mappingFor(connection, options.expressions);
+  const plans = collections.map((collection) => planCollection(collection.name, collection, dialect, columnMapping));
+  const reading = withNamespaceCatalog({ ...connection, prepare: (/** @type {string} */ sql, /** @type {any} */ metadata) =>
+    temporaryStatement(connection, sql, metadata) }, plans.map((plan) => plan.table));
   const verifyNext = (/** @type {number} */ i) => {
     const collection = collections[i];
-    const plan = planCollection(collection.name, collection, dialect,
-      mappingFor(connection, options.expressions));
+    const plan = plans[i];
     const validate = options.compileSchema !== undefined
       ? options.compileSchema(collection.schema)
       : null;
-    return chain(verifyShape({ ...connection, prepare: (sql, metadata) => temporaryStatement(connection, sql, metadata) },
-      plan, collection.name, collection.docPath), () =>
+    return chain(verifyShape(reading, plan, collection.name, collection.docPath), () =>
       walkRows(connection, plan.table, options.batchSize, (rows) => {
         for (const row of rows) {
           const doc = JSON.parse(row.doc);
