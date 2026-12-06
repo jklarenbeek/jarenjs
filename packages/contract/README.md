@@ -197,9 +197,10 @@ of the class that compiled the contract, so the client of a contract
 
 Nor does `@jarenjs/contract/core` carry the normalizer that turns an HTTP
 binding's path, query and header strings into their declared types: an
-operation it compiles has `input.transport.normalize` `null`, and
-`serveHttp` builds that coercion, loading the normalizer once, before its
-first request. A contract used in process, over a port or through
+operation it compiles holds what the coercion is built from
+(`input.transport.coercion`), its `input.transport.normalize` refuses with a
+`TypeError` naming the operation, and `serveHttp` builds that coercion,
+loading the normalizer once, before its first request. A contract used in process, over a port or through
 `openHttpClient` never loads it; one compiled by `@jarenjs/contract` has
 its coercion built at compile, as before.
 

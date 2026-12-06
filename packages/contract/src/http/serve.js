@@ -261,7 +261,7 @@ function prepare(op, handler, tag, closedQuery) {
     normalize: transport === null ? null : transport.normalize,
     // an operation compiled through `@jarenjs/contract/core` carries no
     // coercion: the server builds it before the first request (`coerced`)
-    coercion: transport === null || transport.normalize !== null ? null : transport.coercion,
+    coercion: transport === null ? null : transport.coercion,
     validateInput: input === null ? null : input.validate,
     validateOutput: op.output.validate,
     details: op.policy.errors.details,

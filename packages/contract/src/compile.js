@@ -607,13 +607,16 @@ function checkRefs(node, docPath, scope, isRoot) {
  * member for URL validation, including those excluded from normalization.
  * The coercing normalizer is built where the contract is compiled with one
  * (`@jarenjs/contract`), or where it is served over HTTP: compiled through
- * `@jarenjs/contract/core`, which carries no normalizer, `normalize` is
- * `null` and `coercion` holds what the HTTP server builds it from, so a
- * contract used over a port or in process never loads it.
+ * `@jarenjs/contract/core`, which carries no normalizer, `normalize`
+ * refuses (a `TypeError` naming the operation) and `coercion` holds what the
+ * HTTP server builds it from, so a contract used over a port or in process
+ * never loads it.
  * @typedef {Object} InputTransport
- * @property {((value: any) => any) | null} normalize
- * @property {{ schema: any, Validator: any }} coercion - the sub-schema the
- *   normalizer coerces and the validator class it compiles with
+ * @property {(value: any) => any} normalize
+ * @property {{ schema: any, Validator: any } | null} coercion - the sub-schema
+ *   the normalizer coerces and the validator class it compiles with, where
+ *   the core compiler left the coercion to the HTTP server; `null` where
+ *   `normalize` was built at compile
  * @property {{ path: readonly string[], query: readonly string[], header: readonly string[], repeated: readonly string[] }} members
  * @property {readonly string[]} queryJson - query members with a declared
  *   object/array type, encoded as one JSON value (including nullable unions)
@@ -1207,6 +1210,18 @@ function checkHttp(http, id, kind, members, base) {
 //#endregion
 
 /**
+ * An operation's transport coercion where `@jarenjs/contract/core` compiled
+ * it: that entry carries no normalizer, so the coercion is the HTTP server's
+ * to build (`serveHttp`, before its first request) and a direct call here is
+ * refused by name rather than coerce nothing.
+ * @param {string} id @returns {(value: any) => any}
+ */
+const uncoerced = (id) => () => {
+  throw new TypeError(`operation '${id}' was compiled by @jarenjs/contract/core, which leaves an HTTP binding's `
+    + 'coercion to serveHttp: compile it through @jarenjs/contract to coerce its transport values here');
+};
+
+/**
  * Compile a `$contract` document (docs/CONTRACT-FORMAT.md) into a frozen
  * `Contract`: every operation's `input`/`output`/error validators, its
  * transport normalizer, its resolved policy and materialized HTTP
@@ -1448,11 +1463,11 @@ export function compileContract(doc, options = {}, Validator = JarenValidator, c
         // body: validate them verbatim, never coerce their descendants.
         const scalarPick = Object.fromEntries(Object.entries(decodePick).filter(([name]) => !queryJson.includes(name)));
         const sub = { ...src, ...heldDefinitions(scope), type: 'object', properties: scalarPick };
-        const normalize = compileCoercion === undefined ? null : compileCoercion(sub, { coerceTypes: true }, Validator);
+        const normalize = compileCoercion === undefined ? uncoerced(p.id) : compileCoercion(sub, { coerceTypes: true }, Validator);
         const declaredRequired = Array.isArray(p.inputEffective.required) ? p.inputEffective.required : [];
         transport = {
           normalize,
-          coercion: { schema: sub, Validator },
+          coercion: compileCoercion === undefined ? { schema: sub, Validator } : null,
           members: { path: pathMembers, query: queryMembers, header: headerMembers, repeated },
           queryJson,
           schemas: pick,

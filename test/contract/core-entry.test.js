@@ -89,9 +89,13 @@ describe('the core contract compiler and the one with the query vocabulary', () 
       http: { method: 'GET', path: '/shelves/{shelf}' } } } };
     const fromCore = /** @type {any} */ (core.compileContract(shelf));
     const transport = fromCore.operations['item.list'].input.transport;
-    assert.equal(transport.normalize, null, 'no normalizer is compiled, so a bundle that never serves HTTP holds none');
+    // no normalizer is compiled, so a bundle that never serves HTTP holds none: a direct call is refused by name,
+    // and `normalize` stays a function, as its type says, for the code that calls the full compiler's
+    assert.throws(() => transport.normalize({ shelf: '1' }), (/** @type {any} */ error) => error instanceof TypeError
+      && /operation 'item\.list' was compiled by @jarenjs\/contract\/core/.test(error.message));
     assert.deepEqual(Object.keys(transport.coercion).sort(), ['Validator', 'schema']);
-    assert.equal(typeof (/** @type {any} */ (full.compileContract(shelf)).operations['item.list'].input.transport.normalize), 'function');
+    const fromFull = /** @type {any} */ (full.compileContract(shelf)).operations['item.list'].input.transport;
+    assert.deepEqual([typeof fromFull.normalize, fromFull.coercion], ['function', null], 'the full compiler built it at compile');
     for (const contract of [fromCore, full.compileContract(shelf)]) {
       /** @type {any} */
       let seen;
