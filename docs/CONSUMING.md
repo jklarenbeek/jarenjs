@@ -169,7 +169,7 @@ the table and stale in the paragraph that cites it:
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1231<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1233<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -228,7 +228,7 @@ included.
 | `./client` | 85 | core 38, validate 26, contract 13, json 8 | 3.7 |
 | `./command` | 24 | core 12, json 7, contract 5 | 1.3 |
 | `./continuation-node` | 20 | core 10, json 7, contract 3 | 1.7 |
-| `./core` | 83 | core 36, validate 28, contract 11, json 8 | 3.8 |
+| `./core` | 82 | core 36, validate 27, contract 11, json 8 | 3.6 |
 | `./diff` | 143 | core 74, validate 31, json 24, contract 14 | 7.1 |
 | `./fetch` | 11 | core 8, contract 3 | 0.7 |
 | `./http` | 46 | contract 17, core 16, json 7, validate 6 | 2.1 |
@@ -254,9 +254,9 @@ included.
 | `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.7 |
 | `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.2 |
-| `./node-pool` | 109 | core 62, db 24, json 23 | 5.2 |
-| `./node-process` | 105 | core 62, json 23, db 20 | 5.1 |
-| `./node-worker` | 105 | core 62, json 23, db 20 | 5.1 |
+| `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.7 |
+| `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.6 |
+| `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.6 |
 | `./postgres` | 122 | core 63, db 36, json 23 | 5.5 |
 | `./query` | 139 | core 63, db 47, json 23, validate 6 | 8.1 |
 | `./relational` | 129 | core 63, db 37, json 23, validate 6 | 6.6 |
