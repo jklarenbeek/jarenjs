@@ -74,10 +74,13 @@ const lapsedOrNone = (/** @type {any} */ answer) => answer.code === 'JD2061' && 
 const takenBy = (/** @type {string} */ owner) => (/** @type {any} */ answer) =>
   answer.code === 'JD2061' && answer.retryable === false && answer.owner === owner;
 
-/** The suite's lease store of id A, its clock movable. @param {string} path */
-async function suite(path) {
+/** The suite's lease store of id A, its clock movable. Its SQL runs in a worker where a
+ * child holds the write lock: a renewal on the synchronous driver would wait for that lock on
+ * this thread, up to the busy timeout, and hold back the message that lets the child commit.
+ * @param {string} path @param {() => any} [driver] */
+async function suite(path, driver = () => nodeDriver()) {
   const clock = { offset: 0 };
-  const lease = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'A', leaseMs: 1000 },
+  const lease = await openStore(SUITE, { driver: driver(), path, namespace: 'suite', owner: { id: 'A', leaseMs: 1000 },
     runtime: { now: () => Date.now() + clock.offset } });
   return { lease, clock };
 }
@@ -219,7 +222,7 @@ describe('a held store that checks the lease row before each call', () => {
   }));
 
   it('in a child process: a takeover waits for the child\'s write transaction, which commits; its next call refuses', () => onFile(async (path) => {
-    const { lease, clock } = await suite(path);
+    const { lease, clock } = await suite(path, () => nodeWorkerDriver());
     const child = await product(path);
     try {
       assert.equal((await child.call('open')).ok, true);
