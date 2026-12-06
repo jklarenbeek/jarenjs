@@ -915,7 +915,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,229,900 (measured 1229804): the job counts and sweeps naming the kinds they cover, and a claim and a worker refusing a kind no enqueue accepts (jobs 915).
 // Raised to 1,231,500 (measured 1231460): a host-held store following its thread's lease of its id, and a lease's onLost (owner, store 1656).
 // Raised to 1,231,700 (measured 1231678): the thread's lease registry kept on globalThis, so a held store of one copy of the package follows a lease store of another, and a lease's release removing only its own entry (owner 232; the held refusal saying the lease's reason first, owner -14).
-if (clientBytes > 1231700)
+// Raised to 1,233,400 (measured 1233314): a held store's check: 'lease', reading the lease row before each call on the call's own connection, with its three refusals (owner 1089), and each admission handing that connection over (store, cursor 547).
+if (clientBytes > 1233400)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
