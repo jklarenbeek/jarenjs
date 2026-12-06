@@ -493,11 +493,10 @@ export function shareCursor(cursor, share, signal, what, owners, guard = () => {
     let reached = false;
     let step;
     try {
-      step = await enter(() => {
-        check();
+      step = await enter(() => chain(check(), () => {
         reached = true;
         return cursor.next();
-      });
+      }));
     }
     catch (error) {
       // a failure of the source settled the cursor: its read goes back; a

@@ -198,8 +198,9 @@ Store's do, and once the lease was taken over (by a holder still there, or one
 that took it and went) or its Store closed, every call refuses `JD2061` for
 good. The link is per thread, as Stores are: a held
 Store in a worker thread or another process follows nothing and keeps only
-the check at its open, so a host that needs the whole file fenced opens its
-held Stores in the lease Store's thread. The thread is the one a Store was
+the check at its open — unless it reads the lease itself (`check: 'lease'`,
+below) — so a host that needs the whole file fenced opens its held Stores in
+the lease Store's thread or with `check`. The thread is the one a Store was
 opened in, not the one its SQL runs in: a held Store opened beside the lease
 Store over `nodeWorkerDriver`, `nodeWorkerPoolDriver` or `nodeProcessDriver`
 follows it as one over `nodeDriver` does, whichever of these the lease Store
@@ -210,6 +211,40 @@ Store of one copy follows a lease Store of another in its thread (the
 copies must both carry this link; an older copy keeps its own and follows
 nothing). A held Store opened with no lease of its id in its thread is
 unchanged.
+
+**A held store in another thread or process reads the lease.** `owner: {
+held: true, id, check: 'lease' }` reads the lease row (`_jaren_owner`) on the
+connection each call was admitted on, before the call runs: a store-level
+read or write, a transaction's begin, a parallel read, each pull of a
+parallel cursor, and the synchronous surface. It needs nothing from the lease
+holder but the same `id` and the same file — no message, no shared memory —
+so a product's process, a worker thread or a supervised child of the suite
+follows the suite's lease as a held Store in the suite's thread does:
+
+- a live lease of its `id` admits the call;
+- a lease of its `id` past its expiry, or no lease at all (its holder closed,
+  or has not opened yet), refuses `JD2061`, retryable, and the store runs
+  again once a lease of its `id` is live;
+- a lease of another `id` refuses `JD2061` for good, naming that holder in
+  `owner` and `expiresAt`: the file was taken over, and the store refuses
+  every later call, even once the lease of its `id` is back — close it.
+
+The open asks the same: a checked held store opens only under a live lease of
+its `id` (another id's live lease, or none, refuses `JD2061`, retryable). The
+row's holder token is not read: one owner `id` is one owner, as the host
+vouches.
+
+A takeover cannot land inside a call it admitted: on SQLite, a write
+transaction holds the database's write lock from its begin, and taking the
+lease is a write, so a holder that would take it over waits for that
+transaction to commit (or for its busy timeout); the transaction commits under
+the lease it began under, and the store's next call refuses. A read is
+checked when it begins, as a snapshot is. The check is one single-row read per
+call: about 18 µs on this host's Node 24 and ext4, a store-level `get` going
+from 11 µs to 29 µs and an insert, which waits for its commit to reach the
+disk, from 0.45 ms to 0.50 ms. PostgreSQL's owner is a session lock with no
+row to read, so `check` is SQLite's: on PostgreSQL it refuses `JD0009` at the
+open.
 
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is

@@ -152,7 +152,7 @@ const quietly = (fn) => {
  *   renewal with it; `identify` answers the file the connection holds (null
  *   for none), which a lease store registers under and a held store looks up
  * @returns {{ mode: 'lease' | 'session' | 'held', acquire: () => any, guard: (synchronous: boolean) => any,
- *   admitted: () => void, release: () => any, holds: () => boolean }}
+ *   admitted: (scope?: any) => any, release: () => any, holds: () => boolean }}
  */
 export function createOwnerLease(context) {
   const { dialect, owner, now, connection } = context;
@@ -161,7 +161,13 @@ export function createOwnerLease(context) {
     throw new DbCompileError('JD0003',
       `this driver's ${dialect.name} dialect has no owner strategy, so a store on it cannot be opened with { owner }`);
   }
-  if ('held' in owner) return heldOwner(strategy, owner, now, connection, context.identify);
+  if ('held' in owner) {
+    if (owner.check === 'lease' && strategy.kind !== 'lease') {
+      throw new DbCompileError('JD0009', `openStore option 'owner' check 'lease' reads the lease row in the database, `
+        + `and ${dialect.name} keeps none: its owner is a session lock (check is SQLite's)`);
+    }
+    return heldOwner(strategy, owner, now, connection, context.identify);
+  }
   return strategy.kind === 'session'
     ? sessionLock(strategy, context, /** @type {{ id: string, onLost?: any }} */ (owner), connection)
     : tableLease(strategy, context, /** @type {{ id: string, leaseMs: number }} */ (owner), now);
@@ -185,6 +191,8 @@ export function createOwnerLease(context) {
  * @param {((connection: any) => any) | undefined} identify
  */
 function heldOwner(strategy, owner, now, connection, identify) {
+  /** Whether every admitted call reads the lease row itself (`check: 'lease'`). */
+  const checks = owner.check === 'lease';
   /** The key this store's file and id are registered under, once read. @type {string | null} */
   let key = null;
   /** The lease store this one follows, from the first call that found it. @type {any} */
@@ -207,14 +215,48 @@ function heldOwner(strategy, owner, now, connection, identify) {
   };
   const released = () => notOwner(`this host-held store followed its thread's lease of '${owner.id}', whose store `
     + 'closed: it no longer holds the database — close this store too', { owner: null, expiresAt: null }, false);
+  /**
+   * The lease row as `check: 'lease'` reads it, from any thread or process:
+   * a row of this id, live, admits; a row of another id refuses for good
+   * (the database was taken over); no row, or this id's lapsed one,
+   * refuses while it lasts — its holder may be renewing, starting or
+   * opening again. The row's holder token is not read: one owner id is one
+   * owner, as the host vouches.
+   * @param {any} row
+   */
+  const leaseRow = (row) => {
+    if (row === undefined || row === null) {
+      throw notOwner(`no lease of '${owner.id}' holds this database: this host-held store reads the lease `
+        + 'before each call and runs nothing while none does (its holder has closed, or not opened yet)',
+      { owner: null, expiresAt: null }, true);
+    }
+    const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
+    if (current.owner !== owner.id) {
+      throw (refusal = notOwner(`'${current.owner}' took this database over: it holds the lease until `
+        + `${printed(current.expiresAt)}, and this host-held store of '${owner.id}' runs nothing more — close it`,
+      current, false));
+    }
+    if (!(current.expiresAt > now())) {
+      throw notOwner(`the lease of '${owner.id}' lapsed at ${printed(current.expiresAt)} and is not renewed yet: `
+        + 'this host-held store runs nothing until its holder renews it', current, true);
+    }
+    return undefined;
+  };
+  /** The lease row read on the connection the call was admitted on. @param {any} scope */
+  const checkRow = (scope) => useStatementOnce(scope, strategy.read, (statement) => chain(statement.get([]), leaseRow));
   const acquire = () => {
     if (strategy.kind !== 'lease') return undefined;
     return chain(identify === undefined ? null : identify(connection), (file) => {
       if (typeof file === 'string' && file !== '') key = leaseKey(file, owner.id);
       return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) =>
-      chain(exists.get([strategy.table]), (table) => (table === undefined ? undefined
+      chain(exists.get([strategy.table]), (table) => (table === undefined ? (checks ? leaseRow(undefined) : undefined)
         : chain(connection.prepare(strategy.read), (statement) => chain(statement.get([]), (row) => {
-          if (row === undefined || row === null || String(row.owner) === owner.id || !(Number(row.expiresAt) > now()))
+          const live = row !== undefined && row !== null && Number(row.expiresAt) > now();
+          // a checked store opens under a lease of its id; another id's live
+          // lease refuses as below, and its lapsed one names no lease of this id
+          if (checks && (!live || String(row.owner) === owner.id))
+            return leaseRow(live || String(row?.owner ?? owner.id) === owner.id ? row : undefined);
+          if (row === undefined || row === null || String(row.owner) === owner.id || !live)
             return undefined;
           const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
           throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
@@ -237,13 +279,16 @@ function heldOwner(strategy, owner, now, connection, identify) {
       catch (error) { return refused(error); }
       return isThenable(out) ? Promise.resolve(out).then(undefined, refused) : out;
     },
-    admitted: () => {
+    /** @param {any} [scope] - the connection the call was admitted on, which `check: 'lease'` reads the row on */
+    admitted: (scope) => {
       if (refusal !== null) throw refusal;
       const followedLease = lease();
-      if (followedLease === null) return;
-      if (followedLease.released()) throw (refusal = released());
-      try { followedLease.admitted(); }
-      catch (error) { refused(error); }
+      if (followedLease !== null) {
+        if (followedLease.released()) throw (refusal = released());
+        try { followedLease.admitted(); }
+        catch (error) { refused(error); }
+      }
+      return checks && scope !== undefined ? checkRow(scope) : undefined;
     },
     release: () => undefined,
     holds: () => false,

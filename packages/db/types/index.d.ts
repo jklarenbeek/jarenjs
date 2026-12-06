@@ -1401,7 +1401,8 @@ export interface StoreOwnerLease {
  * held store follows it: every call is admitted only as that store's would
  * be — refused while the lease is lapsed and cannot renew, and for good once
  * it is taken over or its store closes. A held store in another
- * thread or process follows nothing; the thread is the one the store was
+ * thread or process follows nothing (unless it reads the lease itself,
+ * `check: 'lease'`); the thread is the one the store was
  * opened in, whichever driver runs its SQL and whichever copy of the
  * package opened it. */
 export interface StoreOwnerHeld {
@@ -1411,6 +1412,12 @@ export interface StoreOwnerHeld {
   leaseMs?: never;
   /** A host-held owner has no lease to lose (`JD0009`). */
   onLost?: never;
+  /** `'lease'`: read the lease row before each call, on the call's own
+   * connection, so a held store in any thread or process follows the lease
+   * of its id — refused `JD2061` (retryable) while that lease is lapsed or
+   * absent, and for good once another id holds it. SQLite only (`JD0009` on
+   * PostgreSQL, whose owner is a session lock). */
+  check?: 'lease';
 }
 
 export interface OpenStoreOptions {

@@ -2334,10 +2334,10 @@ function readOwnerOption(options) {
   const value = options.owner;
   if (value === undefined) return undefined;
   const refuse = (/** @type {string} */ rule) => new DbCompileError('JD0009', `openStore option 'owner' ${rule}`);
-  if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? } or { held: true, id }, not ${describeValue(value)}`);
-  refuseUnknownMembers(value, ['id', 'leaseMs', 'held', 'onLost'], (key, hint) =>
+  if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? } or { held: true, id, check? }, not ${describeValue(value)}`);
+  refuseUnknownMembers(value, ['id', 'leaseMs', 'held', 'onLost', 'check'], (key, hint) =>
     refuse(`member '${key}' is not one it reads${hint}`));
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, onLost } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, onLost, check } = value;
   if (typeof id !== 'string' || id === '') throw refuse(`id is a non-empty string, not ${describeValue(id)}`);
   if (held !== undefined && held !== true)
     throw refuse(`held is true (the host holds the database) or absent (a lease), not ${describeValue(held)}`);
@@ -2345,6 +2345,10 @@ function readOwnerOption(options) {
     throw refuse('held takes no leaseMs: a host-held owner takes no lease, so nothing expires or is renewed');
   if (held === true && onLost !== undefined)
     throw refuse('held takes no onLost: a host-held owner takes no lease, so it has none to lose');
+  if (check !== undefined && held !== true)
+    throw refuse('check is a held owner\'s: a lease store checks its own lease, so only { held: true, id, check } reads it');
+  if (check !== undefined && check !== 'lease')
+    throw refuse(`check is 'lease' (read the lease row before each call) or absent, not ${describeValue(check)}`);
   if (onLost !== undefined && typeof onLost !== 'function')
     throw refuse(`onLost is a function, called once when the lease is taken over, not ${describeValue(onLost)}`);
   if (held !== true && (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > TIMER_MAX)) {
@@ -2355,7 +2359,8 @@ function readOwnerOption(options) {
     throw refuse('needs a writable store: a read-only open never takes or checks the lease — '
       + 'open read-only without owner');
   }
-  return held === true ? { id, held: true } : { id, leaseMs, ...(onLost === undefined ? {} : { onLost }) };
+  return held === true ? { id, held: true, ...(check === undefined ? {} : { check }) }
+    : { id, leaseMs, ...(onLost === undefined ? {} : { onLost }) };
 }
 
 /**
@@ -2879,7 +2884,16 @@ export function openStore(model, options) {
       const ownerGuard = (synchronous) => (ownerLease === null ? undefined : ownerLease.guard(synchronous));
       /** The lease checked again once the gate admitted the call: it may
        * have waited past the lease's expiry. */
-      const ownerAdmitted = () => (ownerLease === null ? undefined : ownerLease.admitted());
+      const ownerAdmitted = (/** @type {any} */ scope) => (ownerLease === null ? undefined : ownerLease.admitted(scope));
+      /** The synchronous surface's admission: a check that would wait refuses, as a renewal that would. */
+      const ownerAdmittedSync = (/** @type {any} */ scope) => {
+        const out = ownerAdmitted(scope);
+        if (isThenable(out)) {
+          out.then(undefined, () => undefined);
+          throw new DbRuntimeError('JD2061', 'the synchronous surface answers values, so it cannot wait for the lease '
+            + 'check this store\'s owner asks before each call — use the asynchronous surface');
+        }
+      };
       /**
        * Set by `close()` once its job workers have stopped: every later
        * admission refuses `JD2063` by name, rather than queue behind the
@@ -3283,10 +3297,8 @@ export function openStore(model, options) {
       const beginTransaction = (inner, signal, mode, begin, via = opened) =>
         attempt(() => {
           refuseClosed();
-          return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) => {
-            ownerAdmitted();
-            return inner(scope);
-          }, signal, mode, begin));
+          return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
+            chain(ownerAdmitted(scope), () => inner(scope)), signal, mode, begin));
         }, (error) => wrapDriverError(error, { docPath: '/transaction' }));
       /** Gives the capture engine up for an expired transaction; set once
        * capture exists (a store without capture has nothing to give up). */
@@ -3475,10 +3487,8 @@ export function openStore(model, options) {
         if (inParallelRead()) return refuseInParallelRead();
         if (strictTransactions && (gate.wouldWait ?? gate.mustQueue))
           throw contended("{ transactions: 'strict' } refuses to queue behind it");
-        return chain(ownerGuard(false), () => withScope((inner) => gate.exclusively((/** @type {any} */ admitted) => {
-          ownerAdmitted();
-          return inner(admitted);
-        }, what, signal), fn));
+        return chain(ownerGuard(false), () => withScope((inner) => gate.exclusively((/** @type {any} */ admitted) =>
+          chain(ownerAdmitted(admitted), () => inner(admitted)), what, signal), fn));
       };
       const gated = gatedOn(opened);
       /**
@@ -3570,7 +3580,7 @@ export function openStore(model, options) {
        * @param {AbortSignal} [signal]
        */
       const gatedRead = (fn, what, signal) => (options.reads === 'parallel'
-        ? share(() => { ownerAdmitted(); return fn(); }, what, signal)
+        ? share(() => chain(ownerAdmitted(opened), fn), what, signal)
         : gated(fn, what, signal));
       /** The cursors holding a parallel read right now; close gives them back. */
       const sharedCursors = new Set();
@@ -3578,7 +3588,7 @@ export function openStore(model, options) {
        * the gate per pull. A pool's readers are asynchronous, so a parallel
        * read has no turn to give: `yieldEvery` changes nothing there. */
       const admitReadCursor = (cursor, signal, what, yieldEvery = undefined) => (options.reads === 'parallel'
-        ? shareCursor(cursor, share, signal, what, sharedCursors, () => ownerGuard(false), ownerAdmitted)
+        ? shareCursor(cursor, share, signal, what, sharedCursors, () => ownerGuard(false), () => ownerAdmitted(opened))
         : admitRootCursor(cursor, signal, what, yieldEvery));
 
       /** The synchronous surface's gate. It cannot wait — waiting hands
@@ -3591,7 +3601,10 @@ export function openStore(model, options) {
             + 'wait for the commit');
         }
         ownerGuard(true);
-        return withScope(opened.exclusively, fn);
+        return withScope((/** @type {any} */ inner) => opened.exclusively((/** @type {any} */ admitted) => {
+          ownerAdmittedSync(admitted);
+          return inner(admitted);
+        }), fn);
       };
 
       // ————— the rejection boundary around an ACQUIRED connection —————
