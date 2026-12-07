@@ -394,14 +394,16 @@ delete it or fix it.
   over counted once and multiplied, the EXDATEs and RDATEs in the span
   subtracted and added, and a sub-daily zoned span counted around the zone's
   offset changes.
-- [ ] **Applying a chain of links reads its whole history at every link.**
-  `migrate()` checks a link's history and identity rows against the ones the
-  run attested last and verifies only what the link adds, but to refuse a
-  step, a trigger or a second connection that edits an earlier row (`JD0022`)
-  it reads every history and identity row twice per link (three times link by
-  link), so the rows read grow with the square of the chain while a dry run
-  stays flat. Wanted: a guard that notices an earlier row's edit without
-  reading it, before the next link's steps run.
+- [ ] **A pending link planned by an earlier release, in a store namespace.**
+  A namespace runs a pending document only when its `ddl`, `sql`, `rebuild`
+  and `derive` steps equal what this release's planner renders for its
+  endpoints (MIGRATION-FORMAT §6.2), and on PostgreSQL a pending document's
+  allocation blocks must be the ones this release renders. A database several
+  releases behind can hold a link pending that an earlier planner spelled
+  otherwise; planning it again is no way out, since a database that applied
+  it is bound to its receipt. Wanted: each spelling a release has rendered
+  for a step accepted, as a rule program's earlier spellings are, pinned by
+  chains an earlier release planned.
 - [ ] **Read the store's own rule programs back on PostgreSQL.** On SQLite,
   introspect({ triggers: sqliteTriggers }) reads a store-owned table's
   _jaren_rule_* programs back as the rules that plan them (MODEL-FORMAT
