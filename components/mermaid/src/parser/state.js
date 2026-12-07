@@ -147,8 +147,10 @@ const RE_HIDE_EMPTY = /^hide empty description\b(.*)$/i;
  * line holding `-->` names its states as Mermaid's lexer reads them
  * (`NAME`); a line without one names them as `RE_LONE_STATE_AT` does.
  * @param {string} line
- * @returns {{ from?: string, to?: string, label?: string|null, state?: string }[] | null}
- *   null when a piece of the line reads as neither
+ * @returns {{ from?: string, to?: string, label?: string|null, state?: string, rest?: string }[] | null}
+ *   null when a piece of the line reads as neither; a label or a description
+ *   a `;` ends is followed by `{ rest }`, the line from that `;` on, which
+ *   Mermaid's lexer reads afresh
  */
 function transitionsOf(line) {
   const arrow = line.includes('-->');
@@ -166,16 +168,19 @@ function transitionsOf(line) {
       // a `:` the `;` ends at once opens no label, which Mermaid refuses (`A --> B :;`)
       if (tr[3] === '' && line[at] === ';') return null;
       out.push({ from: tr[1], to: tr[2], label: tr[3] === undefined ? null : tr[3].trim() });
+      if (line[at] === ';') return [...out, { rest: line.slice(at) }];
       continue;
     }
     if (out.length > 0) {
       RE_DESCRIBED_AT.lastIndex = at;
       const described = RE_DESCRIBED_AT.exec(line);
       if (described !== null) {
+        // a description of blanks reads empty (`c : ;`); one of no character at all is refused
         const text = described[2].trim();
-        if (!RE_DESCRIPTION.test(text)) return null;
+        if (described[2] === '' || (text !== '' && !RE_DESCRIPTION.test(text))) return null;
         out.push({ state: described[1], label: text });
         at = RE_DESCRIBED_AT.lastIndex;
+        if (line[at] === ';') return [...out, { rest: line.slice(at) }];
         continue;
       }
     }
@@ -379,7 +384,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (decl !== null) {
       if (decl[1] !== '[*]') ensure(decl[1], null, true);
       // what follows the kind reads as the statements after it (`state a <<fork>> b`)
-      if (decl[2] !== '') read(decl[2], lineNo);
+      if (decl[2] !== '') readText(decl[2], lineNo);
       return;
     }
     // any other `state` line Mermaid's grammar reads as words it drops,
@@ -389,7 +394,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (RE_DIRECTIVE.test(line)) return;
     const hide = RE_HIDE_EMPTY.exec(line);
     if (hide !== null) {
-      if (hide[1].trim() !== '') read(hide[1].trim(), lineNo);
+      if (hide[1].trim() !== '') readText(hide[1].trim(), lineNo);
       return;
     }
 
@@ -400,7 +405,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (described !== null && (described[1] === '[*]' || RE_NAME.test(described[1])) && RE_DESCRIPTION.test(described[2])) {
       // a description of `[*]`, Mermaid's start or end, which this tree keeps no state for
       if (described[1] !== '[*]') ensure(described[1], described[2].trim());
-      if (described[3] !== '') read(described[3], lineNo);
+      if (described[3] !== '') readRest(described[3], lineNo);
       return;
     }
 
@@ -410,6 +415,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       // it was dropped without a word
       if (read === null) failWith('mermaid/state/transition', { line }, lineNo);
       for (const item of read) {
+        if (item.rest !== undefined) { readRest(item.rest, lineNo); continue; }
         if (item.state !== undefined) { ensure(item.state, item.label ?? null); continue; }
         const { from, to } = /** @type {{ from: string, to: string }} */ (item);
         ensure(from, null);
@@ -435,7 +441,10 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // that opens with a keyword (`direction LR`, `hide empty description`) is that keyword's
     const named = transitionsOf(line);
     if (named !== null && (named.length === 1 || (named.length > 1 && !KEYWORDS.has(firstToken(line))))) {
-      for (const item of named) ensure(/** @type {string} */ (item.state), item.label ?? null, true);
+      for (const item of named) {
+        if (item.rest !== undefined) readRest(item.rest, lineNo);
+        else ensure(/** @type {string} */ (item.state), item.label ?? null, true);
+      }
       return;
     }
 
@@ -446,7 +455,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
         failWith('mermaid/state/statement', { line }, lineNo);
       }
       if (sd[1] !== '[*]') ensure(sd[1], sd[2].trim());
-      if (sd[3] !== '') read(sd[3], lineNo);
+      if (sd[3] !== '') readRest(sd[3], lineNo);
       return;
     }
     // a line no form reads is refused, as Mermaid refuses it, where it was
@@ -482,9 +491,86 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (rest !== '') read(rest, lineNo);
   };
 
+  /**
+   * Read what follows the `;` that ended a label, a description or a note's
+   * text, as Mermaid's lexer reads it: the `;` opens a name (`;`, `;y`), and
+   * what follows that name reads as a line of its own does — a keyword, a
+   * comment, a note, a `}` (`A --> B : x; }` closes the composite) — unless
+   * it continues the name's own statement (`;y --> z`, `;y : d`).
+   * @param {string} rest - from the `;` on
+   * @param {number} lineNo
+   */
+  const readRest = (rest, lineNo) => {
+    const name = /** @type {RegExpExecArray} */ (/^[^\s:{-]+/.exec(rest))[0];
+    const after = rest.slice(name.length).trimStart();
+    if (after.startsWith('-->') || (after.startsWith(':') && !after.startsWith(':::'))) {
+      readLine(rest, lineNo);
+      return;
+    }
+    read(name, lineNo);
+    if (after !== '') readText(after, lineNo);
+  };
+
   /** @type {number|null} the line that opened a block note still open */
   let noteOpenedAt = null;
   let inDescription = false;
+
+  /**
+   * A line's text with its comments cut, as Mermaid's lexer reads them: a
+   * `%%` outside a quoted `state "…"` label, and a `#` that opens a token
+   * (`#a --> b`, `a --> b #c`), but on a `style` or `classDef` line, whose
+   * colours keep theirs (`fill: #f00`).
+   * @param {string} line
+   * @returns {string}
+   */
+  const uncommented = (line) => {
+    const quoted = RE_QUOTED_HEAD.exec(line)?.[0].length ?? 0;
+    const comment = commentStart(line.slice(quoted));
+    let out = comment === -1 ? line : line.slice(0, quoted + comment).trim();
+    if (!RE_STYLE_LINE.test(out)) {
+      const hash = hashCommentStart(out);
+      if (hash !== -1) out = out.slice(0, hash).trim();
+    }
+    return out;
+  };
+
+  /**
+   * Read a note line or an accessible description's opening, if the line is
+   * one: a block note opens until `end note`, a one-line note's text ends at
+   * a `;` and what follows reads on (`: n;B`).
+   * @param {string} line
+   * @param {number} lineNo
+   * @returns {boolean} whether the line was one
+   */
+  const noteOrDescription = (line, lineNo) => {
+    if (RE_NOTE_LINE.test(line)) {
+      if (RE_NOTE_BLOCK.test(line)) noteOpenedAt = lineNo;
+      else if (!RE_NOTE_ONE_LINE.test(line)) {
+        failWith('mermaid/state/note', { line }, lineNo);
+      }
+      const after = RE_NOTE_TEXT_END.exec(line);
+      if (after !== null && after[1] !== '') readRest(after[1], lineNo);
+      return true;
+    }
+    // a multi-line accessible description: `accDescr {` up to `}`
+    if (/^accDescr\s*\{/.test(line)) {
+      inDescription = !line.includes('}');
+      return true;
+    }
+    return false;
+  };
+
+  /**
+   * Read text that stands where a line starts, Mermaid's lexer reading it
+   * afresh: its comments cut, then a note, or its statements.
+   * @param {string} text
+   * @param {number} lineNo
+   */
+  const readText = (text, lineNo) => {
+    const line = uncommented(text);
+    if (line === '' || noteOrDescription(line, lineNo)) return;
+    readLine(line, lineNo);
+  };
   for (let li = 0; li < lines.length; li++) {
     let line = lines[li].trim();
     const lineNo = lineOffset + li + 1;
@@ -498,30 +584,8 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       if (line === '') continue;
     }
     if (inDescription) { inDescription = !line.includes('}'); continue; }
-    // a quoted `state "…"` label keeps a `%%` it holds, as Mermaid's does
-    const quoted = RE_QUOTED_HEAD.exec(line)?.[0].length ?? 0;
-    const comment = commentStart(line.slice(quoted));
-    if (comment !== -1) line = line.slice(0, quoted + comment).trim();
-    // a `#` that opens a token opens a comment to the end of the line, as
-    // Mermaid's lexer reads it (`#a --> b`, `a --> b #c`), but on a `style`
-    // or `classDef` line, whose colours keep theirs (`fill: #f00`)
-    if (!RE_STYLE_LINE.test(line)) {
-      const hash = hashCommentStart(line);
-      if (hash !== -1) line = line.slice(0, hash).trim();
-    }
-    if (line === '') continue;
-    if (RE_NOTE_LINE.test(line)) {
-      if (RE_NOTE_BLOCK.test(line)) noteOpenedAt = lineNo;
-      else if (!RE_NOTE_ONE_LINE.test(line)) {
-        failWith('mermaid/state/note', { line }, lineNo);
-      }
-      // a `;` ends a one-line note's text, and what follows it reads on (`: n;B`)
-      const after = RE_NOTE_TEXT_END.exec(line);
-      if (after !== null && after[1] !== '') readLine(after[1], lineNo);
-      continue;
-    }
-    // a multi-line accessible description: `accDescr {` up to `}`
-    if (/^accDescr\s*\{/.test(line)) { inDescription = !line.includes('}'); continue; }
+    line = uncommented(line);
+    if (line === '' || noteOrDescription(line, lineNo)) continue;
     // `state X` (or `state "…" as X`) whose `{` opens a later line, with
     // only comment lines between, opens X as `state X {` does
     const brace = RE_STATE_PLAIN.test(line) || RE_STATE_AS.test(line) ? braceLineAfter(lines, li, removed) : -1;

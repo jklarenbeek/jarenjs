@@ -131,6 +131,18 @@ describe('stateDiagram — notes, comments and statement forms', () => {
     refused('stateDiagram-v2\n A --> B :;', 2, /^'A --> B :;' is no transition/);
     refused('stateDiagram-v2\n A :;', 2, /^'A :;' is no state statement/);
     assert.deepEqual(read('stateDiagram-v2\n A --> B : ;'), { states: ['A', 'B', ';'], transitions: [['A', 'B', null]] });
+    assert.deepEqual(read('stateDiagram-v2\n a --> b c : ;'), { states: ['a', 'b', 'c', ';'], transitions: [['a', 'b', null]] });
+  });
+
+  it('reads what follows the `;` that ends a text as a line of its own: a `}`, a comment, a keyword, a note', () => {
+    assert.deepEqual(read('stateDiagram-v2\n state A { B --> C : x; }\n state D {\n  E : d; } F'),
+      { states: ['A', 'B', 'C', ';', 'D', 'E', 'F'], transitions: [['B', 'C', 'x']] });
+    assert.equal(parseMermaid('stateDiagram-v2\n state A { B --> C : x; }').ast.states.find((/** @type {any} */ s) => s.id === ';').parent, 'A');
+    assert.deepEqual(read('stateDiagram-v2\n A --> B : x; #c\n C : d; %% e\n A --> B : y; state G\n A --> B : z; note right of A : n'),
+      { states: ['A', 'B', ';', 'C'], transitions: [['A', 'B', 'x'], ['A', 'B', 'y'], ['A', 'B', 'z']] });
+    // a name the `;` opens may go on in its own statement
+    assert.deepEqual(read('stateDiagram-v2\n A --> B : x;y --> z\n C : d;e : f'),
+      { states: ['A', 'B', ';y', 'z', 'C', ';e'], transitions: [['A', 'B', 'x'], [';y', 'z', null]] });
   });
 
   it('prints a label\'s `;` as #59; and a name holding one by its alias, so the text reads back as Mermaid reads it', () => {
