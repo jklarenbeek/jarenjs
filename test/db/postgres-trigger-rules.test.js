@@ -3,8 +3,8 @@
  * @file The rules SQLite triggers are read back as, lowered on PostgreSQL:
  * over the same seeded streams, the PostgreSQL programs refuse exactly the
  * writes the original SQLite triggers refuse and leave the same rows. And
- * PostgreSQL's own trigger programs are not read back: each stays an
- * `unmapped-object` row, as before.
+ * an application's PostgreSQL trigger programs are not read back: each stays
+ * an `unmapped-object` row, as before.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';

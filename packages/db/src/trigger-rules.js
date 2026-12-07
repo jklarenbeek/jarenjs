@@ -1,7 +1,8 @@
 //@ts-check
 /**
  * @file `@jarenjs/db/trigger-rules`: application triggers read back as the
- * declared database rules they are exactly equal to (MODEL-FORMAT §13.6),
+ * declared database rules they are exactly equal to, and a store-owned
+ * table's own rule programs as the rules that plan them (MODEL-FORMAT §13.6),
  * opted into by passing the reader to introspection —
  * `store.introspect({ triggers: sqliteTriggers })` or
  * `introspectModel(connection, { triggers: sqliteTriggers })`. Without it,
@@ -13,6 +14,10 @@ import { DbCompileError } from './errors.js';
 import { DOC_COLUMN, SCALAR_CODECS, MANAGED_SQL_OPTIONS, planInvariants } from './ddl.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { sqliteTriggerRule, triggerTableFacts, triggerEventOf, storeRuleProgram } from './dialects/sqlite-trigger-rules.js';
+import { postgresStoreProgram } from './dialects/store-rule-read.js';
+import { CURRENT_SPELLING } from './dialects/program-spellings.js';
+import { heldPrograms } from './physical.js';
+import { useStatementOnce } from './driver.js';
 import { foldIdentifier } from './invariants.js';
 import { MODEL_VERSION, IDENTIFIER } from './engine-metadata.js';
 import { loss, reportLossyType } from './introspect.js';
@@ -102,7 +107,9 @@ function readTriggerRules(dialect, schema, joinTables) {
   /** @type {Map<string, any>} */
   const mapped = new Map();
   if (dialect.name !== 'sqlite') {
-    for (const trigger of triggers) reasons.set(trigger.name, 'the reader reads SQLite trigger programs, and this engine\'s are not read back');
+    for (const trigger of triggers) reasons.set(trigger.name, trigger.name.startsWith('_jaren_')
+      ? 'the store names a declared rule\'s program so; the model that declares the rule opens the table'
+      : 'the reader reads SQLite trigger programs, and this engine\'s are not read back');
     return answer(mapped, reasons, new Map());
   }
   const byFold = new Map(schema.tables.map((/** @type {any} */ table) => [foldIdentifier(table.name), table]));
@@ -207,22 +214,34 @@ function answer(mapped, reasons, layouts) {
   };
 }
 
-const OPS = ['insert', 'update', 'delete'];
+const OPS = ['insert', 'update', 'delete', 'truncate'];
+/** The schema type a column codec reads back as. */
+const TYPE_OF_CODEC = new Map([...SCALAR_CODECS].map(([type, codec]) => [codec, type]));
 
 /**
  * The database rules a table the store owns holds as its own programs
- * (`_jaren_rule_<length>_<table>_<op>`), read back on SQLite: each program's
- * checks read as candidate rules (`storeRuleProgram`), and the candidates kept
- * only where `planInvariants` over the derived model with them plans exactly
- * the programs the table holds — every one of them, compared formatting
- * aside as the open compares them. A table is read whole or not at all (one
- * rule spans a program per operation, and a program holds every rule of its
- * operation); one that is not keeps its programs `unmapped-object` rows, with
- * the reason. A program on any other table, and another engine's, is not
- * read back.
+ * (`_jaren_rule_*`), read back on SQLite from each trigger's CREATE text and
+ * on PostgreSQL from each trigger function's source, as the catalog keeps it
+ * (`schema.programs`, the rows `programs` reads): each program's checks read
+ * as candidate rules (`storeRuleProgram`, `postgresStoreProgram`), and the
+ * candidates kept only where `planInvariants` over the derived model with
+ * them plans exactly the programs the table holds — every one of them,
+ * compared as the open compares them: SQLite's text formatting aside,
+ * PostgreSQL's catalog fields and verbatim source. A column read whose
+ * spelling shows a codec the derivation could not tell from another one the
+ * column's type holds (PostgreSQL's `numeric` holds an integer and a number,
+ * its `smallint` a boolean's 1 and 0) types its member so; the plan decides
+ * that too, and each table read back before that reads the member is
+ * planned again with it, a table whose plan it changes refusing it. A table
+ * is read whole or not at all (one rule spans a program per operation, and a
+ * program holds every rule of its operation); one that is not keeps its
+ * programs `unmapped-object` rows, with the reason. A program on any other
+ * table is not read back, nor one of a store namespace on PostgreSQL
+ * (`schema.programs` is `null` there), which names it after its physical table.
  * @param {any} dialect @param {any} schema
  * @param {Record<string, any>} entities - the entities derived so far, by table
- * @returns {Map<string, { invariants: any[], programs: string[] } | { reason: string, programs: string[] }>}
+ * @returns {Map<string, { invariants: any[], programs: string[], schemas: [string, any][], typed: string[] }
+ *   | { reason: string, programs: string[] }>}
  */
 function storeRules(dialect, schema, entities) {
   /** @type {Map<string, any[]>} */
@@ -233,12 +252,53 @@ function storeRules(dialect, schema, entities) {
   }
   /** @type {Map<string, any>} */
   const out = new Map();
-  if (dialect.name !== 'sqlite') return out;
-  /** The codec of a derived entity's member, by its column. @param {string} table @param {string} physical */
-  const codecOf = (table, physical) => {
+  const sqlite = dialect.name === 'sqlite';
+  if (!sqlite && schema.programs === undefined) return out;
+  /** The member types the programs read back so far show. @type {Map<string, string>} */
+  const typed = new Map();
+  /** Each table read back so far: its rules, its programs and the members they read. @type {Map<string, { invariants: any[], programs: any[], reads: Set<string> }>} */
+  const accepted = new Map();
+  const comparable = (/** @type {string} */ sql) => comparableDeclaredSql(sql, MANAGED_SQL_OPTIONS);
+  /**
+   * Whether the derived model, its members typed as `types` says and `table`
+   * declaring `invariants`, plans exactly the programs the table holds: `true`,
+   * `false`, or the planner's refusal.
+   * @param {string} table @param {any[]} invariants @param {any[]} programs @param {Map<string, string>} types
+   * @returns {boolean | string}
+   */
+  const plans = (table, invariants, programs, types) => {
+    /** @type {Record<string, any>} */
+    const model = {};
+    for (const [name, other] of Object.entries(entities)) {
+      const { invariants: _ignored, ...rest } = retyped(name, other, types);
+      setObjectMember(model, name, name === table ? { ...rest, invariants } : rest);
+    }
+    /** @type {any[]} */
+    let planned;
+    try { planned = planInvariants({ $model: MODEL_VERSION, entities: model }, { dialect }).filter((item) => item.owner === table && item.type === 'trigger'); }
+    catch (error) {
+      if (!(error instanceof DbCompileError)) throw error;
+      return /** @type {any} */ (error).reason ?? error.message;
+    }
+    return planned.length === programs.length && (sqlite ? planned.every((item) => {
+      const held = programs.find((program) => program.name === item.name);
+      try { return held !== undefined && comparable(String(held.sql)) === comparable(item.sql); }
+      catch { return false; }
+    }) : heldPrograms(schema.programs, table, planned, () => -1).every((program) => program.spelling === CURRENT_SPELLING));
+  };
+  /** The codec a derived entity's member reads as, by its column, as `types` types it. @param {string} table @param {string} physical @param {Map<string, string>} types */
+  const codecOf = (table, physical, types) => {
     const node = Object.hasOwn(entities, table) ? entities[table].schema?.properties?.[physical] : undefined;
-    const types = node === undefined ? [] : Array.isArray(node.type) ? node.type.filter((/** @type {string} */ type) => type !== 'null') : [node.type];
-    return types.length === 1 && node['x-entity']?.relation === undefined ? SCALAR_CODECS.get(types[0]) ?? null : null;
+    const typed = types.get(`${table}\0${physical}`);
+    const kinds = node === undefined ? [] : typed !== undefined ? [typed]
+      : Array.isArray(node.type) ? node.type.filter((/** @type {string} */ type) => type !== 'null') : [node.type];
+    return kinds.length === 1 && node['x-entity']?.relation === undefined ? SCALAR_CODECS.get(kinds[0]) ?? null : null;
+  };
+  /** Whether a table's column type holds the members of a codec's schema type. @param {string} table @param {string} physical @param {string} codec */
+  const holds = (table, physical, codec) => {
+    const column = schema.tables.find((/** @type {any} */ t) => t.name === table)?.columns.find((/** @type {any} */ c) => c.name === physical);
+    const stored = dialect.typeFor?.(TYPE_OF_CODEC.get(codec), 'generated');
+    return column !== undefined && stored !== undefined && dialect.comparableColumnType(stored) === dialect.comparableColumnType(column.type);
   };
   for (const [table, programs] of byTable) {
     const names = programs.map((program) => program.name);
@@ -249,30 +309,59 @@ function storeRules(dialect, schema, entities) {
     const held = schema.tables.find((/** @type {any} */ candidate) => candidate.name === table);
     if (entity === undefined || entity.physical !== undefined
       || !held?.columns.some((/** @type {any} */ column) => column.name === DOC_COLUMN)) continue;
+    if (schema.programs === null) {
+      refuse('a store namespace on PostgreSQL names its programs after its physical table, and the reader reads the default namespace\'s alone');
+      continue;
+    }
+    /** The member types read so far with the ones this table's programs change, the types they show, and the members they read. @type {Map<string, string>} */
+    const local = new Map(typed);
+    /** @type {Map<string, string>} */
+    const shown = new Map();
+    /** @type {Set<string>} */
+    const reads = new Set();
+    /** @param {string} target @param {string} physical @param {string | undefined} codec */
+    const typeOf = (target, physical, codec) => {
+      const key = `${target}\0${physical}`;
+      reads.add(key);
+      const derived = codecOf(target, physical, local);
+      if (derived === null || codec === undefined) return derived;
+      const type = /** @type {string} */ (TYPE_OF_CODEC.get(codec));
+      if (codec !== derived) {
+        if (local.has(key) || !holds(target, physical, codec)) return null;
+        local.set(key, type);
+      }
+      shown.set(key, type);
+      return codec;
+    };
+    /** @type {import('./dialects/store-rule-read.js').MemberOf} */
+    const member = (record, physical, codec) => {
+      const read = IDENTIFIER.test(physical) ? typeOf(table, physical, codec) : null;
+      return read === null ? null : { path: `$.${record}.${physical}`, codec: read };
+    };
+    /** @type {import('./dialects/store-rule-read.js').ProbedOf} */
+    const probed = (target, physical, codec) => (typeOf(target, physical, codec) === null ? null : physical);
     /** Each rule's operations, assertion, and update guard, in the order the programs list them. @type {Map<string, any>} */
     const rules = new Map();
     /** @type {string[]} */
     let order = [];
     let reason = null;
-    for (const program of [...programs].sort((a, b) => OPS.indexOf(storeOp(a.name, table)) - OPS.indexOf(storeOp(b.name, table)))) {
-      const read = storeRuleProgram(String(program.sql),
-        (record, physical) => { const codec = codecOf(table, physical); return codec === null || !IDENTIFIER.test(physical) ? null : { path: `$.${record}.${physical}`, codec }; },
-        (target, physical) => (codecOf(target, physical) === null ? null : physical));
-      if ('reason' in read) { reason = `'${program.name}': ${read.reason}`; break; }
+    const read = programs.map((program) => ({ name: program.name, ...(sqlite ? storeRuleProgram(String(program.sql), member, probed) : postgresProgram(schema.programs, program, member, probed)) }));
+    for (const program of read.sort((a, b) => OPS.indexOf(a.op) - OPS.indexOf(b.op))) {
+      if ('reason' in program) { reason = `'${program.name}': ${program.reason}`; break; }
       let previous = -1;
-      const listed = read.checks.map((check) => check.rule);
-      for (const check of read.checks) {
+      const listed = program.checks.map((/** @type {any} */ check) => check.rule);
+      for (const check of program.checks) {
         const known = rules.get(check.rule);
         const rule = known ?? { on: new Set(), assert: check.assert, columns: [], guarded: undefined };
-        if (canonicalizeJson(rule.assert) !== canonicalizeJson(check.assert) || rule.on.has(read.op)) { reason = `the rule '${check.rule}' reads two ways`; break; }
-        rule.on.add(read.op);
-        if (read.op === 'update') { rule.columns = read.columns; rule.guarded = check.guarded; }
+        if (canonicalizeJson(rule.assert) !== canonicalizeJson(check.assert) || rule.on.has(program.op)) { reason = `the rule '${check.rule}' reads two ways`; break; }
+        rule.on.add(program.op);
+        if (program.op === 'update') { rule.columns = program.columns; rule.guarded = check.guarded; }
         rules.set(check.rule, rule);
         // the declaration order, merged from each program's: an unseen rule after the last one this program
         // lists before it, else before the first one it lists after it, else last — the order of two rules no
         // program shares is not recorded, and plans the same programs either way
         if (!order.includes(check.rule)) {
-          const next = previous >= 0 ? -1 : listed.slice(listed.indexOf(check.rule) + 1).map((rule) => order.indexOf(rule)).find((at) => at >= 0) ?? -1;
+          const next = previous >= 0 ? -1 : listed.slice(listed.indexOf(check.rule) + 1).map((/** @type {string} */ rule) => order.indexOf(rule)).find((/** @type {number} */ at) => at >= 0) ?? -1;
           const at = previous >= 0 ? previous + 1 : next >= 0 ? next : order.length;
           order = [...order.slice(0, at), check.rule, ...order.slice(at)];
         }
@@ -287,43 +376,92 @@ function storeRules(dialect, schema, entities) {
         ...(rule.on.has('update') && rule.columns.length > 0 ? { columns: rule.columns } : rule.on.has('update') && !rule.guarded ? { when: 'assigned' } : {}),
         enforcement: 'database', assert: rule.assert };
     });
-    /** @type {Record<string, any>} */
-    const model = {};
-    for (const [name, other] of Object.entries(entities)) {
-      const { invariants: _ignored, ...rest } = other;
-      setObjectMember(model, name, name === table ? { ...rest, invariants } : rest);
-    }
-    /** @type {any[]} */
-    let planned;
-    try { planned = planInvariants({ $model: MODEL_VERSION, entities: model }, { dialect }).filter((item) => item.owner === table); }
-    catch (error) {
-      if (!(error instanceof DbCompileError)) throw error;
-      refuse(`the rules its programs read as are refused: ${/** @type {any} */ (error).reason ?? error.message}`);
+    const verdict = plans(table, invariants, programs, local);
+    if (typeof verdict === 'string') { refuse(`the rules its programs read as are refused: ${verdict}`); continue; }
+    if (!verdict) { refuse('its programs are not the text the rules they read as plan (a hand edit, or a rule the reader reads otherwise)'); continue; }
+    // a member typed anew here may change what a table read back before plans: each that reads one plans again
+    const anew = [...local.keys()].filter((key) => !typed.has(key));
+    const earlier = [...accepted].find(([other, entry]) => anew.some((key) => entry.reads.has(key)) && plans(other, entry.invariants, entry.programs, local) !== true);
+    if (earlier !== undefined) {
+      const key = /** @type {string} */ (anew.find((candidate) => earlier[1].reads.has(candidate)));
+      refuse(`its programs read the member '${key.replace('\0', '.')}' as a type that changes the programs of '${earlier[0]}', which read back before it`);
       continue;
     }
-    const comparable = (/** @type {string} */ sql) => comparableDeclaredSql(sql, MANAGED_SQL_OPTIONS);
-    const same = planned.length === programs.length && planned.every((item) => {
-      const held = programs.find((program) => program.name === item.name);
-      try { return held !== undefined && comparable(String(held.sql)) === comparable(item.sql); }
-      catch { return false; }
-    });
-    if (!same) { refuse('its programs are not the text the rules they read as plan (a hand edit, or a rule the reader reads otherwise)'); continue; }
-    out.set(table, { invariants, programs: names });
+    for (const [key, type] of local) typed.set(key, type);
+    accepted.set(table, { invariants, programs, reads });
+    // each entity whose members the programs typed, with its schema so typed, and those members' columns
+    const schemas = [...new Set([...shown.keys()].map((key) => key.split('\0')[0]))]
+      .map((name) => [name, retyped(name, entities[name], local).schema]);
+    out.set(table, { invariants, programs: names, schemas, typed: [...shown.keys()].map((key) => key.replace('\0', '.')) });
   }
   return out;
 }
 
-/** The operation a store program's name ends in, after its table. @param {string} name @param {string} table */
-const storeOp = (name, table) => name.slice(`_jaren_rule_${table.length}_${table}_`.length).replace(/_of_.*$/, '');
+/**
+ * An entity with the member types `types` holds for its table (`<table>\0<column>`).
+ * @param {string} table @param {any} entity @param {Map<string, string>} types
+ */
+function retyped(table, entity, types) {
+  const prefix = `${table}\0`;
+  const own = [...types].filter(([key]) => key.startsWith(prefix));
+  if (own.length === 0) return entity;
+  /** @type {Record<string, any>} */
+  const properties = { ...entity.schema.properties };
+  for (const [key, type] of own) {
+    const member = key.slice(prefix.length);
+    const node = properties[member];
+    setObjectMember(properties, member, { ...node, type: Array.isArray(node.type) ? node.type.map((/** @type {string} */ t) => (t === 'null' ? t : type)) : type });
+  }
+  return { ...entity, schema: { ...entity.schema, properties } };
+}
 
 /**
- * The SQLite trigger reader. Pass it as introspection's `triggers` option:
- * each application trigger whose CREATE text is one of the families the rule
- * lowering expresses exactly is read back as that rule, a `trigger-rule` row
- * naming what the rule does not carry, and every other one keeps its
- * `unmapped-object` row with the `reason` it is not read back. A table laid
- * out as the store owns it reads its own rule programs back as the rules
- * that plan them (`storeRules`).
- * @type {Readonly<{ read: (dialect: any, schema: any, joinTables: Set<string>) => ReturnType<typeof answer> }>}
+ * A PostgreSQL rule program read as its checks (`postgresStoreProgram`):
+ * its operation from the catalog's trigger, and its function's source. A
+ * TRUNCATE program holds no check of its own: it refuses in the name of the
+ * table's delete rules, and the plan compares it.
+ * @param {any[]} rows - the catalog's program rows @param {any} trigger
+ * @param {import('./dialects/store-rule-read.js').MemberOf} member @param {import('./dialects/store-rule-read.js').ProbedOf} probed
+ * @returns {{ op: string, columns: string[], checks: any[] } | { op: string, reason: string }}
  */
-export const sqliteTriggers = Object.freeze({ read: readTriggerRules });
+function postgresProgram(rows, trigger, member, probed) {
+  const row = rows.find((candidate) => candidate.kind === 'trigger' && candidate.owner === trigger.owner && candidate.name === trigger.name);
+  const program = row === undefined ? undefined : typeof row.program === 'string' ? JSON.parse(row.program) : row.program;
+  const event = program?.events?.length === 1 ? String(program.events[0]).toLowerCase() : '';
+  if (program === undefined || !OPS.includes(event) || program.timing !== (event === 'truncate' ? 'BEFORE' : 'AFTER')
+    || program.level !== (event === 'truncate' ? 'STATEMENT' : 'ROW'))
+    return { op: event, reason: 'it is not a trigger the rule lowering writes' };
+  if (event === 'truncate') return { op: event, columns: [], checks: [] };
+  const read = postgresStoreProgram(String(program.function?.source ?? ''), member, probed);
+  return 'reason' in read ? { op: event, reason: read.reason } : { op: event, columns: program.columns ?? [], checks: read.checks };
+}
+
+/**
+ * The rule programs introspection reads for `storeRules` where the catalog
+ * keeps a program's fields and its function's source apart from the
+ * trigger's text (PostgreSQL's `introspect.invariantPrograms`): every row of
+ * the store's schema, read once; `null` in a store namespace, whose programs
+ * are not read back; nothing where the trigger's text is its program (SQLite).
+ * @param {any} connection @param {string | undefined} namespace
+ * @returns {any} value-or-promise of the rows, `null` or `undefined`
+ */
+function readPrograms(connection, namespace) {
+  const read = connection.dialect.introspect?.invariantPrograms;
+  if (read === undefined) return undefined;
+  return namespace !== undefined ? null : useStatementOnce(connection, read(undefined), (statement) => statement.all([]));
+}
+
+/**
+ * The trigger reader. Pass it as introspection's `triggers` option: on
+ * SQLite each application trigger whose CREATE text is one of the families
+ * the rule lowering expresses exactly is read back as that rule, a
+ * `trigger-rule` row naming what the rule does not carry, and every other
+ * one keeps its `unmapped-object` row with the `reason` it is not read back;
+ * another engine's application triggers are not read back. On both engines
+ * a table laid out as the store owns it reads its own rule programs back as
+ * the rules that plan them (`storeRules`), on PostgreSQL out of the program
+ * rows `programs` reads.
+ * @type {Readonly<{ read: (dialect: any, schema: any, joinTables: Set<string>) => ReturnType<typeof answer>,
+ *   programs: (connection: any, namespace: string | undefined) => any }>}
+ */
+export const sqliteTriggers = Object.freeze({ read: readTriggerRules, programs: readPrograms });

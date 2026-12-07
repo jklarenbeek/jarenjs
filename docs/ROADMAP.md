@@ -394,14 +394,14 @@ delete it or fix it.
   over counted once and multiplied, the EXDATEs and RDATEs in the span
   subtracted and added, and a sub-daily zoned span counted around the zone's
   offset changes.
-- [ ] **Read the store's own rule programs back on PostgreSQL.** On SQLite,
+- [ ] **Read a store namespace's own rule programs back on PostgreSQL.**
   introspect({ triggers: sqliteTriggers }) reads a store-owned table's
-  _jaren_rule_* programs back as the rules that plan them (MODEL-FORMAT
-  §13.6), all or nothing per table; on PostgreSQL they stay unmapped-object
-  rows, so the derived model loses the rules it was read with. Wanted: the
-  same re-planning oracle over the PL/pgSQL function bodies, which needs a
-  reader of their bounded shapes (MODEL-FORMAT §13.6 states that the reader
-  reads SQLite programs only).
+  _jaren_rule_* programs back as the rules that plan them on SQLite and
+  PostgreSQL, and in a store namespace on SQLite (MODEL-FORMAT §13.6); in a
+  store namespace on PostgreSQL, whose programs are named after the physical
+  table (<namespace>__<table>) and whose bodies name physical tables, they
+  stay unmapped-object rows. Wanted: the same re-planning oracle over the
+  namespace's physical names, read back under its logical ones.
 - [ ] **PostgreSQL entity grouping over a store-owned table.** One-root scalar
   grouping, guarded integer sums and counts and groups ordered by an integer
   sum lower on SQLite over every table, and on PostgreSQL over one adopted

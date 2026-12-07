@@ -2143,7 +2143,9 @@ jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place
   declaration; `--triggers` passes the SQLite trigger reader (`triggers:
   sqliteTriggers` from `@jarenjs/db/trigger-rules`, MODEL-FORMAT §13.6),
   loaded only then, so an application trigger it reads comes back as the
-  database rule it equals (a `trigger-rule` line). With `--model`, the
+  database rule it equals (a `trigger-rule` line), and a store-owned
+  table's rule programs, on SQLite and PostgreSQL, as the rules that plan
+  them. With `--model`, the
   tables that model's store owns — each collection's, each entity's, each
   join table, planned as `status` plans them — are read against the CHECKs
   the model declares there, as a store's own `introspect()` reads them

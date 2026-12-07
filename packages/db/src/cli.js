@@ -120,7 +120,8 @@ introspect
           owns are read against it, as the store's own introspect() reads
           them: a CHECK the model does not declare there is an
           unmapped-constraint line, not a declaration. --triggers reads
-          SQLite triggers back as the database rules they equal
+          SQLite triggers back as the database rules they equal, and a
+          store-owned table's rule programs on SQLite and PostgreSQL
           (@jarenjs/db/trigger-rules). Reads only. Exit: 2 command misuse, 1 a database that cannot be read.
 adopt-history
           Attest the complete reviewed applied 0.1 prefix and current

@@ -1819,8 +1819,9 @@ export declare function introspectModel(connection: unknown, options?: {
   tables?: readonly string[];
   /** The document pointer a text key column cannot record, per table. */
   keys?: Record<string, string>;
-  /** Read application triggers back as database rules: `sqliteTriggers` from `@jarenjs/db/trigger-rules`. */
-  triggers?: { read(dialect: unknown, schema: unknown, joinTables: ReadonlySet<string>): unknown };
+  /** Read application triggers, and a store-owned table's own rule programs, back as database rules: `sqliteTriggers` from `@jarenjs/db/trigger-rules`. */
+  triggers?: { read(dialect: unknown, schema: unknown, joinTables: ReadonlySet<string>): unknown;
+    programs?(connection: unknown, namespace: string | undefined): unknown };
   /** Read a declared temporal member's CHECK back as its declaration: `storeTemporals()` from `@jarenjs/db/temporals`. */
   temporals?: import('./temporals.js').StoreTemporals;
 }): unknown;

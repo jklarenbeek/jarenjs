@@ -24,9 +24,9 @@ Application triggers appear as `unmapped-object` losses with their owner and SQL
 except a SQLite trigger that the `triggers` option's reader reads back as the
 database rule it equals (§13.6), which is a `trigger-rule` row. The rule
 programs of a store-owned entity (§13.4) are read back with the same reader on
-SQLite, as the `invariants` that plan exactly the programs the table holds
-(§13.6); without the reader, on PostgreSQL, and where they read otherwise
-they are `unmapped-object` losses too: the derived model
+SQLite and PostgreSQL, as the `invariants` that plan exactly the programs the
+table holds (§13.6); without the reader, in a store namespace on PostgreSQL,
+and where they read otherwise they are `unmapped-object` losses too: the derived model
 declares no `invariants`, so it neither opens over that table (`JD0002`, an
 undeclared trigger) nor migrates to the authored model (the plan's `CREATE`s
 meet the installed programs and fail `JD0023`); the model that declares the
@@ -5861,11 +5861,12 @@ requiring preservation dispositions.
 
 An application that guards its SQLite tables with hand-written triggers can
 read them back as declared rules, through the reader its own subpath holds, so
-a store that never does carries none of it. **The reader reads SQLite trigger
-programs only: on PostgreSQL every trigger, an application's PL/pgSQL program
-and a store-owned table's rule program alike, stays an `unmapped-object` row
-whose `reason` is "the reader reads SQLite trigger programs, and this engine's
-are not read back", and the derived model declares no rule for it.**
+a store that never does carries none of it. **The reader reads an
+application's SQLite trigger programs only: on PostgreSQL an application's
+PL/pgSQL trigger stays an `unmapped-object` row whose `reason` is "the reader
+reads SQLite trigger programs, and this engine's are not read back", and the
+derived model declares no rule for it. A store-owned table's own rule
+programs read back on both engines (below).**
 
 ```js
 import { sqliteTriggers } from '@jarenjs/db/trigger-rules';
@@ -6003,28 +6004,50 @@ await migrate({ driver }, [migration], { baseline: model, shadow: false, model }
 On PostgreSQL the same rules lower to PL/pgSQL functions and row triggers
 (§13.4), and refuse exactly the writes the original SQLite triggers refuse
 (`test/db/postgres-trigger-rules.test.js` replays the streams there).
-PostgreSQL's own trigger programs are not read back: each stays an
+An application's PostgreSQL trigger programs are not read back: each stays an
 `unmapped-object` row, whose `reason` says so where the reader is passed.
 
 **A store-owned table's own programs.** With the reader, a table laid out as
 the store owns it (§13.4) reads its `_jaren_rule_*` programs back as the
 rules that plan them, so a model read after a reviewed migration installed
-them keeps its rules. Each program's checks are read as candidate rules —
-the rule by its `jaren invariant:<rule>` text, its operations by the programs
-that hold it, an update check without the assignment guard as `when:
-"assigned"`, and its assertion out of the lowering's spelling — and the
-candidates are kept only where `planInvariants` over the derived model with
-them plans exactly the programs the table holds, every one of them, compared
-as the open compares them (formatting and comments aside). The table's
+them keeps its rules — on SQLite out of each trigger's CREATE text, on
+PostgreSQL out of each trigger function's source as the catalog keeps it,
+the operation its trigger's event (a hashed program name reads alike, and
+the `TRUNCATE` program, which refuses in the name of the table's delete
+rules, holds no check of its own). Each program's checks are read as
+candidate rules — the rule by its `jaren invariant:<rule>` text, its
+operations by the programs that hold it, an update check without the
+assignment guard as `when: "assigned"`, and its assertion out of the
+lowering's spelling: comparisons, `$seq` membership, `$exists`, probes
+(`$exists-row`, negated or not, keyed or matched by value), integer `$add`,
+`$sub` and `$neg`, `$and`, `$or` and `$not` — and the candidates are kept
+only where `planInvariants` over the derived model with them plans exactly
+the programs the table holds, every one of them, compared as the open
+compares them: on SQLite formatting and comments aside, on PostgreSQL field
+by field (the trigger's timing, events, level, columns and enabled state,
+its function's language, settings and verbatim source), so there a
+formatting-only edit of a function keeps the table unmapped too. The table's
 entity then declares them as `invariants`, and its programs leave the
-report. The reading is all or nothing per table: a hand edit, an assertion
-the reader does not read (arithmetic, a `$seq` that lists `null`), or a rule
-over a member the derivation types otherwise (a `boolean` member, whose
-`INTEGER` column reads back as an `integer` one) keeps every program of the
-table an `unmapped-object` row, whose `reason` names it. The order of two
-rules no program shares is not recorded: they read back in an order that
-plans the same programs. On PostgreSQL these programs stay `unmapped-object`
-rows, as every trigger there does.
+report. A column read whose spelling shows its codec types its member so,
+where the column's type holds more than one schema type: on PostgreSQL a
+`numeric` column a program reads bare, under its whole-number domain, is an
+`integer` member
+(the derivation alone reads `numeric` back as `number`), and a `smallint`
+one it reads `= 1` a `boolean`; on SQLite an `INTEGER` column whose domain
+is `IN (0, 1)` is a `boolean`. The plan decides that typing as it decides
+the rules — a table read back before that reads the member is planned again
+with it, and one whose programs it changes keeps the later table unmapped —
+and the member's `lossy-type` row leaves the report. The reading
+is all or nothing per table: a hand edit, an assertion the reader does not
+read (a `$seq` that lists `null`), or a program the server holds otherwise
+than the plan (a disabled trigger) keeps every program of the table an
+`unmapped-object` row, whose `reason` names it, and another table still
+reads back. The order of two rules no program shares is not recorded: they
+read back in an order that plans the same programs. A store namespace's
+programs read back on SQLite under its logical names; on PostgreSQL, where
+the programs are named after the namespace's physical table
+(`<namespace>__<table>`), each stays an `unmapped-object` row whose `reason`
+says so.
 
 ## Native column mutation documents
 

@@ -1613,9 +1613,9 @@ an ON DELETE action the model has no word for (anything but `cascade`,
 `unmapped-constraint` row and stays out of the model. `strict: true` refuses rather
 than answering a partial model. The rule programs of a store-owned entity
 ([MODEL-FORMAT §13.4](docs/MODEL-FORMAT.md#134-database-enforcement)) are read
-back on SQLite with the trigger reader (`introspect({ triggers: sqliteTriggers })`)
+back on SQLite and PostgreSQL with the trigger reader (`introspect({ triggers: sqliteTriggers })`)
 as the `invariants` that plan exactly the programs the table holds; without the
-reader, on PostgreSQL, and where they read otherwise they are
+reader, in a store namespace on PostgreSQL, and where they read otherwise they are
 reported as `unmapped-object` rows and left as they are: the derived model
 declares no `invariants`, so it neither opens over that table (`JD0002`, an
 undeclared trigger) nor migrates to the authored model (the plan's

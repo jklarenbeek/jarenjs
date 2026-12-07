@@ -12,13 +12,13 @@
       "matches": [
         "3: * @file Database → model: `introspectModel(connection)` reads a live",
         "224:export function readSchema(connection, options = undefined, namespace = undefined) {",
-        "246: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
-        "270: * catalog where the dialect reads one, as {@link readSchema} reads them for",
-        "273: * `readSchema`'s shape and holds the one table asked for (none where the",
-        "1458:export function introspectModel(connection, options = undefined) {",
-        "1463: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
-        "1469: * @param {any} options - {@link introspectModel}'s",
-        "1488:  return chain(readSchema(connection, options, namespace), (schema) => {"
+        "253: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
+        "278: * catalog where the dialect reads one, as {@link readSchema} reads them for",
+        "281: * `readSchema`'s shape and holds the one table asked for (none where the",
+        "1466:export function introspectModel(connection, options = undefined) {",
+        "1471: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
+        "1477: * @param {any} options - {@link introspectModel}'s",
+        "1497:  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),"
       ],
       "disposition": "retained"
     },

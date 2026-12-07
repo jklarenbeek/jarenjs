@@ -4399,6 +4399,30 @@ under this release. A SQLite document runs under either.
 keeps its members: the previous release opens and ticks every schedule this
 release ticked, counting a later backlog as it counted one.
 
+## 86. Introspection reads a store's own rule programs back on PostgreSQL
+
+- `introspect({ triggers: sqliteTriggers })` reads a store-owned table's
+  `_jaren_rule_*` programs back on PostgreSQL as the `invariants` that plan
+  exactly the programs the table holds, as it did on SQLite
+  ([MODEL-FORMAT §13.6](MODEL-FORMAT.md#136-porting-existing-sqlite-triggers)).
+  A model derived there before this release reported them as
+  `unmapped-object` rows and declared no rule; it now declares them, and
+  those rows leave the report. A store namespace on PostgreSQL keeps its
+  programs unmapped as before.
+- Where a program reads a column in a spelling that shows its codec, the
+  derived member is typed so: on PostgreSQL a `numeric` column read bare
+  under its whole-number domain is an `integer` member (it was `number`), a
+  `smallint` column read `= 1` a `boolean`; on SQLite an `INTEGER` column
+  whose domain is `IN (0, 1)` a `boolean` (it was `integer`). That member's
+  `lossy-type` row leaves the report. A member no rule program reads is
+  typed as before.
+- The reader reads integer `$add`, `$sub` and `$neg` on both engines. A
+  table whose rule arithmetic kept it unmapped before may now read back.
+
+**Downgrade.** Nothing is written: no table, column, index, CHECK or program
+text changes. The previous release reads the same database as it did,
+reporting these programs as `unmapped-object` rows.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

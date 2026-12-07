@@ -920,7 +920,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,235,400 (measured 1235339): store namespaces on PostgreSQL, a relation a statement names as text moved behind the namespace's prefix and a bare one refused, and the dialects a namespace names its tables on (namespace-sql, store, engine-metadata 845).
 // Raised to 1,235,600 (measured 1235568): a store namespace on PostgreSQL naming a rule program after its physical table, as an open there does, and moving a schema-qualified object behind its prefix (migrate, namespace-sql, the PostgreSQL dialect) add 229.
 // Raised to 1,235,900 (measured 1235851): a store namespace's physical receipt and guarded table step on PostgreSQL read through the dialect's catalog hook (migration-target, table-migration, introspect, migrate), and a physical layout's rows read and transformed on PostgreSQL by code point (physical-transform) add 283.
-if (clientBytes > 1235900)
+// Raised to 1,236,100 (measured 1236052): introspection reading the rule program rows PostgreSQL's catalog keeps apart from their triggers for the trigger reader, and applying the member types the store-owned programs it reads back show (introspect 201).
+if (clientBytes > 1236100)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

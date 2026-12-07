@@ -1493,7 +1493,9 @@ export function introspectDeclared(connection, options, declared, namespace = un
     byName[registeredName(name)] = name;
     if (typeof declared?.sql === 'string') byName[declared.sql] = name;
   }
-  return chain(readSchema(connection, options, namespace), (schema) => {
+  // the reader reads the store's rule programs where the catalog keeps them apart from their triggers
+  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),
+    (programs) => ({ ...schema, programs }))), (schema) => {
     /** @type {{ code: string, object: string, detail: string }[]} */
     const report = [];
     const add = (row) => report.push(row);
@@ -1566,6 +1568,9 @@ export function introspectDeclared(connection, options, declared, namespace = un
       if ('invariants' in read) {
         setObjectMember(entities[table], 'invariants', read.invariants);
         for (const program of read.programs) owned.add(program);
+        // a member the programs read as one of the types its column holds is that type, not a choice
+        for (const [name, typed] of read.schemas) entities[name].schema = typed;
+        for (let i = report.length - 1; i >= 0; i--) if (report[i].code === 'lossy-type' && read.typed.includes(report[i].object)) report.splice(i, 1);
         continue;
       }
       for (const row of report) {
