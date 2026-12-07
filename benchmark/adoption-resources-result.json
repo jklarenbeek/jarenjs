@@ -16,7 +16,7 @@
     "benchmark/adoption-resources.js": "804d2e8aac6fa509c837da6d5d66d9204a43ede8ed7af0cd6ead2554a0b6acff",
     "benchmark/adoption-resources-entry.js": "252bc432d619a361363fa0fe90a6fde1fd4f52ea3b7d654d6547c8ce8d8da557",
     "packages/db/src/jobs.js": "56e7a7ba99a96067760b21a54cd0bdb6542de83defa0890855004c00611b0957",
-    "packages/db/src/store.js": "9346ec77f2868d992c199ca016cf179c54254d577b1dccbddd0122bb08dcbb15"
+    "packages/db/src/store.js": "e2bc3ded304f279b1429e4a72089ca878577d6b46cfe18969b9161ace34402d2"
   },
   "method": {
     "liveHeap": "process.memoryUsage().heapUsed after two forced full collections (Node --expose-gc gc(), Bun.gc(true)) at each phase boundary",
@@ -41,148 +41,148 @@
           "phase": "all",
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "runtime": "v24.22.1",
-          "peakLiveHeapBytes": 64964104,
+          "peakLiveHeapBytes": 64984232,
           "peakPhase": "runner.run",
           "samples": [
             {
               "phase": "start",
-              "bytes": 25879936
+              "bytes": 25899936
             },
             {
               "phase": "rows",
-              "bytes": 28826512
+              "bytes": 28850336
             },
             {
               "phase": "seed",
-              "bytes": 29939784
+              "bytes": 29959744
             },
             {
               "phase": "open",
-              "bytes": 31081416
+              "bytes": 31101280
             },
             {
               "phase": "migrateSaved",
-              "bytes": 31596976
+              "bytes": 31616840
             },
             {
               "phase": "migrateSaved",
-              "bytes": 31664488
+              "bytes": 31684352
             },
             {
               "phase": "query",
-              "bytes": 62306240
+              "bytes": 62336008
             },
             {
               "phase": "saveRule",
-              "bytes": 61210248
+              "bytes": 61229976
             },
             {
               "phase": "saveRule",
-              "bytes": 61252280
+              "bytes": 61272008
             },
             {
               "phase": "rows",
-              "bytes": 61343208
+              "bytes": 61362936
             },
             {
               "phase": "preview",
-              "bytes": 61595880
+              "bytes": 61615608
             },
             {
               "phase": "rows",
-              "bytes": 61654416
+              "bytes": 61674144
             },
             {
               "phase": "command.execute",
-              "bytes": 61705984
+              "bytes": 61725952
             },
             {
               "phase": "command.execute",
-              "bytes": 61933088
+              "bytes": 61950976
             },
             {
               "phase": "rows",
-              "bytes": 61996576
+              "bytes": 62012072
             },
             {
               "phase": "preview",
-              "bytes": 62044856
+              "bytes": 62064784
             },
             {
               "phase": "command.execute",
-              "bytes": 62208192
+              "bytes": 62228120
             },
             {
               "phase": "command.execute",
-              "bytes": 62271104
+              "bytes": 62291032
             },
             {
               "phase": "command.execute",
-              "bytes": 62267736
+              "bytes": 62287664
             },
             {
               "phase": "command.execute",
-              "bytes": 62267456
+              "bytes": 62287384
             },
             {
               "phase": "ingest",
-              "bytes": 64691032
+              "bytes": 64711160
             },
             {
               "phase": "ingest",
-              "bytes": 64725664
+              "bytes": 64745792
             },
             {
               "phase": "prepare",
-              "bytes": 64785704
+              "bytes": 64805832
             },
             {
               "phase": "prepare",
-              "bytes": 64786048
+              "bytes": 64806176
             },
             {
               "phase": "runner.run",
-              "bytes": 64964104
+              "bytes": 64984232
             },
             {
               "phase": "close",
-              "bytes": 36378184
+              "bytes": 36398312
             },
             {
               "phase": "open",
-              "bytes": 36879056
+              "bytes": 36899184
             },
             {
               "phase": "ingest",
-              "bytes": 36891336
+              "bytes": 36911392
             },
             {
               "phase": "migrateSaved",
-              "bytes": 36914544
+              "bytes": 36934600
             },
             {
               "phase": "command.execute",
-              "bytes": 36984640
+              "bytes": 37004696
             },
             {
               "phase": "rows",
-              "bytes": 37057880
+              "bytes": 37077936
             },
             {
               "phase": "close",
-              "bytes": 37124888
+              "bytes": 37144944
             },
             {
               "phase": "close",
-              "bytes": 37124320
+              "bytes": 37144376
             },
             {
               "phase": "close",
-              "bytes": 37124488
+              "bytes": 37144544
             },
             {
               "phase": "teardown",
-              "bytes": 35431520
+              "bytes": 35451616
             }
           ],
           "resources": {
@@ -209,112 +209,112 @@
           "phase": "all",
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "runtime": "v24.22.1",
-          "peakLiveHeapBytes": 282225992,
+          "peakLiveHeapBytes": 282248336,
           "peakPhase": "query",
           "samples": [
             {
               "phase": "start",
-              "bytes": 25879712
+              "bytes": 25900088
             },
             {
               "phase": "rows",
-              "bytes": 48213232
+              "bytes": 48307760
             },
             {
               "phase": "seed",
-              "bytes": 50623912
+              "bytes": 50644408
             },
             {
               "phase": "open",
-              "bytes": 51796528
+              "bytes": 51820912
             },
             {
               "phase": "migrateSaved",
-              "bytes": 52311968
+              "bytes": 52332392
             },
             {
               "phase": "migrateSaved",
-              "bytes": 52379576
+              "bytes": 52400120
             },
             {
               "phase": "query",
-              "bytes": 282225992
+              "bytes": 282248336
             },
             {
               "phase": "saveRule",
-              "bytes": 272920408
+              "bytes": 272942424
             },
             {
               "phase": "saveRule",
-              "bytes": 272947520
+              "bytes": 272969536
             },
             {
               "phase": "rows",
-              "bytes": 273025752
+              "bytes": 273047768
             },
             {
               "phase": "preview",
-              "bytes": 273264184
+              "bytes": 273286416
             },
             {
               "phase": "rows",
-              "bytes": 273334888
+              "bytes": 273356976
             },
             {
               "phase": "preview",
-              "bytes": 273354176
+              "bytes": 273376264
             },
             {
               "phase": "command.execute",
-              "bytes": 273397288
+              "bytes": 273419592
             },
             {
               "phase": "rows",
-              "bytes": 273437720
+              "bytes": 273459880
             },
             {
               "phase": "prepare",
-              "bytes": 273388600
+              "bytes": 273410760
             },
             {
               "phase": "ingest",
-              "bytes": 276065320
+              "bytes": 276087848
             },
             {
               "phase": "ingest",
-              "bytes": 276095392
+              "bytes": 276117920
             },
             {
               "phase": "close",
-              "bytes": 58807880
+              "bytes": 58830408
             },
             {
               "phase": "open",
-              "bytes": 59331320
+              "bytes": 59355144
             },
             {
               "phase": "ingest",
-              "bytes": 59358848
+              "bytes": 59382672
             },
             {
               "phase": "migrateSaved",
-              "bytes": 59377104
+              "bytes": 59400536
             },
             {
               "phase": "close",
-              "bytes": 59405136
+              "bytes": 59426472
             },
             {
               "phase": "close",
-              "bytes": 59404184
+              "bytes": 59425520
             },
             {
               "phase": "close",
-              "bytes": 59404352
+              "bytes": 59425688
             },
             {
               "phase": "teardown",
-              "bytes": 55628248
+              "bytes": 55649464
             }
           ],
           "resources": {
@@ -346,148 +346,148 @@
           "phase": "all",
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "runtime": "1.4.4",
-          "peakLiveHeapBytes": 54413684,
+          "peakLiveHeapBytes": 54410989,
           "peakPhase": "runner.run",
           "samples": [
             {
               "phase": "start",
-              "bytes": 5468065
+              "bytes": 5468897
             },
             {
               "phase": "rows",
-              "bytes": 8227799
+              "bytes": 8228855
             },
             {
               "phase": "seed",
-              "bytes": 10743120
+              "bytes": 10742335
             },
             {
               "phase": "open",
-              "bytes": 12122377
+              "bytes": 12124000
             },
             {
               "phase": "migrateSaved",
-              "bytes": 12907151
+              "bytes": 12908406
             },
             {
               "phase": "migrateSaved",
-              "bytes": 12936637
+              "bytes": 12934966
             },
             {
               "phase": "query",
-              "bytes": 52249503
+              "bytes": 52249246
             },
             {
               "phase": "saveRule",
-              "bytes": 51449041
+              "bytes": 51447662
             },
             {
               "phase": "saveRule",
-              "bytes": 51509403
+              "bytes": 51507911
             },
             {
               "phase": "rows",
-              "bytes": 51594059
+              "bytes": 51592567
             },
             {
               "phase": "preview",
-              "bytes": 51931375
+              "bytes": 51929851
             },
             {
               "phase": "rows",
-              "bytes": 51986041
+              "bytes": 51979857
             },
             {
               "phase": "command.execute",
-              "bytes": 52268192
+              "bytes": 52266284
             },
             {
               "phase": "command.execute",
-              "bytes": 52421758
+              "bytes": 52419290
             },
             {
               "phase": "rows",
-              "bytes": 52451642
+              "bytes": 52430372
             },
             {
               "phase": "preview",
-              "bytes": 52889739
+              "bytes": 52886659
             },
             {
               "phase": "command.execute",
-              "bytes": 52940579
+              "bytes": 52938123
             },
             {
               "phase": "command.execute",
-              "bytes": 52985299
+              "bytes": 52978322
             },
             {
               "phase": "command.execute",
-              "bytes": 52889961
+              "bytes": 52887970
             },
             {
               "phase": "command.execute",
-              "bytes": 52890584
+              "bytes": 52885797
             },
             {
               "phase": "ingest",
-              "bytes": 53665739
+              "bytes": 53661246
             },
             {
               "phase": "ingest",
-              "bytes": 53693718
+              "bytes": 53691801
             },
             {
               "phase": "prepare",
-              "bytes": 53759749
+              "bytes": 53757832
             },
             {
               "phase": "prepare",
-              "bytes": 53767896
+              "bytes": 53763483
             },
             {
               "phase": "runner.run",
-              "bytes": 54413684
+              "bytes": 54410989
             },
             {
               "phase": "close",
-              "bytes": 17357217
+              "bytes": 17354522
             },
             {
               "phase": "open",
-              "bytes": 18135400
+              "bytes": 18129323
             },
             {
               "phase": "ingest",
-              "bytes": 18236633
+              "bytes": 18229571
             },
             {
               "phase": "migrateSaved",
-              "bytes": 18298397
+              "bytes": 18299391
             },
             {
               "phase": "command.execute",
-              "bytes": 18426766
+              "bytes": 18427234
             },
             {
               "phase": "rows",
-              "bytes": 18418701
+              "bytes": 18416622
             },
             {
               "phase": "close",
-              "bytes": 18410751
+              "bytes": 18411488
             },
             {
               "phase": "close",
-              "bytes": 18410461
+              "bytes": 18411888
             },
             {
               "phase": "close",
-              "bytes": 18406973
+              "bytes": 18409232
             },
             {
               "phase": "teardown",
-              "bytes": 17779352
+              "bytes": 17781031
             }
           ],
           "resources": {
@@ -508,112 +508,112 @@
           "phase": "all",
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "runtime": "1.4.4",
-          "peakLiveHeapBytes": 304286330,
+          "peakLiveHeapBytes": 304289332,
           "peakPhase": "query",
           "samples": [
             {
               "phase": "start",
-              "bytes": 5468189
+              "bytes": 5470737
             },
             {
               "phase": "rows",
-              "bytes": 26041222
+              "bytes": 26045226
             },
             {
               "phase": "seed",
-              "bytes": 28488038
+              "bytes": 28494624
             },
             {
               "phase": "open",
-              "bytes": 29885288
+              "bytes": 29888925
             },
             {
               "phase": "migrateSaved",
-              "bytes": 30670947
+              "bytes": 30671440
             },
             {
               "phase": "migrateSaved",
-              "bytes": 30700401
+              "bytes": 30700979
             },
             {
               "phase": "query",
-              "bytes": 304286330
+              "bytes": 304289332
             },
             {
               "phase": "saveRule",
-              "bytes": 295536624
+              "bytes": 295539594
             },
             {
               "phase": "saveRule",
-              "bytes": 295580718
+              "bytes": 295583688
             },
             {
               "phase": "rows",
-              "bytes": 295674519
+              "bytes": 295677377
             },
             {
               "phase": "preview",
-              "bytes": 296004663
+              "bytes": 296009413
             },
             {
               "phase": "rows",
-              "bytes": 296060260
+              "bytes": 296059130
             },
             {
               "phase": "preview",
-              "bytes": 296185385
+              "bytes": 296186511
             },
             {
               "phase": "command.execute",
-              "bytes": 296251237
+              "bytes": 296252747
             },
             {
               "phase": "rows",
-              "bytes": 296335905
+              "bytes": 296337031
             },
             {
               "phase": "prepare",
-              "bytes": 296340579
+              "bytes": 296342253
             },
             {
               "phase": "ingest",
-              "bytes": 297179177
+              "bytes": 297179135
             },
             {
               "phase": "ingest",
-              "bytes": 297206869
+              "bytes": 297207275
             },
             {
               "phase": "close",
-              "bytes": 37624719
+              "bytes": 37624851
             },
             {
               "phase": "open",
-              "bytes": 38410931
+              "bytes": 38409134
             },
             {
               "phase": "ingest",
-              "bytes": 38415884
+              "bytes": 38420498
             },
             {
               "phase": "migrateSaved",
-              "bytes": 38482943
+              "bytes": 38490243
             },
             {
               "phase": "close",
-              "bytes": 38488438
+              "bytes": 38493114
             },
             {
               "phase": "close",
-              "bytes": 38491859
+              "bytes": 38496535
             },
             {
               "phase": "close",
-              "bytes": 38760899
+              "bytes": 38765367
             },
             {
               "phase": "teardown",
-              "bytes": 38199604
+              "bytes": 38204396
             }
           ],
           "resources": {
@@ -639,7 +639,7 @@
         {
           "metric": "peakHeapBytes",
           "limit": 268435456,
-          "value": 64964104,
+          "value": 64984232,
           "status": "pass"
         },
         {
@@ -657,7 +657,7 @@
         {
           "metric": "peakHeapBytes",
           "limit": 805306368,
-          "value": 282225992,
+          "value": 282248336,
           "status": "pass"
         },
         {
@@ -675,7 +675,7 @@
         {
           "metric": "peakHeapBytes",
           "limit": 268435456,
-          "value": 54413684,
+          "value": 54410989,
           "status": "pass"
         },
         {
@@ -693,7 +693,7 @@
         {
           "metric": "peakHeapBytes",
           "limit": 805306368,
-          "value": 304286330,
+          "value": 304289332,
           "status": "pass"
         },
         {

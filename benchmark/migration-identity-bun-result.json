@@ -1,6 +1,6 @@
 {
   "format": "jaren-migration-identity-cost/1",
-  "measuredAt": "2026-12-06T14:45:31.545Z",
+  "measuredAt": "2026-12-07T21:07:38.081Z",
   "runtime": {
     "name": "bun",
     "version": "1.4.4",
@@ -9,9 +9,9 @@
     "arch": "x64",
     "cpu": "AMD Ryzen 9 5900HX with Radeon Graphics",
     "loadavg": [
-      5.43,
-      4.18,
-      3.6
+      12.54,
+      8.05,
+      7.14
     ]
   },
   "sourceHashes": {
@@ -21,7 +21,7 @@
     "packages/json/src/canonical.js": "4e90e8076abb06891bcbe24eca933934f1ec8114c14c10bf7dcb0777c3563628",
     "packages/linq/src/migration/define.js": "b2f8b1c2700d24224e7dbb47996cc8246f1b5c560354290c79f5c047e4030ff6",
     "packages/linq/src/migration/steps.js": "a4a21b3d61f05fba8b5adfb07f828e0e0dc574f1f2abbd474bf99641d5c52311",
-    "packages/db/src/migrate.js": "80e6b9a82a427834710f9c6c7e506adc35dab20b29337a2a7a9df2a85ec4879b",
+    "packages/db/src/migrate.js": "092e63ec3370d95f3a114f48503592a5e269ed189a82d0e48cd9adacc7c20b80",
     "packages/db/src/migration-history.js": "9d911b116f62afc8ddc2108e8d9170d91940231657023937ed0c43f8dcf7eb11",
     "packages/db/src/model.js": "38593a2bf596584a6eb4a80467cd241baa3757344f980ed55a2508f2b3b1acfc",
     "packages/db/src/migration-target.js": "ae8fa34e1e6f1ebbedbe97ae714b549330d5c4de361edd832888bbcd25beb887",
@@ -43,41 +43,41 @@
   },
   "samples": [
     {
-      "applyMs": 19.197784,
-      "statusMs": 133.35147899999998,
-      "repeatMs": 131.368928,
-      "observationMs": 57.300162
+      "applyMs": 35.00306699999999,
+      "statusMs": 243.092276,
+      "repeatMs": 274.538941,
+      "observationMs": 95.739732
     },
     {
-      "applyMs": 7.8916509999999676,
-      "statusMs": 112.920389,
-      "repeatMs": 128.05354899999998,
-      "observationMs": 52.50954999999999
+      "applyMs": 13.849659999999972,
+      "statusMs": 216.02396199999998,
+      "repeatMs": 206.74597199999994,
+      "observationMs": 98.42515800000001
     },
     {
-      "applyMs": 6.71030600000006,
-      "statusMs": 108.44796900000006,
-      "repeatMs": 121.64083200000005,
-      "observationMs": 51.11686899999995
+      "applyMs": 14.371785000000045,
+      "statusMs": 208.23971400000005,
+      "repeatMs": 236.23299100000008,
+      "observationMs": 124.24780099999998
     },
     {
-      "applyMs": 8.278494999999907,
-      "statusMs": 111.06948699999998,
-      "repeatMs": 132.77313300000014,
-      "observationMs": 53.2041099999999
+      "applyMs": 19.001072000000022,
+      "statusMs": 201.2728750000001,
+      "repeatMs": 227.84525299999996,
+      "observationMs": 87.38523899999973
     },
     {
-      "applyMs": 6.556308999999828,
-      "statusMs": 100.33646199999998,
-      "repeatMs": 109.85224399999993,
-      "observationMs": 49.90905399999997
+      "applyMs": 13.670798999999988,
+      "statusMs": 192.32788299999993,
+      "repeatMs": 182.01541899999984,
+      "observationMs": 92.11097599999994
     }
   ],
   "medianMs": {
-    "applyMs": 7.8916509999999676,
-    "statusMs": 111.06948699999998,
-    "repeatMs": 128.05354899999998,
-    "observationMs": 52.50954999999999
+    "applyMs": 14.371785000000045,
+    "statusMs": 208.23971400000005,
+    "repeatMs": 227.84525299999996,
+    "observationMs": 95.739732
   },
   "checks": {
     "exactRows": true,
