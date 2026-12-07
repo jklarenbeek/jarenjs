@@ -572,6 +572,10 @@ try {
   const tarballDir = join(work, 'tarballs');
   mkdirSync(tarballDir);
 
+  // a package's declarations are built by its prepack into dist/types, which keeps a file whose
+  // source is gone; packed from an empty folder, each archive is the one a clean checkout packs
+  for (const { dir, pkg } of packages)
+    if (pkg.scripts?.prepack !== undefined && (pkg.files ?? []).includes('dist/types/')) rmSync(join(root, dir, 'dist', 'types'), { recursive: true, force: true });
   console.log(`Packing ${packages.length} packages...`);
   /** @type {Map<string, string>} package name → tarball path */
   const tarballs = new Map();
@@ -1000,6 +1004,17 @@ for (const driver of [nodeWorkerDriver(), nodeWorkerPoolDriver({ readers: 0 })])
       packages: [...compositionPackages].map((dependency) => ({ name: dependency,
         version: byName.get(dependency).pkg.version,
         integrity: `sha512-${createHash('sha512').update(readFileSync(tarballs.get(dependency))).digest('base64')}` })) }, null, 2));
+  }
+  // the archives this run tested, byte for byte, with their digests, for a release to attach as they are
+  if (process.env.PACKED_ARCHIVES_OUTPUT && failures === 0) {
+    const output = process.env.PACKED_ARCHIVES_OUTPUT;
+    mkdirSync(output, { recursive: true });
+    const sums = [...tarballs.values()].map((path) => {
+      const file = path.slice(tarballDir.length + 1);
+      cpSync(path, join(output, file));
+      return `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${file}`;
+    }).sort((a, b) => (a.slice(66) < b.slice(66) ? -1 : 1));
+    writeFileSync(join(output, 'SHA256SUMS'), `${sums.join('\n')}\n`);
   }
 }
 finally {
