@@ -1,7 +1,7 @@
 {
   "name": "@jarenjs/core",
   "private": false,
-  "version": "0.263.0",
+  "version": "0.264.0",
   "type": "module",
   "main": "./src/index.js",
   "types": "./dist/types/index.d.ts",
