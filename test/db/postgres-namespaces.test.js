@@ -363,7 +363,10 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
       .map((o) => o.replace(`:${prefix}`, ':')).filter((o) => !o.includes('_jaren_migration') && !/^(?:sequence|constraint):/.test(o));
     assert.deepEqual(behind('a__'), behind('b__'));
     // the rebuilt table's sequence and constraints keep the temporary table's name, behind the prefix
-    assert.deepEqual(objects.filter((o) => o.includes('rebuild')),
-      ['constraint:a__Post__rebuild_authorId_fkey', 'constraint:a__Post__rebuild_pid_check', 'sequence:a__Post__rebuild_rid_seq']);
+    // (PostgreSQL 18 lists each NOT NULL among them too)
+    const leftover = objects.filter((o) => o.includes('rebuild'));
+    assert.ok(leftover.every((o) => /^(?:constraint|sequence):a__Post__rebuild_/.test(o)), leftover.join(', '));
+    assert.ok(['constraint:a__Post__rebuild_authorId_fkey', 'constraint:a__Post__rebuild_pid_check', 'sequence:a__Post__rebuild_rid_seq']
+      .every((o) => leftover.includes(o)), leftover.join(', '));
   }));
 });
