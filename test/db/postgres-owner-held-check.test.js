@@ -133,6 +133,29 @@ describe('PostgreSQL: a held store that checks the owner lock before each call',
     });
   }
 
+  it('on several sessions, checks each call on the session it runs on, and refuses for good after a takeover', async () => {
+    const first = await openOwner();
+    const source = new pg.Pool({ connectionString: url, max: 2 });
+    pools.push(source);
+    const held = await openStore(MODEL, { driver: postgresDriver(source, { schema }), owner: CHECKED, sessions: 2 });
+    /** @type {any} */
+    let second = null;
+    try {
+      assert.equal(held.capabilities.connections, 2);
+      // calls at once, so both sessions run them
+      await Promise.all(Object.values(SURFACES).flatMap((call) => [call(held), call(held)]));
+      await first.close();
+      second = await openOwner();
+      const refusals = await Promise.allSettled(Object.values(SURFACES).map((call) => call(held)));
+      for (const refusal of refusals) assert.ok(refusal.status === 'rejected' && changed(refusal.reason), String(refusal.status));
+    }
+    finally {
+      await held.close();
+      await second?.close();
+      await first.close().catch(() => {});
+    }
+  });
+
   it('refuses retryable once the owner\'s session ended', async () => {
     const owner = await openOwner();
     const held = await openChecked();

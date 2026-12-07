@@ -104,6 +104,14 @@ describe('a held store that checks the lease row before each call', () => {
       now: Date.now, connection: null })), (/** @type {any} */ error) => error.code === 'JD0009' && /keeps none/.test(error.message));
   });
 
+  it('on a session lock, refuses by name an open whose session has no current schema to name the lock', async () => {
+    const dialect = { name: 'postgres', owner: { kind: 'session', locate: 'locate', holder: () => 'holder' } };
+    const connection = { prepare: () => ({ get: () => ({ objid: null, schema: null }) }) };
+    const lease = createOwnerLease(/** @type {any} */ ({ dialect, owner: { id: 'A', held: true, check: 'lease' }, now: Date.now, connection }));
+    await assert.rejects(async () => lease.acquire(),
+      (/** @type {any} */ error) => error.code === 'JD0003' && /no current schema/.test(error.message));
+  });
+
   it('opens only under a live lease of its id: none, or another id\'s, refuses retryable', () => onFile(async (path) => {
     // no lease table yet
     await assert.rejects(openStore(PRODUCT, { driver: nodeDriver(), path, namespace: 'product', owner: { held: true, id: 'A', check: 'lease' } }),
