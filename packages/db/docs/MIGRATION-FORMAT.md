@@ -1391,7 +1391,18 @@ acceptance after each link check what the order produces.
 
 The rule reads **pending** documents. An applied one is bound to its
 receipt (§5) and is not rendered again, so a release whose planner spells
-a statement differently never refuses a chain already run. A zero-step
+a statement differently never refuses a chain already run. A pending one
+may have been planned several releases ago, on a database that fell
+behind, and planning it again is no way out while another database holds
+its receipt; so the planner keeps rendering every link an earlier release
+planned exactly as it was planned. Chains release 0.240.0 planned for
+SQLite and PostgreSQL — collections and indexes; entities through a
+retyped column, a many-to-many relation, database rules added, changed
+and dropped, and an automatic key — are rendered so by every release and
+run pending in a namespace and in the default one
+([earlier-release plans](../../../test/db/earlier-release-plans.test.js)).
+A release that changes how a step is spelled keeps the earlier spelling a
+namespace runs, as a rule program's earlier spellings are kept. A zero-step
 baseline (`planModelMigration(model, model)`, `steps: []`) passes it as
 it stands, and the chain after it is the namespace's history.
 

@@ -1,0 +1,1227 @@
+{
+ "plannedBy": "0.240.0",
+ "schema": "jaren_earlier_release",
+ "chains": {
+  "collections": {
+   "models": [
+    {
+     "$model": "0.1",
+     "collections": {
+      "items": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "n": {
+          "type": "number"
+         }
+        }
+       },
+       "key": "/id"
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "collections": {
+      "items": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "n": {
+          "type": "number"
+         }
+        }
+       },
+       "key": "/id",
+       "indexes": [
+        {
+         "name": "byN",
+         "path": "$.n"
+        }
+       ]
+      },
+      "tags": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        }
+       },
+       "key": "/id"
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "collections": {
+      "items": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "n": {
+          "type": "number"
+         },
+         "s": {
+          "type": "string"
+         }
+        }
+       },
+       "key": "/id",
+       "indexes": [
+        {
+         "name": "byN",
+         "path": "$.n"
+        },
+        {
+         "name": "byS",
+         "path": "$.s",
+         "unique": true
+        }
+       ]
+      },
+      "tags": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string"
+         }
+        }
+       },
+       "key": "/id"
+      }
+     }
+    }
+   ],
+   "documents": {
+    "sqlite": [
+     {
+      "$migration": "0.2",
+      "id": "0001-collections",
+      "from": "y9lez1",
+      "to": "1ctt93p",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"items\" ADD COLUMN \"gx_n\" REAL GENERATED ALWAYS AS (jsonb_extract(\"doc\", '$.\"n\"')) VIRTUAL",
+        "note": "add generated column 'gx_n' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE INDEX \"items_byN\" ON \"items\" (\"gx_n\")",
+        "note": "create index 'items_byN' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"tags\" (\"key\" TEXT PRIMARY KEY, \"doc\" BLOB NOT NULL) STRICT",
+        "note": "create collection 'tags'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0002-collections",
+      "from": "1ctt93p",
+      "to": "1rg9mmr",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"},{\"name\":\"byS\",\"path\":\"$.s\",\"unique\":true}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"},\"s\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"items\" ADD COLUMN \"gx_s\" TEXT GENERATED ALWAYS AS (jsonb_extract(\"doc\", '$.\"s\"')) VIRTUAL",
+        "note": "add generated column 'gx_s' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE UNIQUE INDEX \"items_byS\" ON \"items\" (\"gx_s\", (CASE json_type(\"doc\", '$.\"s\"') WHEN 'text' THEN '' WHEN 'integer' THEN printf('%!.17g', CAST(json_extract(\"doc\", '$.\"s\"') AS REAL) + 0.0) WHEN 'real' THEN printf('%!.17g', CAST(json_extract(\"doc\", '$.\"s\"') AS REAL) + 0.0) ELSE json_type(\"doc\", '$.\"s\"') END))",
+        "note": "create index 'items_byS' on 'items'"
+       }
+      ]
+     }
+    ],
+    "postgres": [
+     {
+      "$migration": "0.2",
+      "id": "0001-collections",
+      "from": "y9lez1",
+      "to": "1ctt93p",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"items\" ADD COLUMN \"gx_n\" numeric GENERATED ALWAYS AS ((CASE WHEN jsonb_typeof((\"doc\" #> '{\"n\"}')) = 'number' THEN ((\"doc\" #> '{\"n\"}'))::numeric END)) STORED",
+        "note": "add generated column 'gx_n' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE INDEX \"items_byN\" ON \"items\" (\"gx_n\")",
+        "note": "create index 'items_byN' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"tags\" (\"key\" text COLLATE \"C\" PRIMARY KEY, \"doc\" jsonb NOT NULL, \"rid\" bigserial)",
+        "note": "create collection 'tags'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0002-collections",
+      "from": "1ctt93p",
+      "to": "1rg9mmr",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"collections\":{\"items\":{\"indexes\":[{\"name\":\"byN\",\"path\":\"$.n\"},{\"name\":\"byS\",\"path\":\"$.s\",\"unique\":true}],\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"},\"n\":{\"type\":\"number\"},\"s\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}},\"tags\":{\"key\":\"/id\",\"schema\":{\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"items\" ADD COLUMN \"gx_s\" text COLLATE \"C\" GENERATED ALWAYS AS (((CASE WHEN jsonb_typeof((\"doc\" #> '{\"s\"}')) = 'string' THEN \"doc\" #>> '{\"s\"}' END) COLLATE \"C\")) STORED",
+        "note": "add generated column 'gx_s' on 'items'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE UNIQUE INDEX \"items_byS\" ON \"items\" (\"gx_s\")",
+        "note": "create index 'items_byS' on 'items'"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "entities": {
+   "models": [
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         }
+        }
+       }
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "integer"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         }
+        }
+       }
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         },
+         "groups": {
+          "x-entity": {
+           "relation": {
+            "to": "Group",
+            "many": true
+           }
+          }
+         }
+        }
+       }
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "Group": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "gid"
+        ],
+        "properties": {
+         "gid": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         },
+         "groups": {
+          "x-entity": {
+           "relation": {
+            "to": "Group",
+            "many": true
+           }
+          }
+         }
+        }
+       },
+       "invariants": [
+        {
+         "name": "named",
+         "on": [
+          "insert",
+          "update"
+         ],
+         "enforcement": "database",
+         "assert": {
+          "$ne": [
+           "$.new.name",
+           ""
+          ]
+         }
+        }
+       ]
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "Group": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "gid"
+        ],
+        "properties": {
+         "gid": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         },
+         "groups": {
+          "x-entity": {
+           "relation": {
+            "to": "Group",
+            "many": true
+           }
+          }
+         }
+        }
+       },
+       "invariants": [
+        {
+         "name": "named",
+         "on": [
+          "insert",
+          "update"
+         ],
+         "enforcement": "database",
+         "assert": {
+          "$ne": [
+           "$.new.name",
+           ""
+          ]
+         }
+        }
+       ]
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       },
+       "invariants": [
+        {
+         "name": "known",
+         "on": [
+          "insert"
+         ],
+         "enforcement": "database",
+         "assert": {
+          "$exists-row": {
+           "entity": "User",
+           "match": {
+            "name": "$.new.authorId"
+           }
+          }
+         }
+        }
+       ]
+      },
+      "Group": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "gid"
+        ],
+        "properties": {
+         "gid": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         },
+         "groups": {
+          "x-entity": {
+           "relation": {
+            "to": "Group",
+            "many": true
+           }
+          }
+         },
+         "age": {
+          "type": "integer"
+         }
+        }
+       }
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       },
+       "invariants": [
+        {
+         "name": "known",
+         "on": [
+          "insert"
+         ],
+         "enforcement": "database",
+         "assert": {
+          "$exists-row": {
+           "entity": "User",
+           "match": {
+            "name": "$.new.authorId"
+           }
+          }
+         }
+        }
+       ]
+      },
+      "Group": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "gid"
+        ],
+        "properties": {
+         "gid": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "$model": "0.1",
+     "entities": {
+      "User": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "id"
+        ],
+        "properties": {
+         "id": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         },
+         "name": {
+          "type": "string",
+          "x-entity": {
+           "index": true
+          }
+         },
+         "posts": {
+          "x-entity": {
+           "relation": {
+            "to": "Post",
+            "many": true,
+            "via": "authorId",
+            "onDelete": "cascade"
+           }
+          }
+         },
+         "groups": {
+          "x-entity": {
+           "relation": {
+            "to": "Group",
+            "many": true
+           }
+          }
+         },
+         "age": {
+          "type": "integer"
+         }
+        }
+       }
+      },
+      "Post": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "pid"
+        ],
+        "properties": {
+         "pid": {
+          "type": "integer",
+          "x-entity": {
+           "key": true,
+           "default": "auto"
+          }
+         },
+         "stars": {
+          "type": "string"
+         },
+         "authorId": {
+          "type": "string"
+         }
+        }
+       },
+       "invariants": [
+        {
+         "name": "known",
+         "on": [
+          "insert"
+         ],
+         "enforcement": "database",
+         "assert": {
+          "$exists-row": {
+           "entity": "User",
+           "match": {
+            "name": "$.new.authorId"
+           }
+          }
+         }
+        }
+       ]
+      },
+      "Group": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "gid"
+        ],
+        "properties": {
+         "gid": {
+          "type": "string",
+          "x-entity": {
+           "key": true
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   ],
+   "documents": {
+    "sqlite": [
+     {
+      "$migration": "0.2",
+      "id": "0001-entities",
+      "from": "itbz2t",
+      "to": "jow468",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"integer\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "rebuild",
+        "table": "Post",
+        "create": [
+         "CREATE TABLE \"Post__rebuild\" (\"pid\" INTEGER PRIMARY KEY, \"stars\" TEXT, \"authorId\" TEXT REFERENCES \"User\" (\"id\") ON DELETE CASCADE, \"doc\" BLOB NOT NULL) STRICT"
+        ],
+        "copy": "INSERT INTO \"Post__rebuild\" (\"pid\", \"stars\", \"authorId\", \"doc\") SELECT \"pid\", CAST(\"stars\" AS TEXT), \"authorId\", \"doc\" FROM \"Post\"",
+        "indexes": [
+         "CREATE INDEX \"Post_authorId\" ON \"Post\" (\"authorId\")"
+        ],
+        "note": "rebuild 'Post' (structural change)"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0002-entities",
+      "from": "jow468",
+      "to": "14x242y",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"Group\" (\"gid\" TEXT PRIMARY KEY, \"doc\" BLOB NOT NULL) STRICT",
+        "note": "create entity 'Group'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"Group_User\" (\"Group_key\" TEXT REFERENCES \"Group\" (\"gid\") ON DELETE CASCADE, \"User_key\" TEXT REFERENCES \"User\" (\"id\") ON DELETE CASCADE, PRIMARY KEY (\"Group_key\", \"User_key\")) STRICT",
+        "note": "create join table 'Group_User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE INDEX \"Group_User_User_key\" ON \"Group_User\" (\"User_key\")",
+        "note": "create join table 'Group_User'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0003-entities",
+      "from": "14x242y",
+      "to": "lbm4ub",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_User_insert\" AFTER INSERT ON \"User\" BEGIN SELECT RAISE(ABORT, 'jaren invariant:named') WHERE ((NEW.\"name\" IS NULL OR (typeof(NEW.\"name\") = 'text')) AND (NEW.\"name\" IS NOT NULL AND ((NEW.\"name\" COLLATE BINARY) IS NOT ''))) IS NOT TRUE; END",
+        "note": "create the trigger '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_User_update\" AFTER UPDATE ON \"User\" BEGIN SELECT RAISE(ABORT, 'jaren invariant:named') WHERE (OLD.\"id\" IS NOT NEW.\"id\" OR OLD.\"name\" IS NOT NEW.\"name\" OR OLD.\"doc\" IS NOT NEW.\"doc\") AND ((NEW.\"name\" IS NULL OR (typeof(NEW.\"name\") = 'text')) AND (NEW.\"name\" IS NOT NULL AND ((NEW.\"name\" COLLATE BINARY) IS NOT ''))) IS NOT TRUE; END",
+        "note": "create the trigger '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "sql",
+        "note": "check that no row 'User' holds breaks the rule 'named'",
+        "sql": "WITH \"_jaren_stored_row\" AS (SELECT CAST(\"_jaren_stored\".\"id\" AS TEXT) AS \"key\" FROM \"User\" AS \"_jaren_stored\" WHERE ((\"_jaren_stored\".\"name\" IS NULL OR (typeof(\"_jaren_stored\".\"name\") = 'text')) AND (\"_jaren_stored\".\"name\" IS NOT NULL AND ((\"_jaren_stored\".\"name\" COLLATE BINARY) IS NOT ''))) IS NOT TRUE LIMIT 1) SELECT json_extract('{}', 'the rule \"named\" of \"User\" refuses the stored row whose key id is ' || \"key\" || ': correct the stored rows first, or carry them into conformance with a transform step') FROM \"_jaren_stored_row\""
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0004-entities",
+      "from": "lbm4ub",
+      "to": "37a21i",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_Post_insert\" AFTER INSERT ON \"Post\" BEGIN SELECT RAISE(ABORT, 'jaren invariant:known') WHERE ((NEW.\"authorId\" IS NULL OR (typeof(NEW.\"authorId\") = 'text')) AND EXISTS (SELECT 1 FROM \"User\" AS \"_jaren_row\" WHERE \"_jaren_row\".\"name\" = NEW.\"authorId\")) IS NOT TRUE; END",
+        "note": "create the trigger '_jaren_rule_4_Post_insert' of a rule on 'Post'"
+       },
+       {
+        "kind": "sql",
+        "note": "check that no row 'Post' holds breaks the rule 'known'",
+        "sql": "WITH \"_jaren_stored_row\" AS (SELECT CAST(\"_jaren_stored\".\"pid\" AS TEXT) AS \"key\" FROM \"Post\" AS \"_jaren_stored\" WHERE ((\"_jaren_stored\".\"authorId\" IS NULL OR (typeof(\"_jaren_stored\".\"authorId\") = 'text')) AND EXISTS (SELECT 1 FROM \"User\" AS \"_jaren_row\" WHERE \"_jaren_row\".\"name\" = \"_jaren_stored\".\"authorId\")) IS NOT TRUE LIMIT 1) SELECT json_extract('{}', 'the rule \"known\" of \"Post\" refuses the stored row whose key pid is ' || \"key\" || ': correct the stored rows first, or carry them into conformance with a transform step') FROM \"_jaren_stored_row\""
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0005-entities",
+      "from": "37a21i",
+      "to": "10hjceu",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "DROP TRIGGER \"_jaren_rule_4_User_update\"",
+        "note": "drop the trigger '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "DROP TRIGGER \"_jaren_rule_4_User_insert\"",
+        "note": "drop the trigger '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"User\" ADD COLUMN \"age\" INTEGER",
+        "note": "add column 'age' on 'User'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0006-entities",
+      "from": "10hjceu",
+      "to": "e7llf6",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"default\":\"auto\",\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": []
+     }
+    ],
+    "postgres": [
+     {
+      "$migration": "0.2",
+      "id": "0001-entities",
+      "from": "itbz2t",
+      "to": "jow468",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"integer\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "rebuild",
+        "table": "Post",
+        "create": [
+         "LOCK TABLE \"Post\" IN SHARE ROW EXCLUSIVE MODE",
+         "CREATE TABLE \"Post__rebuild\" (\"pid\" numeric PRIMARY KEY CHECK (\"pid\" <> 'NaN') CONSTRAINT \"Post_pid_jaren_key\" CHECK (CASE WHEN abs(\"pid\") >= 9007199254740992 OR \"pid\" = trunc(\"pid\") THEN true WHEN abs(\"pid\") < 5 * power(10::numeric, -324) THEN false ELSE \"pid\" = \"pid\"::float8::text::numeric END), \"stars\" text COLLATE \"C\", \"authorId\" text COLLATE \"C\" REFERENCES \"User\" (\"id\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE, \"doc\" jsonb NOT NULL, \"rid\" bigserial)",
+         "WITH \"_jaren_sequence\" AS (SELECT pg_catalog.pg_get_serial_sequence('\"Post\"', 'rid') AS \"old\") SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence('\"Post__rebuild\"', 'rid'), pg_catalog.setval(\"old\", pg_catalog.nextval(\"old\"), false), false) FROM \"_jaren_sequence\""
+        ],
+        "copy": "INSERT INTO \"Post__rebuild\" (\"pid\", \"stars\", \"authorId\", \"doc\", \"rid\") SELECT \"pid\", CASE WHEN pg_catalog.abs(\"stars\") < 1e21 THEN CAST(pg_catalog.trim_scale(\"stars\") AS TEXT) ELSE CASE WHEN \"stars\" IS NULL THEN NULL WHEN \"stars\" IN ('NaN', 'Infinity', '-Infinity') THEN CAST(\"stars\" AS TEXT) WHEN NOT pg_catalog.pg_input_is_valid(CAST(\"stars\" AS TEXT), 'double precision') THEN CASE WHEN pg_catalog.abs(\"stars\") < 1 THEN '0' WHEN \"stars\" < 0 THEN '-Infinity' ELSE 'Infinity' END WHEN \"stars\" = 0 THEN '0' ELSE CASE WHEN \"stars\" < 0 THEN '-' ELSE '' END || (SELECT CASE WHEN \"_jaren_n\" >= \"_jaren_k\" AND \"_jaren_n\" <= 21 THEN \"_jaren_d\" || pg_catalog.substr('00000000000000000000', 1, \"_jaren_n\" - \"_jaren_k\") WHEN \"_jaren_n\" > 0 AND \"_jaren_n\" <= 21 THEN pg_catalog.substr(\"_jaren_d\", 1, \"_jaren_n\") || '.' || pg_catalog.substr(\"_jaren_d\", \"_jaren_n\" + 1) WHEN \"_jaren_n\" > -6 AND \"_jaren_n\" <= 0 THEN '0.' || pg_catalog.substr('00000000000000000000', 1, -\"_jaren_n\") || \"_jaren_d\" ELSE pg_catalog.substr(\"_jaren_d\", 1, 1) || CASE WHEN \"_jaren_k\" = 1 THEN '' ELSE '.' || pg_catalog.substr(\"_jaren_d\", 2) END || 'e' || CASE WHEN \"_jaren_n\" > 0 THEN '+' ELSE '-' END || CAST(pg_catalog.abs(\"_jaren_n\" - 1) AS TEXT) END FROM (SELECT \"_jaren_d\", pg_catalog.length(\"_jaren_d\") AS \"_jaren_k\", \"_jaren_n\" FROM (SELECT \"_jaren_d\", \"_jaren_n\" FROM (SELECT \"_jaren_d\", \"_jaren_n\" FROM (SELECT \"_jaren_s\", \"_jaren_p\", \"_jaren_a\", pg_catalog.rtrim(pg_catalog.replace(\"_jaren_m\", '.', ''), '0') AS \"_jaren_d\", \"_jaren_e\" + CASE pg_catalog.strpos(\"_jaren_m\", '.') WHEN 0 THEN pg_catalog.length(\"_jaren_m\") ELSE pg_catalog.strpos(\"_jaren_m\", '.') - 1 END AS \"_jaren_n\" FROM (SELECT \"_jaren_s\", \"_jaren_p\", \"_jaren_a\", pg_catalog.substr(\"_jaren_s\", 1, pg_catalog.strpos(\"_jaren_s\", 'e') - 1) AS \"_jaren_m\", CAST(pg_catalog.substr(\"_jaren_s\", pg_catalog.strpos(\"_jaren_s\", 'e') + 1) AS INTEGER) AS \"_jaren_e\" FROM (SELECT pg_catalog.btrim(pg_catalog.to_char(\"_jaren_a\", '9.99999999999999EEEE')) AS \"_jaren_s\", 15 AS \"_jaren_p\", \"_jaren_a\" FROM (SELECT pg_catalog.abs(\"stars\") AS \"_jaren_a\") AS \"_jaren_target\") AS \"_jaren_formatted\") AS \"_jaren_parts\") AS \"_jaren_rounded\" WHERE \"_jaren_a\" >= 2.2250738585072014e-308 AND CASE WHEN pg_catalog.pg_input_is_valid(\"_jaren_s\", 'double precision') THEN CAST(\"_jaren_s\" AS double precision) = CAST(\"_jaren_a\" AS double precision) ELSE false END) AS \"_jaren_fifteen\" UNION ALL SELECT \"_jaren_d\", \"_jaren_n\" FROM (SELECT pg_catalog.rtrim(\"_jaren_c\", '0') AS \"_jaren_d\", \"_jaren_e\" + pg_catalog.length(\"_jaren_c\") AS \"_jaren_n\" FROM (SELECT \"_jaren_p\", \"_jaren_a\", column1 AS \"_jaren_o\", CAST(CAST(pg_catalog.substr(\"_jaren_d\" || '00000000000000000000', 1, \"_jaren_p\") AS BIGINT) + column1 AS TEXT) AS \"_jaren_c\", \"_jaren_n\" - \"_jaren_p\" AS \"_jaren_e\" FROM (SELECT \"_jaren_s\", \"_jaren_p\", \"_jaren_a\", pg_catalog.rtrim(pg_catalog.replace(\"_jaren_m\", '.', ''), '0') AS \"_jaren_d\", \"_jaren_e\" + CASE pg_catalog.strpos(\"_jaren_m\", '.') WHEN 0 THEN pg_catalog.length(\"_jaren_m\") ELSE pg_catalog.strpos(\"_jaren_m\", '.') - 1 END AS \"_jaren_n\" FROM (SELECT \"_jaren_s\", \"_jaren_p\", \"_jaren_a\", pg_catalog.substr(\"_jaren_s\", 1, pg_catalog.strpos(\"_jaren_s\", 'e') - 1) AS \"_jaren_m\", CAST(pg_catalog.substr(\"_jaren_s\", pg_catalog.strpos(\"_jaren_s\", 'e') + 1) AS INTEGER) AS \"_jaren_e\" FROM (SELECT pg_catalog.btrim(pg_catalog.to_char(\"_jaren_a\", column2)) AS \"_jaren_s\", column1 AS \"_jaren_p\", \"_jaren_a\" FROM (SELECT pg_catalog.abs(\"stars\") AS \"_jaren_a\") AS \"_jaren_target\", (VALUES (1, '9EEEE'), (2, '9.9EEEE'), (3, '9.99EEEE'), (4, '9.999EEEE'), (5, '9.9999EEEE'), (6, '9.99999EEEE'), (7, '9.999999EEEE'), (8, '9.9999999EEEE'), (9, '9.99999999EEEE'), (10, '9.999999999EEEE'), (11, '9.9999999999EEEE'), (12, '9.99999999999EEEE'), (13, '9.999999999999EEEE'), (14, '9.9999999999999EEEE'), (15, '9.99999999999999EEEE'), (16, '9.999999999999999EEEE'), (17, '9.9999999999999999EEEE')) AS \"_jaren_precision\") AS \"_jaren_formatted\") AS \"_jaren_parts\") AS \"_jaren_rounded\", (VALUES (0), (1), (-1)) AS \"_jaren_offset\") AS \"_jaren_candidate\" WHERE CASE WHEN pg_catalog.pg_input_is_valid(\"_jaren_c\" || 'e' || CAST(\"_jaren_e\" AS TEXT), 'double precision') THEN CAST(\"_jaren_c\" || 'e' || CAST(\"_jaren_e\" AS TEXT) AS double precision) = CAST(\"_jaren_a\" AS double precision) ELSE false END ORDER BY \"_jaren_p\", \"_jaren_o\" * \"_jaren_o\", \"_jaren_o\" LIMIT 1) AS \"_jaren_searched\" LIMIT 1) AS \"_jaren_shortest\") AS \"_jaren_digits\") END END, \"authorId\", \"doc\", \"rid\" FROM \"Post\"",
+        "indexes": [
+         "CREATE INDEX \"Post_authorId\" ON \"Post\" (\"authorId\" NULLS FIRST, \"rid\")",
+         "WITH \"_jaren_sequence\" AS (SELECT GREATEST(pg_catalog.nextval(pg_catalog.pg_get_serial_sequence('\"Post\"', 'rid')), COALESCE(MAX(\"rid\") + 1, 1), 1) AS \"next\" FROM \"Post\") SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence('\"Post\"', 'rid'), \"next\", false) FROM \"_jaren_sequence\""
+        ],
+        "note": "rebuild 'Post' (structural change)"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0002-entities",
+      "from": "jow468",
+      "to": "14x242y",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"Group\" (\"gid\" text COLLATE \"C\" PRIMARY KEY, \"doc\" jsonb NOT NULL, \"rid\" bigserial)",
+        "note": "create entity 'Group'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TABLE \"Group_User\" (\"Group_key\" text COLLATE \"C\" REFERENCES \"Group\" (\"gid\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE, \"User_key\" text COLLATE \"C\" REFERENCES \"User\" (\"id\") ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE, \"rid\" bigserial, PRIMARY KEY (\"Group_key\", \"User_key\"))",
+        "note": "create join table 'Group_User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE INDEX \"Group_User_User_key\" ON \"Group_User\" (\"User_key\")",
+        "note": "create join table 'Group_User'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0003-entities",
+      "from": "14x242y",
+      "to": "lbm4ub",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_insert\"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $jaren$\nBEGIN\n  IF ((NEW.\"name\" IS NOT NULL AND ((NEW.\"name\" COLLATE \"C\") IS DISTINCT FROM ''))) IS NOT TRUE THEN\n    RAISE EXCEPTION USING MESSAGE = 'jaren invariant:named', ERRCODE = '23J01';\n  END IF;\n  RETURN NULL;\nEND;\n$jaren$",
+        "note": "create the function '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_User_insert\" AFTER INSERT ON \"jaren_earlier_release\".\"User\" FOR EACH ROW EXECUTE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_insert\"()",
+        "note": "create the trigger '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_update\"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $jaren$\nBEGIN\n  IF (OLD.\"id\" IS DISTINCT FROM NEW.\"id\" OR OLD.\"name\" IS DISTINCT FROM NEW.\"name\" OR OLD.\"doc\" IS DISTINCT FROM NEW.\"doc\") AND ((NEW.\"name\" IS NOT NULL AND ((NEW.\"name\" COLLATE \"C\") IS DISTINCT FROM ''))) IS NOT TRUE THEN\n    RAISE EXCEPTION USING MESSAGE = 'jaren invariant:named', ERRCODE = '23J01';\n  END IF;\n  RETURN NULL;\nEND;\n$jaren$",
+        "note": "create the function '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_User_update\" AFTER UPDATE ON \"jaren_earlier_release\".\"User\" FOR EACH ROW EXECUTE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_update\"()",
+        "note": "create the trigger '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"User\" ENABLE TRIGGER \"_jaren_rule_4_User_insert\"",
+        "note": "hold the writers of 'User' until the link commits (its insert program's trigger enabled, as it is), so the checks read every row"
+       },
+       {
+        "kind": "sql",
+        "note": "check that no row 'User' holds breaks the rule 'named'",
+        "sql": "WITH \"_jaren_stored_row\" AS (SELECT CAST(\"_jaren_stored\".\"id\" AS TEXT) AS \"key\" FROM \"User\" AS \"_jaren_stored\" WHERE ((\"_jaren_stored\".\"name\" IS NOT NULL AND ((\"_jaren_stored\".\"name\" COLLATE \"C\") IS DISTINCT FROM ''))) IS NOT TRUE LIMIT 1) SELECT ('the rule ''named'' of ''User'' refuses the stored row whose key id is ' || \"key\" || ': correct the stored rows first, or carry them into conformance with a transform step')::bigint FROM \"_jaren_stored_row\""
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0004-entities",
+      "from": "lbm4ub",
+      "to": "37a21i",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "CREATE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_Post_insert\"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $jaren$\nBEGIN\n  IF (EXISTS (SELECT 1 FROM \"jaren_earlier_release\".\"User\" AS \"_jaren_row\" WHERE \"_jaren_row\".\"name\" = NEW.\"authorId\" FOR SHARE)) IS NOT TRUE THEN\n    RAISE EXCEPTION USING MESSAGE = 'jaren invariant:known', ERRCODE = '23J01';\n  END IF;\n  RETURN NULL;\nEND;\n$jaren$",
+        "note": "create the function '_jaren_rule_4_Post_insert' of a rule on 'Post'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE TRIGGER \"_jaren_rule_4_Post_insert\" AFTER INSERT ON \"jaren_earlier_release\".\"Post\" FOR EACH ROW EXECUTE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_Post_insert\"()",
+        "note": "create the trigger '_jaren_rule_4_Post_insert' of a rule on 'Post'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"Post\" ENABLE TRIGGER \"_jaren_rule_4_Post_insert\"",
+        "note": "hold the writers of 'Post' until the link commits (its insert program's trigger enabled, as it is), so the checks read every row"
+       },
+       {
+        "kind": "sql",
+        "note": "check that no row 'Post' holds breaks the rule 'known'",
+        "sql": "WITH \"_jaren_stored_row\" AS (SELECT CAST(\"_jaren_stored\".\"pid\" AS TEXT) AS \"key\" FROM \"Post\" AS \"_jaren_stored\" WHERE (EXISTS (SELECT 1 FROM \"jaren_earlier_release\".\"User\" AS \"_jaren_row\" WHERE \"_jaren_row\".\"name\" = \"_jaren_stored\".\"authorId\")) IS NOT TRUE LIMIT 1) SELECT ('the rule ''known'' of ''Post'' refuses the stored row whose key pid is ' || \"key\" || ': correct the stored rows first, or carry them into conformance with a transform step')::bigint FROM \"_jaren_stored_row\""
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0005-entities",
+      "from": "37a21i",
+      "to": "10hjceu",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"invariants\":[{\"assert\":{\"$ne\":[\"$.new.name\",\"\"]},\"enforcement\":\"database\",\"name\":\"named\",\"on\":[\"insert\",\"update\"]}],\"schema\":{\"properties\":{\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "DROP TRIGGER \"_jaren_rule_4_User_update\" ON \"jaren_earlier_release\".\"User\"",
+        "note": "drop the trigger '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "DROP FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_update\"()",
+        "note": "drop the function '_jaren_rule_4_User_update' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "DROP TRIGGER \"_jaren_rule_4_User_insert\" ON \"jaren_earlier_release\".\"User\"",
+        "note": "drop the trigger '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "DROP FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_User_insert\"()",
+        "note": "drop the function '_jaren_rule_4_User_insert' of a rule on 'User'"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"User\" ADD COLUMN \"age\" numeric CHECK (\"age\" <> 'NaN')",
+        "note": "add column 'age' on 'User'"
+       }
+      ]
+     },
+     {
+      "$migration": "0.2",
+      "id": "0006-entities",
+      "from": "10hjceu",
+      "to": "e7llf6",
+      "identity": {
+       "version": 1,
+       "from": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}",
+       "to": "{\"$model\":\"0.1\",\"entities\":{\"Group\":{\"schema\":{\"properties\":{\"gid\":{\"type\":\"string\",\"x-entity\":{\"key\":true}}},\"required\":[\"gid\"],\"type\":\"object\"}},\"Post\":{\"invariants\":[{\"assert\":{\"$exists-row\":{\"entity\":\"User\",\"match\":{\"name\":\"$.new.authorId\"}}},\"enforcement\":\"database\",\"name\":\"known\",\"on\":[\"insert\"]}],\"schema\":{\"properties\":{\"authorId\":{\"type\":\"string\"},\"pid\":{\"type\":\"integer\",\"x-entity\":{\"default\":\"auto\",\"key\":true}},\"stars\":{\"type\":\"string\"}},\"required\":[\"pid\"],\"type\":\"object\"}},\"User\":{\"schema\":{\"properties\":{\"age\":{\"type\":\"integer\"},\"groups\":{\"x-entity\":{\"relation\":{\"many\":true,\"to\":\"Group\"}}},\"id\":{\"type\":\"string\",\"x-entity\":{\"key\":true}},\"name\":{\"type\":\"string\",\"x-entity\":{\"index\":true}},\"posts\":{\"x-entity\":{\"relation\":{\"many\":true,\"onDelete\":\"cascade\",\"to\":\"Post\",\"via\":\"authorId\"}}}},\"required\":[\"id\"],\"type\":\"object\"}}}}"
+      },
+      "steps": [
+       {
+        "kind": "ddl",
+        "sql": "DO $jaren_allocation$\n-- [\"lock\",\"Post\",\"pid\"]\nBEGIN\n  LOCK TABLE \"Post\" IN ACCESS EXCLUSIVE MODE;\nEND;\n$jaren_allocation$",
+        "note": "lock 'Post' against every other session while its keys are checked and converted"
+       },
+       {
+        "kind": "sql",
+        "sql": "WITH \"_jaren_key\" AS (SELECT \"pid\" FROM \"Post\" WHERE \"pid\"::numeric <> pg_catalog.trunc(\"pid\"::numeric) OR \"pid\"::numeric NOT BETWEEN -9223372036854775808 AND 9223372036854775807 ORDER BY \"pid\"::numeric LIMIT 1) SELECT ('the key ''pid'' of ''Post'' holds ' || \"pid\"::text || ', which is not a whole number a bigint holds')::bigint FROM \"_jaren_key\"",
+        "note": "check that every stored value of the key 'pid' of 'Post' is a whole number a bigint holds"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"Post\" DROP CONSTRAINT IF EXISTS \"Post_pid_jaren_key\"",
+        "note": "drop the key CHECK of 'Post'.'pid', which a bigint does not take"
+       },
+       {
+        "kind": "ddl",
+        "sql": "ALTER TABLE \"Post\" ALTER COLUMN \"pid\" TYPE bigint",
+        "note": "convert the key 'pid' of 'Post' to bigint"
+       },
+       {
+        "kind": "ddl",
+        "sql": "DO $jaren_allocation$\n-- [\"ensure\",\"Post\",\"pid\"]\nDECLARE\n  seq text := pg_catalog.pg_get_serial_sequence('\"Post\"', 'pid');\n  base text := 'Post_pid_seq';\n  name text := base;\n  n integer := 0;\n  ident text := coalesce((SELECT attidentity::text FROM pg_catalog.pg_attribute WHERE attrelid = pg_catalog.to_regclass('\"Post\"') AND attname = 'pid'), '');\nBEGIN\n  IF seq IS NULL THEN\n    WHILE n < 1000 AND pg_catalog.to_regclass(pg_catalog.quote_ident(name)) IS NOT NULL LOOP\n      n := n + 1;\n      name := base || n;\n    END LOOP;\n    EXECUTE 'CREATE SEQUENCE ' || pg_catalog.quote_ident(name) || ' AS bigint OWNED BY \"Post\".\"pid\"';\n    seq := pg_catalog.pg_get_serial_sequence('\"Post\"', 'pid');\n  END IF;\n  IF ident = '' THEN\n    EXECUTE 'ALTER TABLE \"Post\" ALTER COLUMN \"pid\" SET DEFAULT nextval(' || pg_catalog.quote_literal(seq) || '::regclass)';\n  END IF;\nEND;\n$jaren_allocation$",
+        "note": "give the key 'pid' of 'Post' a sequence it owns and make it the default"
+       },
+       {
+        "kind": "sql",
+        "sql": "WITH \"_jaren_sequence\" AS (SELECT GREATEST(pg_catalog.nextval(pg_catalog.pg_get_serial_sequence('\"Post\"', 'pid')), COALESCE(MAX(\"pid\") + 1, 1), 1) AS \"next\" FROM \"Post\") SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence('\"Post\"', 'pid'), \"next\", false) FROM \"_jaren_sequence\"",
+        "note": "continue the sequence of the key 'pid' of 'Post' past the highest stored key"
+       },
+       {
+        "kind": "ddl",
+        "sql": "CREATE OR REPLACE FUNCTION \"jaren_earlier_release\".\"_jaren_rule_4_Post_insert\"() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $jaren$\nBEGIN\n  IF (EXISTS (SELECT 1 FROM \"jaren_earlier_release\".\"User\" AS \"_jaren_row\" WHERE \"_jaren_row\".\"name\" = NEW.\"authorId\" FOR SHARE)) IS NOT TRUE THEN\n    RAISE EXCEPTION USING MESSAGE = 'jaren invariant:known', ERRCODE = '23J01';\n  END IF;\n  RETURN NULL;\nEND;\n$jaren$",
+        "note": "compile the rule function '_jaren_rule_4_Post_insert' of 'Post' again against the converted columns"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}
