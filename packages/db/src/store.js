@@ -77,7 +77,7 @@ import {
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
 
 /** The model format version this store implements. */
-import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace, physicalName } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace, physicalName, NAMESPACE_DIALECTS } from './engine-metadata.js';
 export { MODEL_VERSION };
 
 const IDENTITIES = new Set(['uuid', 'integer']);
@@ -3707,10 +3707,10 @@ export function openStore(model, options) {
       // driver that opened the connection. It is inside the boundary
       // for that reason: the refusal is raised after acquisition.
       try {
-        // a namespace names its model's tables on SQLite; PostgreSQL's
-        // catalog reads and rule programs are not namespaced yet
-        if (bookkeeping.namespace !== undefined && dialect.name !== 'sqlite')
-          throw new TypeError(`openStore option 'namespace' is supported on SQLite only, not on ${dialect.name}`);
+        // a namespace names its model's tables on SQLite and PostgreSQL,
+        // whose catalog reads and rule programs read them behind its prefix
+        if (bookkeeping.namespace !== undefined && !NAMESPACE_DIALECTS.has(dialect.name))
+          throw new TypeError(`openStore option 'namespace' is supported on SQLite and PostgreSQL only, not on ${dialect.name}`);
         for (const [name, collection] of collections)
           plans.set(name, planCollection(name, collection, dialect,
             { derived: derivedMapping, rtree: rtreeCapable,

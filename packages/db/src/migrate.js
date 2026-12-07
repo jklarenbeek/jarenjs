@@ -39,7 +39,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
+import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -4735,7 +4735,7 @@ function runSteps(connection, migration, options) {
         const since = held;
         const runNext = (j) => {
           if (j >= statements.length) {
-            if (before === null) return dialect.name === 'postgres' ? nameRebuiltKey(connection, current.table) : null;
+            if (before === null) return dialect.name === 'postgres' ? nameRebuiltKey(connection, table) : null;
             return chain(foreignKeyViolations(connection, namespace), (after) => {
               const introduced = introducedViolations(before, /** @type {any[]} */ (after), since === null
                 ? { parent: renamedSoFar } : { table: renamesOf(migration.steps.slice(since.at, i)), parent: renamedSoFar, byTable: true });
@@ -5272,7 +5272,7 @@ export function adoptMigrationHistory(target, migrations, options) {
     refuseRepeatedIds(migrations, 'adoptMigrationHistory()');
     // a namespace's later runs read every document of its chain: adopting one they refuse would
     // leave a history no run in the namespace can extend
-    if (names.namespace !== undefined) refuseInNamespace(migrations, names.namespace);
+    if (names.namespace !== undefined) refuseInNamespace(migrations, names.namespace, (target.connection ?? target.driver)?.dialect?.name);
     // an explicit target is admitted as given: `null` is refused, never read as absent
     if (options.physicalTarget !== undefined) physicalTargetOf(options.physicalTarget);
     checkHistoryObservation(options.observed);
@@ -5478,13 +5478,13 @@ export function migrationStatus(target, migrations, options = {}) {
 
 /**
  * Refuse (`JD0021`) a namespace's run, status or adoption on an engine other
- * than SQLite: its tables' names are rendered and read back as SQLite holds
- * them, which PostgreSQL's catalog reads and rule programs are not yet.
+ * than SQLite and PostgreSQL, the two whose catalog reads and rule programs
+ * name a namespace's tables behind its prefix.
  * @param {any} connection @param {import('./engine-metadata.js').EngineNames} names
  */
 function refuseNamespaceDialect(connection, names) {
-  if (names.namespace !== undefined && connection.dialect?.name !== 'sqlite')
-    throw refuse('JD0021', `a store namespace's tables are named on SQLite only, not on ${connection.dialect?.name}`);
+  if (names.namespace !== undefined && !NAMESPACE_DIALECTS.has(connection.dialect?.name))
+    throw refuse('JD0021', `a store namespace's tables are named on SQLite and PostgreSQL only, not on ${connection.dialect?.name}`);
 }
 
 /** The contract a namespace's chain keeps (MIGRATION-FORMAT §6.2), the tail of each of its refusals. */
@@ -5503,15 +5503,24 @@ const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: 
  * `comparePhysicalTarget`). Every document is read, applied ones too: the
  * shadow replays the whole chain, and an adoption in the namespace refuses
  * the same documents before it records them.
- * @param {any[]} migrations @param {string} namespace
+ * On PostgreSQL a step that creates, replaces or drops a database rule's
+ * program is refused too.
+ * @param {any[]} migrations @param {string} namespace @param {string | undefined} dialectName
  */
-function refuseInNamespace(migrations, namespace) {
+function refuseInNamespace(migrations, namespace, dialectName) {
   for (const migration of migrations) {
     const steps = Array.isArray(migration?.steps) ? migration.steps : [];
     const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host');
     if (at >= 0)
       throw refuse('JD0021', `migration '${migration.id}' step ${at} is a ${steps[at].kind} step, which namespace '${namespace}' `
         + `does not run: ${NAMESPACE_CHAIN_RULE}`);
+    // a PostgreSQL rule program is a schema's function named from its table, which a namespace's open
+    // names from the physical table and a document from the logical one
+    const program = dialectName === 'postgres'
+      ? steps.findIndex((/** @type {any} */ step) => stepTexts(step).some((sql) => sql.includes('"_jaren_rule_'))) : -1;
+    if (program >= 0)
+      throw refuse('JD0021', `migration '${migration.id}' step ${program} creates, replaces or drops a database rule's program, `
+        + `which namespace '${namespace}' runs on SQLite only, not on postgres`);
   }
 }
 
@@ -5703,7 +5712,10 @@ const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowe
 function linkStatements(migration, dialect, namespace) {
   /** @type {Map<string, string>} */
   const renamed = new Map();
-  if (dialect?.name === 'sqlite') {
+  // SQLite compares names case folded, so any temporary may be a namespace's table; PostgreSQL
+  // compares quoted names exactly, so only the temporary of a table whose name is a namespace id
+  const sqlite = dialect?.name === 'sqlite', fold = sqlite ? foldedName : (/** @type {string} */ name) => name;
+  if (sqlite || dialect?.name === 'postgres') {
     const steps = Array.isArray(migration?.steps) ? migration.steps : [];
     const candidates = new Map();
     for (const step of steps) {
@@ -5714,13 +5726,25 @@ function linkStatements(migration, dialect, namespace) {
     }
     const texts = steps.flatMap(stepTexts);
     for (const [name, table] of candidates)
-      if (texts.every((sql) => namesOnlyAsObject(sql, name))) renamed.set(foldedName(name), rebuildTemporary(table));
+      if ((sqlite || NAMESPACE.test(table)) && texts.every((sql) => namesOnlyAsObject(sql, name))) renamed.set(fold(name), rebuildTemporary(table));
   }
   const local = renamed.size === 0 ? (/** @type {string} */ sql) => sql
-    : (/** @type {string} */ sql) => renameObjects(sql, (name) => renamed.get(foldedName(name)) ?? name);
+    : (/** @type {string} */ sql) => renameObjects(sql, (name) => renamed.get(fold(name)) ?? name);
+  const named = (/** @type {string} */ name) => renamed.get(fold(name)) ?? name;
+  const physical = (/** @type {string} */ name) => (namespace === undefined || isEngineTable(name) ? name : physicalName(namespace, name));
   return {
-    sql: (text) => physicalSql(namespace, local(text)),
-    temporary: (table) => physicalName(namespace, renamed.get(foldedName(`${table}__rebuild`)) ?? `${table}__rebuild`),
+    // an allocation block names its table in strings and in the SQL it builds, so a namespace's
+    // run renders the block again for the physical names, where it is exactly the one this
+    // release renders for its key (anything else is refused by the statement check)
+    sql: (text) => {
+      const block = (namespace === undefined && renamed.size === 0) || !dialect?.migration ? null : allocationBlockOf(text);
+      if (block !== null && text === allocationBlock(dialect, ...block)) {
+        const [action, table, column, referenced] = block;
+        return allocationBlock(dialect, action, physical(named(table)), column, referenced === undefined ? undefined : physical(named(referenced)));
+      }
+      return physicalSql(namespace, local(text));
+    },
+    temporary: (table) => physicalName(namespace, named(`${table}__rebuild`)),
   };
 }
 
@@ -5838,7 +5862,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     refuseRepeatedIds(migrations, 'migrate()');
     // a namespace's run plans and verifies its models under its own tables' names
     if (names.namespace !== undefined) {
-      refuseInNamespace(migrations, names.namespace);
+      refuseInNamespace(migrations, names.namespace, (target.connection ?? target.driver)?.dialect?.name);
       options = { ...options, baseline: inNamespace(options.baseline, names.namespace), model: inNamespace(options.model, names.namespace) };
     }
     runtime = resolveRuntime(options.runtime);
@@ -5985,7 +6009,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                     dialect.ddl.renameTable(linked.temporary(migrationStep.table), table), ...migrationStep.indexes.map(executed));
                   if (dialect.capabilities.foreignKeysAlwaysOn !== true) rendered.push(dialect.pragma.foreignKeyCheck());
                   if (dialect.name === 'postgres') {
-                    rendered.push(`-- the primary key is renamed to ${dialect.quoteIdentifier(postgresKeyName(migrationStep.table,
+                    rendered.push(`-- the primary key is renamed to ${dialect.quoteIdentifier(postgresKeyName(table,
                       dialect.maxIdentifierBytes))} where no other relation holds that name`);
                   }
                 }
@@ -6191,7 +6215,9 @@ export function planPhysicalMigration(connection, fromModel, toModel, options) {
   asHistory(() => normalizeEntities(fromModel)); normalizeEntities(toModel);
   if (!options || typeof options.id !== 'string' || !options.id || !Array.isArray(options.steps))
     throw refuse('JD0021', 'a physical plan requires id and explicit steps');
-  refuseNamespaceDialect(connection, engineNames(namespace));
+  // a namespace's physical receipt reads its objects as SQLite's catalog spells them
+  if (namespace !== undefined && connection.dialect?.name !== 'sqlite')
+    throw refuse('JD0021', `a physical plan in a store namespace is planned on SQLite only, not on ${connection.dialect?.name}`);
   const scope = options.scope === undefined ? undefined
     : physicalScopeOf(options.scope, connection.dialect, ownedTables(fromModel, toModel, options.steps));
   return chain(preservationSchemaOf(connection, namespace), (whole) => {

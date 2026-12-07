@@ -1614,14 +1614,16 @@ host-held store takes no session lock, and reads one only with `check`. A lease'
 once when the store learns its lease is gone.
 
 **A store namespace keeps one product's objects apart on a shared
-SQLite file.** `openStore(model, { namespace })` (lower-case ASCII words
+SQLite file or PostgreSQL schema.** `openStore(model, { namespace })` (lower-case ASCII words
 joined by single underscores; a `TypeError` otherwise) names every table
 of the model — its collections, entities and join tables, each index,
 trigger and rule program named from one — and the store's own change log,
 job queue, schedules and replication tables `<namespace>__<name>`; queries,
 the change log and introspection keep the model's names, and a store of
-one namespace sees no other's objects. The owner lease stays one per file
-(`_jaren_owner`), which is why stores of several namespaces in one process
+one namespace sees no other's objects. On PostgreSQL the names are the
+same, in the store's one schema, so a namespace needs no right to create
+a schema. The owner lease stays one per file (`_jaren_owner`), and one per
+schema on PostgreSQL, which is why stores of several namespaces in one process
 open under a host-held owner. A namespace's migrations are its own chain,
 restricted to declared steps (MIGRATION-FORMAT §6.2). Without a namespace
 every name is the default one, so a file written before namespaces opens

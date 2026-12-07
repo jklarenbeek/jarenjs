@@ -31,6 +31,23 @@ describe('the text a namespace runs', () => {
     }
   });
 
+  it('moves a relation PostgreSQL reads from text behind the prefix, and leaves every other string alone', () => {
+    const cases = [
+      ['SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence(\'"Post__rebuild"\', \'rid\'), 1, false)',
+        'SELECT pg_catalog.setval(pg_catalog.pg_get_serial_sequence(\'"a__Post__rebuild"\', \'rid\'), 1, false)'],
+      ['SELECT 1 WHERE pg_catalog.to_regclass(\'"it\'\'s"\') IS NOT NULL', 'SELECT 1 WHERE pg_catalog.to_regclass(\'"a__it\'\'s"\') IS NOT NULL'],
+      ['SELECT \'"items"\'::regclass', 'SELECT \'"a__items"\'::regclass'],
+      ['SELECT \'"items"\'::pg_catalog.regclass', 'SELECT \'"a__items"\'::pg_catalog.regclass'],
+      ['UPDATE "items" SET "doc" = \'"items"\'', 'UPDATE "a__items" SET "doc" = \'"items"\''],
+      // the engine's own tables keep their names, as they do quoted
+      ['SELECT pg_catalog.pg_get_serial_sequence(\'"_jaren_jobs"\', \'seq\')', 'SELECT pg_catalog.pg_get_serial_sequence(\'"_jaren_jobs"\', \'seq\')'],
+    ];
+    for (const [logical, physical] of cases) assert.equal(physicalSql('a', logical), physical, logical);
+    // a relation spelled bare in text would reach the default namespace's
+    for (const sql of ["SELECT pg_catalog.to_regclass('items')", "SELECT 'items'::regclass"])
+      assert.throws(() => physicalSql('a', sql), (/** @type {any} */ error) => error.code === 'JD0021' && /as text/.test(error.message), sql);
+  });
+
   it('refuses a bare word where an object is named, and text it cannot read: both would reach the default namespace', () => {
     for (const sql of ['CREATE INDEX "by_s" ON items ("s")', 'DROP TABLE items', 'UPDATE items SET "a" = 1', 'DELETE FROM items',
       'INSERT INTO items VALUES (1)', 'SELECT 1 FROM items JOIN "b" ON 1'])

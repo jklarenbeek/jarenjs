@@ -1297,7 +1297,8 @@ Two limits are the single pass's, and are stated rather than hidden:
 A target that names a `namespace` (`migrate({ driver, path, namespace },
 …)`, MODEL-FORMAT §5.1) runs a **contract-only** chain: it holds only
 declared steps, so nothing a reviewer did not get from the planner reaches
-the tables of one namespace among several on one file.
+the tables of one namespace among several on one SQLite file or in one
+PostgreSQL schema.
 
 | Step kind | In a namespace |
 |---|---|
@@ -1313,7 +1314,17 @@ and R*Tree mapping of the connection that runs it or the dialect's own —
 every step the planner renders, each as many times as it renders it,
 `note` aside. The document stays in the default namespace's logical
 names; the run executes each statement with every object behind the
-namespace's prefix. A hand-written statement, a planner step left out, a
+namespace's prefix. On PostgreSQL that includes a relation a statement
+names as text (`pg_get_serial_sequence('"Post"', …)`, `to_regclass(…)`,
+`'"Post"'::regclass`), and each allocation block (`DO`) is rendered again
+for the namespace's tables, as it is exactly the one the planner renders
+for its key; the rebuilt table's primary key takes `<namespace>__<table>_pkey`.
+A step that creates, replaces or drops a database rule's program is
+refused in a namespace on PostgreSQL, before any step runs (its program is
+named from the physical table where the namespace's open installs it). A
+`table` step and a physical baseline receipt are planned in a namespace
+on SQLite only (`planTableMigration` and `planPhysicalMigration` refuse
+the `namespace` option on PostgreSQL, `JD0021`). A hand-written statement, a planner step left out, a
 free `sql` step and a document the planner rendered under options it does
 not record — a `derived` or `rtree` mapping other than those two, an
 upgrade planned from a database's held definitions (`planColumnUpgrade`,
@@ -1680,10 +1691,13 @@ name (on SQLite the run executes the document's `<table>__rebuild` as
 `_jaren_rebuild_<table>`, and a join table the planner rebuilds beside
 itself the same way, so the temporary never takes the name of a store
 namespace's table — `Items__rebuild` is namespace `items`' table
-`rebuild` as SQLite compares names; the document, its checksum and the
-table it leaves are unchanged, a dry run prints the name that runs, and a
-temporary a document spells other than as a quoted object name keeps its
-spelling), copy (the planner renders the column mapping: surviving columns
+`rebuild` as SQLite compares names; on PostgreSQL, which compares a
+quoted name exactly, only the temporary of a table whose name is a
+namespace id runs so — `items__rebuild` is namespace `items`' table
+`rebuild` — and `Post__rebuild` keeps its name; the document, its checksum
+and the table it leaves are unchanged, a dry run prints the name that runs,
+and a temporary a document spells other than as a quoted object name keeps
+its spelling), copy (the planner renders the column mapping: surviving columns
 verbatim, a column whose type changes through `CAST(<column> AS <type>)` —
 the type's name alone, the target column carries its own collation — new
 ones from the document read as the JSON type their column holds, dropped
@@ -1852,7 +1866,8 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
 - **Every other generated name keeps the temporary table's.** Its constraints
   (`<table>__rebuild_<column>_check`, `<table>__rebuild_<column>_fkey`), its
   sequences (`<table>__rebuild_<column>_seq`) and the column defaults that name
-  them keep `__rebuild`, and a later rebuild that finds such a name taken
+  them keep `__rebuild` (`_jaren_rebuild_<table>_…` where the table's name is
+  a namespace id, whose temporary runs under that name), and a later rebuild that finds such a name taken
   appends a number to it. The managed path never addresses them by name, but
   a native acceptance reference (`physicalTarget`,
   [PostgreSQL native preservation](#postgresql-native-preservation)) prepared

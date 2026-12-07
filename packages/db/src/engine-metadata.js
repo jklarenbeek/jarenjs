@@ -28,6 +28,9 @@ export const ENGINE_TABLES = new Set([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, C
 /** The grammar of a store namespace: lower-case ASCII words joined by single underscores. */
 export const NAMESPACE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
+/** The dialects a store namespace names its tables on. */
+export const NAMESPACE_DIALECTS = new Set(['sqlite', 'postgres']);
+
 /**
  * @typedef {{
  *   namespace: string | undefined,

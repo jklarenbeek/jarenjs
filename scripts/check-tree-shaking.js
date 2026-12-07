@@ -917,7 +917,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,231,700 (measured 1231678): the thread's lease registry kept on globalThis, so a held store of one copy of the package follows a lease store of another, and a lease's release removing only its own entry (owner 232; the held refusal saying the lease's reason first, owner -14).
 // Raised to 1,233,400 (measured 1233314): a held store's check: 'lease', reading the lease row before each call on the call's own connection, with its three refusals (owner 1089), and each admission handing that connection over (store, cursor 547).
 // Raised to 1,234,600 (measured 1234494): a held store's check: 'lease' on PostgreSQL, reading the schema's owner lock in pg_locks before each call and refusing while no backend, or another, holds it (owner and postgres-locks 1180).
-if (clientBytes > 1234600)
+// Raised to 1,235,400 (measured 1235339): store namespaces on PostgreSQL, a relation a statement names as text moved behind the namespace's prefix and a bare one refused, and the dialects a namespace names its tables on (namespace-sql, store, engine-metadata 845).
+if (clientBytes > 1235400)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

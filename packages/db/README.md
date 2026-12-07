@@ -1484,8 +1484,8 @@ from a lambda: `expressionIndex({ call: 'lower', args: [(d) => d.email] },
 
 ## One file for several applications — namespaces
 
-Several applications can keep their stores in one SQLite file, each in a
-namespace of its own. `openStore(model, { driver, path, namespace })`
+Several applications can keep their stores in one SQLite file, or in one
+PostgreSQL schema, each in a namespace of its own. `openStore(model, { driver, path, namespace })`
 names every object the model owns `<namespace>__<name>` — tables,
 indexes, triggers, the migration history, the change log, the job queue
 — while queries, the change log's records and `introspect()` keep the

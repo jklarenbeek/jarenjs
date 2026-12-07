@@ -43,6 +43,32 @@ function namesObject(tokens, i) {
   return false;
 }
 
+/** The functions whose first argument names a relation as text, as PostgreSQL's `regclass` input reads it. */
+const RELATION_TEXT = new Set(['PG_GET_SERIAL_SEQUENCE', 'TO_REGCLASS']);
+
+/**
+ * Whether the string at `i` names a relation as text: the first argument of
+ * a function that reads one ({@link RELATION_TEXT}), or a `::regclass` cast.
+ * @param {{ kind: string, value: string }[]} tokens @param {number} i
+ * @returns {boolean}
+ */
+function namesRelationText(tokens, i) {
+  const before = tokens[i - 1], after = tokens[i + 1], callee = tokens[i - 2];
+  if (after?.kind === 'symbol' && after.value === '::') {
+    // `::regclass`, or `::pg_catalog.regclass`
+    const type = isWord(tokens[i + 2], 'PG_CATALOG') && tokens[i + 3]?.kind === 'symbol' && tokens[i + 3].value === '.' ? tokens[i + 4] : tokens[i + 2];
+    if (isWord(type, 'REGCLASS')) return true;
+  }
+  return before?.kind === 'symbol' && before.value === '(' && callee?.kind === 'word'
+    && RELATION_TEXT.has(callee.value.toUpperCase());
+}
+
+/** The name a relation text spells as one double-quoted identifier, or `null`. @param {string} text */
+function quotedRelation(text) {
+  const match = /^"((?:[^"]|"")+)"$/.exec(text);
+  return match === null ? null : /** @type {string} */ (match[1]).replaceAll('""', '"');
+}
+
 /**
  * The names the text's common table expressions take: an identifier after
  * `WITH` or `WITH RECURSIVE`, and one after a comma that `AS (` follows.
@@ -72,6 +98,17 @@ export function renameObjects(sql, rename) {
   let out = '', from = 0;
   for (let i = 0; i < tokens.length; i++) {
     const token = /** @type {{ kind: string, value: string, at: number }} */ (tokens[i]);
+    if (token.kind === 'string' && namesRelationText(tokens, i)) {
+      // a relation named as text (`'"t"'::regclass`): the identifier inside the string
+      const name = quotedRelation(token.value);
+      if (name === null || local.has(name)) continue;
+      const renamed = rename(name);
+      const quoted = quotedSqlToken(sql, token.at);
+      if (renamed === name || quoted === null) continue;
+      out += `${sql.slice(from, token.at)}'${`"${renamed.replaceAll('"', '""')}"`.replaceAll("'", "''")}'`;
+      from = quoted.end;
+      continue;
+    }
     if (token.kind !== 'identifier' || local.has(token.value) || !namesObject(tokens, i)) continue;
     const renamed = rename(token.value);
     if (renamed === token.value) continue;
@@ -136,6 +173,8 @@ function refuseUnmappedNames(namespace, sql) {
   };
   if (tokens.length === 0 && sql.trim() !== '') refuse('cannot be read for the objects it names');
   tokens.forEach((token, i) => {
+    if (token.kind === 'string' && namesRelationText(tokens, i) && quotedRelation(token.value) === null)
+      refuse(`names the relation '${token.value}' as text without a quoted identifier`);
     if (token.kind !== 'word' || NOT_NAMES.has(token.value.toUpperCase()) || !namesObject(tokens, i)) return;
     const after = tokens[i + 1], before = tokens[i - 1].value.toUpperCase();
     // a qualifier (`t.c`) names no schema object, nor a table-valued function where rows are read

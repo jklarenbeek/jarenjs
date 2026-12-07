@@ -667,11 +667,18 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **Store namespaces on PostgreSQL.** A namespace names every object a
-  model owns `<namespace>__<name>` in one SQLite file (MIGRATION-FORMAT §6);
-  on PostgreSQL `openStore`, `migrate` and `migrationStatus` refuse a
-  `namespace` (`JD0021`). Wanted: the same names, or a schema per namespace,
-  with the same contract-only chain, physical layouts and move.
+- [ ] **Rule programs, physical plans and moves in a store namespace on
+  PostgreSQL.** A namespace's stores, chains and status run on PostgreSQL in
+  the store's one schema, and its open installs its database rules' programs
+  named from its physical tables; a link that creates, replaces or drops a
+  rule's program refuses there (`JD0021`), as the document names the
+  program from the logical table. `planTableMigration` and
+  `planPhysicalMigration` refuse the `namespace` option there too, and
+  `moveIntoNamespace` and `dropNamespace` move SQLite files. Wanted: a
+  namespace's link run from the planner's rendering in the namespace, a
+  guarded `table` step and a physical baseline receipt planned in a
+  namespace from PostgreSQL's catalog, and a move of a schema's store into
+  a namespace of another.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their

@@ -1536,9 +1536,10 @@ export interface OpenStoreOptions {
    * introspection keep the model's names. Absent, every name is the
    * default one. The owner lease stays one per file, so the stores of
    * several namespaces in one process open under a host-held owner
-   * (`owner: { held: true, id }`). SQLite only (a
-   * `TypeError` on PostgreSQL). A physical layout's table, its declared
-   * indexes and its rule programs are named so too. */
+   * (`owner: { held: true, id }`). On PostgreSQL the names are the same,
+   * in the store's one schema, whose owner lease is one per schema. A
+   * physical layout's table, its declared indexes and its rule programs
+   * are named so too. */
   namespace?: string;
   /** A `createJsltRegistry()` registry (Ring 2/3): the operators a
    * query may use, and the pushable subset. */
