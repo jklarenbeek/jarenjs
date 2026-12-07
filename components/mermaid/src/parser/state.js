@@ -18,7 +18,7 @@
  */
 
 import { failWith } from '../errors.js';
-import { RE_LONE_COLON, RE_SEPARATOR, commentStart, firstToken } from '../utils.js';
+import { commentStart, firstToken } from '../utils.js';
 
 /**
  * Read a transition label's UML parts: `event [guard] / effect`, every
@@ -64,99 +64,36 @@ function parseTransitionLabel(label) {
 }
 /** `state "long description" as id`. */
 const RE_STATE_AS = /^state\s+"([^"]*)"\s+as\s+(\S+)\s*$/;
-/** `id : description`, the id's `:::class` dropped. */
-const RE_STATE_DESC = /^(\S+?)(?::::[\w-]+)?\s*:(?!::)\s*(.*)$/;
-
-/** A character a state name may hold on either side of a `;` in it. */
-const RE_NAME_CHAR = /[^\s:;]/;
 /**
- * The run of a name a `;` may continue, the text before it since a blank or
- * `-->`: no `[*]`, `:::class`, `<<kind>>` or opening `"`.
+ * A label's, a description's or a note's text as Mermaid's lexer reads it
+ * after its `:`: up to a `;`, which ends it (an entity code's aside, which
+ * Mermaid reads as the character it codes); what follows the `;` reads on
+ * as names (`A --> B : x;y` is the label `x` and a state `;y`).
  */
-const RE_NAME_RUN = /^(?!\[\*\])[^\s:;"][^\s:]*(?<!>>)$/;
-
-/**
- * Does the `;` at `at` stand inside a name (`a;b`), before any label of the
- * statement from `start`? On a `state` line, only where no `-->` follows it
- * (`state "x" as a;b`, where `state "x" as y;A --> B` is two statements).
- * @param {string} line
- * @param {number} start
- * @param {number} at
- * @returns {boolean}
- */
-function inName(line, start, at) {
-  if (!RE_NAME_CHAR.test(line[at - 1] ?? ' ') || !RE_NAME_CHAR.test(line[at + 1] ?? ' ')) return false;
-  const before = line.slice(start, at);
-  if (RE_LONE_COLON.test(before)) return false;
-  if (/^\s*state\s/.test(before) && line.includes('-->', at)) return false;
-  const run = before.slice(before.search(/\S*$/));
-  const arrow = run.lastIndexOf('-->');
-  return RE_NAME_RUN.test(arrow === -1 ? run : run.slice(arrow + 3));
-}
+const TEXT = '(?:#[A-Za-z0-9]+;|[^;])*';
+/** `id : description`, the id's `:::class` dropped, and what follows a `;` that ends the description. */
+const RE_STATE_DESC = new RegExp(`^(\\S+?)(?::::[\\w;-]+)?\\s*:(?!::)\\s*(${TEXT})(.*)$`);
 
 /**
- * One line's statements: Mermaid ends a label or a description at `;`
- * (`A --> B : x;` is the label `x`, `A --> B : x; y` the label `x` and a
- * state `y`), and this reader ends a statement there too (`A --> B; B --> C`
- * is two transitions), so a line splits at every `;` outside an entity code
- * where each piece reads as a statement; otherwise it is one statement (a
- * directive's styles, a quoted description), and its text keeps the `;`. A
- * `;` between two characters of a name, before any label, is the name's
- * (`a;b --> c` names the state `a;b`), as Mermaid reads it.
- * @param {string} line - trimmed
- * @returns {string[]}
+ * The body of a state name as Mermaid's state lexer reads one
+ * (`[^:\n\s\-{]+`): no `-` or `{` (so `A-->B` reads `A`, `B`, and
+ * `run-a --> b` and `a{b --> c` read as no transition), a `"` anywhere but
+ * first (`a"b`), and a `;` anywhere: Mermaid ends no statement at a `;`,
+ * so `B;`, `;a`, `a;b` and a lone `;` are each a state's name.
  */
-export function stateStatements(line) {
-  if (line.indexOf(';') === -1) return [line];
-  const statements = separated(line);
-  // a piece of names alone holding a `"` is no statement here, as it was
-  // none before a name could hold one (`x : "a;b"` stays one description)
-  return statements.length > 0 && !RE_DIRECTIVE.test(line) && statements.every((piece) => piece === 'end'
-    || piece === '}' || piece.startsWith('state ') || RE_STATE_DESC.test(piece)
-    || ((piece.includes('-->') || !piece.includes('"')) && transitionsOf(piece) !== null))
-    ? statements : [line];
-}
-
-/**
- * A line's pieces between its `;`s outside an entity code and outside a name
- * (`a;b`, before the piece's label), blank ones left out.
- * @param {string} line
- * @returns {string[]}
- */
-function separated(line) {
-  const pieces = [];
-  let start = 0;
-  for (const m of line.matchAll(RE_SEPARATOR)) {
-    if (m[0] !== ';') continue;
-    const at = /** @type {number} */ (m.index);
-    if (inName(line, start, at)) continue;
-    pieces.push(line.slice(start, at).trim());
-    start = at + 1;
-  }
-  pieces.push(line.slice(start).trim());
-  return pieces.filter((piece) => piece !== '');
-}
-
-/**
- * The body of a state name as a line holding `-->` writes it, as Mermaid's
- * state lexer reads one (`[^:\n\s\-{]+`): no `-` or `{` (so `A-->B` reads
- * `A`, `B`, and `run-a --> b` and `a{b --> c` read as no transition), a `"`
- * anywhere but first (`a"b`), and a `;` between two of its characters
- * (`a;b`).
- */
-const NAME = '[^\\s:;"{-](?:[^\\s:;{-]|;(?=[^\\s:;{-]))*';
-/** A state name in a line holding `-->`, `[*]` or a `NAME`, its `:::class` optional. */
-const STRICT_ID = `(\\[\\*\\]|${NAME})(?::::[\\w-]+)?`;
-/** Sticky: one transition, `From --> To`, its label (`: …` to the end of the line) optional. */
-const RE_TRANSITION_AT = new RegExp(`${STRICT_ID}\\s*-->\\s*${STRICT_ID}(?:\\s*:(?!::)(.*))?`, 'y');
+const NAME = '[^\\s:"{-][^\\s:{-]*';
+/** A state name in a line holding `-->`, `[*]` or a `NAME`, its `:::class` optional (a class's name may hold a `;`, as a name may). */
+const STRICT_ID = `(\\[\\*\\]|${NAME})(?::::[\\w;-]+)?`;
+/** Sticky: one transition, `From --> To`, its label (`: …` up to a `;` or the end of the line) optional. */
+const RE_TRANSITION_AT = new RegExp(`${STRICT_ID}\\s*-->\\s*${STRICT_ID}(?:\\s*:(?!::)(${TEXT}))?`, 'y');
 /** Sticky: one state named on its own in a line holding `-->`, ended by a blank or the end of the line. */
 const RE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
 /**
  * A state name after `state` on a line without `-->`: the head's run, which
- * may also hold a `-`, a `"` past its first character and a `;` between two
- * of its characters (`state run-a` declares `run-a`, as Mermaid reads it).
+ * may also hold a `-`, a `"` past its first character and a `;` (`state
+ * run-a` declares `run-a`, as Mermaid reads it).
  */
-const LONE_ID = '(\\[\\*\\]|[^\\s:;"-](?:(?:(?!-->)(?:[^\\s:;]|;(?=[^\\s:;])))*[^\\s:;-])?)(?::::[\\w-]+)?';
+const LONE_ID = '(\\[\\*\\]|[^\\s:"-](?:(?:(?!-->)[^\\s:])*[^\\s:-])?)(?::::[\\w;-]+)?';
 /**
  * Sticky: one state named on its own in a line without `-->`, a name as a
  * line holding `-->` writes it: Mermaid's lexer reads a `-` or a `{` as no
@@ -166,22 +103,22 @@ const RE_LONE_STATE_AT = new RegExp(`${STRICT_ID}(?=\\s|$)`, 'y');
 /**
  * Sticky: a state named after another statement on its line and described
  * there, its `:::class` optional and apart or not (`a --> b c : x`,
- * `a b :::k : x`): the description runs to the end of the line, `-->` and
- * all, as Mermaid reads it.
+ * `a b :::k : x`): the description runs up to a `;` or the end of the line,
+ * `-->` and all, as Mermaid reads it.
  */
-const RE_DESCRIBED_AT = new RegExp(`${STRICT_ID}(?:\\s*:::[\\w-]+)?\\s*:(?!::)(.*)`, 'y');
+const RE_DESCRIBED_AT = new RegExp(`${STRICT_ID}(?:\\s*:::[\\w;-]+)?\\s*:(?!::)(${TEXT})`, 'y');
 /** A whole state name as a line holding `-->` writes it, `[*]` aside. */
 const RE_NAME = new RegExp(`^${NAME}$`);
 /**
  * A description as Mermaid's lexer reads one after its `:`, `-->` and all: no
- * `;` (which ends it) and no `:` beside another `:` or ending it (`t:a:::c
- * --> b` and `a: --> a:` it refuses).
+ * `;` (which ends it) but an entity code's, and no `:` beside another `:` or
+ * ending it (`t:a:::c --> b` and `a: --> a:` it refuses).
  */
-const RE_DESCRIPTION = /^(?:[^:;]|:[^:;])+$/;
+const RE_DESCRIPTION = /^(?:#[A-Za-z0-9]+;|[^:;]|:[^:;])+$/;
 /** A quoted `state "…"` label at the start of a line, which keeps a `%%` it holds. */
 const RE_QUOTED_HEAD = /^state\s+"[^"]*"/;
-/** `state X <<choice>>` (the fork/join/choice kind is not kept), `state X:::class <<fork>>`, and what follows it on its line. */
-const RE_STATE_DECL = new RegExp(`^state\\s+${LONE_ID}\\s+<<\\w+>>(?:\\s+(.*))?$`);
+/** `state X <<choice>>` (the fork/join/choice kind is not kept), `state X:::class <<fork>>`, and what follows it on its line (`<<fork>>;` a state `;`). */
+const RE_STATE_DECL = new RegExp(`^state\\s+${LONE_ID}\\s+<<\\w+>>\\s*(.*)$`);
 /** A composite head that names a kind: `state X <<choice>>`, its id and its kind. */
 const RE_STEREOTYPE_HEAD = /^state\s+(\S+?)(?::::\S+)?\s+<<(\w+)>>$/;
 /** `state X` or `state X:::class` with nothing after it, which Mermaid reads as no state. */
@@ -194,8 +131,12 @@ const RE_NOTE_LINE = /^note\s/i;
 const RE_NOTE_BLOCK = /^note\s+(?:left|right)\s+of\s+[^:]+$/i;
 /** A one-line note: a `:` text, or a floating `note "text" as N`. */
 const RE_NOTE_ONE_LINE = /^note\s+(?:(?:left|right)\s+of\s+[^:]+:|")/i;
-/** What closes a block note; a statement may follow it on the same line. */
-const RE_END_NOTE = /^end note(?=\s|$)/i;
+/** A one-line note's text up to a `;` that ends it, and what follows that `;` (`: n;B` reads the state `;B`). */
+const RE_NOTE_TEXT_END = new RegExp(`^note\\s+(?:left|right)\\s+of\\s+[^:]+:${TEXT}(.*)$`, 'i');
+/** What closes a block note; a statement may follow it on the same line (`end note;` a state `;`). */
+const RE_END_NOTE = /^end note\b/i;
+/** `hide empty description`, and what follows it on its line. */
+const RE_HIDE_EMPTY = /^hide empty description\b(.*)$/i;
 
 /**
  * Read a statement holding `-->` as Mermaid does: transitions and lone
@@ -221,8 +162,10 @@ function transitionsOf(line) {
     if (transitionAt !== null) transitionAt.lastIndex = at;
     const tr = transitionAt === null ? null : transitionAt.exec(line);
     if (tr !== null) {
-      out.push({ from: tr[1], to: tr[2], label: tr[3] === undefined ? null : tr[3].trim() });
       at = /** @type {RegExp} */ (transitionAt).lastIndex;
+      // a `:` the `;` ends at once opens no label, which Mermaid refuses (`A --> B :;`)
+      if (tr[3] === '' && line[at] === ';') return null;
+      out.push({ from: tr[1], to: tr[2], label: tr[3] === undefined ? null : tr[3].trim() });
       continue;
     }
     if (out.length > 0) {
@@ -232,7 +175,8 @@ function transitionsOf(line) {
         const text = described[2].trim();
         if (!RE_DESCRIPTION.test(text)) return null;
         out.push({ state: described[1], label: text });
-        break;
+        at = RE_DESCRIBED_AT.lastIndex;
+        continue;
       }
     }
     stateAt.lastIndex = at;
@@ -435,7 +379,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (decl !== null) {
       if (decl[1] !== '[*]') ensure(decl[1], null, true);
       // what follows the kind reads as the statements after it (`state a <<fork>> b`)
-      if (decl[2] !== undefined) for (const statement of stateStatements(decl[2])) read(statement, lineNo);
+      if (decl[2] !== '') read(decl[2], lineNo);
       return;
     }
     // any other `state` line Mermaid's grammar reads as words it drops,
@@ -443,6 +387,11 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (line.startsWith('state ')) return;
 
     if (RE_DIRECTIVE.test(line)) return;
+    const hide = RE_HIDE_EMPTY.exec(line);
+    if (hide !== null) {
+      if (hide[1].trim() !== '') read(hide[1].trim(), lineNo);
+      return;
+    }
 
     // a name and a lone `:` open a description that runs to the end of the
     // statement, `-->` and all: `t:a --> t:b` is the state `t` described
@@ -451,15 +400,12 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (described !== null && (described[1] === '[*]' || RE_NAME.test(described[1])) && RE_DESCRIPTION.test(described[2])) {
       // a description of `[*]`, Mermaid's start or end, which this tree keeps no state for
       if (described[1] !== '[*]') ensure(described[1], described[2].trim());
+      if (described[3] !== '') read(described[3], lineNo);
       return;
     }
 
     if (line.includes('-->')) {
-      // a `;` the line did not split at still ends a statement where the
-      // pieces read as transitions and state names (`A --> B; C`)
-      const pieces = transitionsOf(line) === null && line.includes(';') ? separated(line).map(transitionsOf) : [];
-      const read = pieces.length > 0 && pieces.every((piece) => piece !== null)
-        ? pieces.flatMap((piece) => /** @type {any[]} */ (piece)) : transitionsOf(line);
+      const read = transitionsOf(line);
       // a transition no form reads is refused, as Mermaid refuses it, where
       // it was dropped without a word
       if (read === null) failWith('mermaid/state/transition', { line }, lineNo);
@@ -495,7 +441,12 @@ export function parseState(lines, lineOffset = 0, removed = []) {
 
     const sd = RE_STATE_DESC.exec(line);
     if (sd !== null && (sd[1] === '[*]' || RE_NAME.test(sd[1]))) {
+      // a `:` the `;` ends at once opens no description, which Mermaid refuses (`A :;`)
+      if (sd[2] === '' && sd[3] !== '' && line[line.length - sd[3].length - 1] === ':') {
+        failWith('mermaid/state/statement', { line }, lineNo);
+      }
       if (sd[1] !== '[*]') ensure(sd[1], sd[2].trim());
+      if (sd[3] !== '') read(sd[3], lineNo);
       return;
     }
     // a line no form reads is refused, as Mermaid refuses it, where it was
@@ -524,11 +475,11 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       const close = parentStack.length > 0 ? closingBraceAt(rest) : -1;
       if (close === -1) break;
       const before = rest.slice(0, close).trim();
-      if (before !== '') for (const statement of stateStatements(before)) read(statement, lineNo);
+      if (before !== '') read(before, lineNo);
       closeComposite();
       rest = rest.slice(close + 1).trim();
     }
-    if (rest !== '') for (const statement of stateStatements(rest)) read(statement, lineNo);
+    if (rest !== '') read(rest, lineNo);
   };
 
   /** @type {number|null} the line that opened a block note still open */
@@ -564,6 +515,9 @@ export function parseState(lines, lineOffset = 0, removed = []) {
       else if (!RE_NOTE_ONE_LINE.test(line)) {
         failWith('mermaid/state/note', { line }, lineNo);
       }
+      // a `;` ends a one-line note's text, and what follows it reads on (`: n;B`)
+      const after = RE_NOTE_TEXT_END.exec(line);
+      if (after !== null && after[1] !== '') readLine(after[1], lineNo);
       continue;
     }
     // a multi-line accessible description: `accDescr {` up to `}`

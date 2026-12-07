@@ -16,10 +16,10 @@ import { RE_ALIAS_NUMBER } from './utils.js';
 
 /**
  * What no state id Mermaid's state lexer reads may hold: a `-`, a `:`, a `{`
- * or a blank (its id is `[^:\n\s\-{]+`), and a `"` or a `;`, which an id
- * holds only past its first character (`a"b`) or between two of its
- * characters (`a;b`), and which the printer aliases wherever they stand; and
- * what may not open one: a `#` or `%%`, which open a comment.
+ * or a blank (its id is `[^:\n\s\-{]+`); a `"`, which an id holds only past
+ * its first character (`a"b`), and a `;`, which Mermaid reads anywhere in an
+ * id but which ends a label, both of which the printer aliases wherever they
+ * stand; and what may not open one: a `#` or `%%`, which open a comment.
  */
 const RE_STATE_ID_REFUSED = /[-:{\s";]|^#|^%%/g;
 

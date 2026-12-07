@@ -915,6 +915,19 @@ repaints them in the node fill; an invisible link
 diagrams' SVG changes by those classes; their drawing changes only where this
 paragraph says so.
 
+A state diagram's `;` reads as Mermaid reads it: it ends no statement, and a
+name holds it wherever it stands, so `A --> B; C` is a transition to the
+state `B;` and a state `C` (it read `A --> B` and `C`), `D --> E;` goes to
+`E;`, and `;`, `;a` and `a; --> b` read where they were refused. A label, a
+description and a one-line note's text still end at a `;`, and the `;` and
+what follows now read on as states (`A --> B : x;` declares a state `;`,
+`A --> B : x;y` a state `;y`, which read `y`), as they do after a composite's
+`}`, after `end note` (`end note;` was refused as a note never closed), after
+`state X <<fork>>` and after `hide empty description`; `A:::c;` reads, where
+it was refused, and `A --> B :;` is refused, where it read. `toMermaid`
+prints every `;` of a transition label as `#59;`, where it printed one only
+where the line would have split.
+
 ## Exports
 
 Every subpath a consumer can import, derived from the manifest by

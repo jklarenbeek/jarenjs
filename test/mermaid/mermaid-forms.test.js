@@ -187,9 +187,10 @@ describe('stateDiagram — a label\'s `;`, and `state X` alone', () => {
     return [ast.states.map((/** @type {any} */ s) => [s.id, s.label]), ast.transitions.map((/** @type {any} */ t) => [t.from, t.to, t.label])];
   };
 
-  it('ends a transition label and a description at `;`, and reads what follows', () => {
-    assert.deepEqual(read('stateDiagram-v2\n  A --> B : x;\n  B --> C : y'), [[['A', 'A'], ['B', 'B'], ['C', 'C']], [['A', 'B', 'x'], ['B', 'C', 'y']]]);
-    assert.deepEqual(read('stateDiagram-v2\n  S : desc;\n  S : a; b'), [[['S', 'a'], ['b', 'b']], []]);
+  it('ends a transition label and a description at `;`, and reads the `;` and what follows as states, as Mermaid does', () => {
+    assert.deepEqual(read('stateDiagram-v2\n  A --> B : x;\n  B --> C : y'),
+      [[['A', 'A'], ['B', 'B'], [';', ';'], ['C', 'C']], [['A', 'B', 'x'], ['B', 'C', 'y']]]);
+    assert.deepEqual(read('stateDiagram-v2\n  S : desc;\n  S : a; b'), [[['S', 'a'], [';', ';'], ['b', 'b']], []]);
     assert.deepEqual(read('stateDiagram-v2\n  A --> B : x#59; y\n  state "a;b" as X\n  classDef c fill:red;color:white\n  accTitle: a; b'),
       [[['A', 'A'], ['B', 'B'], ['X', 'a;b']], [['A', 'B', 'x#59; y']]]);
   });

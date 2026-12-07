@@ -22,12 +22,12 @@ describe('stateDiagram-v2 — every line reads, or is refused', () => {
   const transitions = (/** @type {string} */ src) => parseMermaid(src).ast.transitions
     .map((/** @type {any} */ t) => [t.from, t.to, t.label]);
 
-  it('splits at `;` where every piece is a statement, a label ending there, and keeps an entity code\'s `;`', () => {
-    assert.deepEqual(transitions('stateDiagram-v2\n  A --> B; B --> C'), [['A', 'B', null], ['B', 'C', null]]);
-    // Mermaid ends the label at the `;` and reads `y z` as two states
+  it('ends no statement at `;`, but a label there, and keeps an entity code\'s `;`', () => {
+    assert.deepEqual(transitions('stateDiagram-v2\n  A --> B; B --> C'), [['A', 'B;', null], ['B', 'C', null]]);
+    // Mermaid ends the label at the `;` and reads `;`, `y` and `z` as three states
     const { ast } = parseMermaid('stateDiagram-v2\n  A --> B : x; y z');
     assert.deepEqual([ast.transitions.map((/** @type {any} */ t) => [t.from, t.to, t.label]), ast.states.map((/** @type {any} */ s) => s.id)],
-      [[['A', 'B', 'x']], ['A', 'B', 'y', 'z']]);
+      [[['A', 'B', 'x']], ['A', 'B', ';', 'y', 'z']]);
     assert.deepEqual(transitions('stateDiagram-v2\n  A --> B : I #9829; you'), [['A', 'B', 'I #9829; you']]);
   });
 

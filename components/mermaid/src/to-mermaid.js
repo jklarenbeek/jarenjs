@@ -20,7 +20,7 @@
  * to re-emit an edited AST as editable Mermaid text.
  */
 
-import { parseState, stateStatements, stateDeclaration } from './parser/state.js';
+import { parseState, stateDeclaration } from './parser/state.js';
 import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_GENERIC_KEYWORD, RE_INNER_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
@@ -376,26 +376,11 @@ function printSeqStatements(statements, out, depth) {
 }
 
 /**
- * A line that reads back as one statement: a `;` in its text prints as
- * `#59;`, which the drawing decodes, only where the line would otherwise
- * split into statements or end its statement early (a state's description
- * or transition label, MERMAID-FORMAT §4.3).
- * @param {string} head - the statement up to its text
- * @param {string} text
- * @param {(line: string) => string[]} statements - the type's statement splitter
- * @returns {string}
- */
-function oneStatement(head, text, statements) {
-  const line = head + text;
-  const read = statements(line.trim());
-  return read.length === 1 && read[0] === line.trim() ? line : head + semicolonsCoded(text);
-}
-
-/**
  * Text whose every `;` prints as `#59;`, which the drawing decodes, an
  * entity code it holds kept: Mermaid refuses a `;` in a sequence message,
  * note, block label or participant alias and in a class relation label or
- * `Name : member` line.
+ * `Name : member` line, and ends a state's transition label or description
+ * at one.
  * @param {string} text
  * @returns {string}
  */
@@ -592,22 +577,24 @@ function sameStates(text, ast) {
 
 /**
  * A labelled state's line: `X : label`, or `state "label" as X` for a label
- * holding a `;`, which would end the `:` form's label there.
+ * holding a `;`, which would end the `:` form's label there (its `;` as
+ * `#59;` where the quoted form cannot hold the label).
  * @param {{ id: string, label: string }} s
  * @returns {string}
  */
 function stateLabelLine(s) {
   return s.label.includes(';') && !/["\n]/.test(s.label) ? `state "${s.label}" as ${s.id}`
-    : oneStatement(`${s.id} : `, s.label, stateStatements);
+    : `${s.id} : ${semicolonsCoded(s.label)}`;
 }
 
 /**
- * One transition's line, read back as the one transition it is.
+ * One transition's line: its label's every `;` as `#59;`, since Mermaid
+ * ends a label at a `;` and reads what follows as states.
  * @param {any} t
  * @returns {string}
  */
 function transitionLine(t) {
-  return t.label ? oneStatement(`${t.from} --> ${t.to} : `, t.label, stateStatements) : `${t.from} --> ${t.to}`;
+  return t.label ? `${t.from} --> ${t.to} : ${semicolonsCoded(t.label)}` : `${t.from} --> ${t.to}`;
 }
 
 /**

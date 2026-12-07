@@ -33,7 +33,8 @@ describe('state — a described state after another statement', () => {
   it('reads one after a name, with a style class apart or not, and up to a `;`', () => {
     assert.deepEqual(read(S('a b : x\nc d e : y\nf --> g h :::k : z\nm --> n o:::k : w\np --> q r::s')).described,
       [['b', 'x'], ['e', 'y'], ['h', 'z'], ['o', 'w'], ['r', ':s']]);
-    assert.deepEqual(parseMermaid(S('a b : x; c')).ast.states.map((/** @type {any} */ s) => s.id), ['a', 'b', 'c']);
+    // the `;` that ends it reads on as a state `;`, as Mermaid reads it
+    assert.deepEqual(parseMermaid(S('a b : x; c')).ast.states.map((/** @type {any} */ s) => s.id), ['a', 'b', ';', 'c']);
   });
 
   it('describes a state inside the composite it stands in', () => {

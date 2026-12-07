@@ -274,12 +274,12 @@ delete it or fix it.
     function and a custom property; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
-  - state: a `;` ends a statement here (`A --> B; C` is two statements,
-    `a; --> b` and `a --> ;a` are refused), a reading this reader keeps on
-    purpose, where Mermaid's lexer reads a `;` as a name's character
-    wherever a name stands (`B;`, `a;`, `;a`, a lone `;` a state of its own,
-    the `;` that ends a label or a note's text too): full parity would give
-    states named `;` and `B;`, so which reading holds is open; a name that
+  - state: a note declares no state here, where Mermaid declares the state
+    it names (`note right of A : n` alone gives Mermaid the state `A`), and
+    so does a `class A k` or `style A …` line; `state "x" as y z` declares
+    nothing here, where Mermaid's id runs to the end of the line (the state
+    `y z`, and `state "x" as y;A --> B` the state `y;A --> B`); a label
+    holding `::` reads here (`A --> B : x::y`), which Mermaid refuses; a name that
     opens with `"` is refused (`"a --> b`), which Mermaid reads as a name
     unless another `"` follows anywhere later in the text; a described
     state after a transition with a blank after its `:` and nothing else

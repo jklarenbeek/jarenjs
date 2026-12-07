@@ -71,12 +71,13 @@ describe('stateDiagram — notes, comments and statement forms', () => {
     assert.deepEqual(read('stateDiagram-v2\n A B --> C'), { states: ['A', 'B', 'C'], transitions: [['B', 'C', null]] });
     assert.deepEqual(read('stateDiagram-v2\n E-->F:x'), { states: ['E', 'F'], transitions: [['E', 'F', 'x']] });
     assert.deepEqual(read('stateDiagram-v2\n stateId'), { states: ['stateId'], transitions: [] });
+    // a `;` ends no statement: `B;` is a name
     assert.deepEqual(read('stateDiagram-v2\n A --> B; C D --> E'),
-      { states: ['A', 'B', 'C', 'D', 'E'], transitions: [['A', 'B', null], ['D', 'E', null]] });
-    assert.deepEqual(read('stateDiagram-v2\n A --> B; C'), { states: ['A', 'B', 'C'], transitions: [['A', 'B', null]] });
-    // a label ends at a `;` after which a transition follows
+      { states: ['A', 'B;', 'C', 'D', 'E'], transitions: [['A', 'B;', null], ['D', 'E', null]] });
+    assert.deepEqual(read('stateDiagram-v2\n A --> B; C'), { states: ['A', 'B;', 'C'], transitions: [['A', 'B;', null]] });
+    // a label ends at a `;`, which reads on as a state of its own
     assert.deepEqual(read('stateDiagram-v2\n A --> B : x; C D --> E'),
-      { states: ['A', 'B', 'C', 'D', 'E'], transitions: [['A', 'B', 'x'], ['D', 'E', null]] });
+      { states: ['A', 'B', ';', 'C', 'D', 'E'], transitions: [['A', 'B', 'x'], ['D', 'E', null]] });
   });
 
   it('drops the styling Mermaid reads and this tree does not keep', () => {
@@ -93,34 +94,60 @@ describe('stateDiagram — notes, comments and statement forms', () => {
     refused('stateDiagram-v2\n "A" --> B', 2, /^'"A" --> B' is no transition/);
   });
 
-  it('names a state in a transition as Mermaid\'s lexer does: no `-` or `{`, a `"` past the first character, a `;` inside', () => {
+  it('names a state in a transition as Mermaid\'s lexer does: no `-` or `{`, a `"` past the first character, a `;` anywhere', () => {
     refused('stateDiagram-v2\n run-a --> b', 2, /^'run-a --> b' is no transition/);
     refused('stateDiagram-v2\n a{b --> c', 2, /^'a\{b --> c' is no transition/);
     refused('stateDiagram-v2\n a --> b{\n }', 2, /^'a --> b\{' is no transition/);
     refused('stateDiagram-v2\n A --> B;C --> D', 2, /^'A --> B;C --> D' is no transition/);
     assert.deepEqual(read('stateDiagram-v2\n a"b --> c"d : x\n e --> f" g'),
       { states: ['a"b', 'c"d', 'e', 'f"', 'g'], transitions: [['a"b', 'c"d', 'x'], ['e', 'f"', null]] });
-    // Mermaid also reads the `;` that ends the label as a state `;`, which this tree does not
+    // the `;` that ends the label reads on as a state `;`
     assert.deepEqual(read('stateDiagram-v2\n a;b --> c : x; y\n A --> B;C\n a"b'),
-      { states: ['a;b', 'c', 'y', 'A', 'B;C', 'a"b'], transitions: [['a;b', 'c', 'x'], ['A', 'B;C', null]] });
+      { states: ['a;b', 'c', ';', 'y', 'A', 'B;C', 'a"b'], transitions: [['a;b', 'c', 'x'], ['A', 'B;C', null]] });
     assert.deepEqual(parseMermaid('stateDiagram-v2\n state "x" as a;b').ast.states, [{ id: 'a;b', label: 'x' }]);
     assert.deepEqual(read('stateDiagram-v2\n state run-a {\n  b\n }\n state "c" as run-c'),
       { states: ['run-a', 'b', 'run-c'], transitions: [] });
   });
 
-  it('reads a `;` before a blank or the end of the line and a quoted description as before', () => {
-    // where Mermaid reads `B;` and `E;` as states, and `;b"` as a state after the description `"a`
+  it('reads a `;` before a blank or the end of the line as the name\'s, and a quoted description up to its `;`, as Mermaid does', () => {
     assert.deepEqual(read('stateDiagram-v2\n A --> B; B --> C\n D --> E;'),
-      { states: ['A', 'B', 'C', 'D', 'E'], transitions: [['A', 'B', null], ['B', 'C', null], ['D', 'E', null]] });
-    assert.deepEqual(parseMermaid('stateDiagram-v2\n x : "a;b"').ast.states, [{ id: 'x', label: '"a;b"' }]);
+      { states: ['A', 'B;', 'B', 'C', 'D', 'E;'], transitions: [['A', 'B;', null], ['B', 'C', null], ['D', 'E;', null]] });
+    assert.deepEqual(parseMermaid('stateDiagram-v2\n x : "a;b"').ast.states, [{ id: 'x', label: '"a' }, { id: ';b"', label: ';b"' }]);
     // a name on a line of its own holding a `-` or a `{` is refused, as Mermaid refuses it
     refused('stateDiagram-v2\n run-a', 2, /^'run-a' is no state statement/);
     refused('stateDiagram-v2\n a{b : c', 2, /^'a\{b : c' is no state statement/);
   });
 
+  it('reads a `;` wherever a name stands as the name\'s, and the `;` that ends a text as a state, as Mermaid does', () => {
+    assert.deepEqual(read('stateDiagram-v2\n ;\n ;a\n a; --> b\n [*] --> ;\n ; --> [*]'),
+      { states: [';', ';a', 'a;', 'b'], transitions: [['a;', 'b', null], ['[*]', ';', null], [';', '[*]', null]] });
+    // a label, a description and a note's text end at a `;`; what follows reads on
+    assert.deepEqual(read('stateDiagram-v2\n A --> B : x;y\n C : d;;\n note right of C : n;E\n note left of C\n  text; more\n end note;'),
+      { states: ['A', 'B', ';y', 'C', ';;', ';E', ';'], transitions: [['A', 'B', 'x']] });
+    // after a composite's `}`, a kind, `hide empty description` and a style class
+    assert.deepEqual(read('stateDiagram-v2\n state P {\n  Q\n };\n state F <<fork>>;\n hide empty description; R\n A:::c;\n A --> B:::c;'),
+      { states: ['P', 'Q', ';', 'F', 'R', 'A', 'B'], transitions: [['A', 'B', null]] });
+    // a `:` the `;` ends at once opens nothing, which Mermaid refuses; a blank before it is an empty label
+    refused('stateDiagram-v2\n A --> B :;', 2, /^'A --> B :;' is no transition/);
+    refused('stateDiagram-v2\n A :;', 2, /^'A :;' is no state statement/);
+    assert.deepEqual(read('stateDiagram-v2\n A --> B : ;'), { states: ['A', 'B', ';'], transitions: [['A', 'B', null]] });
+  });
+
+  it('prints a label\'s `;` as #59; and a name holding one by its alias, so the text reads back as Mermaid reads it', () => {
+    const doc = parseMermaid('stateDiagram-v2\n A --> B : x\n C : d');
+    doc.ast.transitions[0].label = 'x;y';
+    doc.ast.states[2].label = 'say "a;b"';
+    const text = toMermaid(doc);
+    assert.match(text, /^A --> B : x#59;y$/m);
+    assert.match(text, /^C : say "a#59;b"$/m);
+    // read back, the alias is the id and the name its label
+    assert.equal(toMermaid(parseMermaid('stateDiagram-v2\n A --> B;\n ;a')), 'stateDiagram-v2\nA\nstate "B;" as B_\nstate ";a" as _a\nA --> B_\n');
+  });
+
   it('reads a name and a lone `:` as a description, `-->` and all, as Mermaid does', () => {
     assert.deepEqual(parseMermaid('stateDiagram-v2\n t:a --> t:b : x\n u : c --> d; e\n v::w --> y').ast,
-      { states: [{ id: 't', label: 'a --> t:b : x' }, { id: 'u', label: 'c --> d' }, { id: 'e', label: 'e' }, { id: 'v', label: ':w --> y' }],
+      { states: [{ id: 't', label: 'a --> t:b : x' }, { id: 'u', label: 'c --> d' }, { id: ';', label: ';' }, { id: 'e', label: 'e' },
+        { id: 'v', label: ':w --> y' }],
         transitions: [] });
     // a description Mermaid's lexer reads no end to is refused, as before
     refused('stateDiagram-v2\n a::b --> a::b', 2, /^'a::b --> a::b' is no transition/);

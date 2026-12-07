@@ -670,23 +670,25 @@ written (`Dogs [40]`), as Mermaid's does, and without it each share
 Every line of these types reads as a statement, or is skipped as a
 directive this tree does not model (`direction`, `classDef`, `class`,
 `style`, `click` in a state diagram, `accTitle`, `accDescr`, a note), or is
-refused. A state line splits at a `;` outside an entity code where every
-piece reads as a statement (`A --> B; B --> C` is two transitions, where
-Mermaid reads the state `B;`), so a transition label and a description end
-there, as Mermaid ends them (`A --> B : x;` is the label `x`, and
-`A --> B : x; y` the label `x` and a state `y`; Mermaid also reads the `;`
-itself as a state named `;`, which this tree does not); a `;` between two
-characters of a name, before any label, is the name's, as Mermaid reads it
-(`a;b --> c` names `a;b`, `A --> B;C` the state `B;C`, and `A --> B;C --> D`
-is refused, as Mermaid refuses it), unless what stands before it is `[*]`, a
-`:::style` or a `<<kind>>`, or on a `state` line a `-->` follows it
-(`A --> [*];B --> C` and `state "x" as y;A --> B` split as before); a line that opens with a directive's word (`classDef`,
-`style`, `accTitle`, …) is that directive whole, its `;`s included, and so is
-a line a piece of which reads as no statement (a quoted `state "a;b" as X`).
-A `;` the line does not split at still ends a statement where the pieces read as
-transitions and state names (`A --> B; C`), and `toMermaid` prints a
-transition label's `;` as `#59;` and a description holding one in the quoted
-`state "a;b" as X` form. A state line reads its statements one after another,
+refused. A `;` ends no statement of a state diagram, as in Mermaid, whose
+state lexer reads a `;` as a character of a name wherever a name stands:
+`A --> B; C` is a transition to the state `B;` and a state `C`, `a;b --> c`
+names `a;b`, and `B;`, `;a` and a lone `;` are each a state's name
+(`A --> B;C --> D` is refused, as Mermaid refuses it). A transition label, a
+description and a one-line note's text end at a `;` outside an entity code,
+and what follows it reads on as names: `A --> B : x;` is the label `x` and a
+state `;`, `A --> B : x;y` the label `x` and a state `;y`, and
+`note right of A : n;B` declares `;B`. So does a `;` after a composite's `}`,
+after `end note`, after `state X <<fork>>` and after
+`hide empty description`, and a `:::style` name may hold one (`A:::c;`). A
+`:` a `;` follows at once opens nothing and is refused, as Mermaid refuses it
+(`A --> B :;`; `A --> B : ;` is an empty label and a state `;`). A line that
+opens with a directive's word (`classDef`, `style`, `accTitle`, …) is that
+directive whole, its `;`s included, and a quoted `state "a;b" as X` label
+keeps its `;`. `toMermaid` prints a transition label's `;` as `#59;`, a
+description holding one in the quoted `state "a;b" as X` form (as `#59;`
+where the label also holds a `"` or a line break), and a name holding one by
+its alias (`state "B;" as B_`). A state line reads its statements one after another,
 as Mermaid's does: `A --> B C --> D` is two transitions, `A B --> C` a state
 and a transition, a name on a line of its own declares that state (and each of
 several names on one, `y z`, unless the first is a keyword: `direction LR`), a
