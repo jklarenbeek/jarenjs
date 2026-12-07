@@ -792,7 +792,10 @@ and released explicitly at `close()` — before the driver restores the
 session's search path and returns it to its pool, which a session lock
 would otherwise outlive — or by the server when the session ends; a
 session whose release could not run is destroyed rather than pooled. An
-adopted Store takes it too: it needs no table.
+adopted Store takes it too: it needs no table. A host-held Store with
+`owner: { held: true, id, check: 'lease' }` takes no lock but reads this one
+in `pg_locks` before each call, and runs only while the backend that held it
+at open still does ([HOSTS.md](HOSTS.md#the-owner-lease)).
 
 ## Several sessions per Store
 

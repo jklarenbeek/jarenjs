@@ -229,6 +229,8 @@ follows the suite's lease as a held Store in the suite's thread does:
   `owner` and `expiresAt`: the file was taken over, and the store refuses
   every later call, even once the lease of its `id` is back — close it.
 
+(This is SQLite's; on PostgreSQL it reads the schema's owner lock, below.)
+
 The open asks the same: a checked held store opens only under a live lease of
 its `id` (another id's live lease, or none, refuses `JD2061`, retryable). The
 row's holder token is not read: one owner `id` is one owner, as the host
@@ -242,9 +244,31 @@ the lease it began under, and the store's next call refuses. A read is
 checked when it begins, as a snapshot is. The check is one single-row read per
 call: about 18 µs on this host's Node 24 and ext4, a store-level `get` going
 from 11 µs to 29 µs and an insert, which waits for its commit to reach the
-disk, from 0.45 ms to 0.50 ms. PostgreSQL's owner is a session lock with no
-row to read, so `check` is SQLite's: on PostgreSQL it refuses `JD0009` at the
-open.
+disk, from 0.45 ms to 0.50 ms.
+
+On PostgreSQL the owner is the schema's session lock, which names no id and
+no expiry, so `check: 'lease'` reads the lock instead (`pg_locks`, which any
+role may read). The open finds the backend that holds the schema's owner lock
+and refuses `JD2061` (retryable) while none does; each call reads the lock
+again on its own session:
+
+- the same backend still holding it admits the call;
+- no backend holding it (the owner's store closed, or its session ended)
+  refuses `JD2061`, retryable;
+- another backend holding it refuses `JD2061` for good: the schema's owner
+  changed — close the store.
+
+It follows the owner's session, not its `id`. The lock names no id, so a
+held store's `id` is not compared with its owner's, and an owner that
+restarts under the same `id` holds the lock from a new backend: the checked
+store refuses for good, where SQLite's would run again — open it again. A
+later owner that takes the lock on the same pooled session (the same backend)
+is admitted. The check is made when a call is admitted only: an owner that
+takes the lock does not wait for the checked store's open transaction, as a
+SQLite takeover waits for its write. Each call pays one round trip more:
+about 0.14 ms beside a store-level `get` of 0.64 ms on a quiet server on this
+host, and more where the server holds many locks, since `pg_locks` lists them
+all — 0.9 ms with 2,000 other advisory locks held.
 
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is

@@ -1415,8 +1415,10 @@ export interface StoreOwnerHeld {
   /** `'lease'`: read the lease row before each call, on the call's own
    * connection, so a held store in any thread or process follows the lease
    * of its id — refused `JD2061` (retryable) while that lease is lapsed or
-   * absent, and for good once another id holds it. SQLite only (`JD0009` on
-   * PostgreSQL, whose owner is a session lock). */
+   * absent, and for good once another id holds it. On PostgreSQL, whose
+   * owner is the schema's session lock with no id, it reads that lock
+   * (`pg_locks`): the backend that held it at open must still hold it —
+   * refused (retryable) while none does, and for good once another does. */
   check?: 'lease';
 }
 

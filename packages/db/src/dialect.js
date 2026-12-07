@@ -208,7 +208,8 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   rowShareLockSuffix?: string,
  *   owner?: { kind: 'lease', table: string, create: string, ensure: string, read: string,
  *     take: string, renew: string, release: string }
- *     | { kind: 'session', acquire: string, release: string },
+ *     | { kind: 'session', acquire: string, release: string, locate?: string,
+ *       holder?: (objid: string) => string },
  *   foreignKeySuffix?: string,
  *   foreignKeyActions?: Record<string, string>,
  *   comparableForeignKeyAction?: (action: string) => string,

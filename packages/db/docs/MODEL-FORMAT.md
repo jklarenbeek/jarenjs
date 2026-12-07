@@ -1603,12 +1603,14 @@ thread, a pool, a supervised process) and whichever copy of the package
 opened it. A held store with `check: 'lease'` reads the lease row
 itself before each call, from any thread or process, and follows the lease of
 its id that way: refused (retryable) while that lease is lapsed or absent, and
-for good once another id holds it ([HOSTS.md](HOSTS.md#the-owner-lease); SQLite
-only, `JD0009` on PostgreSQL). `held` is `true`
+for good once another id holds it ([HOSTS.md](HOSTS.md#the-owner-lease)). On
+PostgreSQL, whose owner lock names no id, it reads the schema's owner lock
+instead: the backend that held it at open must still hold it — refused
+(retryable) while none does, and for good once another backend does. `held` is `true`
 or absent, takes no `leaseMs` or `onLost`, `check` only beside `held` and only
 as `'lease'`, and, like a lease, needs a
 writable store: each is `JD0009` before the driver opens. On PostgreSQL a
-host-held store takes and reads no session lock. A lease's `onLost` is told
+host-held store takes no session lock, and reads one only with `check`. A lease's `onLost` is told
 once when the store learns its lease is gone.
 
 **A store namespace keeps one product's objects apart on a shared

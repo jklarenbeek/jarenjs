@@ -98,10 +98,10 @@ describe('a held store that checks the lease row before each call', () => {
     await refused({ held: true, id: 'A', check: true }, /check is 'lease'/);
   });
 
-  it('is refused by name where the owner is a session lock with no row to read', () => {
-    const dialect = { name: 'postgres', owner: { kind: 'session' } };
+  it('is refused by name where the dialect keeps no owner lease to read (PostgreSQL reads its session lock)', () => {
+    const dialect = { name: 'other', owner: { kind: 'other' } };
     assert.throws(() => createOwnerLease(/** @type {any} */ ({ dialect, owner: { id: 'A', held: true, check: 'lease' },
-      now: Date.now, connection: null })), (/** @type {any} */ error) => error.code === 'JD0009' && /session lock/.test(error.message));
+      now: Date.now, connection: null })), (/** @type {any} */ error) => error.code === 'JD0009' && /keeps none/.test(error.message));
   });
 
   it('opens only under a live lease of its id: none, or another id\'s, refuses retryable', () => onFile(async (path) => {

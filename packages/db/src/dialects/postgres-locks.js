@@ -57,4 +57,13 @@ export const OWNER_LOCK = Object.freeze({
   acquire: `SELECT pg_catalog.pg_try_advisory_lock(${POSTGRES_LOCK_CLASSES.owner}, ${SCHEMA_OID_KEY}) AS held, `
     + 'current_schema() AS schema',
   release: `SELECT pg_catalog.pg_advisory_unlock(${POSTGRES_LOCK_CLASSES.owner}, ${SCHEMA_OID_KEY}) AS released`,
+  // where a held store with `check: 'lease'` finds the lock: the second
+  // key as pg_locks shows it (unsigned), read once at open on the store's
+  // own session, whose current schema is the store's — NULL without one
+  locate: `SELECT ((${SCHEMA_OID_KEY})::int8 & 4294967295)::text AS objid, pg_catalog.current_schema() AS schema`,
+  /** The backend that holds the lock at that key, read before each call:
+   * granted, in the two-key form, in this database. @param {string} objid */
+  holder: (objid) => 'SELECT l.pid FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_database d ON d.oid = l.database '
+    + "WHERE d.datname = pg_catalog.current_database() AND l.locktype = 'advisory' AND l.granted "
+    + `AND l.classid = ${POSTGRES_LOCK_CLASSES.owner}::oid AND l.objsubid = 2 AND l.objid = ${objid}::oid`,
 });

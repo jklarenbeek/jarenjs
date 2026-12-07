@@ -34,6 +34,8 @@
  * that process. Its open reads the lease once and refuses (`JD2061`) while
  * a live lease of another id is held; a lease asked for after it cannot see
  * it, so keeping lease holders away from a host-held database is the host's.
+ * With `check: 'lease'` it reads the owner before each call instead: the
+ * lease row on SQLite, the schema's owner lock on PostgreSQL.
  */
 
 import { chain, isThenable } from '@jarenjs/core/function';
@@ -162,9 +164,10 @@ export function createOwnerLease(context) {
       `this driver's ${dialect.name} dialect has no owner strategy, so a store on it cannot be opened with { owner }`);
   }
   if ('held' in owner) {
+    if (owner.check === 'lease' && strategy.kind === 'session') return heldSessionCheck(strategy, owner, connection);
     if (owner.check === 'lease' && strategy.kind !== 'lease') {
-      throw new DbCompileError('JD0009', `openStore option 'owner' check 'lease' reads the lease row in the database, `
-        + `and ${dialect.name} keeps none: its owner is a session lock (check is SQLite's)`);
+      throw new DbCompileError('JD0009', `openStore option 'owner' check 'lease' reads the database's owner lease, `
+        + `and the ${dialect.name} dialect keeps none`);
     }
     return heldOwner(strategy, owner, now, connection, context.identify);
   }
@@ -178,7 +181,8 @@ export function createOwnerLease(context) {
  * nothing is taken, renewed or released, and no call is refused for want of
  * a lease. On SQLite the open reads the lease row once, never creating its
  * table: a live lease of another id refuses the open (`JD2061`), as a lease
- * request would be. A PostgreSQL session lock is not read.
+ * request would be. A PostgreSQL session lock is not read here
+ * (`check: 'lease'` reads it: `heldSessionCheck`).
  *
  * Where a lease store of this thread holds the same file under the same id
  * (`THREAD_LEASES`), the held store follows it from its first call on: each
@@ -289,6 +293,75 @@ function heldOwner(strategy, owner, now, connection, identify) {
         catch (error) { refused(error); }
       }
       return checks && scope !== undefined ? checkRow(scope) : undefined;
+    },
+    release: () => undefined,
+    holds: () => false,
+  };
+}
+
+/**
+ * A host-held owner with `check: 'lease'` on PostgreSQL, whose owner is a
+ * session lock: no row, no id and no expiry to read. The open finds the
+ * backend that holds the schema's owner lock (pg_locks) and refuses while
+ * none does; each admitted call reads the lock again and runs only while
+ * that same backend holds it. No holder refuses while it lasts — the
+ * owner's session may take the lock again, as a pooled one does; another
+ * backend refuses for good: the schema's owner changed. The lock names no
+ * id, so this store's id is not compared with its owner's, and an owner
+ * that restarts under the same id holds it from another backend: this
+ * store refuses then, where SQLite's would follow the id. Read at
+ * admission only: an owner that takes the lock does not wait for this
+ * store's open transaction, as a SQLite takeover waits for its write.
+ * @param {any} strategy @param {{ id: string }} owner @param {any} connection
+ */
+function heldSessionCheck(strategy, owner, connection) {
+  /** The lock's key and the schema it names, once the open read them. @type {{ objid: string, schema: string } | null} */
+  let located = null;
+  /** The backend that held the lock at open. @type {string | null} */
+  let holder = null;
+  /** The refusal kept for good once the lock changed hands. @type {any} */
+  let refusal = null;
+  /** @param {any} on @param {string} sql */
+  const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]), { buffered: true });
+  const none = () => notOwner(`no session holds the owner lock of schema "${located?.schema}": this host-held store `
+    + `of '${owner.id}' reads that lock before each call and runs nothing while none does (its owner's store has `
+    + 'closed, or not opened yet)', { owner: null, expiresAt: null }, true);
+  /** @param {any} row */
+  const pidOf = (row) => (row === undefined || row === null ? null : String(row.pid));
+  /** @param {any} row */
+  const held = (row) => {
+    const pid = pidOf(row);
+    if (pid === null) throw none();
+    if (pid !== holder) {
+      throw (refusal = notOwner(`another session took the owner lock of schema "${located?.schema}" (backend ${pid}; `
+        + `this host-held store of '${owner.id}' opened under backend ${holder}): the schema's owner changed, and `
+        + 'this store runs nothing more — close it', { owner: null, expiresAt: null }, false));
+    }
+    return undefined;
+  };
+  return {
+    mode: /** @type {const} */ ('held'),
+    acquire: () => chain(one(connection, strategy.locate), (row) => {
+      const objid = row?.objid;
+      if (typeof objid !== 'string' || !/^\d+$/.test(objid)) {
+        throw new DbCompileError('JD0003',
+          'the PostgreSQL session has no current schema, so there is no owner lock for { owner } to check');
+      }
+      located = { objid, schema: String(row.schema) };
+      return chain(one(connection, strategy.holder(objid)), (found) => {
+        holder = pidOf(found);
+        if (holder === null) throw none();
+      });
+    }),
+    guard: () => {
+      if (refusal !== null) throw refusal;
+      return undefined;
+    },
+    /** @param {any} [scope] - the session the call was admitted on, which reads the lock */
+    admitted: (scope) => {
+      if (refusal !== null) throw refusal;
+      if (scope === undefined || located === null) return undefined;
+      return chain(one(scope, strategy.holder(located.objid)), held);
     },
     release: () => undefined,
     holds: () => false,
