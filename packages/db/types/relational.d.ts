@@ -173,7 +173,7 @@ export declare function planTable(definition: TableDefinition): TablePlan;
 export interface TableMigrationOptions {
   readonly id: string; readonly allowRebuild?: boolean; readonly copy?: Readonly<Record<string, SqlInput>>;
   readonly dropColumns?: readonly string[]; readonly dropObjects?: readonly string[];
-  /** Plan over this store namespace's objects (SQLite), under their logical names; the plan records `definition` and `options`. */
+  /** Plan over this store namespace's objects, under their logical names; the plan records `definition` and `options`. */
   readonly namespace?: string;
 }
 export interface TableMigrationPlan {
@@ -187,14 +187,18 @@ export interface PostgresTableMigrationOptions {
   readonly id: string; readonly table: string; readonly statements: readonly string[];
   readonly dispositions: Readonly<Record<string, 'preserve' | 'replace' | 'drop'>>;
   readonly assertions?: PhysicalMigrationDocument['physical']['assertions'];
+  /** Plan over this store namespace's objects, under their logical names; the statements name the logical tables, quoted, and run behind the prefix. */
+  readonly namespace?: string;
 }
-export interface PostgresTableMigrationPlan extends TableMigrationPlan {
+export interface PostgresTableMigrationPlan extends Omit<TableMigrationPlan, 'definition' | 'options'> {
   readonly backend: 'postgres'; readonly physical: PhysicalMigrationDocument['physical'];
+  /** A plan made in a store namespace: the target and the options (id and namespace aside) a run plans it again from. */
+  readonly definition?: PostgresPhysicalMigrationTarget; readonly options?: Omit<PostgresTableMigrationOptions, 'id' | 'namespace'>;
 }
 /** Native planning reads a complete catalog; target DDL is never previewed on the primary. */
 export declare function planTableMigration(connection: unknown, target: PostgresPhysicalMigrationTarget, options: PostgresTableMigrationOptions): Promise<PostgresTableMigrationPlan>;
 export declare function planTableMigration(connection: unknown, definition: TableDefinition, options: TableMigrationOptions): TableMigrationPlan;
-export declare function applyTableMigration(connection: unknown, plan: PostgresTableMigrationPlan): Promise<{ changed: number }>;
+export declare function applyTableMigration(connection: unknown, plan: PostgresTableMigrationPlan, options?: { readonly namespace?: string }): Promise<{ changed: number }>;
 export declare function applyTableMigration(connection: unknown, plan: TableMigrationPlan, options?: { readonly namespace?: string }): { changed: number };
 export declare function withForeignKeysSuspended<T>(connection: unknown, fn: () => T): T;
 export type SchemaChange =

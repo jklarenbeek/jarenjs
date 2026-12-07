@@ -7,8 +7,9 @@
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { migrate, migrationStatus, openStore, planModelMigration, planPhysicalMigration, planTableMigration } from '@jarenjs/db';
+import { migrate, migrationStatus, openStore, planModelMigration, planPhysicalMigration, planTableMigration, applyTableMigration, readSchema } from '@jarenjs/db';
 import { postgresDriver } from '@jarenjs/db/postgres';
+import { preservationSchemaOf, physicalObjectKey } from '../../packages/db/src/migration-target.js';
 
 const url = process.env.JAREN_PG_URL;
 const collection = () => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' });
@@ -288,15 +289,6 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
       }
       finally { await store.close(); }
     }
-    // a physical receipt and a guarded table plan in a namespace are SQLite's alone, and say so
-    const connection = await target('a').driver.open(undefined, {});
-    try {
-      assert.throws(() => planPhysicalMigration(connection, PHYSICAL, PHYSICAL, { id: 'b', steps: [], namespace: 'a' }),
-        (/** @type {any} */ error) => error.code === 'JD0021' && /SQLite only, not on postgres/.test(String(error.message)));
-      await assert.rejects(async () => planTableMigration(connection, { name: 'item', primaryKey: ['id'], columns: [{ name: 'id', type: 'bigint' }] },
-        { id: 't', namespace: 'a' }), (/** @type {any} */ error) => error.code === 'JD0021' && /SQLite only, not on postgres/.test(String(error.message)));
-    }
-    finally { await connection.close(); }
     // an index left under its default name is the namespace's missing one
     await admin.query(`CREATE TABLE "${schema}"."c__item" ("id" bigint PRIMARY KEY, "name" text); CREATE INDEX "item_name_c" ON "${schema}"."c__item" ("name")`);
     await assert.rejects(openStore(PHYSICAL, target('c')), (/** @type {any} */ error) => error.code === 'JD0002' && /c__item_name/.test(String(error.message)));
@@ -435,5 +427,129 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
     assert.ok(leftover.every((o) => /^(?:constraint|sequence):a__Post__rebuild_/.test(o)), leftover.join(', '));
     assert.ok(['constraint:a__Post__rebuild_authorId_fkey', 'constraint:a__Post__rebuild_pid_check', 'sequence:a__Post__rebuild_rid_seq']
       .every((o) => leftover.includes(o)), leftover.join(', '));
+  }));
+  it('adopts each namespace\'s spelled objects by its own baseline receipt, which names no namespace, and each status reads its own drift', () => onSchema(async (target, schema) => {
+    const PHYSICAL = { $model: '0.1', entities: { Item: { schema: { type: 'object', properties: {
+      id: { type: 'integer', 'x-entity': { key: true } }, name: { type: 'string' } } },
+      physical: { table: 'item', columns: { id: { name: 'id', codec: 'integer', null: 'reject' }, name: { name: 'name', codec: 'text', null: 'null' } } } } } };
+    /** The objects a host spelled for `p` ('' for the default namespace): a table with an index, a
+     * check, a serial and a default, another table referencing it, a view, a sequence and a trigger.
+     * @param {string} p */
+    const spell = (p) => admin.query(`
+      CREATE TABLE "${schema}"."${p}item" ("id" bigint PRIMARY KEY, "name" text CHECK ("name" <> ''), "seen" bigserial);
+      CREATE INDEX "${p}item_name" ON "${schema}"."${p}item" ("name");
+      CREATE TABLE "${schema}"."${p}Tag" ("tid" bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        "item" bigint REFERENCES "${schema}"."${p}item" ("id") ON DELETE CASCADE, "label" text DEFAULT 'none');
+      CREATE SEQUENCE "${schema}"."${p}counter";
+      CREATE VIEW "${schema}"."${p}names" AS SELECT "name" FROM "${schema}"."${p}item";
+      CREATE FUNCTION "${schema}"."${p}stamp"() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN NEW."label" := (SELECT "name" FROM "${schema}"."${p}item" WHERE "id" = NEW."item"); RETURN NEW; END $$;
+      CREATE TRIGGER "${p}Tag_stamp" BEFORE INSERT ON "${schema}"."${p}Tag" FOR EACH ROW EXECUTE FUNCTION "${schema}"."${p}stamp"();
+      INSERT INTO "${schema}"."${p}item" ("id", "name") VALUES (1, 'one'), (2, 'two');`);
+    for (const p of ['a__', 'b__', '']) await spell(p);
+    /** The zero-step receipt reviewed in `namespace` (the default namespace's without one): every object
+     * of its inventory preserved, the inventory its own target. @param {string | undefined} namespace */
+    const receiptOf = async (namespace) => {
+      const connection = await target(namespace).driver.open(undefined, {});
+      try {
+        const catalog = await preservationSchemaOf(connection, namespace);
+        return /** @type {any} */ (await planPhysicalMigration(connection, PHYSICAL, PHYSICAL, { id: '0000-baseline', steps: [],
+          dispositions: Object.fromEntries(catalog.map((/** @type {any} */ o) => [physicalObjectKey(o), 'preserve'])),
+          physicalTarget: { dialect: 'postgres', schema, catalog }, ...(namespace === undefined ? {} : { namespace }) }));
+      }
+      finally { await connection.close(); }
+    };
+    const receipts = { a: await receiptOf('a'), b: await receiptOf('b') };
+    assert.doesNotMatch(JSON.stringify(receipts.a), /a__/);
+    // the same objects in two namespaces: one document
+    assert.equal(JSON.stringify(receipts.a), JSON.stringify(receipts.b));
+    // and, the schema itself aside, the default namespace's own inventory of them
+    const plain = await receiptOf(undefined);
+    assert.deepEqual(receipts.a.physical.source, plain.physical.source.filter((/** @type {any} */ o) => o.type !== 'schema'));
+    assert.ok(plain.physical.source.some((/** @type {any} */ o) => o.type === 'schema'));
+    const kinds = new Set(receipts.a.physical.source.map((/** @type {any} */ o) => o.type));
+    for (const kind of ['table', 'column', 'index', 'constraint', 'sequence', 'view', 'function', 'trigger', 'dependency']) assert.ok(kinds.has(kind), kind);
+    for (const namespace of /** @type {const} */ (['a', 'b'])) {
+      assert.deepEqual((await migrate(target(namespace), [receipts[namespace]], { baseline: PHYSICAL, model: PHYSICAL, shadow: false })).applied, ['0000-baseline']);
+    }
+    for (const namespace of /** @type {const} */ (['a', 'b'])) {
+      const status = /** @type {any} */ (await migrationStatus(target(namespace), [receipts[namespace]], { model: PHYSICAL }));
+      assert.deepEqual([status.applied, status.upToDate, status.baseline], [['0000-baseline'], true, '0000-baseline'], namespace);
+      const store = await openStore(PHYSICAL, target(namespace));
+      try { assert.deepEqual(listOf(await store.execute({ $for: { it: '$.Item[*]' }, $orderby: ['$it.id'], $return: '$it.name' })), ['one', 'two']); }
+      finally { await store.close(); }
+    }
+    // the default namespace keeps no history of theirs
+    assert.deepEqual((await migrationStatus(target(), [])).applied, []);
+    // a receipt reviewed in `a` refuses `b` once `b`'s objects changed, naming the object by its logical name
+    await admin.query(`DROP INDEX "${schema}"."b__item_name"; CREATE INDEX "b__item_name" ON "${schema}"."b__item" ("name", "id")`);
+    const again = structuredClone(receipts.a);
+    again.id = '0001-again';
+    await assert.rejects(migrate(target('b'), [receipts.b, again], { baseline: PHYSICAL, model: PHYSICAL, shadow: false }),
+      (/** @type {any} */ error) => error.code === 'JD0020' && /item_name/.test(String(error.message)) && !/b__/.test(String(error.message)));
+    // an index of a namespace's table left without the prefix is refused, by its logical table
+    await admin.query(`CREATE INDEX "plain_name" ON "${schema}"."a__item" ("id", "name")`);
+    const connection = await target('a').driver.open(undefined, {});
+    try {
+      await assert.rejects(Promise.resolve().then(() => planPhysicalMigration(connection, PHYSICAL, PHYSICAL,
+        { id: 'x', steps: [], dispositions: {}, physicalTarget: { dialect: 'postgres', schema, catalog: [] }, namespace: 'a' })),
+        (/** @type {any} */ error) => error.code === 'JD0021' && /index:plain_name of table 'item' is not named behind namespace 'a'/.test(String(error.message)));
+    }
+    finally { await connection.close(); }
+  }));
+  it('plans a guarded table step in one namespace from its logical catalog, and runs it there and in another as each renders it again', () => onSchema(async (target, schema) => {
+    const item = (/** @type {boolean} */ extra) => ({ $model: '0.1', entities: { Item: { schema: { type: 'object', properties: {
+      id: { type: 'integer', 'x-entity': { key: true } }, name: { type: 'string' }, ...(extra ? { extra: { type: 'integer' } } : {}) } },
+      physical: { table: 'item', columns: { id: { name: 'id', codec: 'integer', null: 'reject' }, name: { name: 'name', codec: 'text', null: 'null' },
+        ...(extra ? { extra: { name: 'extra', codec: 'integer', null: 'null' } } : {}) } } } } });
+    const MODEL = item(false), REVISED = item(true);
+    for (const p of ['a__', 'b__'])
+      await admin.query(`CREATE TABLE "${schema}"."${p}item" ("id" bigint PRIMARY KEY, "name" text); CREATE INDEX "${p}item_name" ON "${schema}"."${p}item" ("name");
+        INSERT INTO "${schema}"."${p}item" VALUES (1, 'one')`);
+    const preserve = (/** @type {any[]} */ catalog) => Object.fromEntries(catalog.map((o) => [physicalObjectKey(o), 'preserve']));
+    const sql = 'ALTER TABLE "item" ADD COLUMN "extra" integer DEFAULT 7';
+    const connection = await target('a').driver.open(undefined, {});
+    let baseline, plan, upgrade;
+    try {
+      const before = /** @type {any[]} */ ((await readSchema(connection, undefined, 'a')).catalog);
+      assert.doesNotMatch(JSON.stringify(before), /a__/);
+      baseline = await planPhysicalMigration(connection, MODEL, MODEL, { id: '0000-baseline', steps: [], namespace: 'a',
+        dispositions: preserve(before), physicalTarget: { dialect: 'postgres', schema, catalog: before } });
+      // the reviewed target: the statement run behind the prefix once, its catalog read under the logical names, rolled back
+      /** @type {any} */
+      let after;
+      await assert.rejects(connection.transaction(async (/** @type {any} */ tx) => {
+        await tx.exec('ALTER TABLE "a__item" ADD COLUMN "extra" integer DEFAULT 7');
+        after = (await readSchema(tx, undefined, 'a')).catalog;
+        throw new Error('review only');
+      }), /review only/);
+      plan = await planTableMigration(connection, { dialect: 'postgres', schema, catalog: after },
+        { id: 'widen', table: 'item', statements: [sql], dispositions: preserve(before), namespace: 'a' });
+      assert.doesNotMatch(JSON.stringify(plan), /a__/);
+      upgrade = await planPhysicalMigration(connection, MODEL, REVISED, { id: '0001-widen', steps: [{ kind: 'table', plan }], namespace: 'a',
+        dispositions: preserve(before),
+        physicalTarget: { dialect: 'postgres', schema, catalog: after } });
+    }
+    finally { await connection.close(); }
+    for (const namespace of ['a', 'b']) {
+      assert.deepEqual((await migrate(target(namespace), [baseline, upgrade], { baseline: MODEL, model: REVISED, shadow: false })).applied,
+        ['0000-baseline', '0001-widen'], namespace);
+      const status = /** @type {any} */ (await migrationStatus(target(namespace), [baseline, upgrade], { model: REVISED }));
+      assert.deepEqual([status.upToDate, status.drift], [true, null], namespace);
+      const store = await openStore(REVISED, target(namespace));
+      try { assert.deepEqual(listOf(await store.execute({ $for: { it: '$.Item[*]' }, $return: '$it.extra' })), [7]); }
+      finally { await store.close(); }
+    }
+    // applied directly, a plan of one namespace runs in another as it renders there; a second run changes nothing
+    await admin.query(`CREATE TABLE "${schema}"."c__item" ("id" bigint PRIMARY KEY, "name" text); CREATE INDEX "c__item_name" ON "${schema}"."c__item" ("name")`);
+    const direct = await target('c').driver.open(undefined, {});
+    try {
+      assert.deepEqual(await applyTableMigration(direct, plan, { namespace: 'c' }), { changed: 1 });
+      assert.deepEqual(await applyTableMigration(direct, plan, { namespace: 'c' }), { changed: 0 });
+    }
+    finally { await direct.close(); }
+    assert.equal((await admin.query(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = $1 AND column_name = 'extra'`, [schema])).rows[0].n, 3);
+    // the default namespace holds no item of theirs, and a plan made in a namespace names no physical table
+    assert.equal((await admin.query(`SELECT to_regclass($1) AS t`, [`"${schema}"."item"`])).rows[0].t, null);
   }));
 });

@@ -232,8 +232,15 @@ export function readSchema(connection, options = undefined, namespace = undefine
     const reading = withNamespaceCatalog(connection, names);
     const tables = [];
     const read = inOrder(names.length, (i) => chain(readTable(reading, names[i], objects), (table) => { tables.push(table); }));
-    return chain(chain(read, () => ({ tables, views, objects })), (schema) => chain(readNativeCatalog(connection, inspected),
-      (catalog) => logicalSchema(catalog === undefined ? schema : { ...schema, catalog }, namespace)));
+    // a native catalog's namespace reads its inventory under its logical names whole (the dialect's namespaceCatalog)
+    const native = namespace !== undefined && connection.dialect.introspect.namespaceCatalog !== undefined;
+    const catalogOf = native ? readNativeCatalog(connection, () => true, (rows) => {
+      const logical = new Set(wanted === null ? [] : [...wanted].map((name) => logicalName(namespace, name)));
+      return connection.dialect.introspect.namespaceCatalog(connection.dialect, namespace, rows).objects
+        .filter((object) => wanted === null || logical.has(object.owner) || logical.has(object.name));
+    }) : readNativeCatalog(connection, inspected);
+    return chain(chain(read, () => ({ tables, views, objects })), (schema) => chain(catalogOf,
+      (catalog) => logicalSchema(catalog === undefined ? schema : { ...schema, catalog }, namespace, native)));
   });
 }
 
@@ -244,9 +251,10 @@ export function readSchema(connection, options = undefined, namespace = undefine
  * reads back is the one its store declares. The default namespace's schema
  * is its own.
  * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace
+ * @param {boolean} [nativeCatalog] - its native catalog already read under its logical names
  * @returns {any}
  */
-function logicalSchema(schema, namespace) {
+function logicalSchema(schema, namespace, nativeCatalog = false) {
   if (namespace === undefined) return schema;
   const AUTOINDEX = 'sqlite_autoindex_';
   const name = (/** @type {string} */ physical) => (physical.startsWith(AUTOINDEX)
@@ -260,7 +268,7 @@ function logicalSchema(schema, namespace) {
       foreignKeys: table.foreignKeys.map((/** @type {any} */ fk) => ({ ...fk, target: name(fk.target) })) })),
     views: schema.views.map(name),
     objects: schema.objects.map(object),
-    ...(schema.catalog === undefined ? {} : { catalog: schema.catalog.map(object) }),
+    ...(schema.catalog === undefined ? {} : { catalog: nativeCatalog ? schema.catalog : schema.catalog.map(object) }),
   };
 }
 
@@ -344,15 +352,15 @@ function readNamespace(connection, wanted, owned = () => true) {
  * @param {(row: any) => boolean} inspected
  * @returns {any} value-or-promise
  */
-function readNativeCatalog(connection, inspected) {
+function readNativeCatalog(connection, inspected, then = (/** @type {any[]} */ rows) => rows) {
   const dialect = connection.dialect;
   return dialect.introspect.catalog === undefined ? undefined
     : useStatementOnce(connection, dialect.introspect.catalog(), (statement) =>
-      chain(statement.all([]), (native) => native
+      chain(statement.all([]), (native) => then(native
         .filter(inspected)
         .map((row) => ({ type: String(row.type), name: String(row.name), owner: String(row.owner),
           schema: String(row.schema), sql: row.sql ?? null,
-          metadata: typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata }))));
+          metadata: typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata })))));
 }
 
 /**

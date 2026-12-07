@@ -8,6 +8,7 @@ import { DbCompileError } from './errors.js';
 import { namespaceSchema } from './introspect.js';
 import { columnCodec, physicalSelection, verifyPhysical, textKeyPlan, textKeyDecoding, checkTextKeys } from './physical.js';
 import { entityCore } from './entity.js';
+import { physicalComparable } from './emit.js';
 
 const member = (value, name) => Object.hasOwn(value, name) ? value[name] : undefined;
 const same = (a, b) => a === undefined || b === undefined
@@ -28,9 +29,10 @@ function textKeyReadPlan(connection, mapping, keys) {
 
 /** Validate the physical read before preparing a statement over mapped columns. */
 function physicalReader(connection, mapping, batchSize, check) {
-  if (connection.dialect.name !== 'sqlite' || mapping.document !== false
+  const sqlite = connection.dialect.name === 'sqlite';
+  if (!(sqlite || connection.dialect.name === 'postgres') || mapping.document !== false
     || !mapping.keys?.length || !['table', 'view'].includes(mapping.kind))
-    throw new DbCompileError('JD0021', 'a physical migration read needs a declared SQLite table or view and mapped keys');
+    throw new DbCompileError('JD0021', 'a physical migration read needs a declared SQLite or PostgreSQL table or view and mapped keys');
   if (!Number.isSafeInteger(batchSize) || batchSize < 1)
     throw new TypeError('physical migration batchSize must be a positive safe integer');
   check?.();
@@ -41,13 +43,14 @@ function physicalReader(connection, mapping, batchSize, check) {
     const keys = mapping.keys.map((name) => mapping.columns.find((column) => column.name === name));
     if (keys.some((column) => !column || !['text', 'integer', 'bigint'].includes(column.codec)))
       throw new DbCompileError('JD0021', 'physical migration keys need text, integer or bigint codecs');
-    return chain(textKeyReadPlan(connection, mapping, keys), (textKeys) => {
+    // a key's text round-trips through SQLite's text encoding alone; PostgreSQL text is the database's encoding
+    return chain(sqlite ? textKeyReadPlan(connection, mapping, keys) : null, (textKeys) => {
       // One explicit ordering governs both the cursor and comparisons. A table's
       // actual PRIMARY KEY proves uniqueness; a view has no such proof and uses
       // bounded offset pages. Big integers remain strings only at the binding
-      // boundary; comparison reads the INTEGER column with its SQLite affinity.
-      const ordered = keys.map((column) => column.codec === 'text'
-        ? dialect.codepoint(q(column.physical)) : q(column.physical));
+      // boundary; comparison reads the INTEGER column with its SQLite affinity,
+      // and text compares by code point on either engine (physicalComparable).
+      const ordered = keys.map((column) => physicalComparable({ codec: column.codec }, q(column.physical), dialect));
       const keyValues = (row) => keys.map((column) => {
         const codec = columnCodec(column);
         return codec.encode(codec.decode(row[column.physical]));

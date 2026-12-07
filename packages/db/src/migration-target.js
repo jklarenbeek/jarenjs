@@ -223,8 +223,10 @@ export function comparePhysicalTarget(connection, target, namespace = undefined)
   if (wanted.dialect !== undefined) {
     if (connection.dialect.name !== wanted.dialect || connection.dialect.schema !== wanted.schema)
       throw new DbCompileError('JD0021', 'native physical target must match the driver-owned dialect and schema');
-    return chain(readSchema(connection), (schema) => {
-      const actual = new Map(schema.catalog.map((object) => [physicalObjectKey(object), object]));
+    // a namespace's target is its inventory under its logical names
+    const read = namespace === undefined ? chain(readSchema(connection), (schema) => schema.catalog) : preservationSchemaOf(connection, namespace);
+    return chain(read, (/** @type {any[]} */ catalog) => {
+      const actual = new Map(catalog.map((object) => [physicalObjectKey(object), object]));
       for (const object of wanted.catalog) {
         const key = physicalObjectKey(object), have = actual.get(key);
         if (!have) return `missing ${key}`;
@@ -298,6 +300,7 @@ export function lockMigration(connection, check = undefined) {
  * namespace or keeps a name behind the prefix where no object is named.
  * @param {any} connection @param {string} [namespace] @returns {any} */
 export function preservationSchemaOf(connection, namespace = undefined) {
+  if (namespace !== undefined && connection.dialect.migration) return nativeNamespaceSchemaOf(connection, namespace);
   if (namespace !== undefined) {
     return chain(namespaceObjectsOf(connection, namespace), ({ objects, misnamed }) => {
       if (misnamed.length > 0)
@@ -314,6 +317,33 @@ export function preservationSchemaOf(connection, namespace = undefined) {
   }
   return chain(readSchema(connection), (schema) => (schema.catalog ?? schema.objects)
     .filter((object) => !isEngineTable(object.name) && !isEngineTable(object.owner)));
+}
+
+/**
+ * A store namespace's objects in a native catalog inventory (PostgreSQL),
+ * under their logical names (the dialect's `introspect.namespaceCatalog`): what a
+ * preservation plan in the namespace records and what its run compares,
+ * exactly, as the default namespace's inventory is compared. An object of
+ * the namespace's tables PostgreSQL names schema-wide without the prefix,
+ * and two objects one logical key would name, are refused (`JD0021`).
+ * @param {any} connection @param {string} namespace @returns {any}
+ */
+function nativeNamespaceSchemaOf(connection, namespace) {
+  return useStatementOnce(connection, connection.dialect.introspect.catalog(), (statement) => chain(statement.all([]), (rows) => {
+    const native = rows.map((/** @type {any} */ row) => ({ type: String(row.type), name: String(row.name), owner: String(row.owner),
+      schema: String(row.schema), sql: row.sql ?? null, metadata: typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata }));
+    const { objects, misnamed } = connection.dialect.introspect.namespaceCatalog(connection.dialect, namespace, native);
+    if (misnamed.length > 0)
+      throw new DbCompileError('JD0021', `the namespace's source cannot be read under its logical names: ${misnamedObject(namespace, misnamed[0])}`);
+    const keys = new Set();
+    for (const object of objects) {
+      const key = physicalObjectKey(object);
+      if (keys.has(key))
+        throw new DbCompileError('JD0021', `the namespace's source cannot be read under its logical names: two objects read as ${object.type}:${object.name} of '${object.owner}'`);
+      keys.add(key);
+    }
+    return objects;
+  }));
 }
 
 /**
@@ -365,7 +395,9 @@ function sourceDifference(actual, source) {
  * @param {any} connection @param {any} physical @param {boolean} after
  * @param {any[]} [allocations] @param {string} [namespace] @returns {any} */
 export function verifyPreservation(connection, physical, after, allocations = [], namespace = undefined) {
-  const read = namespace === undefined ? chain(preservationSchemaOf(connection), (whole) => ({ whole, misnamed: [] }))
+  // a native catalog's namespace reads under its logical names and compares as the default namespace does
+  const exact = namespace === undefined || !!connection.dialect.migration;
+  const read = exact ? chain(preservationSchemaOf(connection, namespace), (whole) => ({ whole, misnamed: [] }))
     : chain(namespaceObjectsOf(connection, namespace), ({ objects, misnamed }) => ({ whole: objects, misnamed }));
   return chain(read, ({ whole, misnamed }) => {
     // a scoped plan sees its own tables and their programs; an unrelated
@@ -373,7 +405,7 @@ export function verifyPreservation(connection, physical, after, allocations = []
     const inScope = (/** @type {any} */ object) => physical.scope === undefined || physical.scope.tables.includes(object.owner);
     const actual = whole.filter(inScope);
     if (!after) {
-      const difference = namespace === undefined
+      const difference = exact
         ? (canonicalizeJson(actual) === canonicalizeJson(physical.source) ? null : sourceDifference(actual, physical.source))
         : namespaceSourceDifference(namespace, actual, misnamed.filter(inScope), physical.source);
       if (difference !== null)
@@ -383,7 +415,7 @@ export function verifyPreservation(connection, physical, after, allocations = []
       for (const object of physical.source) {
         const key = physicalObjectKey(object);
         const current = actual.find((o) => physicalObjectKey(o) === key);
-        const kept = namespace === undefined ? canonicalizeJson(current ?? null) === canonicalizeJson(object)
+        const kept = exact ? canonicalizeJson(current ?? null) === canonicalizeJson(object)
           : current !== undefined && holdsObject(namespace, object, current);
         if (physical.dispositions[key] === 'preserve' && !kept)
           throw new DbCompileError('JD0023', `preserved object '${key}' was changed or lost`);
@@ -405,7 +437,8 @@ export function verifyPreservation(connection, physical, after, allocations = []
         if (i === sequences.length) return observed;
         const object = sequences[i];
         if (object.metadata.cycle) throw new DbCompileError('JD0021', 'cyclic sequence allocation requires an explicit replacement policy');
-        return chain(useStatementOnce(connection, connection.dialect.migration.sequence(object), (s) => s.get([])), (state) => {
+        const held = namespace === undefined ? object : { ...object, name: physicalName(namespace, object.name) };
+        return chain(useStatementOnce(connection, connection.dialect.migration.sequence(held), (s) => s.get([])), (state) => {
           if (after) {
             const before = allocations[i];
             const direction = BigInt(object.metadata.increment) > 0n ? 1n : -1n;

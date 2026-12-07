@@ -44,6 +44,7 @@
 import { createDialect, stringLiteral, MEMBER_WHEN } from '../dialect.js';
 import { postgresPhysicalRead, postgresPhysicalCompare, postgresPhysicalValueType, postgresPhysicalDifferent, postgresPhysicalTypeMatches, qualifyPostgresPhysicalColumn, postgresHoldsNaN } from './postgres-physical.js';
 import { postgresCatalog, postgresNamespaceReads, INDEX_SHAPE } from './postgres-catalog.js';
+import { postgresNamespaceCatalog } from './postgres-namespace-catalog.js';
 import { POSTGRES, postgresInvariantTriggers, programName } from './postgres-invariants.js';
 import { postgresRelational } from './postgres-relational.js';
 import { postgresMigration } from './postgres-migration.js';
@@ -1135,6 +1136,8 @@ export function postgresDialect(options = undefined) {
     },
     introspect: {
       catalog: () => postgresCatalog(inNamespace),
+      // a store namespace's rows of that catalog under its logical names
+      namespaceCatalog: postgresNamespaceCatalog,
       // the per-table reads below over every table an open verifies at once
       namespace: postgresNamespaceReads(inNamespace),
       version: () => "SELECT current_setting('server_version') AS version",

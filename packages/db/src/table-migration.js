@@ -12,6 +12,7 @@ import { isEngineTable, namespaceOfName, physicalName, logicalName, ownsName, ch
 import { logicalSql, physicalSql, unspelledName, qualifiedOwnName } from './namespace-sql.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { chain } from './driver.js';
+import { isThenable } from '@jarenjs/core/function';
 import { withMigrationConnection, physicalTargetOf, preservationSchemaOf, checkPhysicalPreservation,
   verifyPreservation, lockMigration } from './migration-target.js';
 import { isJsonObject } from '@jarenjs/core/object';
@@ -26,10 +27,11 @@ const sync = (connection) => {
   if (connection.dialect.name !== 'sqlite' || !connection.synchronous || connection.mustQueue) refuse('table migration requires an available synchronous SQLite connection');
 };
 
-/** Refuse a store namespace on an engine whose names it does not move. @param {any} connection @param {string | undefined} namespace */
+/** Refuse a store namespace on an engine whose names it does not move: SQLite and a native catalog (PostgreSQL) move them.
+ * @param {any} connection @param {string | undefined} namespace */
 const sqliteNamespace = (connection, namespace) => {
-  if (namespace !== undefined && connection.dialect.name !== 'sqlite')
-    refuse(`a store namespace's tables are named on SQLite only, not on ${connection.dialect.name}`);
+  if (namespace !== undefined && connection.dialect.name !== 'sqlite' && !connection.dialect.migration)
+    refuse(`a store namespace's tables are named on SQLite and PostgreSQL only, not on ${connection.dialect.name}`);
 };
 
 /**
@@ -133,10 +135,15 @@ export function planTableMigration(connection, definition, options) {
     if (!options || typeof options.id !== 'string' || !options.id || typeof options.table !== 'string'
       || target.dialect !== scope.dialect.name || target.schema !== scope.dialect.schema
       || !Array.isArray(options.statements)
-      || Object.keys(options).some((key) => !['id', 'table', 'statements', 'dispositions', 'assertions'].includes(key)))
+      || Object.keys(options).some((key) => !['id', 'table', 'statements', 'dispositions', 'assertions', 'namespace'].includes(key)))
       refuse('native table planning requires id, table, statements, dispositions and a complete native target');
-    for (const text of options.statements) scope.dialect.migration.checkSql(text);
-    return chain(preservationSchemaOf(scope), (source) => {
+    // in a store namespace the plan, its source and its target name the logical objects, and each
+    // statement runs behind the prefix: one the namespace cannot move is refused now
+    const namespace = checkNamespace(options.namespace, "planTableMigration() option 'namespace'");
+    if (namespace !== undefined && namespaceOfName(options.table) !== undefined)
+      refuse(`a plan in namespace '${namespace}' names its table by its logical name, not '${options.table}'`);
+    for (const text of options.statements) scope.dialect.migration.checkSql(physicalSql(namespace, text));
+    return chain(preservationSchemaOf(scope, namespace), (source) => {
       if (![...source, ...target.catalog].some((object) => object.type === 'table' && object.name === options.table))
         refuse('native table planning requires an inventoried source or target table');
       if (options.statements.length && fingerprint(source) === fingerprint(target.catalog))
@@ -147,7 +154,9 @@ export function planTableMigration(connection, definition, options) {
       const body = { version: 1, id: options.id, table: options.table, source, after: target.catalog,
         backend: target.dialect, physical, rebuild: false,
         temporary: physicalName(namespaceOfName(options.table), `_jaren_native_${hashContent(options.id)}`),
-        unchanged: [], statements: [...options.statements], finish: [] };
+        unchanged: [], statements: [...options.statements], finish: [],
+        // a namespace's plan records what it was planned from, so a run renders it again ({@link tablePlanDifference})
+        ...(namespace === undefined ? {} : { definition: structuredClone(definition), options: inputsOf(options) }) };
       return { ...body, checksum: fingerprint(body) };
     });
   });
@@ -256,10 +265,33 @@ export function planTableMigration(connection, definition, options) {
 export function tablePlanDifference(connection, plan, namespace) {
   if (!isJsonObject(plan?.definition) || !isJsonObject(plan?.options))
     return 'was not planned in a namespace: planTableMigration with { namespace } records the definition and options a run renders again';
+  if (connection.dialect.migration) {
+    return chain(preservationSchemaOf(connection, namespace), (source) => {
+      if (fingerprint(source) !== fingerprint(plan.source)) return null;
+      return chain(attemptPlan(() => planTableMigration(connection, plan.definition, { ...plan.options, id: plan.id, table: plan.table, namespace })),
+        (again) => planDifference(again, plan));
+    });
+  }
   if (fingerprint(namespaceSchema(connection, namespace).rows) !== fingerprint(plan.source)) return null;
   let again;
   try { again = planTableMigration(connection, plan.definition, { ...plan.options, id: plan.id, namespace }); }
   catch (error) { return `cannot be planned again from its definition and options (${error?.message ?? error})`; }
+  return planDifference({ again }, plan);
+}
+
+/** A plan rendered again, or why it cannot be, as `{ again }` or `{ error }`, synchronous or not. @param {() => any} plan */
+function attemptPlan(plan) {
+  const failed = (/** @type {any} */ error) => ({ error });
+  try {
+    const again = plan();
+    return isThenable(again) ? again.then((value) => ({ again: value }), failed) : { again };
+  }
+  catch (error) { return failed(error); }
+}
+
+/** Why `plan` is not the plan rendered again, or `null`. @param {{ again?: any, error?: any }} rendered @param {any} plan @returns {string | null} */
+function planDifference({ again, error }, plan) {
+  if (again === undefined) return `cannot be planned again from its definition and options (${error?.message ?? error})`;
   if (fingerprint(again) === fingerprint(plan)) return null;
   const member = [...new Set([...Object.keys(again), ...Object.keys(plan)])]
     .find((key) => key !== 'checksum' && fingerprint(again[key] ?? null) !== fingerprint(plan[key] ?? null)) ?? 'checksum';
@@ -281,7 +313,7 @@ export function applyTableMigration(connection, plan, options = undefined) {
   sqliteNamespace(connection, namespace);
   const native = !!connection.dialect.migration;
   if (native && typeof connection.exclusively === 'function')
-    return withMigrationConnection({ connection }, (scope) => applyTableMigration(scope, plan));
+    return withMigrationConnection({ connection }, (scope) => applyTableMigration(scope, plan, options));
   if (!native) sync(connection);
   const { checksum, ...body } = plan;
   if (body.version !== 1 || checksum !== fingerprint(body)) refuse('table migration checksum differs');
@@ -291,10 +323,10 @@ export function applyTableMigration(connection, plan, options = undefined) {
       || plan.finish.length || plan.unchanged.length || fingerprint(plan.source) !== fingerprint(plan.physical.source)
       || fingerprint(plan.after) !== fingerprint(plan.physical.target?.catalog)) refuse('native table plan ownership differs');
     checkPhysicalPreservation(plan.physical, connection.dialect);
-    for (const text of plan.statements) connection.dialect.migration.checkSql(text);
+    for (const text of plan.statements) connection.dialect.migration.checkSql(physicalSql(namespace, text));
   }
   else if (plan.backend !== undefined) refuse('table plan belongs to another backend');
-  const read = (scope) => native ? preservationSchemaOf(scope) : namespace === undefined ? schema(scope) : namespaceSchema(scope, namespace).rows;
+  const read = (scope) => native ? preservationSchemaOf(scope, namespace) : namespace === undefined ? schema(scope) : namespaceSchema(scope, namespace).rows;
   // a table and a statement as the namespace holds and runs them
   const named = (/** @type {string} */ name) => physicalName(namespace, name);
   const same = (objects) => fingerprint(native ? objects : owned(objects, plan.table))
@@ -310,7 +342,7 @@ export function applyTableMigration(connection, plan, options = undefined) {
     const sequenceExists = native ? false : scope.prepare(sqliteTableMigration.sequenceExists()).get([]);
     const sequence = sequenceExists ? scope.prepare(sqliteTableMigration.sequence()).get([named(plan.table)]) : null;
     let allocations;
-    let work = native ? chain(verifyPreservation(scope, plan.physical, false), (state) => { allocations = state; }) : null;
+    let work = native ? chain(verifyPreservation(scope, plan.physical, false, [], namespace), (state) => { allocations = state; }) : null;
     work = chain(work, () => execute(scope, plan.statements));
     work = chain(work, () => {
       if (!plan.rebuild) return;
@@ -331,7 +363,7 @@ export function applyTableMigration(connection, plan, options = undefined) {
         scope.prepare(sqliteTableMigration.seedSequence()).run([named(plan.table), sequence.seq, named(plan.table)]);
       }
       if (!native && scope.prepare(dialect.pragma.foreignKeyCheck()).get([])) refuse('migration violates foreign-key references');
-      return native ? verifyPreservation(scope, plan.physical, true, allocations) : null;
+      return native ? verifyPreservation(scope, plan.physical, true, allocations, namespace) : null;
     });
     return chain(work, () => chain(read(scope), (after) => {
       if (!same(after)) refuse('migrated schema differs from the reviewed target');

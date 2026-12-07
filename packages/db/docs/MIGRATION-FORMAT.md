@@ -99,7 +99,9 @@ rewrites names without changing the model, so both endpoints are equal.
   columns merged into the document under `step.model`, when supplied,
   or the target model otherwise. A hybrid row is split back into columns
   and document by that mapping. A column-only physical entity is read
-  and written through its declared codecs, without a `doc` column.
+  and written through its declared codecs, without a `doc` column, on
+  SQLite and PostgreSQL alike, in pages by its key (text by code point),
+  as a link's final check reads each such row against the target schema.
   Key members omitted by the stylesheet are retained; a changed key is
   `JD0023`. Physical transforms assign only changed writable columns,
   preserve omitted database-default/generated values, and refuse changed
@@ -1323,9 +1325,9 @@ A schema-qualified name (`"s"."User"`) moves behind the prefix too, and a
 rule program a step creates, replaces or drops takes the name the
 namespace's open gives it, its table's physical name in it
 (`_jaren_rule_4_User_insert` runs as `_jaren_rule_7_a__User_insert`, or the
-hash form PostgreSQL's identifier bound needs). A `table` step and a physical baseline receipt are planned in a namespace
-on SQLite only (`planTableMigration` and `planPhysicalMigration` refuse
-the `namespace` option on PostgreSQL, `JD0021`). A hand-written statement, a planner step left out, a
+hash form PostgreSQL's identifier bound needs). A `table` step and a
+physical baseline receipt are planned in a namespace on PostgreSQL too,
+below. A hand-written statement, a planner step left out, a
 free `sql` step and a document the planner rendered under options it does
 not record — a `derived` or `rtree` mapping other than those two, an
 upgrade planned from a database's held definitions (`planColumnUpgrade`,
@@ -1432,6 +1434,34 @@ upgrade planned from a database's held definitions (`planColumnUpgrade`,
 wrote takes those upgrades in its own default namespace, before it moves
 into a namespace (§6.3), so what moves holds the definitions this release
 creates.
+
+On PostgreSQL the inventory is the schema's native catalog (§10), read
+for the namespace's objects under their logical names: its tables and
+views, each object of theirs, the functions and sequences behind the
+prefix, and the rule programs the store installs on its tables, named as
+the logical table names them. Every place the catalog spells a name is
+read so — the object's own name and its table, an index's, a view's or a
+function's text however PostgreSQL quotes or qualifies the name (a
+function's body included), a relation a string cast to `regclass` names
+(`nextval('"item_id_seq"'::regclass)`), a foreign key's table, a
+sequence's table, a trigger's function, and the identities in each
+dependency row — a name keeping its quoting. An object is compared
+exactly, as in the default namespace, and a namespace's inventory is the
+default namespace's of the same objects, the schema itself aside, except
+a name PostgreSQL cut at its identifier bound from the longer physical
+name. Planning refuses (`JD0021`) an index or sequence of the namespace's
+table named without the prefix, two objects one logical name would name,
+and a name behind the prefix the read leaves where no object of the
+namespace is named. `readSchema(connection, options, namespace)` returns
+that inventory as its `catalog`, so a host reviews a native `table`
+step's target in the namespace: it runs the statement behind the prefix
+once, reads the catalog, and rolls back. The plan's statements name the
+logical tables quoted (`ALTER TABLE "item" ADD COLUMN …`) and run behind
+the prefix; `planTableMigration(connection, target, { id, table,
+statements, dispositions, assertions, namespace })` records the target
+and its options, a run in any namespace plans it again over its own
+source, and `applyTableMigration(connection, plan, { namespace })` runs it
+directly.
 
 ### 6.3 Moving a file into a namespace
 

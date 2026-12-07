@@ -4676,12 +4676,13 @@ function runSteps(connection, migration, options) {
         if (namespace === undefined) return applyTableMigration(connection, current.plan);
         // a namespace runs the plan planTableMigration renders again there, from
         // the definition and options it records, over the source it holds
-        const difference = options.replanTables === false ? null : tablePlanDifference(connection, current.plan, namespace);
-        if (difference !== null) {
-          throw refuse('JD0021', `migration '${migration.id}' step ${i} (table) ${difference}, which namespace '${namespace}' `
-            + `does not run: ${NAMESPACE_CHAIN_RULE}`);
-        }
-        return applyTableMigration(connection, current.plan, { namespace });
+        return chain(options.replanTables === false ? null : tablePlanDifference(connection, current.plan, namespace), (difference) => {
+          if (difference !== null) {
+            throw refuse('JD0021', `migration '${migration.id}' step ${i} (table) ${difference}, which namespace '${namespace}' `
+              + `does not run: ${NAMESPACE_CHAIN_RULE}`);
+          }
+          return applyTableMigration(connection, current.plan, { namespace });
+        });
       }
       if (current.kind === 'host') return runHostStep(connection, migration, i, current, options);
       if (current.kind === 'ddl' || current.kind === 'sql') {
@@ -5629,7 +5630,7 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
     if (!isJsonObject(plan.definition) || !isJsonObject(plan.options))
       throw cannot(`step ${index} (table) was not planned in the namespace: planTableMigration with { namespace } records the `
         + 'definition and options a run renders it again from');
-    const names = [plan.table, plan.temporary, ...[...plan.source, ...plan.after].flatMap((/** @type {any} */ object) => [object.name, object.tbl_name])];
+    const names = [plan.table, plan.temporary, ...[...plan.source, ...plan.after].flatMap((/** @type {any} */ object) => [object.name, object.tbl_name ?? object.owner])];
     const physical = names.find((name) => typeof name === 'string' && namespaceOfName(name) !== undefined);
     if (physical !== undefined)
       throw cannot(`step ${index} (table) names '${physical}', a namespace's own name, where a plan made in a namespace names its logical one`);
@@ -6238,9 +6239,6 @@ export function planPhysicalMigration(connection, fromModel, toModel, options) {
   asHistory(() => normalizeEntities(fromModel)); normalizeEntities(toModel);
   if (!options || typeof options.id !== 'string' || !options.id || !Array.isArray(options.steps))
     throw refuse('JD0021', 'a physical plan requires id and explicit steps');
-  // a namespace's physical receipt reads its objects as SQLite's catalog spells them
-  if (namespace !== undefined && connection.dialect?.name !== 'sqlite')
-    throw refuse('JD0021', `a physical plan in a store namespace is planned on SQLite only, not on ${connection.dialect?.name}`);
   const scope = options.scope === undefined ? undefined
     : physicalScopeOf(options.scope, connection.dialect, ownedTables(fromModel, toModel, options.steps));
   return chain(preservationSchemaOf(connection, namespace), (whole) => {

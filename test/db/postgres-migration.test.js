@@ -1,11 +1,12 @@
 //@ts-check
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { migrate, migrationStatus, planPhysicalMigration, readSchema, physicalObjectKey, classifyDriverError,
+import { migrate, migrationStatus, planPhysicalMigration, readSchema, physicalObjectKey, classifyDriverError, shapeHash,
   planTableMigration, applyTableMigration, planSchemaChange, applySchemaChange } from '@jarenjs/db';
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
 import { physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, lockMigration } from '../../packages/db/src/migration-target.js';
 import { sqlTokens } from '../../packages/db/src/dialects/check-read.js';
+import { migrationIdentity } from './migration-fixture.js';
 import { postgresSqlToken } from '../../packages/db/src/dialects/postgres-migration.js';
 
 const model = { $model: '0.1', collections: {} };
@@ -179,6 +180,38 @@ describe('PostgreSQL reviewed physical migrations', { skip: !url && 'JAREN_PG_UR
     } finally { await pool.query(`DROP SCHEMA IF EXISTS "${external}" CASCADE`); }
   }));
 
+  it('reads a physical layout\'s rows in code point order across pages, judging each by the target schema, when a receipt adopts it', async () => fixture('physicalrows', async ({ connection, schema, driver }) => {
+    await connection.exec(`CREATE TABLE tags(code text PRIMARY KEY, n integer); INSERT INTO tags VALUES ('b',2),('B',1),('é',4),('a',3)`);
+    const tags = (/** @type {any} */ n) => ({ $model: '0.1', entities: { Tag: { schema: { type: 'object', required: ['code'], properties: {
+      code: { type: 'string', 'x-entity': { key: true } }, n } },
+      physical: { table: 'tags', columns: { code: { name: 'code', codec: 'text', null: 'reject' }, n: { name: 'n', codec: 'integer', null: 'null' } } } } } });
+    const TAGS = tags({ type: 'integer' });
+    const receipt = async (/** @type {any} */ to, /** @type {string} */ id) => planPhysicalMigration(connection, to, to, { id, steps: [],
+      physicalTarget: await snapshot(connection, schema),
+      dispositions: Object.fromEntries((await readSchema(connection)).catalog.map((object) => [physicalObjectKey(object), 'preserve'])) });
+    /** @type {string[]} */
+    const seen = [];
+    const judged = (/** @type {number} */ limit) => () => (/** @type {any} */ doc) => { seen.push(doc.code); return doc.n < limit; };
+    // a target schema one row fails refuses the receipt, after reading that row
+    await assert.rejects(migrate({ driver }, [await receipt(TAGS, '0000-narrow')], { baseline: TAGS, model: TAGS, shadow: false,
+      batchSize: 1, compileSchema: judged(4) }), (/** @type {any} */ error) => error.code === 'JD0021' && /does not validate against the target schema/.test(error.message));
+    assert.deepEqual(seen, ['B', 'a', 'b', 'é']);
+    seen.length = 0;
+    assert.deepEqual((await migrate({ driver }, [await receipt(TAGS, '0000-baseline')], { baseline: TAGS, model: TAGS, shadow: false,
+      batchSize: 1, compileSchema: judged(5) })).applied, ['0000-baseline']);
+    assert.deepEqual(seen, ['B', 'a', 'b', 'é']);
+    // a transform over the layout rewrites each row by its key, page by page, and one row it cannot write rolls them all back
+    const step = (/** @type {any} */ n) => ({ kind: 'jslt', collection: 'Tag', model: TAGS, stylesheet: [{ match: '$', body: { code: '$.code', n } }] });
+    const link = (/** @type {string} */ id, /** @type {any} */ n) => ({ $migration: '0.2', identity: migrationIdentity(TAGS), id,
+      from: shapeHash(TAGS), to: shapeHash(TAGS), steps: [step(n)] });
+    const rows = async () => (await connection.prepare('SELECT code, n FROM tags ORDER BY code COLLATE "C"').all([])).map((row) => ({ ...row }));
+    const before = await rows();
+    await assert.rejects(migrate({ driver }, [await receipt(TAGS, '0000-baseline'), link('0001-text', '$.code')], { baseline: TAGS, model: TAGS, shadow: false, batchSize: 1 }));
+    assert.deepEqual(await rows(), before);
+    assert.deepEqual((await migrate({ driver }, [await receipt(TAGS, '0000-baseline'), link('0001-add', { $add: ['$.n', 10] })],
+      { baseline: TAGS, model: TAGS, shadow: false, batchSize: 1 })).applied, ['0001-add']);
+    assert.deepEqual(await rows(), [{ code: 'B', n: 11 }, { code: 'a', n: 13 }, { code: 'b', n: 12 }, { code: 'é', n: 14 }]);
+  }));
   it('applies a serialized native table plan through the shared executor and preserves a checked no-op', async () => fixture('table', async ({ connection, schema }) => {
     const before = await snapshot(connection, schema);
     let target;

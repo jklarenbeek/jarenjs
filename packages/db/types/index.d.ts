@@ -3121,9 +3121,10 @@ export declare function planPhysicalMigration<const Steps extends readonly unkno
     /** Inventory these owned tables and their programs alone (`JD0027`
      * when malformed or not owned); SQLite. */
     scope?: { readonly tables: readonly string[] };
-    /** Inventory a store namespace's objects (SQLite) under their logical
-     * names, so the document names no namespace; a plan of no steps runs in
-     * that namespace (`JD0021` for an object it cannot read so). */
+    /** Inventory a store namespace's objects (SQLite, or PostgreSQL's native
+     * catalog) under their logical names, so the document names no namespace;
+     * a plan of no steps runs in that namespace (`JD0021` for an object it
+     * cannot read so). */
     namespace?: string }): PhysicalMigrationDocument<Steps> | Promise<PhysicalMigrationDocument<Steps>>;
 
 /** A SQLite file a namespace move reads or writes: a driver and a path. */
