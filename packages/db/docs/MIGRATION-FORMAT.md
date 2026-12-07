@@ -1319,10 +1319,11 @@ names as text (`pg_get_serial_sequence('"Post"', …)`, `to_regclass(…)`,
 `'"Post"'::regclass`), and each allocation block (`DO`) is rendered again
 for the namespace's tables, as it is exactly the one the planner renders
 for its key; the rebuilt table's primary key takes `<namespace>__<table>_pkey`.
-A step that creates, replaces or drops a database rule's program is
-refused in a namespace on PostgreSQL, before any step runs (its program is
-named from the physical table where the namespace's open installs it). A
-`table` step and a physical baseline receipt are planned in a namespace
+A schema-qualified name (`"s"."User"`) moves behind the prefix too, and a
+rule program a step creates, replaces or drops takes the name the
+namespace's open gives it, its table's physical name in it
+(`_jaren_rule_4_User_insert` runs as `_jaren_rule_7_a__User_insert`, or the
+hash form PostgreSQL's identifier bound needs). A `table` step and a physical baseline receipt are planned in a namespace
 on SQLite only (`planTableMigration` and `planPhysicalMigration` refuse
 the `namespace` option on PostgreSQL, `JD0021`). A hand-written statement, a planner step left out, a
 free `sql` step and a document the planner rendered under options it does

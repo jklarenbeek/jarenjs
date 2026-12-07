@@ -44,7 +44,7 @@
 import { createDialect, stringLiteral, MEMBER_WHEN } from '../dialect.js';
 import { postgresPhysicalRead, postgresPhysicalCompare, postgresPhysicalValueType, postgresPhysicalDifferent, postgresPhysicalTypeMatches, qualifyPostgresPhysicalColumn, postgresHoldsNaN } from './postgres-physical.js';
 import { postgresCatalog, postgresNamespaceReads, INDEX_SHAPE } from './postgres-catalog.js';
-import { POSTGRES, postgresInvariantTriggers } from './postgres-invariants.js';
+import { POSTGRES, postgresInvariantTriggers, programName } from './postgres-invariants.js';
 import { postgresRelational } from './postgres-relational.js';
 import { postgresMigration } from './postgres-migration.js';
 import { postgresCapture } from './postgres-capture.js';
@@ -790,6 +790,8 @@ export function postgresDialect(options = undefined) {
     physicalTypeMatches: postgresPhysicalTypeMatches,
     qualifyPhysicalColumn: qualifyPostgresPhysicalColumn,
     invariantTriggers: (mapping, all, dialect, spelling) => postgresInvariantTriggers(mapping, all, dialect, IDENTIFIER_BYTES, spelling),
+    // the name a table's rule program takes, as invariantTriggers names it
+    ruleProgramName: (/** @type {string} */ table, /** @type {string} */ suffix) => programName(table, suffix, IDENTIFIER_BYTES),
     rowPredicateFlavor: POSTGRES,
     // the server keeps no CREATE text, so the open reads each index condition
     // and generated column's expression back from its deparse and compares it

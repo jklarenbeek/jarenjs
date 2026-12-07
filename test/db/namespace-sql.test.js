@@ -48,6 +48,18 @@ describe('the text a namespace runs', () => {
       assert.throws(() => physicalSql('a', sql), (/** @type {any} */ error) => error.code === 'JD0021' && /as text/.test(error.message), sql);
   });
 
+  it('moves a schema-qualified object behind the prefix, the schema and a qualified column kept', () => {
+    const cases = [
+      ['DROP TRIGGER "t1" ON "s"."User"', 'DROP TRIGGER "a__t1" ON "s"."a__User"'],
+      ['CREATE TRIGGER "t1" AFTER INSERT ON "s"."User" FOR EACH ROW EXECUTE FUNCTION "s"."f1"()',
+        'CREATE TRIGGER "a__t1" AFTER INSERT ON "s"."a__User" FOR EACH ROW EXECUTE FUNCTION "s"."a__f1"()'],
+      ['CREATE FUNCTION "s"."f1"() RETURNS trigger LANGUAGE plpgsql AS $j$ BEGIN PERFORM 1 FROM "s"."User" AS "r" WHERE "r"."id" = NEW."id"; END; $j$',
+        'CREATE FUNCTION "s"."a__f1"() RETURNS trigger LANGUAGE plpgsql AS $j$ BEGIN PERFORM 1 FROM "s"."a__User" AS "r" WHERE "r"."id" = NEW."id"; END; $j$'],
+      ['SELECT 1 FROM "a" JOIN "b" ON "a"."id" = "b"."id"', 'SELECT 1 FROM "a__a" JOIN "a__b" ON "a"."id" = "b"."id"'],
+    ];
+    for (const [logical, physical] of cases) assert.equal(physicalSql('a', logical), physical, logical);
+  });
+
   it('refuses a bare word where an object is named, and text it cannot read: both would reach the default namespace', () => {
     for (const sql of ['CREATE INDEX "by_s" ON items ("s")', 'DROP TABLE items', 'UPDATE items SET "a" = 1', 'DELETE FROM items',
       'INSERT INTO items VALUES (1)', 'SELECT 1 FROM items JOIN "b" ON 1'])

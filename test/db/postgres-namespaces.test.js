@@ -302,24 +302,91 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
     await assert.rejects(openStore(PHYSICAL, target('c')), (/** @type {any} */ error) => error.code === 'JD0002' && /c__item_name/.test(String(error.message)));
   }));
 
-  it('refuses a link that changes a database rule\'s program in a namespace before it runs, and runs it in the default one', () => onSchema(async (target, schema) => {
-    const ruled = (/** @type {string} */ refused) => ({ $model: '0.1', entities: { User: { schema: { type: 'object', required: ['id'],
+  it('adds, changes and drops database rules in one namespace as a fresh open there installs them, the others untouched', () => onSchema(async (target, schema) => {
+    const ruled = (/** @type {any} */ userRules, /** @type {any} */ postRules, /** @type {string} */ rank) => ({ $model: '0.1', entities: {
+      User: { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string', 'x-entity': { key: true } },
+        name: { type: 'string', 'x-entity': { index: true } }, rank: { type: rank } } }, ...(userRules ? { invariants: userRules } : {}) },
+      Post: { schema: { type: 'object', required: ['pid'], properties: { pid: { type: 'integer', 'x-entity': { key: true } }, by: { type: 'string' } } },
+        ...(postRules ? { invariants: postRules } : {}) } } });
+    const named = (/** @type {string} */ refused) => [{ name: 'named', on: ['insert', 'update'], enforcement: 'database', assert: { $ne: ['$.new.name', refused] } }];
+    // a rule whose program probes another table
+    const known = [{ name: 'known', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'User', match: { name: '$.new.by' } } } }];
+    // R0 -> R1 changes a rule, adds a probing one and rebuilds the ruled table; R1 -> R2 drops both
+    const R0 = ruled(named(''), undefined, 'integer'), R1 = ruled(named('x'), known, 'string'), R2 = ruled(undefined, undefined, 'string');
+    const stores = { a: target('a'), b: target('b'), d: target() };
+    for (const t of Object.values(stores)) {
+      const store = await openStore(R0, t);
+      try { await store.entity('User').create({ id: 'w', name: 'writer', rank: 1 }); await store.saveChanges(); }
+      finally { await store.close(); }
+    }
+    /** Each program of `prefix`'s tables (the default namespace's for ''), its trigger, function and source with the prefix taken out.
+     * @param {string} prefix */
+    const programs = async (prefix) => (await admin.query(`SELECT c.relname AS table, t.tgname AS trigger, p.proname AS name, p.prosrc AS source
+      FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace
+      JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid WHERE s.nspname = $1 AND NOT t.tgisinternal ORDER BY 2`, [schema])).rows
+      .filter((/** @type {any} */ row) => (prefix === '' ? !/^[a-z][a-z0-9]*__/.test(row.table) : row.table.startsWith(prefix)))
+      .map((/** @type {any} */ row) => {
+        const logical = (/** @type {string} */ name) => name.replace(`_${prefix}`, '_')
+          .replace(/^_jaren_rule_(\d+)_/, (/** @type {string} */ _, /** @type {string} */ n) => `_jaren_rule_${Number(n) - prefix.length}_`);
+        return `${logical(row.trigger)} ${logical(row.name)} ${row.table.slice(prefix.length)}:${String(row.source).replaceAll(`"${prefix}`, '"')}`;
+      });
+    const others = { b: await programs('b__'), d: await programs('') };
+    assert.equal(others.b.length, 2, others.b.join('\n'));
+    assert.deepEqual(others.d, others.b);
+    const r1 = link(R0, R1, 'r1', stores.a), r2 = link(R1, R2, 'r2', stores.a);
+    for (const [step, model, chain] of /** @type {[string, any, any[]][]} */ ([['r1', R1, [r1]], ['r2', R2, [r1, r2]]])) {
+      assert.deepEqual((await migrate(stores.a, chain, { baseline: R0, model, shadow: false })).applied, [step]);
+      assert.equal((await migrationStatus(stores.a, chain, { model })).drift, null, step);
+      // a fresh namespace opened on the same model installs the same programs
+      const fresh = target(`c${step}`);
+      await (await openStore(model, fresh)).close();
+      const installed = await programs('a__');
+      assert.equal(installed.length, step === 'r1' ? 3 : 0, installed.join('\n'));
+      assert.deepEqual(installed, await programs(`c${step}__`), step);
+      assert.deepEqual({ b: await programs('b__'), d: await programs('') }, others, step);
+    }
+    // R1's rules held in the namespace between the two links: checked on a copy of the chain in namespace e
+    const e = target('e');
+    await (await openStore(R0, e)).close();
+    await migrate(e, [r1], { baseline: R0, model: R1, shadow: false });
+    const store = await openStore(R1, e);
+    try {
+      await store.entity('User').create({ id: 'u', name: '' }); await store.entity('User').create({ id: 'v', name: 'writer' }); await store.saveChanges();
+      await assert.rejects(async () => { await store.entity('User').create({ id: 'x', name: 'x' }); await store.saveChanges(); },
+        (/** @type {any} */ error) => error.code === 'JD2096' && /named/.test(String(error.message)));
+      await store.entity('Post').create({ pid: 1, by: 'writer' }); await store.saveChanges();
+      await assert.rejects(async () => { await store.entity('Post').create({ pid: 2, by: 'stranger' }); await store.saveChanges(); },
+        (/** @type {any} */ error) => error.code === 'JD2096' && /known/.test(String(error.message)));
+    }
+    finally { await store.close(); }
+    // the default namespace still refuses its empty name
+    const plain = await openStore(R0, stores.d);
+    try { await assert.rejects(async () => { await plain.entity('User').create({ id: 'z', name: '' }); await plain.saveChanges(); }, { code: 'JD2096' }); }
+    finally { await plain.close(); }
+  }));
+
+  it('names a long table\'s rule program by its hash in a namespace as its open does, and changes it there', () => onSchema(async (target, schema) => {
+    // 40 characters: its program's full name fits PostgreSQL's 63 bytes, behind the prefix it does not
+    const entity = 'AuditedLedgerEntryWithADescriptiveName40';
+    const ruled = (/** @type {string} */ refused) => ({ $model: '0.1', entities: { [entity]: { schema: { type: 'object', required: ['id'],
       properties: { id: { type: 'string', 'x-entity': { key: true } }, name: { type: 'string' } } },
-    invariants: [{ name: 'named', on: ['insert', 'update'], enforcement: 'database', assert: { $ne: ['$.new.name', refused] } }] } } });
+    invariants: [{ name: 'named', on: ['insert'], enforcement: 'database', assert: { $ne: ['$.new.name', refused] } }] } } });
     const R0 = ruled(''), R1 = ruled('x');
-    const stores = { a: target('a'), d: target() };
-    for (const t of Object.values(stores)) await (await openStore(R0, t)).close();
-    const programs = async () => (await admin.query(`SELECT p.proname || ':' || pg_catalog.md5(p.prosrc) AS name FROM pg_catalog.pg_proc p
-      JOIN pg_catalog.pg_namespace s ON s.oid = p.pronamespace WHERE s.nspname = $1 ORDER BY 1`, [schema])).rows.map((/** @type {any} */ row) => row.name);
-    const before = await programs();
-    const r1 = link(R0, R1, 'r1', stores.a);
-    await assert.rejects(migrate(stores.a, [r1], { baseline: R0, model: R1, shadow: false }), (/** @type {any} */ error) => error.code === 'JD0021'
-      && /migration 'r1' step \d+ creates, replaces or drops a database rule's program, which namespace 'a' runs on SQLite only/.test(String(error.message)));
-    assert.deepEqual(await programs(), before);
-    assert.deepEqual((await migrationStatus(stores.a, [r1])).applied, []);
-    assert.deepEqual((await migrate(stores.d, [r1], { baseline: R0, model: R1, shadow: false })).applied, ['r1']);
-    const store = await openStore(R1, stores.d);
-    try { await store.entity('User').create({ id: 'u', name: '' }); await store.saveChanges(); }
+    const a = target('a');
+    await (await openStore(R0, a)).close();
+    const r1 = link(R0, R1, 'r1', a);
+    assert.ok(r1.steps.some((/** @type {any} */ step) => /_jaren_rule_\d+_AuditedLedger/.test(String(step.sql))), 'the logical program is the full form');
+    assert.deepEqual((await migrate(a, [r1], { baseline: R0, model: R1, shadow: false })).applied, ['r1']);
+    assert.equal((await migrationStatus(a, [r1], { model: R1 })).drift, null);
+    const names = (await admin.query(`SELECT t.tgname FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+      JOIN pg_catalog.pg_namespace s ON s.oid = c.relnamespace WHERE s.nspname = $1 AND NOT t.tgisinternal`, [schema])).rows.map((/** @type {any} */ row) => row.tgname);
+    assert.equal(names.length, 1, names.join());
+    assert.match(names[0], /^_jaren_rule_[^_]+_insert$/);
+    const store = await openStore(R1, a);
+    try {
+      await store.entity(entity).create({ id: 'e', name: '' }); await store.saveChanges();
+      await assert.rejects(async () => { await store.entity(entity).create({ id: 'f', name: 'x' }); await store.saveChanges(); }, { code: 'JD2096' });
+    }
     finally { await store.close(); }
   }));
 

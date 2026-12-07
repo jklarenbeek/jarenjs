@@ -918,7 +918,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,233,400 (measured 1233314): a held store's check: 'lease', reading the lease row before each call on the call's own connection, with its three refusals (owner 1089), and each admission handing that connection over (store, cursor 547).
 // Raised to 1,234,600 (measured 1234494): a held store's check: 'lease' on PostgreSQL, reading the schema's owner lock in pg_locks before each call and refusing while no backend, or another, holds it (owner and postgres-locks 1180).
 // Raised to 1,235,400 (measured 1235339): store namespaces on PostgreSQL, a relation a statement names as text moved behind the namespace's prefix and a bare one refused, and the dialects a namespace names its tables on (namespace-sql, store, engine-metadata 845).
-if (clientBytes > 1235400)
+// Raised to 1,235,600 (measured 1235568): a store namespace on PostgreSQL naming a rule program after its physical table, as an open there does, and moving a schema-qualified object behind its prefix (migrate, namespace-sql, the PostgreSQL dialect) add 229.
+if (clientBytes > 1235600)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 

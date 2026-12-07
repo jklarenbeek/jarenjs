@@ -19,7 +19,7 @@ import { isEngineTable, logicalName, physicalName, namespaceOfName } from './eng
 import { DbCompileError } from './errors.js';
 
 /** The words after which a quoted identifier names a schema object. */
-const NAMING = new Set(['TABLE', 'INDEX', 'TRIGGER', 'VIEW', 'INTO', 'FROM', 'JOIN', 'UPDATE', 'REFERENCES']);
+const NAMING = new Set(['TABLE', 'INDEX', 'TRIGGER', 'VIEW', 'INTO', 'FROM', 'JOIN', 'UPDATE', 'REFERENCES', 'FUNCTION']);
 
 /** @param {any} token @param {string} word */
 const isWord = (token, word) => token?.kind === 'word' && token.value.toUpperCase() === word;
@@ -33,8 +33,22 @@ function namesObject(tokens, i) {
   const before = tokens[i - 1], after = tokens[i + 1];
   // a qualifier (`"t"."c"`) is an alias or a table spelled with its column: never renamed
   if (after?.kind === 'symbol' && after.value === '.') return false;
+  // a schema-qualified name (`"s"."t"`, as PostgreSQL's rule programs spell theirs) stands where its schema does
+  if (before?.kind === 'symbol' && before.value === '.' && tokens[i - 2]?.kind === 'identifier') return namingAt(tokens, i - 2, after);
+  return namingAt(tokens, i, after);
+}
+
+/**
+ * Whether the name at `i` (followed by `after`) stands where a schema object is named.
+ * @param {{ kind: string, value: string }[]} tokens @param {number} i @param {{ kind: string, value: string } | undefined} after
+ * @returns {boolean}
+ */
+function namingAt(tokens, i, after) {
+  const before = tokens[i - 1];
   if (before?.kind !== 'word') return false;
   const word = before.value.toUpperCase();
+  // `RETURNS trigger` is a function's return type
+  if (word === 'TRIGGER' && isWord(tokens[i - 2], 'RETURNS')) return false;
   if (NAMING.has(word)) return true;
   if (word === 'EXISTS') return isWord(tokens[i - 2], 'IF') || isWord(tokens[i - 2], 'NOT');
   if (word === 'TO') return isWord(tokens[i - 2], 'RENAME');
@@ -143,13 +157,15 @@ export function namesOnlyAsObject(sql, name) {
 /**
  * The text a namespace executes for planner-rendered `sql`: every object it
  * names behind the namespace's prefix (the engine's own tables keep theirs).
- * The default namespace's text is its own.
- * @param {string | undefined} namespace @param {string} sql @returns {string}
+ * The default namespace's text is its own. `rename` names an object of its
+ * own (a PostgreSQL rule program), `undefined` for the prefix.
+ * @param {string | undefined} namespace @param {string} sql
+ * @param {(name: string) => string | undefined} [rename] @returns {string}
  */
-export function physicalSql(namespace, sql) {
+export function physicalSql(namespace, sql, rename = undefined) {
   if (namespace === undefined) return sql;
   refuseUnmappedNames(namespace, sql);
-  return renameObjects(sql, (name) => (isEngineTable(name) ? name : physicalName(namespace, name)));
+  return renameObjects(sql, (name) => rename?.(name) ?? (isEngineTable(name) ? name : physicalName(namespace, name)));
 }
 
 /** The words a naming position may hold that name no schema object: clauses that follow one of the

@@ -97,7 +97,7 @@ export const POSTGRES = {
  * would pass PostgreSQL's identifier limit (a hash has no underscore, a full
  * name always does, so the two forms never meet).
  * @param {string} table @param {string} suffix @param {number} limit */
-function programName(table, suffix, limit) {
+export function programName(table, suffix, limit) {
   const full = `_jaren_rule_${table.length}_${table}_${suffix}`;
   return utf8ByteLength(full) <= limit ? full : `_jaren_rule_${hashContent(table)}_${suffix}`;
 }

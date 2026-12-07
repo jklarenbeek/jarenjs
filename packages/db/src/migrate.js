@@ -5272,7 +5272,7 @@ export function adoptMigrationHistory(target, migrations, options) {
     refuseRepeatedIds(migrations, 'adoptMigrationHistory()');
     // a namespace's later runs read every document of its chain: adopting one they refuse would
     // leave a history no run in the namespace can extend
-    if (names.namespace !== undefined) refuseInNamespace(migrations, names.namespace, (target.connection ?? target.driver)?.dialect?.name);
+    if (names.namespace !== undefined) refuseInNamespace(migrations, names.namespace);
     // an explicit target is admitted as given: `null` is refused, never read as absent
     if (options.physicalTarget !== undefined) physicalTargetOf(options.physicalTarget);
     checkHistoryObservation(options.observed);
@@ -5503,24 +5503,15 @@ const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: 
  * `comparePhysicalTarget`). Every document is read, applied ones too: the
  * shadow replays the whole chain, and an adoption in the namespace refuses
  * the same documents before it records them.
- * On PostgreSQL a step that creates, replaces or drops a database rule's
- * program is refused too.
- * @param {any[]} migrations @param {string} namespace @param {string | undefined} dialectName
+ * @param {any[]} migrations @param {string} namespace
  */
-function refuseInNamespace(migrations, namespace, dialectName) {
+function refuseInNamespace(migrations, namespace) {
   for (const migration of migrations) {
     const steps = Array.isArray(migration?.steps) ? migration.steps : [];
     const at = steps.findIndex((/** @type {any} */ candidate) => candidate?.kind === 'host');
     if (at >= 0)
       throw refuse('JD0021', `migration '${migration.id}' step ${at} is a ${steps[at].kind} step, which namespace '${namespace}' `
         + `does not run: ${NAMESPACE_CHAIN_RULE}`);
-    // a PostgreSQL rule program is a schema's function named from its table, which a namespace's open
-    // names from the physical table and a document from the logical one
-    const program = dialectName === 'postgres'
-      ? steps.findIndex((/** @type {any} */ step) => stepTexts(step).some((sql) => sql.includes('"_jaren_rule_'))) : -1;
-    if (program >= 0)
-      throw refuse('JD0021', `migration '${migration.id}' step ${program} creates, replaces or drops a database rule's program, `
-        + `which namespace '${namespace}' runs on SQLite only, not on postgres`);
   }
 }
 
@@ -5693,6 +5684,37 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
 
 /** The name a rebuild temporary runs under on SQLite. @param {string} table */
 const rebuildTemporary = (table) => `_jaren_rebuild_${table}`;
+/**
+ * The name a namespace's open gives a PostgreSQL rule program a document
+ * names from its logical table: the program of the physical table
+ * (`_jaren_rule_4_User_insert` is `_jaren_rule_7_a__User_insert` in namespace
+ * `a`), its long form a hash of the table as PostgreSQL's identifier bound
+ * needs (`dialect.ruleProgramName`); `undefined` for any other name, and on
+ * SQLite, whose triggers take the namespace's prefix.
+ * @param {any} migration @param {any} dialect @param {string | undefined} namespace
+ * @returns {((name: string) => string | undefined) | undefined}
+ */
+function programNames(migration, dialect, namespace) {
+  if (namespace === undefined || typeof dialect?.ruleProgramName !== 'function') return undefined;
+  const programName = (/** @type {string} */ table, /** @type {string} */ suffix) => dialect.ruleProgramName(table, suffix);
+  /** @type {string[]} */
+  let tables;
+  try { tables = [...ownedTables(JSON.parse(migration.identity.from), JSON.parse(migration.identity.to), [])]; }
+  catch { tables = []; }
+  return (name) => {
+    const full = /^_jaren_rule_(\d+)_/.exec(name);
+    if (full !== null) {
+      const length = Number(full[1]), rest = name.slice(full[0].length), table = rest.slice(0, length);
+      if (table.length === length && rest[length] === '_') return programName(physicalName(namespace, table), rest.slice(length + 1));
+    }
+    for (const table of tables) {
+      const hashed = `_jaren_rule_${hashContent(table)}_`;
+      if (name.startsWith(hashed)) return programName(physicalName(namespace, table), name.slice(hashed.length));
+    }
+    return undefined;
+  };
+}
+
 /** A name as SQLite compares it. @param {string} name */
 const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
@@ -5710,6 +5732,7 @@ const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowe
  * @returns {{ sql: (text: string) => string, temporary: (table: string) => string }}
  */
 function linkStatements(migration, dialect, namespace) {
+  const programs = programNames(migration, dialect, namespace);
   /** @type {Map<string, string>} */
   const renamed = new Map();
   // SQLite compares names case folded, so any temporary may be a namespace's table; PostgreSQL
@@ -5742,7 +5765,7 @@ function linkStatements(migration, dialect, namespace) {
         const [action, table, column, referenced] = block;
         return allocationBlock(dialect, action, physical(named(table)), column, referenced === undefined ? undefined : physical(named(referenced)));
       }
-      return physicalSql(namespace, local(text));
+      return physicalSql(namespace, local(text), programs);
     },
     temporary: (table) => physicalName(namespace, named(`${table}__rebuild`)),
   };
@@ -5862,7 +5885,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     refuseRepeatedIds(migrations, 'migrate()');
     // a namespace's run plans and verifies its models under its own tables' names
     if (names.namespace !== undefined) {
-      refuseInNamespace(migrations, names.namespace, (target.connection ?? target.driver)?.dialect?.name);
+      refuseInNamespace(migrations, names.namespace);
       options = { ...options, baseline: inNamespace(options.baseline, names.namespace), model: inNamespace(options.model, names.namespace) };
     }
     runtime = resolveRuntime(options.runtime);

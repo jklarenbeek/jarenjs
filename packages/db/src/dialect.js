@@ -306,6 +306,7 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   physicalNamespaceRequired?: boolean,
  *   qualifyPhysicalColumn?: (column: any, actual: any, kind: string, database?: any, catalogColumn?: any) => void,
  *   invariantTriggers?: (mapping: any, all: any, dialect: any, spelling?: number) => any[],
+ *   ruleProgramName?: (table: string, suffix: string) => string,
  *   readChecks?: (rows: any[]) => { name: string, sql?: string, validated?: boolean, conforming?: boolean,
  *     column?: string, values?: any[], notNaN?: boolean, keyCheck?: true | 'rewritten', guard?: string }[],
  *   introspect: { version: () => string, compileOptions: () => string,
@@ -1223,6 +1224,7 @@ export function createDialect(spec) {
     qualifyPhysicalColumn: spec.qualifyPhysicalColumn,
     tableName: (name, schema) => schema === undefined ? q(name) : `${q(schema)}.${q(name)}`,
     invariantTriggers: spec.invariantTriggers,
+    ruleProgramName: spec.ruleProgramName,
     explainQuery: spec.explainQuery,
     /** The plan narrative, one line per row the engine answered. */
     explainLines: spec.explainLines,
