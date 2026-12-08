@@ -594,16 +594,17 @@ delete it or fix it.
   so a pair and an ordering compare such a key exactly where another writer
   may have spelled it otherwise. Wanted: a scalar `after` that resumes exactly
   over such a key, and the order of a key past 2^53 read as the double.
-- [ ] **On PostgreSQL an external list holding both strings and numbers reads
-  every document.** Each branch of a membership in an external list stands
-  beside whether the list holds its kind, so a list of one kind seeks the
-  member's index (numbers by the interval of decimals that round to each,
-  strings by `= ANY`), and a number external compares the generated `numeric`
-  column with `numeric` edges and seeks; a list holding both keeps both
-  branches in an `OR`, and a branch over a kind the member has no column for
-  reads the document, so it scans (measured: 20,000 documents, a two-number
-  list 35.6 ms before, 1.3 ms now). Wanted: the branch of the other kind as
-  its own index read (a `UNION` of the two seeks).
+- [ ] **On PostgreSQL a member of one type compared with an external list
+  holding both strings and numbers reads every document.** Each branch of a
+  membership in an external list stands beside whether the list holds its
+  kind, so a list of one kind seeks the member's index, and a member of
+  several types seeks the index of each kind a list holds (measured: 20,000
+  documents, half of each kind, a mixed list 46 ms before, 2.2 ms now). Over a
+  member of one type the branch of the other kind reads the member from the
+  document, since a store that validates nothing may hold that kind there and
+  no index keys it (a number member, a mixed list: 36 ms where a list of
+  numbers takes 2.4 ms). Wanted: that branch answered without the scan where
+  the store's writes keep the member's type, or an index that keys it.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

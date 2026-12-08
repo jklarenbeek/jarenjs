@@ -1014,8 +1014,10 @@ export function postgresDialect(options = undefined) {
     // sits in an `OR` beside its other kind's branch, which keeps a sublink
     // from becoming a join, so it is the column `= ANY` of that array, an
     // index condition once the branch the list holds no item of folds away
+    // `columnSql` a column, or what reads the member's expression an index
+    // keys off the joined row
     intervalIn: (valueSql, tuplesSql, tableSql, columnSql, within, json = false, external = false) => {
-      const inner = `"interval_row".${columnSql}`;
+      const inner = typeof columnSql === 'function' ? columnSql('"interval_row"') : `"interval_row".${columnSql}`;
       const edge = (/** @type {number} */ index) => `("interval_edge".e ->> ${index})::${json ? 'jsonb' : 'numeric'}`;
       const found = `ARRAY(SELECT DISTINCT ${inner} FROM `
         + `jsonb_array_elements((${tuplesSql})::jsonb) AS "interval_edge"(e) JOIN ${tableSql} AS "interval_row" `

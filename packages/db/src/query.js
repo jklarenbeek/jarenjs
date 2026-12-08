@@ -1969,6 +1969,10 @@ export function createQueryEngine(context) {
     safeIntegerColumns: physicalPlan.safeIntegerColumns,
     jsonColumns: physicalPlan.jsonColumns,
     indexedColumns: physicalPlan.indexedColumns,
+    // what an index beside a member's column keys alone: the member read at
+    // another of its kinds
+    kindExpressions: new Set((physicalPlan.kindIndexes ?? []).filter((/** @type {any} */ index) => index.where === undefined
+      && index.keys.length === 1 && 'expression' in index.keys[0]).map((/** @type {any} */ index) => index.keys[0].expression)),
     // read when a statement is planned, after the open verified the table
     get orderedLeads() { return orderedLeadsOf(dialect, physicalPlan); },
   };

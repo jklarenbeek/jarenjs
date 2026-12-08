@@ -484,8 +484,13 @@ column `= ANY` of those values, its text branch the column `= ANY` of the
 list's strings, and each branch stands beside whether the list holds an item of
 its kind, so the branch of a kind the list does not hold folds away: a list of
 numbers over a number member and a list of strings over a string member seek
-the member's index, where a list holding both kinds reads every document whose
-member the other kind's branch reads from the document. A list over any other member reads the member as the double, as an
+the member's index. A member of several types, whose column keys one kind and
+the index beside it another, seeks each kind's index — the number branch finds
+its intervals through the read the index beside the column keys — so a list
+holding both kinds seeks both. A member of one type compared with a list
+holding both kinds reads every document, since the other kind's branch reads
+the member from the document: a store that validates nothing may hold that
+kind there, and no index keys it. A list over any other member reads the member as the double, as an
 ordering does, and costs a membership more than the bare `numeric` did. Two
 numbers compared with each other — two members, an entity's two columns, a
 join's or a hop's columns — are read as the doubles, so they cost the `CASE`

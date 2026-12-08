@@ -228,7 +228,8 @@ function literalComparison(dialect, param, op, member, lit) {
  * A member's membership in a list's numbers, on an engine that reads the
  * member by its decimal digits (`dialect.decimalDigits`): in the interval of
  * decimals that round to one of them, as {@link decimalComparison} reads one.
- * A list over a column of a table the statement names (`seek`) binds each
+ * A list over a column of a table the statement names, or over the read an
+ * index beside its column keys (`seek`), binds each
  * number's edges (an external's through its slot, `intervals`), so the
  * column's index still seeks (`dialect.intervalIn`); any other member is
  * read as the double the engine holds (`doubleRead`) against the list's
@@ -240,7 +241,8 @@ function literalComparison(dialect, param, op, member, lit) {
  * engine.
  * @param {any} dialect @param {(slot: any) => string} param @param {string} value - the member
  * @param {{ numbers: number[] } | { external: string }} list
- * @param {{ table: string, column: string, json?: boolean, branched?: boolean } | null} seek - `branched`:
+ * @param {{ table: string, column: string | ((row: string) => string), json?: boolean, branched?: boolean } | null} seek -
+ *   `column` a column's name, or the read of an expression an index keys off the joined row; `branched`:
  *   the membership is one kind's branch of an external list's, beside the other kind's in an `OR`
  * @returns {string}
  */
@@ -937,7 +939,7 @@ function probeEdge(probe, param, axis) {
  * @param {import('./algebra.js').Plan} plan
  * @param {any} dialect
  * @param {{ table: string, keyColumn: string, docColumn: string, doubleColumns?: Set<string>,
- *   safeIntegerColumns?: Set<string>, indexedColumns?: Map<string, 'leads' | 'follows'>,
+ *   safeIntegerColumns?: Set<string>, indexedColumns?: Map<string, 'leads' | 'follows'>, kindExpressions?: Set<string>,
  *   orderedLeads?: Map<string, 'column' | 'double'> }} physical - the
  *   table's names, the generated columns that hold a number as a double, those whose integers the
  *   schema bounds within ±(2^53 − 1), those a B-tree index keys (leading one that holds every row,
@@ -1301,7 +1303,14 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       const membership = kind === 'number' && dialect.decimalDigits
         ? decimalMembership(dialect, param, value, list,
           pred.ref.column !== null && value === q(pred.ref.column)
-            ? { table: q(physical.table), column: value, json, branched: 'ext' in pred.operand } : null)
+            ? { table: q(physical.table), column: value, json, branched: 'ext' in pred.operand }
+            // a member of several types read at the number kind, where the
+            // index beside its column keys that read: the intervals join it
+            // there, so the list seeks that index as a column's list does
+            : physical.kindExpressions?.has(value) === true && docOf(pred.ref) === docColumn
+              ? { table: q(physical.table), column: (/** @type {string} */ row) => dialect.jsonExtract(`${row}.${docColumn}`, pathText(pred.ref), 'number'),
+                json: false, branched: 'ext' in pred.operand }
+              : null)
         : inListSql(dialect, value, listSql(), kind, 'ext' in pred.operand && dialect.decimalDigits === true);
       // an external's list is typed per branch by its own filter; the
       // member keeps the discriminator beside it, as every external does

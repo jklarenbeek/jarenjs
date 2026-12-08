@@ -25,6 +25,11 @@ const MODEL = {
       key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: 'number' }, s: { type: 'string' } } },
       indexes: [{ name: 'by_n', path: '$.n' }, { name: 'by_s', path: '$.s' }],
     },
+    // a member of two types: its column keys the strings, the index beside it the numbers
+    u: {
+      key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: ['string', 'number'] } } },
+      indexes: [{ name: 'by_n', path: '$.n' }],
+    },
   },
 };
 const ROWS = 3000;
@@ -60,6 +65,16 @@ const CASES = {
   textListMixed: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: ['s5', 7] }, false],
   textExternal: [over({ $eq: ['$it.s', '$v'] }), { v: 's5' }, true],
 };
+/** The member of two types: a list of either kind, or both, seeks the index that keys it. */
+const UNION_CASES = {
+  numbers: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [4, 8] }],
+  wide: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [2 ** 53, 0.1] }],
+  strings: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: ['s5', 's7'] }],
+  mixed: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [4, 's5'] }],
+  literal: [over({ $eq: ['$it.n', { $seq: [4, 8] }] }), {}],
+  literalMixed: [over({ $eq: ['$it.n', { $seq: [4, 's5'] }] }), {}],
+};
+const UNION_SEEKS = /Index (Only )?Scan using "?u_by_n(\$number)?"? on u\b|Bitmap Index Scan on "?u_by_n(\$number)?"?/;
 
 describe('PostgreSQL: an external compared with an indexed number member', { skip: !url && 'JAREN_PG_URL is not set' }, () => {
   /** @type {any} */
@@ -89,6 +104,12 @@ describe('PostgreSQL: an external compared with an indexed number member', { ski
     await admin.query(`INSERT INTO "${schema}"."c" (key, doc) VALUES ('w2', '{"id":"w2","n":9007199254740993}'), `
       + `('f2', '{"id":"f2","n":0.10000000000000000001}'), ('big', '{"id":"big","n":1e400}')`);
     await admin.query(`ANALYZE "${schema}"."c"`);
+    await admin.query(`INSERT INTO "${schema}"."u" (key, doc) SELECT 'r' || g, jsonb_build_object('id', 'r' || g, 'n', `
+      + `CASE WHEN g % 2 = 0 THEN to_jsonb(g) ELSE to_jsonb('s' || g) END) FROM generate_series(0, ${ROWS - 1}) g`);
+    await admin.query(`INSERT INTO "${schema}"."u" (key, doc) VALUES ('w1', '{"id":"w1","n":9007199254740992}'), `
+      + `('w2', '{"id":"w2","n":9007199254740993}'), ('f', '{"id":"f","n":0.1}'), ('f2', '{"id":"f2","n":0.10000000000000000001}'), `
+      + `('t', '{"id":"t","n":true}'), ('nul', '{"id":"nul","n":null}')`);
+    await admin.query(`ANALYZE "${schema}"."u"`);
   });
   after(async () => {
     await store?.close().catch(() => {});
@@ -121,5 +142,18 @@ describe('PostgreSQL: an external compared with an indexed number member', { ski
       // the outer read, not only a list's inner read of its intervals
       assert.doesNotMatch(plan.scanNarrative, /Seq Scan on c(?!\w| interval_row)/, `${name}: ${plan.scanNarrative}`);
     }
+  });
+
+  it('seeks a member of two types by the index of each kind a list holds, answering as the engine', async () => {
+    const u = store.collection('u');
+    for (const [name, [document, externals]] of Object.entries(UNION_CASES)) {
+      assert.deepEqual(await u.execute(document, { externals }), await u.execute(document, { externals, pushdown: false }), name);
+      const plan = await u.explain(document, { externals });
+      assert.equal(plan.mode, 'native', name);
+      assert.match(plan.scanNarrative, UNION_SEEKS, `${name}: ${plan.scanNarrative}`);
+      assert.doesNotMatch(plan.scanNarrative, /Seq Scan on u(?!\w| interval_row)/, `${name}: ${plan.scanNarrative}`);
+    }
+    assert.deepEqual(await u.execute(UNION_CASES.mixed[0], { externals: UNION_CASES.mixed[1] }), ['r4', 'r5']);
+    assert.deepEqual(await u.execute(UNION_CASES.wide[0], { externals: UNION_CASES.wide[1] }), ['f', 'f2', 'w1', 'w2']);
   });
 });
