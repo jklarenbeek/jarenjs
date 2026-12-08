@@ -3230,8 +3230,11 @@ export declare function moveIntoNamespace(source: NamespaceFile, target: Namespa
   options: MoveIntoNamespaceOptions): Promise<NamespaceMoveReport>;
 /** Drop every object a named namespace owns, its bookkeeping included, in
  * one transaction: never another namespace's, the default namespace's or
- * the owner lease. Each dropped object as `type:name`. */
-export declare function dropNamespace(target: NamespaceFile, namespace: string):
+ * the owner lease. Each dropped object as `type:name`. A SQLite file is
+ * `{ driver, path }`; a PostgreSQL store's schema is `{ driver }`, where
+ * the namespace's rule programs go too and an object outside that depends
+ * on one of its objects refuses the drop (MIGRATION-FORMAT §6.3). */
+export declare function dropNamespace(target: NamespaceFile | { readonly driver: Driver }, namespace: string):
   Promise<{ readonly namespace: string; readonly dropped: readonly string[] }>;
 
 export { sql, relational, planRelational, defineTable, planTable, planTableMigration, applyTableMigration, withForeignKeysSuspended, planSchemaChange, applySchemaChange } from './relational.js';

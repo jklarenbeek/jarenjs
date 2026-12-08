@@ -45,6 +45,7 @@ import { unspelledName } from './namespace-sql.js';
 import { sqliteNamespaceMove as statements } from './dialects/sqlite.js';
 import { migrate, migrationStatus } from './migrate.js';
 import { registerDeriveFunctions } from './derive.js';
+import { dropPostgresNamespace } from './postgres-namespace-drop.js';
 
 /** The options `moveIntoNamespace` reads. */
 const MOVE_OPTIONS = Object.freeze(['namespace', 'migration', 'baseline', 'model', 'shadow', 'shadowDriver',
@@ -506,9 +507,14 @@ export async function moveIntoNamespace(source, target, options) {
  * @returns {Promise<{ namespace: string, dropped: string[] }>} each dropped object as `type:name`
  */
 export async function dropNamespace(target, namespace) {
-  checkFileTarget(target, 'dropNamespace() target');
+  // a PostgreSQL store's schema is named by its driver, not by a path
+  const schema = target !== null && typeof target === 'object' && target.path === undefined && target.connection === undefined
+    && typeof target.driver?.open === 'function';
+  if (!schema) checkFileTarget(target, 'dropNamespace() target');
+  else if (target.namespace !== undefined) throw new TypeError('dropNamespace() target names no namespace: the namespace is an argument of the call');
   if (namespace === undefined) throw new TypeError('dropNamespace() needs a namespace: the default namespace is never dropped');
   checkNamespace(namespace, "dropNamespace() 'namespace'");
+  if (schema) return dropPostgresNamespace(target, namespace);
   /** @type {any} */ let connection = null;
   try {
     connection = await openSqlite(target);

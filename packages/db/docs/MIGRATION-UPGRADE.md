@@ -4501,6 +4501,19 @@ programs unmapped again, and its derived model declares no rule there.
 **Downgrade.** Nothing is written. The previous release prints the address
 again.
 
+## 91. `dropNamespace` on a PostgreSQL store's schema
+
+- `dropNamespace({ driver }, namespace)` drops a store namespace from a
+  PostgreSQL schema: every object named behind its prefix and the rule
+  programs its tables' triggers call, in one transaction under the
+  migration lock, without CASCADE ([MIGRATION-FORMAT §6.3](MIGRATION-FORMAT.md#63-moving-a-file-into-a-namespace)).
+  It threw a `TypeError` ("needs { driver, path }") there before.
+- An object outside the namespace that depends on one of its objects makes
+  it refuse (`JD0023`, nothing dropped): drop that object first.
+
+**Downgrade.** Nothing is written but the drop itself. The previous
+release refuses a target without a path again.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

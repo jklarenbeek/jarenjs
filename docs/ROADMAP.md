@@ -654,10 +654,10 @@ delete it or fix it.
   reviewed upgrade link.
 - [ ] **Moving a store into a namespace on PostgreSQL.** A namespace's
   stores, chains, status, physical receipts and guarded `table` steps run
-  on PostgreSQL in the store's one schema, but `moveIntoNamespace` and
-  `dropNamespace` move SQLite files. Wanted: a move of a schema's store
-  into a namespace of another schema, which never writes the source, and a
-  drop of a namespace's objects there.
+  on PostgreSQL in the store's one schema, and `dropNamespace` drops a
+  namespace's objects there, but `moveIntoNamespace` moves SQLite files.
+  Wanted: a move of a schema's store into a namespace of another schema,
+  which never writes the source.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their

@@ -1516,7 +1516,8 @@ directly.
 model?, backupPath?, … })` brings a product's standalone SQLite file
 (`source`, `{ driver, path }`) into one namespace of a shared file
 (`target`), and `dropNamespace(target, namespace)` undoes it. Both are
-SQLite's and exported from `@jarenjs/db`. `migration` is the zero-step
+exported from `@jarenjs/db`; the move is SQLite's, and the drop runs on
+both engines. `migration` is the zero-step
 baseline document the namespace's history starts with —
 `planModelMigration(model, model)` for a product the planner renders, the
 zero-step physical receipt (§6.2) for hand-spelled tables, reviewed on the
@@ -1594,6 +1595,19 @@ one immediate transaction with foreign keys off, and answers each as
 namespace's or the owner lease. SQLite's own `sqlite_sequence` table
 stays, without the namespace's rows. A call without a namespace is a
 `TypeError`: the default namespace is never dropped.
+
+On PostgreSQL `target` is `{ driver }`, the store's schema its driver's.
+The drop runs in one transaction under the migration lock and drops every
+table, view, sequence, index, type and function named behind the
+namespace's prefix, and the rule programs its tables' triggers call:
+those are named after the physical table, by its hash where the name
+would pass the identifier limit, so the drop finds them through their
+triggers, or by name where a trigger is already gone. Indexes,
+constraints, triggers and owned sequences go with their tables. Nothing
+is dropped with CASCADE: an object outside the namespace that depends on
+one of its objects (a view, a foreign key, a trigger) makes PostgreSQL
+refuse, and the drop answers `JD0023` with nothing dropped. A second drop
+of the same namespace drops nothing.
 
 ### 6.4 One chain on both engines
 
