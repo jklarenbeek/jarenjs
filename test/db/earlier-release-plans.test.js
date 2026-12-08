@@ -20,7 +20,8 @@ import { readFileSync } from 'node:fs';
 import { migrate, migrationStatus, openStore, planModelMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
-import { spelledBefore, tempDbPath } from './helpers.js';
+import { tempDbPath } from './helpers.js';
+import { spelledBefore } from './spelled-before.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/earlier-release-plans.json', import.meta.url), 'utf8'));
 const chains = /** @type {[string, { models: any[], documents: Record<string, any[]> }][]} */ (Object.entries(fixture.chains));

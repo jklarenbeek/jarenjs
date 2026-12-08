@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compareMigrationChains, planModelMigration, renderMigrationChain, sqliteDialect } from '@jarenjs/db';
 import { postgresDialect } from '@jarenjs/db/postgres';
-import { spelledBefore } from './helpers.js';
+import { spelledBefore } from './spelled-before.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/earlier-release-plans.json', import.meta.url), 'utf8'));
 const postgres = postgresDialect({ searchPath: fixture.schema });

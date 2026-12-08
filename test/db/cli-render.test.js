@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { planModelMigration, sqliteDialect } from '@jarenjs/db';
 import { postgresDialect } from '@jarenjs/db/postgres';
-import { spelledBefore } from './helpers.js';
+import { spelledBefore } from './spelled-before.js';
 
 const CLI = resolve('packages/db/src/cli.js');
 const DRIVER = resolve('test/db/fixtures/cli-render-driver.mjs');
