@@ -924,7 +924,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,236,700 (measured 1236598): an index declaring doubleOrder keying the double of every member that holds numbers alone, not its first member only (ddl 574), and a statement reading such an index's other members as they stand (emit 37); minifier renames elsewhere net -65.
 // Raised to 1,237,000 (measured 1236919): an index's doubleOrder judged by each member's own type, number or integer, on a collection and an entity alike, so SQLite opens what PostgreSQL does (ddl 321).
 // Raised to 1,239,000 (measured 1238340): a lost PostgreSQL session taken again on the next call, an owner told of the loss at once, and a list over a member of several types seeking each kind's index.
-if (clientBytes > 1239000)
+// Raised to 1,240,500 (measured 1239896): a database rule's program asking a refused locking probe again unlocked, a held migration run joining its thread's lease, and definition upgrades planned in a store namespace.
+if (clientBytes > 1240500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
