@@ -14,6 +14,12 @@ const migrationOwners = new WeakMap();
 /** Preserve borrowed-handle identity through an exclusively owned facade.
  * @param {any} connection @returns {any} */
 export const migrationOwnerOf = (connection) => migrationOwners.get(connection) ?? connection;
+/** The connections a run opened whose session must not go back to a pool. */
+const discarded = new WeakSet();
+/** Close the connection a run opened (`connection`, or its facade) by
+ * discarding its session: one that may still hold a session lock the run
+ * could not release. @param {any} connection */
+export const discardAtClose = (connection) => { discarded.add(migrationOwnerOf(connection)); };
 
 /** Catalog-local names include their owner; column/policy names can repeat.
  * @param {any} object @returns {string} */
@@ -78,11 +84,12 @@ export function withMigrationConnection(target, run) {
   if (borrowed) return ownedRun(target.connection);
   try {
     return toPromise(chain(target.driver.open(target.path ?? ':memory:', { timeout: target.busyTimeout ?? 5000 }), (connection) => {
-      const finish = (value) => chain(connection.close(), () => value);
+      const close = () => connection.close(discarded.has(connection) ? { discard: true } : undefined);
+      const finish = (value) => chain(close(), () => value);
       const fail = (error) => {
         const both = (closeError) => { throw new AggregateError([error, closeError], 'migration failed and its connection could not close', { cause: error }); };
         let closed;
-        try { closed = connection.close(); }
+        try { closed = close(); }
         catch (closeError) { return both(closeError); }
         if (isThenable(closed)) return closed.then(() => { throw error; }, both);
         throw error;

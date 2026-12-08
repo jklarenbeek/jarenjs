@@ -650,9 +650,11 @@ function tableLease(strategy, context, owner, now) {
  * @param {any} connection - the run's own connection
  * @param {{ id: string, leaseMs: number }} owner
  * @param {() => number} now
+ * @param {(connection: any) => void} [discard] - closes the run's connection
+ *   without pooling its session, once a session lock's release went unconfirmed
  * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
  */
-export function migrationLease(connection, owner, now) {
+export function migrationLease(connection, owner, now, discard = undefined) {
   const strategy = connection.dialect.owner;
   if (strategy === undefined || strategy === null) {
     throw new DbCompileError('JD0003',
@@ -677,7 +679,21 @@ export function migrationLease(connection, owner, now) {
         { owner: null, expiresAt: null }, true);
       }),
       renew: () => undefined,
-      release: () => (held ? quietly(() => chain(one(connection, strategy.release), () => { held = false; })) : undefined),
+      // a release the server does not confirm leaves the lock with the
+      // session, which is then closed rather than pooled (`discard`)
+      release: () => {
+        if (!held) return undefined;
+        const unconfirmed = () => discard?.(connection);
+        return quietly(() => {
+          let out;
+          try { out = chain(one(connection, strategy.release), (row) => {
+            if (row?.released === true || row?.released === 1) held = false;
+            else unconfirmed();
+          }); }
+          catch (error) { unconfirmed(); throw error; }
+          return isThenable(out) ? out.catch((error) => { unconfirmed(); throw error; }) : out;
+        });
+      },
     };
   }
   const holder = platformUuid();

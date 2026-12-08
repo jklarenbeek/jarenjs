@@ -58,7 +58,7 @@ import { MEMBER_WHEN } from './dialect.js';
 import { comparableDeclaredSql } from './schema-sql.js';
 import { applyTableMigration, tablePlanDifference } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
-import { withMigrationConnection, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
+import { withMigrationConnection, discardAtClose, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
 import { shadowStateOf, shadowKey, shadowPassed, rememberShadow, referenceKey, rememberedReference, rememberReference } from './shadow-cache.js';
 import { withNamespaceCatalog } from './namespace-catalog.js';
@@ -5996,7 +5996,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     if (connection.mustQueue) throw refuse('JD0021', 'migration needs an exclusively available connection or its owning transaction scope');
     refuseNamespaceDialect(connection, names);
     // the owner lease, taken before the history is read and released however the run ends
-    const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now);
+    const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now, discardAtClose);
     return chain(migrationWriterSettings(connection, check), () => holdingLease(lease, () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
       const dialect = connection.dialect, statements = historyStatements(dialect, names);
