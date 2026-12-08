@@ -13,7 +13,7 @@
     "packages/website/src/examples/adoption-model.js": "7e990a688127108a8e7b158c5030f777baef9a2b5bfcabaf156115ff76551577",
     "packages/website/src/examples/adoption-fixture.js": "16479fa5b6fab527767b763780d9cf2dd24143bdca25f7990ac74cc8779ec567",
     "packages/db/src/jobs.js": "56e7a7ba99a96067760b21a54cd0bdb6542de83defa0890855004c00611b0957",
-    "packages/db/src/store.js": "e2bc3ded304f279b1429e4a72089ca878577d6b46cfe18969b9161ace34402d2"
+    "packages/db/src/store.js": "42d76742c7c8263b3499c15b0745e196360b8d80491a7a178ef25c66106a108f"
   },
   "report": [
     {
@@ -28,7 +28,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 348.487384,
+          "searchMs": 514.755471,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -59,11 +59,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 843.808496,
-          "teardownMs": 0.3569529999999759,
+          "elapsedMs": 1205.34755,
+          "teardownMs": 0.3996239999999034,
           "runtime": "v24.22.1",
-          "heapBytes": 74408104,
-          "peakRssBytes": 292347904
+          "heapBytes": 74195608,
+          "peakRssBytes": 291528704
         },
         {
           "consumer": "archive-stock",
@@ -74,7 +74,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 2864.979437,
+          "searchMs": 3578.107618,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -110,11 +110,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 4419.581627,
-          "teardownMs": 0.27405300000009447,
+          "elapsedMs": 5824.1096800000005,
+          "teardownMs": 0.4431329999997615,
           "runtime": "v24.22.1",
-          "heapBytes": 575513680,
-          "peakRssBytes": 844578816
+          "heapBytes": 578475776,
+          "peakRssBytes": 846376960
         },
         {
           "consumer": "catalog",
@@ -128,11 +128,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 104.58496200000002,
-          "teardownMs": 0.847440000000006,
+          "elapsedMs": 112.76755499999996,
+          "teardownMs": 0.9654649999999947,
           "runtime": "v24.22.1",
-          "heapBytes": 47833136,
-          "peakRssBytes": 138670080
+          "heapBytes": 48873272,
+          "peakRssBytes": 138764288
         }
       ],
       "crashExit": 73,
@@ -151,7 +151,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 308.140855,
+          "searchMs": 282.89846000000006,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -182,11 +182,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 697.095871,
-          "teardownMs": 0.206937000000039,
-          "runtime": "1.4.4",
-          "heapBytes": 82959658,
-          "peakRssBytes": 287494144
+          "elapsedMs": 718.225878,
+          "teardownMs": 0.2128020000000106,
+          "runtime": "1.4.5",
+          "heapBytes": 83737941,
+          "peakRssBytes": 298274816
         },
         {
           "consumer": "archive-stock",
@@ -197,7 +197,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 1798.6041340000002,
+          "searchMs": 3451.057542,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -233,11 +233,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 3017.5205050000004,
-          "teardownMs": 0.2750999999998385,
-          "runtime": "1.4.4",
-          "heapBytes": 337123754,
-          "peakRssBytes": 895901696
+          "elapsedMs": 4809.0229659999995,
+          "teardownMs": 0.2676259999998365,
+          "runtime": "1.4.5",
+          "heapBytes": 337098495,
+          "peakRssBytes": 895815680
         },
         {
           "consumer": "catalog",
@@ -251,11 +251,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 91.744846,
-          "teardownMs": 0.7917079999999999,
-          "runtime": "1.4.4",
-          "heapBytes": 5682067,
-          "peakRssBytes": 86007808
+          "elapsedMs": 92.212231,
+          "teardownMs": 0.8196399999999926,
+          "runtime": "1.4.5",
+          "heapBytes": 5716859,
+          "peakRssBytes": 93016064
         }
       ],
       "crashExit": 73,
@@ -274,7 +274,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 291.76920099999995,
+          "searchMs": 323.28235600000005,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -305,11 +305,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 641.444636,
-          "teardownMs": 0.26972200000000157,
-          "runtime": "1.4.4",
-          "heapBytes": 85448056,
-          "peakRssBytes": 310599680
+          "elapsedMs": 709.893779,
+          "teardownMs": 0.5557849999999007,
+          "runtime": "1.4.5",
+          "heapBytes": 84531171,
+          "peakRssBytes": 287936512
         },
         {
           "consumer": "archive-stock",
@@ -320,7 +320,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 1879.173715,
+          "searchMs": 1838.7346750000002,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -356,11 +356,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 3000.538596,
-          "teardownMs": 0.23962100000017017,
-          "runtime": "1.4.4",
-          "heapBytes": 336043164,
-          "peakRssBytes": 888074240
+          "elapsedMs": 3112.737907,
+          "teardownMs": 0.2734219999997549,
+          "runtime": "1.4.5",
+          "heapBytes": 336112969,
+          "peakRssBytes": 893841408
         },
         {
           "consumer": "catalog",
@@ -374,17 +374,17 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 154.831171,
-          "teardownMs": 1.1765979999999558,
-          "runtime": "1.4.4",
-          "heapBytes": 7518148,
-          "peakRssBytes": 68788224
+          "elapsedMs": 113.201121,
+          "teardownMs": 0.9699349999999924,
+          "runtime": "1.4.5",
+          "heapBytes": 7533085,
+          "peakRssBytes": 77647872
         }
       ],
       "crashExit": 73,
       "remoteSends": 2,
       "recoverySends": 0,
-      "binaryBytes": 112359600
+      "binaryBytes": 112453808
     },
     {
       "label": "node-executable",
@@ -398,7 +398,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 256,
-          "searchMs": 663.7879559999999,
+          "searchMs": 419.720175,
           "searchHash": "e1a757541681300c320a4f07aa0742b817d9363eb284bfd0d061691e76de93bf",
           "startupDDL": 0,
           "history": 3,
@@ -429,11 +429,11 @@
               "body": "{\"id\":\"catalog-1022\"}"
             }
           ],
-          "elapsedMs": 1430.4044239999998,
-          "teardownMs": 0.39592400000015004,
+          "elapsedMs": 920.3054960000001,
+          "teardownMs": 0.21475799999984702,
           "runtime": "v24.22.1",
-          "heapBytes": 64851840,
-          "peakRssBytes": 289910784
+          "heapBytes": 64113568,
+          "peakRssBytes": 302096384
         },
         {
           "consumer": "archive-stock",
@@ -444,7 +444,7 @@
           "secondWrites": 0,
           "secondRevisions": 0,
           "changes": 512,
-          "searchMs": 4211.312599000001,
+          "searchMs": 2865.5071279999997,
           "searchHash": "51902a33caf8dad05035c9e56096dde0af6c44bb7491692213654b689fcd58ae",
           "startupDDL": 0,
           "history": 1,
@@ -480,11 +480,11 @@
               "body": "{\"query\":\"query Items($after: String) { items(after: $after) { id } }\",\"variables\":{\"after\":\"430\"}}"
             }
           ],
-          "elapsedMs": 8979.470217999999,
-          "teardownMs": 0.3244079999985843,
+          "elapsedMs": 4459.540832,
+          "teardownMs": 0.29472400000031485,
           "runtime": "v24.22.1",
-          "heapBytes": 584223576,
-          "peakRssBytes": 824180736
+          "heapBytes": 582530152,
+          "peakRssBytes": 824979456
         },
         {
           "consumer": "catalog",
@@ -498,11 +498,11 @@
           "startupDDL": 0,
           "history": 3,
           "wire": [],
-          "elapsedMs": 207.215089,
-          "teardownMs": 1.4806120000000078,
+          "elapsedMs": 106.04107299999998,
+          "teardownMs": 0.712017000000003,
           "runtime": "v24.22.1",
-          "heapBytes": 22479120,
-          "peakRssBytes": 92172288
+          "heapBytes": 22481352,
+          "peakRssBytes": 94253056
         }
       ],
       "crashExit": 73,
@@ -513,46 +513,46 @@
   ],
   "workerHosts": {
     "recipe": "bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun",
-    "runtime": "1.4.4",
+    "runtime": "1.4.5",
     "rows": 20000,
     "scans": 5,
     "eventLoopBoundMs": 50,
     "sideEffectImportBytes": {
-      "bun": 542574,
-      "esbuild": 612274
+      "bun": 542700,
+      "esbuild": 612476
     },
     "hosts": [
       {
         "host": "worker",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 530.3685320000002,
+        "longReadMs": 325.205954,
         "eventLoopDelayMs": {
-          "p50": 0.067903,
-          "p99": 1.215487,
-          "max": 2.353796
+          "p50": 0.049343,
+          "p99": 1.369087,
+          "max": 1.915044
         }
       },
       {
         "host": "pool",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 936.378984,
+        "longReadMs": 383.41213100000004,
         "eventLoopDelayMs": {
-          "p50": 0.155263,
-          "p99": 4.259839,
-          "max": 12.137988
+          "p50": 0.062623,
+          "p99": 1.776639,
+          "max": 6.922489
         }
       },
       {
         "host": "in-thread",
         "written": 20001,
         "streamed": 20001,
-        "longReadMs": 230.50001899999916,
+        "longReadMs": 93.66049900000007,
         "eventLoopDelayMs": {
-          "p50": 0.074047,
-          "p99": 229.638143,
-          "max": 229.544996
+          "p50": 0.066815,
+          "p99": 93.585407,
+          "max": 93.554239
         }
       }
     ],
