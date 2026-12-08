@@ -363,6 +363,19 @@ describe('the database lease and a namespace\'s own lease exclude each other', (
         await run('x', { held: true, id: 'p' });
         // a held run of namespace 'y' has no lease of 'y' or of the database to follow
         await assert.rejects(run('y', { held: true, id: 'p' }), (/** @type {any} */ error) => error.code === 'JD0013');
+        // a database lease row another id wrote beside it, as a release before
+        // namespace leases would: live, it refuses the held run; lapsed, it does not
+        const raw = new DatabaseSync(dbPath);
+        try {
+          raw.exec(`${DEFAULT_LEASE_SQL.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS')}`);
+          raw.prepare('INSERT INTO "_jaren_owner" ("slot", "owner", "holder", "expires_at") VALUES (1, ?, ?, ?)')
+            .run('older', 'h-older', Date.now() + 60_000);
+          await assert.rejects(run('x', { held: true, id: 'p' }), (/** @type {any} */ error) =>
+            error.code === 'JD2061' && error.owner === 'older' && /another owner holds/.test(error.message));
+          raw.prepare('UPDATE "_jaren_owner" SET "expires_at" = ?').run(Date.now() - 1);
+          await run('x', { held: true, id: 'p' });
+        }
+        finally { raw.close(); }
       }
       finally { await own.close(); }
     }
