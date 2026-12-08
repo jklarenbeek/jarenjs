@@ -1141,6 +1141,30 @@ The run options include:
   runs. PostgreSQL has no such setting to change, and an atomic run holds
   its rebuilds like any other step. The shadow replays link by link either
   way; its last link makes the same final check.
+- `owner: { id, leaseMs? }` takes the database's owner lease for the run
+  (MODEL-FORMAT §5.1), as `openStore(model, { owner })` takes it. Without
+  it a run does not ask: the lease is cooperative, so a run goes ahead,
+  one that finds nothing to do as well, while another process's store owns
+  the database. With it the run takes the lease on its own connection
+  before it reads its history, and refuses `JD2061` (`retryable`, the
+  holder in `owner` and `expiresAt`), running nothing, while another owner
+  holds it; an owner that asks while the run holds it is refused as a
+  second owner is; the run releases it however it ends, a refusal or a
+  failed link included. On SQLite the lease is the `_jaren_owner` row, taken
+  in an immediate transaction and extended by each link's own transaction
+  as its first write and again as its last, so it holds for `leaseMs`
+  (30,000 by default, 1,000 to 2^31 − 1) from each link's commit, and no
+  other writer can take it while a link runs; no timer renews it, so a
+  shadow replay that outlasts `leaseMs` before the first link lets it
+  lapse, and a holder that took it meanwhile refuses the next link
+  `JD2061`, which rolls back whole while the links before it stand. On PostgreSQL it is the schema's owner lock, held by the run's
+  session for the whole run. A dry run takes and releases it too. Only a
+  target the run opens (`{ driver, path }`) takes it: with a borrowed
+  `connection`, whose lease is its holder's, `owner` is `JD0013`. A
+  process that runs its migrations and then opens its store as owner runs
+  `migrate()` with the same `owner` first: between the run's release and
+  the open, another owner may take the lease, and the open is then refused
+  as it would be without the run.
 - **Foreign keys are enforced on every driver.** A migration's own
   connection — `{ driver, path }`, and the shadow's — switches enforcement
   ON when it opens, whatever the binding's default (`bun:sqlite` leaves it

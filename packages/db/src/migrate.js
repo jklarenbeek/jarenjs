@@ -33,6 +33,7 @@ import { readOptions, readControls } from './options.js';
 import { storedKeyMatches } from './key-text.js';
 import { chain, inOrder, attempt, useStatementOnce } from './driver.js';
 import { isThenable } from '@jarenjs/core/function';
+import { migrationLease, OWNER_LEASE_DEFAULT_MS, OWNER_LEASE_MIN_MS } from './owner.js';
 import { relationalEngine } from './relational.js';
 import { createCursor, createSyncCursor } from './cursor.js';
 import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredChecksOf } from './store.js';
@@ -5865,17 +5866,62 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
   });
 }
 
+/**
+ * Read `migrate()`'s `owner` — `{ id, leaseMs? }`, a closed set: `id` a
+ * non-empty string naming the owner, `leaseMs` a whole number of milliseconds
+ * from 1,000 to 2^31 − 1, 30,000 by default. The run takes the lease on the
+ * connection it opens, so a borrowed connection, whose lease is its holder's,
+ * is refused. Everything here is `JD0013`, before the run opens anything.
+ * @param {any} value @param {any} target
+ * @returns {{ id: string, leaseMs: number } | undefined}
+ */
+function readMigrationOwner(value, target) {
+  if (value === undefined) return undefined;
+  const no = (/** @type {string} */ rule) => refuse('JD0013', `migrate() option 'owner' ${rule}`);
+  if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
+    throw no('is { id, leaseMs? }');
+  const unknown = Object.keys(value).find((key) => key !== 'id' && key !== 'leaseMs');
+  if (unknown !== undefined) {
+    throw no(`member '${unknown}' is not one it reads${unknown === 'held' || unknown === 'check' || unknown === 'onLost'
+      ? ': a migration takes the lease for its run, so it holds no host-held owner and has no lease to lose afterwards' : ''}`);
+  }
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS } = value;
+  if (typeof id !== 'string' || id === '') throw no('id is a non-empty string');
+  if (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > 2147483647)
+    throw no(`leaseMs is a whole number of milliseconds from ${OWNER_LEASE_MIN_MS} to 2147483647`);
+  if (target?.connection !== undefined) {
+    throw no('takes the lease on the connection migrate() opens, and a borrowed connection is its holder\'s: '
+      + 'pass { driver, path } instead');
+  }
+  return { id, leaseMs };
+}
+
+/** Run `body` holding `lease` (none: `null`), releasing it however the body
+ * ends; a release that fails leaves the lease to expire and the body's outcome
+ * stands. @param {any} lease @param {() => any} body @returns {any} */
+function holdingLease(lease, body) {
+  if (lease === null) return body();
+  return chain(lease.acquire(), () => {
+    let out;
+    try { out = body(); }
+    catch (error) { return chain(lease.release(), () => { throw error; }); }
+    if (!isThenable(out)) return chain(lease.release(), () => out);
+    return out.then((value) => chain(lease.release(), () => value), (error) => chain(lease.release(), () => { throw error; }));
+  });
+}
+
 /** The replay authority is created only after primary exact receipt verification.
  * `shadowReplay` marks the shadow's own run, so its refusals say the database ran nothing. */
 function runMigration(target, migrations, options, replay = undefined, shadowReplay = false) {
   checkMigrationTarget(target);
   const names = engineNames(target.namespace);
   // admission: every refusal before acquisition answers through the target's boundary
-  let batchSize, runtime, check, hosts, atomic, runOptions;
+  let batchSize, runtime, check, hosts, atomic, runOptions, owner;
   try {
     readOptions(options, ['baseline', 'model', 'compileSchema', 'dryRun', 'batchSize', 'onProgress',
       'shadow', 'shadowPath', 'shadowDriver', 'shadowFixture', 'shadowCache', 'physicalTarget', 'registerFunctions',
-      'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic'], 'migrate()');
+      'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic', 'owner'], 'migrate()');
+    owner = readMigrationOwner(options?.owner, target);
     readMigrationControls(options, 'migrate()');
     if (!Array.isArray(migrations)) throw new TypeError('migrate needs the full ordered migration list');
     if (!options || typeof options !== 'object' || options.baseline === undefined)
@@ -5918,7 +5964,9 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
   return attempt(() => withMigrationConnection(target, (connection) => {
     if (connection.mustQueue) throw refuse('JD0021', 'migration needs an exclusively available connection or its owning transaction scope');
     refuseNamespaceDialect(connection, names);
-    return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
+    // the owner lease, taken before the history is read and released however the run ends
+    const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now);
+    return chain(migrationWriterSettings(connection, check), () => holdingLease(lease, () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
       const dialect = connection.dialect, statements = historyStatements(dialect, names);
       let historyExists = false;
@@ -6180,8 +6228,10 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               check();
               // Admission may have waited behind a different process. Never rerun
               // a body using receipts read before that process committed.
-              return chain(lockMigration(scope, check), () => chain(verifyHistory(scope, appliedRows.length + applied.length), () =>
-                linkWork(scope, migration, last)));
+              // the lease is extended as the link's first write and again as its
+              // last, so it holds for leaseMs from the link's commit
+              return chain(lockMigration(scope, check), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length + applied.length), () =>
+                chain(linkWork(scope, migration, last), (done) => chain(lease?.renew(scope), () => done)))));
             };
             const transaction = () => connection.transaction(body, options.signal, 'immediate');
             return chain(attempt(() => bracketed(migration) ? withForeignKeySettings(connection, transaction) : transaction(),
@@ -6196,7 +6246,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             check();
             const body = (scope) => {
               check();
-              return chain(lockMigration(scope, check), () => chain(verifyHistory(scope, appliedRows.length), () => {
+              return chain(lockMigration(scope, check), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length), () => {
                 const next = (/** @type {number} */ i) => {
                   check();
                   const migration = pending[i];
@@ -6205,8 +6255,9 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                     applied.push(migration.id);
                   });
                 };
-                return chain(inOrder(pending.length, next), () => chain(acceptTarget(scope, finalTarget), () => finalChecks(scope, pending.at(-1))));
-              }));
+                return chain(inOrder(pending.length, next), () => chain(acceptTarget(scope, finalTarget), () =>
+                  chain(finalChecks(scope, pending.at(-1)), (done) => chain(lease?.renew(scope), () => done))));
+              })));
             };
             return attempt(() => connection.transaction(body, options.signal, 'immediate'),
               (error) => runFailure(error, 'the atomic migration run failed'));
@@ -6219,7 +6270,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               held: applied.filter((id) => heldLinks.has(id)), ...reported }));
         });
       });
-    })));
+    }))));
   }), (error) => runFailure(error, 'the migration failed'));
 }
 

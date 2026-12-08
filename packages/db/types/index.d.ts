@@ -1916,6 +1916,22 @@ export interface MigrateOptions {
    * not at all; a cancellation rolls the whole chain back. A link that
    * rebuilds a table cannot be held (`JD0026`). */
   atomic?: boolean;
+  /** Take the database's owner lease for the run (MODEL-FORMAT §5.1), as
+   * `openStore(model, { owner })` takes it: the run refuses (`JD2061`) and
+   * runs nothing while another owner holds it, an owner that asks while the
+   * run holds it is refused, and the run releases it however it ends. On
+   * SQLite each link extends it in its own transaction; on PostgreSQL it is
+   * the schema's owner lock, held by the run's session. Only on a target
+   * the run opens (`{ driver, path }`). */
+  owner?: MigrationOwner;
+}
+
+/** `migrate()`'s `owner`: who the run takes the owner lease as, and for how
+ * long each extension holds it (milliseconds, 1,000 to 2^31 − 1; 30,000 by
+ * default). */
+export interface MigrationOwner {
+  id: string;
+  leaseMs?: number;
 }
 
 /** One host a `host` step runs: its version, and the code. `run` works
@@ -1968,7 +1984,7 @@ export declare function migrate(
 /** Borrowed synchronous work stays synchronous when shadow replay is disabled;
  * async connections or hooks retain their promise boundary. */
 export declare function migrate(
-  target: BorrowedMigrationTarget, migrations: readonly unknown[], options: MigrateOptions,
+  target: BorrowedMigrationTarget, migrations: readonly unknown[], options: MigrateOptions & { owner?: never },
 ): MigrationResult | Promise<MigrationResult>;
 
 export interface AppliedMigrationReport {

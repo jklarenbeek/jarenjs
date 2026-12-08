@@ -1578,6 +1578,10 @@ owner, and a call after `close()` refuses `JD2063` however long after.
 `capabilities.owner` says which mode is in force; [HOSTS.md](HOSTS.md#the-owner-lease)
 has the constraint on `leaseMs`, the table statement and the platform
 status.
+A migration run takes the same lease with `migrate(target, migrations,
+{ owner })` ([MIGRATION-FORMAT §6](MIGRATION-FORMAT.md#6-running-and-batching)): it refuses
+`JD2061` and runs nothing while another owner holds it, and holds it until
+the run ends, so no owner opens over a schema the run is changing.
 
 **A host can hold its database itself.** `owner: { held: true, id }` is
 the host's word that its process owns the database: the store takes no

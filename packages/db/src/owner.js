@@ -633,3 +633,84 @@ function tableLease(strategy, context, owner, now) {
   };
   return lease;
 }
+
+/**
+ * The owner lease a migration run holds (`migrate(target, migrations,
+ * { owner })`): taken on the run's own connection before it reads its
+ * history, so a run refuses (`JD2061`) while another owner holds the
+ * database, and an owner that asks while the run holds it is refused as a
+ * second owner is. No timer renews it: on SQLite each link's transaction
+ * extends it as its first write and again as its last, so it holds for
+ * `leaseMs` from each commit, and a link that finds another holder there
+ * rolls back — a run's shadow replay, or the gap before the first link, that
+ * outlasts `leaseMs` lets it lapse, and only a holder that took it meanwhile
+ * refuses the run. On PostgreSQL it is the session lock a store's owner holds, for as
+ * long as the run's session. It is released when the run ends, however it
+ * ends.
+ * @param {any} connection - the run's own connection
+ * @param {{ id: string, leaseMs: number }} owner
+ * @param {() => number} now
+ * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
+ */
+export function migrationLease(connection, owner, now) {
+  const strategy = connection.dialect.owner;
+  if (strategy === undefined || strategy === null) {
+    throw new DbCompileError('JD0003',
+      `this driver's ${connection.dialect.name} dialect has no owner strategy, so migrate() cannot take { owner } on it`);
+  }
+  /** @param {any} on @param {string} sql */
+  const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]));
+  if (strategy.kind === 'session') {
+    let held = false;
+    return {
+      acquire: () => chain(one(connection, strategy.acquire), (row) => {
+        if (row?.held === true || row?.held === 1) {
+          held = true;
+          return undefined;
+        }
+        if (row?.held !== false && row?.held !== 0) {
+          throw new DbCompileError('JD0003',
+            'the PostgreSQL session has no current schema, so there is nothing for { owner } to hold');
+        }
+        throw notOwner(`another session owns schema "${row.schema}": it holds the store's owner lock until its `
+          + `store closes or its session ends, so this migration ran nothing (it asked as '${owner.id}')`,
+        { owner: null, expiresAt: null }, true);
+      }),
+      renew: () => undefined,
+      release: () => (held ? quietly(() => chain(one(connection, strategy.release), () => { held = false; })) : undefined),
+    };
+  }
+  const holder = platformUuid();
+  let taken = false;
+  /** @param {any} scope @param {string} sql @param {any[]} params */
+  const run = (scope, sql, params) => useStatementOnce(scope, sql, (statement) => statement.run(params));
+  /** @param {any} row */
+  const holderOf = (row) => (row === undefined || row === null
+    ? { owner: null, expiresAt: null }
+    : { owner: String(row.owner), expiresAt: Number(row.expiresAt) });
+  return {
+    acquire: () => connection.transaction((/** @type {any} */ scope) => chain(scope.exec(strategy.ensure), () =>
+      chain(one(scope, strategy.read), (row) => {
+        const at = now();
+        if (row !== undefined && row !== null && String(row.holder) !== holder && Number(row.expiresAt) > at) {
+          const current = holderOf(row);
+          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+            + `${printed(current.expiresAt)}, so this migration ran nothing — wait for it to expire or for that store to close`,
+          current, true);
+        }
+        return chain(run(scope, strategy.take, [owner.id, holder, at + owner.leaseMs]), () => { taken = true; });
+      })), undefined, 'immediate'),
+    renew: (/** @type {any} */ scope) => chain(run(scope, strategy.renew, [now() + owner.leaseMs, holder]), (result) => {
+      if (Number(result?.changes ?? 0) > 0) return undefined;
+      return chain(one(scope, strategy.read), (row) => {
+        const current = holderOf(row);
+        throw notOwner(current.owner === null
+          ? `this migration's lease (as '${owner.id}') lapsed and was taken and released by another owner; `
+            + 'the link rolled back whole, and the links before it stand'
+          : `this migration's lease (as '${owner.id}') lapsed and '${current.owner}' holds it until `
+            + `${printed(current.expiresAt)}; the link rolled back whole, and the links before it stand`, current, true);
+      });
+    }),
+    release: () => (taken ? quietly(() => chain(run(connection, strategy.release, [holder]), () => { taken = false; })) : undefined),
+  };
+}
