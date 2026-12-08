@@ -428,6 +428,20 @@ prefer-workspace-packages=true
 } } }
 ```
 
+**On pnpm 11 the `"pnpm"` field of `package.json` is not read.** The same map
+goes in `pnpm-workspace.yaml`, as `overrides:`:
+
+```yaml
+# pnpm-workspace.yaml (pnpm 11)
+overrides:
+  '@jarenjs/core': 'link:./vendor/jarenjs/packages/core'
+  '@jarenjs/json': 'link:./vendor/jarenjs/packages/json'
+  '@jarenjs/validate': 'link:./vendor/jarenjs/packages/validate'
+  '@jarenjs/formats': 'link:./vendor/jarenjs/packages/formats'
+  '@jarenjs/refs': 'link:./vendor/jarenjs/packages/refs'
+  '@jarenjs/emit': 'link:./vendor/jarenjs/packages/emit'
+```
+
 ### Prove it, do not assume it
 
 Configuration expresses intent; only the resolved path settles where the code
