@@ -652,6 +652,20 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
+- [ ] **A store without an owner stays lost after its session ends.** On
+  PostgreSQL a store that lost its only session (a server restart, a
+  terminated backend) answers every later call `JD2087`, though its pool
+  reaches the server again; a store over several sessions already retires a
+  lost one and goes on. Today a host closes that store and opens it again on
+  the same driver and pool (measured: 50 ms for one collection on a warm
+  pool). Wanted: a store without `owner` takes a fresh session from its pool
+  on the next call after the loss, as a multi-session store does; a store
+  with `owner` still refuses, since its lock ended with the session.
+- [ ] **A host learns of a lost session only from a failing call.** The driver
+  sees the session's error event, but a store exposes no signal of it, so a
+  host holding many stores finds the loss on the next request. Wanted: a
+  per-store signal (a promise or an event) that a host can reopen on before
+  a request fails.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their
