@@ -90,7 +90,7 @@ export {
   DOCUMENT_STEP_KINDS, PHYSICAL_STEP_KINDS,
 } from './document-steps.js';
 export {
-  DbCompileError, DbRuntimeError, DB_CODES, classifyDriverError, wrapDriverError, isDriverError,
+  DbCompileError, DbRuntimeError, DB_CODES, classifyDriverError, wrapDriverError, isDriverError, connectFailure,
 } from './errors.js';
 export { classifyLiveQuery, createLiveRegistry, diffRows, LIVE_DEFAULTS } from './live.js';
 export { createSortedWindow, compareCodepoint } from './window.js';

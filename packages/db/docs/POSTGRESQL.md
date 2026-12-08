@@ -21,6 +21,7 @@ spatial/vector execution capability to this release.
 | Session ownership | Exact settings restored, missing/inaccessible schema refused, cached-plan failure preserved inside transactions: [session tests](../../../test/db/postgres-session.test.js) | Host provisions schema, roles, TLS and session-affine pool; a Store owns a client until close |
 | Bounded execution | Native cursors, finite admission, server deadlines, cancellation settlement: [cursor tests](../../../test/db/postgres-cursor.test.js) | A normalized row/frame limit cannot prevent allocation inside an injected client; buffered compatibility declares weaker bounds |
 | Retry, hold limit, lost sessions | Whole-transaction retry after 40001, a Store-level hold limit that rolls back without ending the session, a lost session coded JD2087 instead of an uncaught exception: [retry](../../../test/db/transaction-retry.test.js), [hold](../../../test/db/transaction-hold.test.js) and [loss](../../../test/db/connection-loss.test.js) tests | Retry is explicit and never follows a connection loss; the server-side idle/transaction timeouts stay unset because they end the session |
+| A failure to connect | A store, a migration or a notification listener that cannot take a connection answers as before — a refused or lost socket `connection` and retryable, a full pool `JD2091` — and its message, `reason` and fields name no host, port, database or role: [connect-failure tests](../../../test/db/postgres-connect-failure.test.js) | The kept message is the bare code (`connect ECONNREFUSED`, `SQLSTATE 28P01`) or node-postgres's own sentence; the server's words for a refused login are not kept |
 | Several sessions per Store | `sessions: N` runs independent transactions and reads at once, each on a session of its own; conflicts settle in the database; capture, jobs and live queries stay exact: [session tests](../../../test/db/postgres-sessions.test.js) | The store's own unit of work runs on the first session, one call at a time; captured writes stay ordered by the capture lock; replication runs on one session |
 | Writer lock, isolation, owner | `mode: 'immediate'` loses no update between two Stores, the three isolation levels run and are reported, a lock wait past `lock_timeout` is busy and retryable, one owner per schema: [isolation](../../../test/db/postgres-isolation.test.js) and [owner](../../../test/db/postgres-owner.test.js) tests | The writer lock orders immediate transactions only; plain writes lock rows. The owner lock is cooperative and names no holder |
 | Relational statements through the Store | `store.relational` and `tx.relational` over the native cursors, the write rules shared with trusted SQL, a failed write inside a transaction contained by its savepoint: [store-bound tests](../../../test/db/relational-store.test.js) | A root native cursor holds the session until released, so other root calls wait for it; `lastInsertRowid` is never reported |
@@ -819,6 +820,18 @@ with capture, every transaction — a root write included, and a transaction tha
 only reads — takes capture's allocation lock when it begins and holds it to its
 end, so they run one at a time; root reads, which open no transaction, gain the
 concurrency. Replication runs on one session.
+
+A failure to take a connection names no part of the server's address. The
+address reaches a Store from its host's configuration, and a failure's text
+goes to logs where that configuration does not. What a failed `connect()`
+keeps is what classifies it: the bare code (a socket errno such as
+`ECONNREFUSED`, or a SQLSTATE such as `28P01` for a refused password and
+`3D000` for an unknown database), `errno` and `syscall`, and node-postgres's
+own sentences ("Connection terminated due to connection timeout", and "timeout
+exceeded when trying to connect" for a pool past its deadline). The host,
+port, database and role in node-postgres's message are dropped, and so is its
+error as the cause. `connectFailure(error)` from `@jarenjs/db` applies the same
+rule for a host that reports its own connection failures.
 
 Lost sessions are removed from admission and are never replaced inside the
 same Store. Unpinned work can continue on surviving sessions. If the first

@@ -528,6 +528,46 @@ const LOSS_ERRNO = new Set(['ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED', 'EPIPE
 /** …or node-postgres's own sentence for a connection it lost (it sets no code). */
 const LOSS_MESSAGE = /^(Connection terminated( unexpectedly| due to connection timeout)?|Client has encountered a connection error and is not queryable|Client was closed and is not queryable)\b/;
 
+/** A code a connection's failure may keep: a SQLSTATE, a socket errno or another driver's bare code. */
+const BARE_CODE = /^[A-Z0-9_]{1,64}$/;
+
+/** node-postgres's pool past its acquisition deadline; it sets no code. */
+const POOL_TIMEOUT = 'timeout exceeded when trying to connect';
+
+/**
+ * A failure to take a connection from a source, as the store keeps it: what
+ * its classification reads — the bare `code` (a SQLSTATE, a socket errno),
+ * `errno` and `syscall`, node-postgres's own uncoded sentence for a lost
+ * connection, and a pool's "timeout exceeded when trying to connect" — and
+ * nothing that names the server: no host, port, database or role in its
+ * message, no address field, and not the driver's error as its cause (which
+ * prints them, and may hold the socket's own error as its cause again). The
+ * server's address reaches a store from its host's configuration, and a
+ * failure's text is printed and logged where that configuration is not. A
+ * Jaren coded error, and a fixed sentence that carries nothing under it,
+ * pass as they are.
+ * @param {any} error - what the source's `connect()` rejected with
+ * @returns {any}
+ */
+export function connectFailure(error) {
+  if (isJarenCoded(error)) return error;
+  const message = typeof error?.message === 'string' ? error.message : '';
+  const code = typeof error?.code === 'string' && BARE_CODE.test(error.code) ? error.code : undefined;
+  const sentence = LOSS_MESSAGE.exec(message)?.[0];
+  // a fixed sentence alone, with nothing under it, names nothing: it passes as it is
+  if (code === undefined && error?.cause === undefined && (message === POOL_TIMEOUT || message === sentence)) return error;
+  const text = code === undefined && message === POOL_TIMEOUT ? message
+    : sentence !== undefined ? sentence
+      : code === undefined ? 'the PostgreSQL source failed to connect'
+        : sqlStateOf(error) !== null ? `the PostgreSQL server refused the connection (SQLSTATE ${code})`
+          : `connect ${code}`;
+  const kept = /** @type {any} */ (new Error(text));
+  if (code !== undefined) kept.code = code;
+  if (typeof error?.errno === 'number' || typeof error?.errno === 'string') kept.errno = error.errno;
+  if (typeof error?.syscall === 'string' && BARE_CODE.test(error.syscall.toUpperCase())) kept.syscall = error.syscall;
+  return kept;
+}
+
 /**
  * Whether a failure that carries no SQLSTATE is a lost connection — an
  * errno the socket raised, or node-postgres's uncoded sentence.

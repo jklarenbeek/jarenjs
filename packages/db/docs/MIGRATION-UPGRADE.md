@@ -4483,6 +4483,24 @@ drops the index beside) before going back.
 **Downgrade.** Nothing is written. The previous release reports those
 programs unmapped again, and its derived model declares no rule there.
 
+## 90. A failure to connect to PostgreSQL names no address
+
+- A store, `migrate`, `migrationStatus` or a notification listener that
+  cannot take a connection keeps the failure's bare code and node-postgres's
+  own sentence, and drops the host, port, database and role from its message,
+  its `reason` and its cause ([POSTGRESQL.md](POSTGRESQL.md#several-sessions-per-store)).
+  A `JD0002` or `JD0023` ends "connect ECONNREFUSED" where it ended
+  "connect ECONNREFUSED 10.0.0.5:5432"; a refused
+  login reads "the PostgreSQL server refused the connection (SQLSTATE
+  28P01)" where it named the role. Codes, classes and retryability are as
+  before, and a pool past its acquisition deadline is still `JD2091`.
+- A caller that matched the old text to find the server reads the code
+  instead: `error.cause?.code` on a coded failure, `error.code` on
+  `connectFailure(error)`, which `@jarenjs/db` now exports.
+
+**Downgrade.** Nothing is written. The previous release prints the address
+again.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

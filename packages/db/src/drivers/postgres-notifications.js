@@ -1,7 +1,7 @@
 //@ts-check
 /** One dedicated PostgreSQL listener: a coalesced wake token, never durable data. */
 import { backoffDelay, sleep } from '@jarenjs/core/retry';
-import { DbCompileError, DbRuntimeError, wrapDriverError } from '../errors.js';
+import { DbCompileError, DbRuntimeError, wrapDriverError, connectFailure } from '../errors.js';
 import { postgresChannel, refuseUnknownPostgresOptions, POSTGRES_NOTIFICATION_OPTIONS } from './postgres-options.js';
 
 /**
@@ -41,7 +41,8 @@ export function createPostgresNotifications(driverFactory, source, options) {
   const wake = () => { if (!closed) { dirty = true; settle(); } };
   const driver = driverFactory({ connect: async () => {
     const current = generation;
-    const client = await source.connect();
+    // a failure names no part of the server's address (connectFailure)
+    const client = await Promise.resolve().then(() => source.connect()).catch((/** @type {any} */ error) => { throw connectFailure(error); });
     if (typeof client.on !== 'function' || typeof client.off !== 'function' || typeof client.release !== 'function') {
       await client.release?.(new Error('unsupported notification client'));
       throw new DbCompileError('JD0003', 'notification clients require on, off and release methods');

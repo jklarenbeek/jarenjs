@@ -37,7 +37,7 @@
 import { chain, openConnection, baseCapabilities } from '../driver.js';
 import { createAsyncContext } from './async-context.js';
 import { postgresDialect } from '../dialects/postgres.js';
-import { DbCompileError, DbRuntimeError, wrapDriverError, connectionLost, isConnectionLoss, ROUNDED_INTEGERS,
+import { DbCompileError, DbRuntimeError, wrapDriverError, connectionLost, connectFailure, isConnectionLoss, ROUNDED_INTEGERS,
   roundedIntegerDigits } from '../errors.js';
 import { workerQueue } from './worker-queue.js';
 import { rowBytes, queueFailure } from './worker-protocol.js';
@@ -645,7 +645,8 @@ export function postgresDriver(source, options = undefined) {
       const remaining = () => Math.max(1, deadline - performance.now());
       return admissions.acquire(false, { timeoutMs: remaining(), signal: openOptions?.signal }).then(async (lease) => {
         let timer, abandon, abandoned = false;
-        const acquire = Promise.resolve().then(() => source.connect());
+        // a failure names no part of the server's address (connectFailure)
+        const acquire = Promise.resolve().then(() => source.connect()).catch((/** @type {any} */ error) => { throw connectFailure(error); });
         const timeout = new Promise((_, reject) => {
           abandon = () => { abandoned = true; reject(new DbRuntimeError('JD2064',
             'the PostgreSQL source acquisition was aborted', { cause: openOptions?.signal?.reason })); };

@@ -63,6 +63,11 @@ export declare function wrapDriverError(error: unknown, details?: {
 /** Whether an error is a SQLite driver's own (a numeric result code, or
  * node:sqlite's error shape). */
 export declare function isDriverError(error: unknown): boolean;
+/** A failure to take a PostgreSQL connection, as the store keeps it: the
+ * bare code (a socket errno, a SQLSTATE) and node-postgres's own
+ * sentences, but no host, port, database or role, and no cause that
+ * carries them. A coded failure is returned as it is. */
+export declare function connectFailure(error: unknown): Error & { code?: string; errno?: number | string; syscall?: string };
 
 export declare class DbRuntimeError extends CodedError {
   constructor(code: string, reason: string, options?: {
