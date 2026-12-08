@@ -1039,11 +1039,11 @@ records matching tool versions and each recovery assertion:
 
 | Logical backup / restore server | Tables / rows | Archive bytes | Omitted metadata cases detected | Elapsed ms |
 |---|---:|---:|---:|---:|
-| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27485 | 10 | 1348.45 |
-| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 27967 | 10 | 1334.66 |
-| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27848 | 10 | 1342.31 |
+| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27485 | 10 | 1428.37 |
+| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 27967 | 10 | 1497.88 |
+| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27847 | 10 | 1604.61 |
 
-Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 6168.98 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
+Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 7264.48 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
 
 <!--/fact-->
 
