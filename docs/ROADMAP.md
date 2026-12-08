@@ -664,8 +664,10 @@ delete it or fix it.
 - [ ] **A host learns of a lost session only from a failing call.** The driver
   sees the session's error event, but a store exposes no signal of it, so a
   host holding many stores finds the loss on the next request. Wanted: a
-  per-store signal (a promise or an event) that a host can reopen on before
-  a request fails.
+  per-store signal (a promise or an event) that names the store and that a
+  host can reopen on before a request fails — first for a store opened with
+  `owner`, whose lock ends with its session, so a host holding one per tenant
+  on one driver reopens the one that lost it.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their
