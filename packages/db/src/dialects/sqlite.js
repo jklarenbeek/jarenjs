@@ -788,6 +788,10 @@ export const sqliteDialect = createDialect({
       + '"expires_at" = excluded."expires_at"',
     renew: `UPDATE "${OWNER_TABLE}" SET "expires_at" = ? WHERE "slot" = 1 AND "holder" = ?`,
     release: `DELETE FROM "${OWNER_TABLE}" WHERE "slot" = 1 AND "holder" = ?`,
+    // a migration run that joins the lease of its id extends the row whoever
+    // holds it under that id, never shortening it: the holder's own renewal
+    // and release still match its token
+    extend: `UPDATE "${OWNER_TABLE}" SET "expires_at" = MAX("expires_at", ?) WHERE "slot" = 1 AND "owner" = ?`,
   }),
 });
 

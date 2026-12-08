@@ -37,6 +37,15 @@ declare const anyOptions: MigrateOptions;
 void migrate(borrowed, [], anyOptions);
 // @ts-expect-error — the owner lease is the owned form's
 void migrate(borrowed, [], { baseline: v1, shadow: false, owner: { id: 'deploy' } });
+// a held run joins the lease its caller holds, checked or followed
+void migrate({ driver }, [], { baseline: v1, shadow: false, owner: { held: true, id: 'deploy' } });
+void migrate({ driver }, [], { baseline: v1, shadow: false, owner: { held: true, id: 'deploy', check: 'lease' } });
+// @ts-expect-error — a held run takes no lease, so it sets no length
+void migrate({ driver }, [], { baseline: v1, shadow: false, owner: { held: true, id: 'deploy', leaseMs: 1000 } });
+// @ts-expect-error — check is a held run's
+void migrate({ driver }, [], { baseline: v1, shadow: false, owner: { id: 'deploy', check: 'lease' } });
+// @ts-expect-error — a held run reads the lease on the connection it opens
+void migrate(borrowed, [], { baseline: v1, shadow: false, owner: { held: true, id: 'deploy' } });
 void [ownedResult, borrowedResult, ownedStatus, borrowedStatus, promisedBorrowed, builtBorrowed, builtOwned];
 
 function resultFields(result: MigrationResult) {

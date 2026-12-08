@@ -1928,8 +1928,9 @@ export interface MigrateOptions {
    * run holds it is refused, and the run releases it however it ends. On
    * SQLite each link extends it in its own transaction; on PostgreSQL it is
    * the schema's owner lock, held by the run's session. Only on a target
-   * the run opens (`{ driver, path }`). */
-  owner?: MigrationOwner;
+   * the run opens (`{ driver, path }`). `{ held: true, id }` joins a lease
+   * the caller already holds instead ({@link MigrationOwnerHeld}). */
+  owner?: MigrationOwner | MigrationOwnerHeld;
 }
 
 /** `migrate()`'s `owner`: who the run takes the owner lease as, and for how
@@ -1938,6 +1939,32 @@ export interface MigrateOptions {
 export interface MigrationOwner {
   id: string;
   leaseMs?: number;
+  held?: never;
+  check?: never;
+}
+
+/** `migrate()`'s held `owner`: the run joins the lease its caller already
+ * holds as `id`, taking and releasing nothing, as a held store does. On
+ * SQLite it follows the lease store of `id` that holds the same file in this
+ * thread: each link checks the lease in its own transaction, first and last,
+ * and extends it there by that store's own lease and clock, so a link longer
+ * than the lease keeps it. A link is refused `JD2061` — rolled back whole,
+ * the links before it standing — for good once that store closed or another
+ * id holds the lease, and retryable while no lease row is there. A run that
+ * follows no such store and has no `check` is fenced by nothing and refused
+ * `JD0013` before it opens anything; so is one on PostgreSQL without
+ * `check`, whose lease stores hold a session lock no run can follow. */
+export interface MigrationOwnerHeld {
+  held: true;
+  id: string;
+  /** A held run takes no lease, so it sets no length (`JD0013`). */
+  leaseMs?: never;
+  /** `'lease'`: read the lease before each link, as a held store with
+   * `check: 'lease'` reads it — the lease row on SQLite (refused `JD2061`,
+   * retryable, while it is absent or lapsed, and for good once another id
+   * holds it), the schema's owner lock on PostgreSQL (retryable while no
+   * session holds it, for good once another session took it). */
+  check?: 'lease';
 }
 
 /** One host a `host` step runs: its version, and the code. `run` works

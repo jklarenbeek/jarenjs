@@ -1165,7 +1165,24 @@ The run options include:
   process that runs its migrations and then opens its store as owner runs
   `migrate()` with the same `owner` first: between the run's release and
   the open, another owner may take the lease, and the open is then refused
-  as it would be without the run.
+  as it would be without the run — or opens its lease store first and runs
+  its migrations held, below.
+- `owner: { held: true, id, check? }` joins the lease the caller already
+  holds instead of taking one (HOSTS.md, "A host's migration runs join its
+  lease"): the run takes nothing and releases nothing, a dry run included.
+  On SQLite it follows the lease store of `id` that holds the same file in
+  the caller's thread: its acquire reads the lease row once, never creating
+  the table; each link, as its first write and again as its last, refuses
+  `JD2061` for good once that store closed or another `id` holds the row,
+  retryable while there is no row — the link rolling back whole while the
+  links before it stand — and otherwise extends the row of `id`, live or
+  lapsed, to the store's own clock plus its own `leaseMs`, never shortening
+  it. With `check: 'lease'` (the closed set a held store's `check` reads) it
+  reads the row as a checked held store does, with no store to follow; on
+  PostgreSQL each link reads the schema's owner lock instead. A held run
+  with no store to follow and no `check`, and any held run on PostgreSQL
+  without `check`, is fenced by nothing and refused `JD0013`; so are `held`
+  with `leaseMs` and a held run on a borrowed `connection`.
 - **Foreign keys are enforced on every driver.** A migration's own
   connection — `{ driver, path }`, and the shadow's — switches enforcement
   ON when it opens, whatever the binding's default (`bun:sqlite` leaves it

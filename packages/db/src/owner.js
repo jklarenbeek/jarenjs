@@ -81,7 +81,13 @@ function notOwner(reason, holder, retryable) {
  * symbol names the entry's shape and the key's spelling below; a release
  * that changes either changes the symbol, and copies on either side of that
  * change link no more.
- * @type {Map<string, { guard: (synchronous: boolean) => any, admitted: () => void, released: () => boolean }>}
+ * An entry may name its lease's length (`leaseMs`) and its store's clock
+ * (`now`): a migration run that joins the lease (`migrate()` with
+ * `owner: { held: true }`) extends the row by that length and judges it live
+ * by that clock. Both are optional, so an entry registered by an older copy
+ * still links, and the run falls back to the default length and its own clock.
+ * @type {Map<string, { guard: (synchronous: boolean) => any, admitted: () => void, released: () => boolean,
+ *   leaseMs?: number, now?: () => number }>}
  */
 const THREAD_LEASES = (() => {
   const slot = Symbol.for('@jarenjs/db thread leases 1');
@@ -299,6 +305,13 @@ function heldOwner(strategy, owner, now, connection, identify) {
   };
 }
 
+/** How a held store's refusals name it. */
+const HELD_STORE_WORDS = Object.freeze({ subject: 'this host-held store', each: 'call', began: 'opened',
+  more: 'this store runs nothing more — close it' });
+/** How a held migration run's refusals name it: a refused link rolled back whole. */
+const HELD_RUN_WORDS = Object.freeze({ subject: 'this held migration run', each: 'link', began: 'started',
+  more: 'this run applies nothing more — a link in flight rolled back whole, and the links before it stand' });
+
 /**
  * A host-held owner with `check: 'lease'` on PostgreSQL, whose owner is a
  * session lock: no row, no id and no expiry to read. The open finds the
@@ -313,8 +326,10 @@ function heldOwner(strategy, owner, now, connection, identify) {
  * admission only: an owner that takes the lock does not wait for this
  * store's open transaction, as a SQLite takeover waits for its write.
  * @param {any} strategy @param {{ id: string }} owner @param {any} connection
+ * @param {{ subject: string, each: string, began: string, more: string }} [said] - how the refusals name
+ *   what reads the lock: a held store, or a held migration run
  */
-function heldSessionCheck(strategy, owner, connection) {
+function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) {
   /** The lock's key and the schema it names, once the open read them. @type {{ objid: string, schema: string } | null} */
   let located = null;
   /** The backend that held the lock at open. @type {string | null} */
@@ -323,8 +338,8 @@ function heldSessionCheck(strategy, owner, connection) {
   let refusal = null;
   /** @param {any} on @param {string} sql */
   const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]), { buffered: true });
-  const none = () => notOwner(`no session holds the owner lock of schema "${located?.schema}": this host-held store `
-    + `of '${owner.id}' reads that lock before each call and runs nothing while none does (its owner's store has `
+  const none = () => notOwner(`no session holds the owner lock of schema "${located?.schema}": ${said.subject} `
+    + `of '${owner.id}' reads that lock before each ${said.each} and runs nothing while none does (its owner's store has `
     + 'closed, or not opened yet)', { owner: null, expiresAt: null }, true);
   /** @param {any} row */
   const pidOf = (row) => (row === undefined || row === null ? null : String(row.pid));
@@ -334,8 +349,8 @@ function heldSessionCheck(strategy, owner, connection) {
     if (pid === null) throw none();
     if (pid !== holder) {
       throw (refusal = notOwner(`another session took the owner lock of schema "${located?.schema}" (backend ${pid}; `
-        + `this host-held store of '${owner.id}' opened under backend ${holder}): the schema's owner changed, and `
-        + 'this store runs nothing more — close it', { owner: null, expiresAt: null }, false));
+        + `${said.subject} of '${owner.id}' ${said.began} under backend ${holder}): the schema's owner changed, and `
+        + said.more, { owner: null, expiresAt: null }, false));
     }
     return undefined;
   };
@@ -534,11 +549,17 @@ function tableLease(strategy, context, owner, now) {
     return renewing;
   };
 
+  /** How many held migration links of this thread hold the write lock now
+   * (`heldMigration`'s `within`): each extends the lease row from its own
+   * transaction, and a renewal of this store's own would wait on that lock
+   * in the very thread the link needs, so the timer leaves it to them. */
+  let extendedByLinks = 0;
   const arm = () => {
     if (stopped || lost !== null) return;
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
+      if (extendedByLinks > 0) return arm();
       const out = renewInBackground();
       if (isThenable(out)) void out.then(arm);
       else arm();
@@ -584,7 +605,8 @@ function tableLease(strategy, context, owner, now) {
         if (typeof file !== 'string' || file === '' || stopped) return;
         registered = leaseKey(file, owner.id);
         entry = { guard: (synchronous) => lease.guard(synchronous), admitted: () => lease.admitted(),
-          released: () => stopped };
+          released: () => stopped, leaseMs: owner.leaseMs, now,
+          pause: (/** @type {boolean} */ on) => { extendedByLinks = Math.max(0, extendedByLinks + (on ? 1 : -1)); } };
         THREAD_LEASES.set(registered, entry);
       });
     }),
@@ -650,19 +672,26 @@ function tableLease(strategy, context, owner, now) {
  * refuses the run. On PostgreSQL it is the session lock a store's owner holds, for as
  * long as the run's session. It is released when the run ends, however it
  * ends.
+ *
+ * A held run (`owner: { held: true, id }`) takes nothing and releases
+ * nothing: it joins the lease its caller holds ({@link heldMigration}).
  * @param {any} connection - the run's own connection
- * @param {{ id: string, leaseMs: number }} owner
+ * @param {{ id: string, leaseMs: number } | { id: string, held: true, check?: 'lease' }} owner
  * @param {() => number} now
  * @param {(connection: any) => void} [discard] - closes the run's connection
  *   without pooling its session, once a session lock's release went unconfirmed
+ * @param {(connection: any) => any} [identify] - the file the connection
+ *   holds, as a lease store registers it; a held run looks its lease store up by it
  * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
  */
-export function migrationLease(connection, owner, now, discard = undefined) {
+export function migrationLease(connection, owner, now, discard = undefined, identify = undefined) {
   const strategy = connection.dialect.owner;
   if (strategy === undefined || strategy === null) {
     throw new DbCompileError('JD0003',
       `this driver's ${connection.dialect.name} dialect has no owner strategy, so migrate() cannot take { owner } on it`);
   }
+  if ('held' in owner) return heldMigration(connection, strategy, owner, now, identify);
+  const leased = /** @type {{ id: string, leaseMs: number }} */ (owner);
   /** @param {any} on @param {string} sql */
   const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]));
   if (strategy.kind === 'session') {
@@ -717,9 +746,9 @@ export function migrationLease(connection, owner, now, discard = undefined) {
             + `${printed(current.expiresAt)}, so this migration ran nothing — wait for it to expire or for that store to close`,
           current, true);
         }
-        return chain(run(scope, strategy.take, [owner.id, holder, at + owner.leaseMs]), () => { taken = true; });
+        return chain(run(scope, strategy.take, [owner.id, holder, at + leased.leaseMs]), () => { taken = true; });
       })), undefined, 'immediate'),
-    renew: (/** @type {any} */ scope) => chain(run(scope, strategy.renew, [now() + owner.leaseMs, holder]), (result) => {
+    renew: (/** @type {any} */ scope) => chain(run(scope, strategy.renew, [now() + leased.leaseMs, holder]), (result) => {
       if (Number(result?.changes ?? 0) > 0) return undefined;
       return chain(one(scope, strategy.read), (row) => {
         const current = holderOf(row);
@@ -731,5 +760,149 @@ export function migrationLease(connection, owner, now, discard = undefined) {
       });
     }),
     release: () => (taken ? quietly(() => chain(run(connection, strategy.release, [holder]), () => { taken = false; })) : undefined),
+  };
+}
+
+/**
+ * Whether a lease store of this thread holds some file under `id`: a held
+ * migration run with no `check` is fenced only by such a store, so a run that
+ * finds none is refused before it opens anything.
+ * @param {string} id
+ */
+export function threadLeaseOf(id) {
+  for (const key of THREAD_LEASES.keys()) if (key.slice(key.indexOf('\u0000') + 1) === id) return true;
+  return false;
+}
+
+/**
+ * A migration run that joins the lease its caller already holds
+ * (`migrate(target, migrations, { owner: { held: true, id, check? } })`): a
+ * host holding one file under one lease for its whole run walks its chains
+ * without giving the lease up between them. The run takes nothing and
+ * releases nothing; it is admitted as a held store of the id is, and fenced
+ * by something or refused (`JD0013`), since waiting would not fence it:
+ *
+ * - SQLite, a lease store of this id holding this file in this thread
+ *   (`THREAD_LEASES`): the run follows it. Its acquire reads the lease row
+ *   once, never creating its table. Each link's `renew`, first and last in
+ *   the link's own transaction, refuses `JD2061` for good once that store
+ *   closed or the row names another id (the link rolls back whole, and the
+ *   links before it stand), and retryable while no row is there; a row of
+ *   this id, live or lapsed but not taken, is extended in the link's scope to
+ *   the store's own clock plus its lease, never shortened, so a link longer
+ *   than the lease cannot lose it while it runs. The followed store's own
+ *   renewal is never called from a link: it writes on another connection,
+ *   which would wait for the write lock the link holds.
+ * - SQLite with `check: 'lease'` and no such store (its holder is another
+ *   thread or process): the row is read as a checked held store reads it,
+ *   by the run's clock — none, another id's, or this id's lapsed refuses —
+ *   and a link extends a row of this id by the default lease.
+ * - PostgreSQL with `check: 'lease'`: each link reads the schema's owner
+ *   lock as a checked held store reads it (`heldSessionCheck`). Without
+ *   `check` a PostgreSQL run follows nothing, since lease stores there hold a
+ *   session lock and register nowhere, and is refused.
+ * @param {any} connection @param {any} strategy
+ * @param {{ id: string, check?: 'lease' }} owner @param {() => number} now
+ * @param {((connection: any) => any) | undefined} identify
+ * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
+ */
+function heldMigration(connection, strategy, owner, now, identify) {
+  const checks = owner.check === 'lease';
+  /** @param {string} why */
+  const unfenced = (why) => new DbCompileError('JD0013', `migrate() option 'owner' { held: true, id: '${owner.id}' } `
+    + `is fenced by nothing here: ${why}, so another owner could take the database between links — open the `
+    + `lease store of '${owner.id}' on this file in this thread first, or pass check: 'lease'`);
+  if (strategy.kind === 'session') {
+    if (!checks) {
+      throw unfenced('a PostgreSQL owner holds a session lock that a run of this thread cannot follow');
+    }
+    const session = heldSessionCheck(strategy, owner, connection, HELD_RUN_WORDS);
+    return {
+      acquire: () => session.acquire(),
+      renew: (/** @type {any} */ scope) => {
+        session.guard();
+        return session.admitted(scope);
+      },
+      release: () => undefined,
+    };
+  }
+  /** The lease store this run follows, found at acquire. @type {any} */
+  let followed = null;
+  /** The lease's clock: the followed store's own, which wrote the stamps it judges. */
+  const clock = () => (typeof followed?.now === 'function' ? followed.now() : now());
+  /** How far a link extends the lease: the followed store's own length. */
+  const span = () => (Number.isInteger(followed?.leaseMs) && followed.leaseMs > 0 ? followed.leaseMs : OWNER_LEASE_DEFAULT_MS);
+  /** The lease row on `on`, or undefined where the database has no owner table. @param {any} on */
+  const readRow = (on) => chain(useStatementOnce(on, connection.dialect.introspect.tableExists(),
+    (statement) => statement.get([strategy.table])), (table) => (table === undefined ? undefined
+    : useStatementOnce(on, strategy.read, (statement) => statement.get([]))));
+  const nothingMore = 'this run applies nothing more — a link in flight rolled back whole, and the links before it stand';
+  const closed = () => notOwner(`the lease store of '${owner.id}' this held migration run follows closed, and the `
+    + `database's lease with it: ${nothingMore}; open the lease store again, then run again`,
+  { owner: null, expiresAt: null }, false);
+  const none = () => notOwner(`no lease of '${owner.id}' holds this database (${followed === null
+    ? 'its holder closed, or has not opened yet'
+    : 'the lease store this run follows was taken over and its taker released it'}): this held migration run `
+    + 'applies nothing while none does — a link in flight rolled back whole, and the links before it stand',
+  { owner: null, expiresAt: null }, true);
+  /** @param {{ owner: string, expiresAt: number }} current */
+  const taken = (current) => notOwner(`'${current.owner}' took this database over: it holds the lease until `
+    + `${printed(current.expiresAt)}, and this held migration run of '${owner.id}' follows that lease no more: `
+    + nothingMore, current, false);
+  /** @param {any} row */
+  const holderOf = (row) => ({ owner: String(row.owner), expiresAt: Number(row.expiresAt) });
+  return {
+    acquire: () => chain(identify === undefined ? null : identify(connection), (file) => {
+      if (typeof file === 'string' && file !== '') followed = THREAD_LEASES.get(leaseKey(file, owner.id)) ?? null;
+      // a closed lease store has left the registry, so one found here is open
+      if (followed === null && !checks) throw unfenced(`no lease store of '${owner.id}' in this thread holds this file`);
+      return chain(readRow(connection), (row) => {
+        if (row === undefined || row === null) throw none();
+        const current = holderOf(row);
+        const live = current.expiresAt > clock();
+        if (current.owner !== owner.id) {
+          // the store this run follows held the lease, and another id holds it now
+          if (followed !== null) throw taken(current);
+          if (!live) throw none();
+          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+            + `${printed(current.expiresAt)}, so this held migration run of '${owner.id}' ran nothing — wait for `
+            + 'that lease to expire or for its store to close', current, true);
+        }
+        // a followed lease that lapsed is extended by the first link; a lease
+        // only checked is its holder's to renew, as a checked held store reads it
+        if (followed === null && !live) {
+          throw notOwner(`the lease of '${owner.id}' lapsed at ${printed(current.expiresAt)} and is not renewed `
+            + 'yet: this held migration run ran nothing — run it again once its holder renews it', current, true);
+        }
+        return undefined;
+      });
+    }),
+    renew: (/** @type {any} */ scope) => {
+      if (followed !== null && followed.released()) throw closed();
+      return chain(readRow(scope), (row) => {
+        if (row === undefined || row === null) throw none();
+        const current = holderOf(row);
+        if (current.owner !== owner.id) throw taken(current);
+        // this id's, live or lapsed: no one took it, and while the link holds
+        // the write lock no one can, so it is extended from the link's own
+        // scope — after a link longer than the lease it is still this id's
+        return chain(useStatementOnce(scope, strategy.extend,
+          (statement) => statement.run([clock() + span(), owner.id])), () => undefined);
+      });
+    },
+    /** Run one link's transaction with the followed store's background
+     * renewal paused: the link extends the row itself, and that renewal
+     * would wait on the link's write lock in the link's own thread. */
+    within: (/** @type {() => any} */ fn) => {
+      const pause = typeof followed?.pause === 'function' ? followed.pause : null;
+      if (pause === null) return fn();
+      pause(true);
+      let out;
+      try { out = fn(); }
+      catch (error) { pause(false); throw error; }
+      if (!isThenable(out)) { pause(false); return out; }
+      return Promise.resolve(out).finally(() => pause(false));
+    },
+    release: () => undefined,
   };
 }

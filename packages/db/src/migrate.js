@@ -33,7 +33,7 @@ import { readOptions, readControls } from './options.js';
 import { storedKeyMatches } from './key-text.js';
 import { chain, inOrder, attempt, useStatementOnce } from './driver.js';
 import { isThenable } from '@jarenjs/core/function';
-import { migrationLease, OWNER_LEASE_DEFAULT_MS, OWNER_LEASE_MIN_MS } from './owner.js';
+import { migrationLease, OWNER_LEASE_DEFAULT_MS, OWNER_LEASE_MIN_MS, threadLeaseOf } from './owner.js';
 import { relationalEngine } from './relational.js';
 import { createCursor, createSyncCursor } from './cursor.js';
 import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredChecksOf } from './store.js';
@@ -58,7 +58,7 @@ import { MEMBER_WHEN } from './dialect.js';
 import { comparableDeclaredSql } from './schema-sql.js';
 import { applyTableMigration, tablePlanDifference } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
-import { withMigrationConnection, discardAtClose, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation } from './migration-target.js';
+import { withMigrationConnection, discardAtClose, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation, sqliteDatabasePath } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
 import { shadowStateOf, shadowKey, shadowPassed, rememberShadow, referenceKey, rememberedReference, rememberReference } from './shadow-cache.js';
 import { withNamespaceCatalog } from './namespace-catalog.js';
@@ -5930,33 +5930,52 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
 }
 
 /**
- * Read `migrate()`'s `owner` — `{ id, leaseMs? }`, a closed set: `id` a
- * non-empty string naming the owner, `leaseMs` a whole number of milliseconds
- * from 1,000 to 2^31 − 1, 30,000 by default. The run takes the lease on the
- * connection it opens, so a borrowed connection, whose lease is its holder's,
- * is refused. Everything here is `JD0013`, before the run opens anything.
+ * Read `migrate()`'s `owner` — `{ id, leaseMs? }` or `{ held: true, id,
+ * check? }`, closed sets: `id` a non-empty string naming the owner,
+ * `leaseMs` a whole number of milliseconds from 1,000 to 2^31 − 1, 30,000 by
+ * default. The first takes the lease for the run on the connection it opens;
+ * the second joins the lease its caller already holds, and takes nothing
+ * (`check: 'lease'` reads that lease, as a held store's does). Either is
+ * checked on the connection the run opens, so a borrowed connection, whose
+ * lease is its holder's, is refused. A held run fenced by nothing — no
+ * `check`, and no lease store of its id in this thread to follow — is refused
+ * too: waiting would not fence it. Everything here is `JD0013`, before the run
+ * opens anything.
  * @param {any} value @param {any} target
- * @returns {{ id: string, leaseMs: number } | undefined}
+ * @returns {{ id: string, leaseMs: number } | { id: string, held: true, check?: 'lease' } | undefined}
  */
 function readMigrationOwner(value, target) {
   if (value === undefined) return undefined;
   const no = (/** @type {string} */ rule) => refuse('JD0013', `migrate() option 'owner' ${rule}`);
   if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
-    throw no('is { id, leaseMs? }');
-  const unknown = Object.keys(value).find((key) => key !== 'id' && key !== 'leaseMs');
+    throw no('is { id, leaseMs? } or { held: true, id, check? }');
+  const unknown = Object.keys(value).find((key) => !['id', 'leaseMs', 'held', 'check'].includes(key));
   if (unknown !== undefined) {
-    throw no(`member '${unknown}' is not one it reads${unknown === 'held' || unknown === 'check' || unknown === 'onLost'
-      ? ': a migration takes the lease for its run, so it holds no host-held owner and has no lease to lose afterwards' : ''}`);
+    throw no(`member '${unknown}' is not one it reads${unknown === 'onLost'
+      ? ': a migration holds a lease only for its run, so it has no lease to lose afterwards' : ''}`);
   }
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, check } = value;
   if (typeof id !== 'string' || id === '') throw no('id is a non-empty string');
-  if (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > 2147483647)
+  if (held !== undefined && held !== true)
+    throw no('held is true (the run joins the lease its caller holds) or absent (the run takes a lease)');
+  if (held === true && value.leaseMs !== undefined)
+    throw no('held takes no leaseMs: a held run takes no lease, so it sets no length — its lease store\'s own applies');
+  if (check !== undefined && held !== true)
+    throw no('check is a held run\'s: a run that takes the lease holds it itself, so only { held: true, id, check } reads it');
+  if (check !== undefined && check !== 'lease')
+    throw no('check is \'lease\' (read the lease before each link) or absent');
+  if (held !== true && (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > 2147483647))
     throw no(`leaseMs is a whole number of milliseconds from ${OWNER_LEASE_MIN_MS} to 2147483647`);
   if (target?.connection !== undefined) {
-    throw no('takes the lease on the connection migrate() opens, and a borrowed connection is its holder\'s: '
-      + 'pass { driver, path } instead');
+    throw no(`${held === true ? 'reads the lease' : 'takes the lease'} on the connection migrate() opens, and a `
+      + 'borrowed connection is its holder\'s: pass { driver, path } instead');
   }
-  return { id, leaseMs };
+  if (held === true && check === undefined && !threadLeaseOf(id)) {
+    throw no(`{ held: true, id: '${id}' } is fenced by nothing: no lease store of '${id}' is open in this thread `
+      + 'for the run to follow, so another owner could take the database between links — open the lease store '
+      + `of '${id}' on this file in this thread first, or pass check: 'lease'`);
+  }
+  return held === true ? { id, held: true, ...(check === undefined ? {} : { check }) } : { id, leaseMs };
 }
 
 /** Run `body` holding `lease` (none: `null`), releasing it however the body
@@ -6028,7 +6047,10 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     if (connection.mustQueue) throw refuse('JD0021', 'migration needs an exclusively available connection or its owning transaction scope');
     refuseNamespaceDialect(connection, names);
     // the owner lease, taken before the history is read and released however the run ends
-    const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now, discardAtClose);
+    // a held run finds the lease store it follows by the file, as a held store does
+    const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now, discardAtClose,
+      typeof target.driver?.databaseIdentity === 'function'
+        ? (/** @type {any} */ c) => target.driver.databaseIdentity(c) : sqliteDatabasePath);
     return chain(migrationWriterSettings(connection, check), () => holdingLease(lease, () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
       const dialect = connection.dialect, statements = historyStatements(dialect, names);
@@ -6296,7 +6318,8 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               return chain(lockMigration(scope, check), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length + applied.length), () =>
                 chain(linkWork(scope, migration, last), (done) => chain(lease?.renew(scope), () => done)))));
             };
-            const transaction = () => connection.transaction(body, options.signal, 'immediate');
+            // a held run pauses its lease store's own renewal while the link holds the write lock
+            const transaction = () => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => connection.transaction(body, options.signal, 'immediate'));
             return chain(attempt(() => bracketed(migration) ? withForeignKeySettings(connection, transaction) : transaction(),
               (error) => runFailure(error, `migration '${migration.id}' failed`)), () => {
               historyExists = true; applied.push(migration.id);
@@ -6322,7 +6345,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                   chain(finalChecks(scope, pending.at(-1)), (done) => chain(lease?.renew(scope), () => done))));
               })));
             };
-            return attempt(() => connection.transaction(body, options.signal, 'immediate'),
+            return attempt(() => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => connection.transaction(body, options.signal, 'immediate')),
               (error) => runFailure(error, 'the atomic migration run failed'));
           };
           // every link this run applies is stamped by this clock: one it

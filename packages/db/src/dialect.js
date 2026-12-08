@@ -207,7 +207,7 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   rowKeyShareLockSuffix?: string,
  *   rowShareLockSuffix?: string,
  *   owner?: { kind: 'lease', table: string, create: string, ensure: string, read: string,
- *     take: string, renew: string, release: string }
+ *     take: string, renew: string, release: string, extend?: string }
  *     | { kind: 'session', acquire: string, release: string, locate?: string,
  *       holder?: (objid: string) => string },
  *   foreignKeySuffix?: string,

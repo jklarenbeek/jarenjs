@@ -274,6 +274,60 @@ about 0.14 ms beside a store-level `get` of 0.64 ms on a quiet server on this
 host, and more where the server holds many locks, since `pg_locks` lists them
 all — 0.9 ms with 2,000 other advisory locks held.
 
+**A host's migration runs join its lease.** A suite that holds one file under
+one lease Store for its whole run walks its migration chains — its own, then
+each store namespace's — with `migrate(target, migrations, { owner: { held:
+true, id } })`, and runs its own steps between links through held Stores at
+the link's model. A held run takes nothing and releases nothing: it follows
+the lease Store of its `id` that holds the same file in its thread, as a held
+Store does, so the file stays fenced from the lease Store's open to its close
+and an owner that asks between runs is refused `JD2061`:
+
+```js
+const path = 'suite.sqlite';
+const target = { driver: nodeDriver(), path };
+const lease = await openStore(suiteModel, { ...target, namespace: 'suite', owner: { id: 'suite', leaseMs: 30_000 } });
+const held = { held: true, id: 'suite' };
+await migrate(target, [first], { baseline: v1, model: v2, owner: held });
+const step = await openStore(v2, { ...target, owner: held });   // the host's own step at the link's model
+await step.collection('items').insert({ id: 'seeded' });
+await step.close();
+await migrate(target, [first, second], { baseline: v1, model: v3, owner: held });
+await lease.collection('identities').insert({ id: 'after' });  // the lease Store kept the file throughout
+```
+
+Each link checks the lease in its own transaction, as its first write and
+again as its last. Once the lease Store closed, or another `id` holds the
+lease (it took it, or took it and went), the link is refused `JD2061` for
+good; while no lease row is there it is refused `JD2061`, retryable. Either
+way the link rolls back whole and the links before it stand. A lease of the
+run's `id`, live or lapsed but not taken, is extended in the link's own
+transaction by the lease Store's own length and clock, so a link longer than
+the lease keeps it: no other writer can take it while the link holds the
+write lock, and at the link's commit it runs a full lease from then. The run
+never calls the lease Store's own renewal, which writes on the Store's
+connection and would wait for the write lock the link holds, and while a link
+runs the lease Store's timer leaves the renewal to it: a lease Store over
+`nodeDriver` beside a run over an asynchronous driver would otherwise block
+its thread for its busy timeout, waiting on a link that thread must drive. A
+lease Store over `nodeDriver` that the host closes in the run's thread while a
+link holds the write lock still waits for it, for the same reason; close it
+between runs.
+
+A held run must be fenced: with no lease Store of its `id` in its thread and
+no `check`, it is refused `JD0013` before it opens anything (if a lease Store
+of the `id` is open on another file, once it has identified this one, before
+it reads anything), since waiting would not fence it — open the lease Store
+first, or pass `check: 'lease'`. With `check: 'lease'` the run reads the
+lease row as a checked held Store does — no row, or this `id`'s lapsed one,
+refuses `JD2061` retryable, another `id`'s refuses for good — and each link
+extends a row of its `id` by 30,000 ms of the run's clock. On PostgreSQL a
+lease Store holds a session lock that a run cannot follow, so a held run
+needs `check: 'lease'`, and each link reads the schema's owner lock as a
+checked held Store does; without it the run is `JD0013`. A held run is the
+owned form's (`{ driver, path }`); `held` with `leaseMs`, or on a borrowed
+`connection`, is `JD0013`.
+
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is
 gone — on SQLite when a renewal finds another holder's row (or none), on
