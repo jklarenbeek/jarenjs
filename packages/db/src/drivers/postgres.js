@@ -764,10 +764,18 @@ export function postgresDriver(source, options = undefined) {
             }
             /** @type {any} */
             let fresh = null;
+            /** @type {unknown} */
+            let failed = null;
             let timer;
+            // the pool drops its own listener as it hands a session out: one
+            // that fails while it is set up must not end the process
+            const taken = (/** @type {unknown} */ error) => { failed ??= error; };
+            const unguard = () => (fresh?.off ?? fresh?.removeListener)?.call(fresh, 'error', taken);
             const take = (async () => {
               fresh = await source.connect();
+              fresh.on?.('error', taken);
               await configure((/** @type {string} */ sql, /** @type {any[] | undefined} */ params) => fresh.query(sql, params));
+              if (failed !== null) throw failed;
             })();
             const deadline = new Promise((_, reject) => {
               timer = setTimeout(() => reject(new DbRuntimeError('JD2091',
@@ -780,6 +788,9 @@ export function postgresDriver(source, options = undefined) {
               throw failure;
             }
             finally { clearTimeout(timer); }
+            // the adapter listens on it before any event can arrive: no
+            // socket event runs between here and there
+            unguard();
             client = fresh;
           },
           onClose: async () => {

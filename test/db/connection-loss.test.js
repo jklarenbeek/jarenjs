@@ -252,7 +252,7 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
     await recordingUncaught(async (uncaught) => {
       const application = `jaren-loss-down-${process.pid}`;
       const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
-      /** @type {'up' | 'down' | 'late'} */
+      /** @type {'up' | 'down' | 'late' | 'faulty'} */
       let state = 'up';
       let connects = 0;
       const source = { connect: async () => {
@@ -260,7 +260,10 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
         if (state === 'down') throw Object.assign(new Error('connect ECONNREFUSED 10.9.8.7:5499'),
           { code: 'ECONNREFUSED', errno: -111, syscall: 'connect', address: '10.9.8.7', port: 5499 });
         if (state === 'late') await new Promise((resolve) => setTimeout(resolve, 600));
-        return pool.connect();
+        const client = await pool.connect();
+        // a session whose socket fails while it is set up: the pool no longer listens on it
+        if (state === 'faulty') setImmediate(() => client.emit('error', new Error('Connection terminated unexpectedly')));
+        return client;
       } };
       const store = await openStore(MODEL, { driver: postgresDriver(source, { schema, acquisitionTimeoutMs: 300 }) });
       try {
@@ -283,6 +286,11 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
           (/** @type {any} */ error) => error.code === 'JD2087' && error.retryable === true && error.cause?.code === 'JD2091');
         await new Promise((resolve) => setTimeout(resolve, 600));
         assert.equal(pool.totalCount, 0, 'the dead session and the late one went back destroyed');
+        state = 'faulty';
+        await assert.rejects(Promise.resolve().then(() => store.collection('docs').get('down')),
+          (/** @type {any} */ error) => error.code === 'JD2087' && error.retryable === true);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        assert.equal(pool.totalCount, 0, 'the faulty session went back destroyed');
         state = 'up';
         assert.deepEqual(await store.collection('docs').get('down'), { id: 'down' });
         assert.deepEqual(uncaught, []);
