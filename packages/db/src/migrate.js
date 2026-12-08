@@ -1520,8 +1520,8 @@ export function planMigration(fromModel, toModel, options = undefined) {
  * included — followed by the derived-column backfills the drafts they
  * replace would have run after them. A map by collection or entity name
  * replaces that name's draft only, in its place. A step is a `jslt`
- * transform or a `host` step; a transform no draft asks for is a
- * programming error.
+ * transform, a `host` step or an `sql` statement in the plan's dialect; a
+ * transform no draft asks for is a programming error.
  * @param {any} transform
  * @returns {{ covers(name: string): boolean, place(name: string, after: any[]): any[], finish(): any[] } | null}
  */
@@ -1530,8 +1530,9 @@ function transformOf(transform) {
   const checked = (step, where) => {
     if (!isJsonObject(step)
       || !(step.kind === 'jslt' && typeof step.collection === 'string' && Array.isArray(step.stylesheet) && step.draft !== true
-        || step.kind === 'host' && typeof step.run === 'string' && step.run !== '' && typeof step.version === 'string' && step.version !== ''))
-      throw new TypeError(`${where} is a jslt step (collection, stylesheet) or a host step (run, version)`);
+        || step.kind === 'host' && typeof step.run === 'string' && step.run !== '' && typeof step.version === 'string' && step.version !== ''
+        || step.kind === 'sql' && typeof step.sql === 'string' && step.sql.trim() !== '' && (step.params === undefined || Array.isArray(step.params))))
+      throw new TypeError(`${where} is a jslt step (collection, stylesheet), a host step (run, version) or an sql step (sql, params?)`);
     return structuredClone(step);
   };
   const list = (value, where) => (Array.isArray(value) ? value : [value]).map((step) => checked(step, where));

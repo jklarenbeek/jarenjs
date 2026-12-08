@@ -21,7 +21,7 @@ import {
   shapeHash, compareShapeToModel, introspectModel,
   sqliteDialect, normalizeModel, normalizeEntities as normalizeModelEntities, explainMapping as explainModelMapping,
   planCollection, planEntity, planJoinTable, HISTORY_TABLE, entityEmitModel,
-  migrateDocuments, streamDocuments, classifyAssertion,
+  migrateDocuments, streamDocuments, classifyAssertion, renderMigrationChain, compareMigrationChains,
 } from './index.js';
 import { nodeDriver } from './drivers/node.js';
 import { introspectDeclared } from './introspect.js';
@@ -67,6 +67,9 @@ Usage:
                      [--format json|jsonl|collections] [--out-format json|jsonl|collections]
                      [--in collection=file ...] [--collection <name>] [--batch-size <n>]
                      [--max-rows <n|none>] [--max-bytes <n|none>] [--max-distinct <n>]
+  jaren-db render   --migrations <dir> --driver <module> [--to-sqlite] --out <dir>
+                    [--transforms <file>] [--supplied <dir>]
+  jaren-db render   --migrations <dir> --twins <dir>
 
 A <model> or a migration is a .json file, or a MODULE (.js, .mjs, .cjs —
 or .ts where Node strips types) whose default export, or its 'model' /
@@ -141,6 +144,15 @@ documents Run a migration's DOCUMENT steps (jslt, query) over a file of
           for byte), and --check transforms and validates everything
           while writing nothing. Exit: 0 applicable and valid, 1 a
           migration or source failure, 2 a misuse of this command line.
+render    Render a chain planned for SQLite for the --driver's PostgreSQL
+          dialect (--to-sqlite: one planned for it, for SQLite), each link
+          planned from the two models its identity carries, into --out, a
+          JSON file per link under its file's name. --transforms names,
+          by link id, what settles a link's drafts on the target (null:
+          the drafts go); --supplied holds whole twins, by id. With --twins
+          it compares two chains by each link's id, from, to and identity
+          and writes nothing. Exit: 0 rendered (or twins), 1 a link it
+          cannot render or chains that differ.
 
 status, check, history, introspect, apply --dry-run, plan --store (with or without
 --upgrade-columns or --upgrade-programs) and adopt-history never create a --store database named by a plain path: one that does not
@@ -190,6 +202,7 @@ const VALUE_FLAGS = new Set([
   '--from', '--to', '--model', '--store', '--baseline', '--migrations', '--id', '--out', '--snapshot',
   '--types', '--observed', '--physical-target', '--in', '--max-rows', '--max-bytes', '--max-distinct',
   '--out-format', '--format', '--collection', '--batch-size', '--driver', '--shadow-driver',
+  '--transforms', '--supplied', '--twins',
 ]);
 
 /**
@@ -209,6 +222,7 @@ const COMMAND_FLAGS = Object.freeze({
   'adopt-history': ['--store', '--driver', '--migrations', '--observed', '--model', '--physical-target', '--yes'],
   documents: ['--migrations', '--in', '--out', '--in-place', '--check', '--yes', '--format', '--out-format',
     '--collection', '--batch-size', '--max-rows', '--max-bytes', '--max-distinct'],
+  render: ['--migrations', '--driver', '--to-sqlite', '--out', '--transforms', '--supplied', '--twins'],
 });
 /** Every flag some command reads, and the two helps every command takes. */
 const KNOWN_FLAGS = new Set([...Object.values(COMMAND_FLAGS).flat(), '--help', '-h']);
@@ -224,6 +238,7 @@ function parseArgs(argv) {
     in: null, format: null, outFormat: null, collection: null,
     batchSize: null, inPlace: false, check: false, upgradeColumns: false, upgradePrograms: false,
     dryRun: false, yes: false, triggers: false, help: false,
+    transforms: null, supplied: null, twins: null, toSqlite: false,
   };
   const historyCommand = HISTORY_COMMANDS.has(options.command);
   const taken = Object.hasOwn(COMMAND_FLAGS, options.command) ? new Set(COMMAND_FLAGS[options.command]) : null;
@@ -276,6 +291,10 @@ function parseArgs(argv) {
       case '--dry-run': options.dryRun = true; break;
       case '--yes': options.yes = true; break;
       case '--triggers': options.triggers = true; break;
+      case '--transforms': options.transforms = argv[++i]; break;
+      case '--supplied': options.supplied = argv[++i]; break;
+      case '--twins': options.twins = argv[++i]; break;
+      case '--to-sqlite': options.toSqlite = true; break;
       case '--help': case '-h': options.help = true; break;
       // an unrecognised flag is a misuse of the command line, which is
       // what `documents` promises exit 2 for; the five older commands
@@ -975,6 +994,50 @@ async function commandDocuments(options) {
   }
 }
 
+/**
+ * Render a chain for the other dialect (MIGRATION-FORMAT §6.4), or compare
+ * two chains link by link.
+ * @param {any} options
+ */
+async function commandRender(options) {
+  if (options.migrations === null) fail('render needs --migrations <dir>: the chain as planned for its dialect');
+  if (options.twins !== null
+    && ([options.driver, options.out, options.transforms, options.supplied].some((value) => value !== null) || options.toSqlite))
+    fail('render --twins compares two chains and takes no --driver, --to-sqlite, --out, --transforms or --supplied');
+  const sources = await loadMigrationsDir(options.migrations);
+  if (sources.length === 0) fail(`no migration documents in '${options.migrations}'`);
+  if (options.twins !== null) {
+    const differences = compareMigrationChains(sources, await loadMigrationsDir(options.twins));
+    for (const { link, id, field } of differences) console.log(`link ${link + 1}${id === null ? '' : ` (${id})`}: ${field} differs`);
+    if (differences.length > 0) {
+      process.exitCode = 1;
+      return;
+    }
+    console.log(`${sources.length} link(s): the two chains are twins`);
+    return;
+  }
+  if (options.driver === null || options.out === null)
+    fail('render needs --driver <module> (the PostgreSQL dialect it renders for, or from with --to-sqlite) and --out <dir>, or --twins <dir>');
+  const postgres = (await loadDriver(options.driver)).dialect;
+  const [source, target] = options.toSqlite ? [postgres, sqliteDialect] : [sqliteDialect, postgres];
+  const transforms = options.transforms === null ? {} : await loadDocument(options.transforms, 'transforms', 'transforms');
+  const supplied = options.supplied === null ? [] : await loadMigrationsDir(options.supplied);
+  const out = renderMigrationChain(sources, { source, target, transforms, supplied });
+  const files = fs.readdirSync(options.migrations).filter((file) => isDocumentFile(file)).sort();
+  fs.mkdirSync(options.out, { recursive: true });
+  let changed = 0;
+  out.documents.forEach((document, at) => {
+    const file = path.join(options.out, `${path.basename(files[at], path.extname(files[at]))}.json`);
+    if (!writeIfChanged(file, `${JSON.stringify(document, null, 2)}\n`)) changed++;
+  });
+  for (const { id, steps } of out.differs) {
+    console.log(`review ${id}: step(s) ${steps.join(', ')} are not what today's planner renders on ${source.name} `
+      + 'from the link\'s two models, and the twin does not hold them');
+  }
+  console.log(`rendered ${out.rendered.length} link(s) for ${target.name}, took ${out.supplied.length} supplied; `
+    + `${changed} file(s) written to ${options.out}`);
+}
+
 async function main() {
   const options = parseArgs(process.argv);
   if (options.help || options.command === '--help' || options.command === '-h'
@@ -993,6 +1056,7 @@ async function main() {
     case 'adopt-history': return commandAdoptHistory(options);
     case 'shape': return commandShape(options);
     case 'documents': return commandDocuments(options);
+    case 'render': return commandRender(options);
     default: return fail(`unknown command '${options.command}' — try --help`);
   }
 }

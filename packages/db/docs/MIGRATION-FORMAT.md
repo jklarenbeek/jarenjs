@@ -355,8 +355,9 @@ explicit `id` (`jaren-db plan --id`).
   narrowed. `atomic: true` (§6) runs the chain in one transaction, so it
   commits whole or not at all, and a repair link after a narrowing lands
   before the check. A narrowing's repair can also be planned up front:
-  `planModelMigration(from, to, { transform })` puts the supplied `jslt`
-  or `host` step where the drafts would be — one step or a list in place
+  `planModelMigration(from, to, { transform })` puts the supplied `jslt`,
+  `host` or `sql` step (a statement in the plan's dialect) where the drafts
+  would be — one step or a list in place
   of every draft, run once after every structural step of the link (an
   `ADD COLUMN` a later entity plans included) and followed by the
   derived-column backfills those drafts would have run, or a map of them
@@ -1583,6 +1584,79 @@ namespace's or the owner lease. SQLite's own `sqlite_sequence` table
 stays, without the namespace's rows. A call without a namespace is a
 `TypeError`: the default namespace is never dropped.
 
+### 6.4 One chain on both engines
+
+A product that runs one model on SQLite and on PostgreSQL keeps one chain
+of models and a document per dialect for each link. A document holds the
+SQL its dialect applies, and a database's receipt is that text's
+checksum, so the text a run applies is the text a person reviewed;
+nothing is rendered at apply time. Every planned document carries its two
+models (`identity.from` and `identity.to`, each model's canonical text),
+and `id`, `from`, `to` and `identity` read alike on both dialects: they
+name the link, not its SQL. A link's twin is therefore planned from the
+same two models, and two chains whose links agree on those four fields
+connect the same models link by link.
+
+```js
+import { renderMigrationChain, compareMigrationChains, sqliteDialect } from '@jarenjs/db';
+import { postgresDialect } from '@jarenjs/db/postgres';
+
+const { documents, differs } = renderMigrationChain(sqliteChain, {
+  source: sqliteDialect, target: postgresDialect({ searchPath: 'app' }),
+  transforms: settledOnPostgres,       // { '0001-…': the statement that settles its draft there }
+});
+compareMigrationChains(sqliteChain, documents); // [] — each link connects the same two models
+```
+
+`renderMigrationChain(documents, { source, target, transforms?, supplied?,
+expressions?, derived? })` plans each link on `target`, from the two models
+its identity carries, as the planner renders it there today. What an author
+decided in a draft's place goes with it: the link's `jslt` and `host` steps
+are carried as its transform (`planModelMigration`'s `transform`, §3), and
+`transforms` names, by link id, what settles that link's drafts on
+`target` instead — a transform in the target's dialect, an `sql` step
+among them, or `null` where every stored document already validates and the
+drafts go. A link whose source settled a draft by a statement, with no
+entry for it, is refused `JD0021` by its id: SQL is one dialect's, so a
+statement both engines accept is written in both. A link whose source
+deleted its draft deletes it on `target` too. `supplied` holds whole twins
+instead, matched by `id` and refused unless they name the same `from`, `to`
+and `identity`.
+
+The source document's other steps are never re-derived to be accepted: a
+document an earlier release planned, spelled otherwise (another step order,
+another column order), renders its twin as any other. `differs` names, per
+link, the source steps today's planner does not render on `source` from the
+link's endpoints with what it carries — an older spelling, or a
+hand-written step the twin does not hold — for a person to review; the
+answer is `{ documents, rendered, supplied, differs }`. A PostgreSQL
+document names its schema only where a rule program is qualified (an
+entity invariant enforced by the database), so a chain with one runs on
+databases that keep the schema it was rendered for; a store namespace
+changes nothing, since documents are logical (§6.2).
+
+A twin is rendered while no store has applied it. Once one has, it is
+frozen as every applied document is — its receipt is its checksum — and a
+later release's planner, which may spell a statement otherwise, renders
+only the links no store holds yet.
+
+At the command line, `jaren-db render --migrations <dir> --driver <module>
+--out <dir>` renders a SQLite chain for the PostgreSQL dialect of the
+`--driver` module's driver (`--to-sqlite` the other way), a JSON file per
+link under its source file's name, written only where its text changed;
+`--transforms <file>` is the map above (a JSON file or a module), and
+`--supplied <dir>` the whole twins. Each link in `differs` is printed as a
+`review` line. `jaren-db render --migrations <dir> --twins <dir>` compares
+two chains and prints a line per difference; exit 1 for a link it cannot
+render or chains that are not twins.
+
+`compareMigrationChains(a, b)` answers where two chains are not twins: per
+link, the first of `id`, `from`, `to` and `identity` that differs, or
+`length` for a link one chain lacks. An empty list is the proof a product's
+gate can hold: a database at link N on either engine is at the same model.
+Each engine's `migrationStatus(target, documents, { model })` then reports
+no drift where its database reached that model.
+
 ## 7. Non-goals
 
 - **Down migrations are not shipped.** A JSLT transform is not
@@ -1603,7 +1677,7 @@ stays, without the namespace's rows. A call without a namespace is a
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, a ddl, sql, rebuild or derive step the planner does not render for the document's endpoints, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, a ddl, sql, rebuild or derive step the planner does not render for the document's endpoints, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3), or a chain rendered for another dialect holds a link that cannot be planned there, or one whose source settled a draft by a statement with no entry in `transforms`, or a supplied twin names other endpoints (§6.4) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`), or a move into a namespace failed or its copy did not verify, rolled back (§6.3) |
 | `JD0024` | a document source or target could not be read or written |
@@ -2072,6 +2146,9 @@ jaren-db documents --migrations <dir> --in <file|-> (--out <file|-> | --in-place
                    [--format json|jsonl|collections] [--out-format json|jsonl|collections]
                    [--in collection=file ...] [--collection <name>] [--batch-size <n>]
                    [--max-rows <n|none>] [--max-bytes <n|none>] [--max-distinct <n>]
+jaren-db render   --migrations <dir> --driver <module> [--to-sqlite] --out <dir>
+                  [--transforms <file>] [--supplied <dir>]
+jaren-db render   --migrations <dir> --twins <dir>
 ```
 
 - **A flag that takes a value is given one.** `--store` as the last word,

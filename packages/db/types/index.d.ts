@@ -1987,6 +1987,27 @@ export declare function migrate(
   target: BorrowedMigrationTarget, migrations: readonly unknown[], options: MigrateOptions & { owner?: never },
 ): MigrationResult | Promise<MigrationResult>;
 
+/** Render a chain planned for one dialect for another (MIGRATION-FORMAT
+ * §6.4): each link planned on `target` from the two models its identity
+ * carries, its `jslt` and `host` steps carried as its transform, or
+ * `transforms[id]` (`null`: the drafts go) in their place. A link whose
+ * source settled a draft by a statement with no entry, or that cannot be
+ * planned on `target`, is refused (`JD0021`) unless `supplied` holds its
+ * twin, which must name the same `id`, `from`, `to` and `identity`.
+ * `differs` names the source steps today's planner does not render, for
+ * review: the twin does not hold them. */
+export declare function renderMigrationChain(
+  documents: readonly unknown[],
+  options: { source: Dialect; target: Dialect; transforms?: Readonly<Record<string, MigrationTransform | null>>;
+    supplied?: readonly unknown[]; expressions?: unknown; derived?: unknown },
+): { documents: unknown[]; rendered: string[]; supplied: string[]; differs: { id: string; steps: number[] }[] };
+/** Where two chains are not twins: per link, the first of `id`, `from`, `to`
+ * and `identity` that differs, or `length` for a link one chain lacks. An
+ * empty list proves each link connects the same two models on both. */
+export declare function compareMigrationChains(
+  a: readonly unknown[], b: readonly unknown[],
+): { link: number; id: string | null; field: 'id' | 'from' | 'to' | 'identity' | 'length' }[];
+
 export interface AppliedMigrationReport {
   applied: string[];
   skipped: string[];
@@ -2049,14 +2070,16 @@ export interface PlanMigrationOptions {
   readonly expressions?: Readonly<Record<string, unknown>>;
   /** What a narrowing's repair is, in place of the draft the planner would
    * write: steps (every draft's place, at the first), or a map of them by
-   * collection or entity name — a `jslt` or a `host` step. A transform no
+   * collection or entity name — a `jslt`, a `host` or an `sql` step. A transform no
    * draft asks for is a `TypeError`. */
   readonly transform?: MigrationTransform;
 }
-/** A narrowing's repair step: a filled-in `jslt` transform or a `host` step. */
+/** A narrowing's repair step: a filled-in `jslt` transform, a `host` step, or
+ * an `sql` statement in the plan's dialect. */
 export type MigrationTransformStep =
   | { readonly kind: 'jslt'; readonly collection: string; readonly stylesheet: readonly unknown[]; readonly note?: string; readonly model?: unknown }
-  | { readonly kind: 'host'; readonly run: string; readonly version: string; readonly note?: string; readonly model?: unknown };
+  | { readonly kind: 'host'; readonly run: string; readonly version: string; readonly note?: string; readonly model?: unknown }
+  | { readonly kind: 'sql'; readonly sql: string; readonly params?: readonly unknown[]; readonly note?: string };
 export type MigrationTransform = MigrationTransformStep | readonly MigrationTransformStep[]
   | Readonly<Record<string, MigrationTransformStep | readonly MigrationTransformStep[]>>;
 
