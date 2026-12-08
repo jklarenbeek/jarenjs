@@ -921,7 +921,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,235,600 (measured 1235568): a store namespace on PostgreSQL naming a rule program after its physical table, as an open there does, and moving a schema-qualified object behind its prefix (migrate, namespace-sql, the PostgreSQL dialect) add 229.
 // Raised to 1,235,900 (measured 1235851): a store namespace's physical receipt and guarded table step on PostgreSQL read through the dialect's catalog hook (migration-target, table-migration, introspect, migrate), and a physical layout's rows read and transformed on PostgreSQL by code point (physical-transform) add 283.
 // Raised to 1,236,100 (measured 1236052): introspection reading the rule program rows PostgreSQL's catalog keeps apart from their triggers for the trigger reader, and applying the member types the store-owned programs it reads back show (introspect 201).
-if (clientBytes > 1236100)
+// Raised to 1,236,700 (measured 1236598): an index declaring doubleOrder keying the double of every member that holds numbers alone, not its first member only (ddl 574), and a statement reading such an index's other members as they stand (emit 37); minifier renames elsewhere net -65.
+if (clientBytes > 1236700)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
