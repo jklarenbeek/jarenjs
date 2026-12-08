@@ -174,10 +174,13 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
           await tx.collection('docs').put({ id: 'body-1' });
           await terminate(application);
           await new Promise((resolve) => setTimeout(resolve, 200));
+          // a read first, through a cursor of its own, then writes
+          await Promise.resolve(tx.collection('docs').get('body-1')).then(() => seen.push('ok'), (error) => seen.push(error.code));
           for (const id of ['body-2', 'body-3'])
             await Promise.resolve(tx.collection('docs').put({ id })).then(() => seen.push('ok'), (error) => seen.push(error.code));
+          await Promise.resolve(tx.collection('docs').get('body-1')).then(() => seen.push('ok'), (error) => seen.push(error.code));
         }), (/** @type {any} */ error) => (error instanceof AggregateError ? error.errors[0] : error).code === 'JD2087');
-        assert.deepEqual(seen, ['JD2087', 'JD2087']);
+        assert.deepEqual(seen, ['JD2087', 'JD2087', 'JD2087', 'JD2087']);
         // the call after the transaction runs on a fresh session, and finds none of it
         assert.deepEqual(await Promise.all(['body-1', 'body-2', 'body-3'].map((id) => store.collection('docs').get(id))),
           [undefined, undefined, undefined]);

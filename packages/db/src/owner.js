@@ -411,10 +411,9 @@ function sessionLock(strategy, context, owner, connection) {
       throw notOwner(`another session owns schema "${row.schema}": it holds the store's owner lock until its `
         + `store closes or its session ends (this store asked as '${owner.id}')`, { owner: null, expiresAt: null }, true);
     })),
-    // the lock cannot be lost without its session, and a lost session is
-    // refused by every call already (JD2087) — unless the store runs on
-    // several sessions, whose others outlive the first: then every call
-    // refuses once it is gone (`context.lost`)
+    // the lock cannot be lost without its session: once that session is
+    // lost (`context.lost`, the first on a store of several) every call
+    // refuses, since the store no longer owns its database
     guard: () => refuseLost(),
     admitted: () => refuseLost(),
     // under the store gate, so it follows whatever the session is still

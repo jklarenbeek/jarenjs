@@ -2036,6 +2036,9 @@ export function verifyShape(connection, plan, collection, docPath, kind = 'colle
           // one beside that the table goes without orders nothing ({@link heldPlainOf})
           const heldNames = new Set(heldOrderIndexes.map((row) => String(row.name)));
           for (const name of orderIndexes.keys()) if (!heldNames.has(name)) heldPlainOf(plan).add(name);
+          // and one beside a member of several types it goes without keys no read a list seeks through
+          const heldKinds = new Set(heldKindIndexes.map((row) => String(row.name)));
+          for (const name of kindIndexes.keys()) if (!heldKinds.has(name)) heldPlainOf(plan).add(name);
           return chain(inOrder(created.length, collectColumns), () => chain(besides(), () => chain(verifyOrderIndexes(connection, orderIndexes, heldOrderIndexes, disagree), () =>
             chain(verifyIntervalChecks(connection, plan, disagree), () =>
               chain(verifyRulePrograms(connection, plan.table, plan.programs ?? [], disagree,
@@ -2067,7 +2070,9 @@ export function keyOrderOf(row) {
  * {@link orderIndexesOf}) that the table, as the open read it, holds plain
  * or goes without: a table an earlier release created, which
  * `planColumnUpgrade` has not respelled. A statement that would read such an
- * index in its order reads the table as that release did. Empty for a table
+ * index in its order reads the table as that release did. Each index beside a
+ * member of several types ({@link kindIndexesOf}) the table goes without is
+ * named here too: no list seeks through the read it would have keyed. Empty for a table
  * the open created, and on the plan, not enumerable, so a plan still clones
  * and compares as it did.
  * @param {any} plan

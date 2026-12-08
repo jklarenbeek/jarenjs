@@ -150,14 +150,14 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
     }
   });
   /** A store whose session runs through a proxy that can lose a reply. */
-  const lossy = async (/** @type {Record<string, any>} */ options = {}) => {
+  const lossy = async (/** @type {Record<string, any>} */ options = {}, /** @type {Record<string, any>} */ driverOptions = {}) => {
     const target = Number(new URL(/** @type {string} */ (url)).port || 5432);
     const proxy = await pgLossProxy(target);
     const through = new URL(/** @type {string} */ (url));
     through.port = String(proxy.port);
     const pool = new pg.Pool({ connectionString: through.toString(), max: 1 });
     pool.on('error', () => {});
-    const store = await openStore(DOCS, { driver: postgresDriver(pool, { schema }), ...options });
+    const store = await openStore(DOCS, { driver: postgresDriver(pool, { schema, ...driverOptions }), ...options });
     return { store, proxy, close: async () => { await store.close().catch(() => {}); await pool.end().catch(() => {}); proxy.close(); } };
   };
 
@@ -174,6 +174,33 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
       assert.deepEqual(row.tags, ['x'], 'it had committed — a retry would have applied it twice');
       // a store without an owner runs its next call on a fresh session
       assert.deepEqual((await store.collection('docs').get('k'))?.tags, ['x']);
+    }
+    finally { await close(); }
+  });
+
+  it('6c. a read whose reply was lost inside its cursor is JD2087, retryable, and the next call reads on a fresh session', async () => {
+    // a window of one row: a walk fetches again at each step
+    const { store, proxy, close } = await lossy({}, { windowRows: 1 });
+    try {
+      for (let i = 0; i < 3; i++) await store.collection('docs').put({ id: `c${i}`, tags: [i] });
+      for (const tag of ['DECLARE CURSOR', 'FETCH']) {
+        proxy.arm(tag);
+        const error = await Promise.resolve().then(() => store.collection('docs').get('c1')).catch((/** @type {any} */ e) => e);
+        assert.deepEqual([error.code, error.class, error.retryable], ['JD2087', 'connection', true], tag);
+        assert.deepEqual((await store.collection('docs').get('c1'))?.tags, [1], tag);
+        await store.collection('docs').put({ id: `after-${tag}`, tags: [] });
+      }
+      // a walk the loss cut short goes on no further: a fresh session holds no cursor of the dead one's
+      const walk = store.collection('docs').query({ $for: { it: '$[*]' }, $orderby: ['$it.id'], $return: '$it.id' })[Symbol.asyncIterator]();
+      const first = await walk.next();
+      assert.equal(first.done, false);
+      proxy.arm('FETCH');
+      const cut = await Promise.resolve().then(() => walk.next()).then(() => null, (/** @type {any} */ e) => e);
+      assert.equal(cut?.code, 'JD2087');
+      // its end answers the same loss, its cursor gone with the session
+      const ended = await Promise.resolve().then(() => walk.return?.()).then(() => null, (/** @type {any} */ e) => e);
+      assert.ok(ended === null || ended.code === 'JD2087', String(ended));
+      assert.deepEqual((await store.collection('docs').get('c2'))?.tags, [2]);
     }
     finally { await close(); }
   });

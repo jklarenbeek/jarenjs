@@ -156,4 +156,33 @@ describe('PostgreSQL: an external compared with an indexed number member', { ski
     assert.deepEqual(await u.execute(UNION_CASES.mixed[0], { externals: UNION_CASES.mixed[1] }), ['r4', 'r5']);
     assert.deepEqual(await u.execute(UNION_CASES.wide[0], { externals: UNION_CASES.wide[1] }), ['f', 'f2', 'w1', 'w2']);
   });
+
+  it('reads a list over a member of several types as the double where the table goes without the index beside its column', async () => {
+    const pg = (await import('pg')).default;
+    const bare = `${schema}_bare`;
+    const other = new pg.Pool({ connectionString: url, max: 1 });
+    try {
+      await admin.query(`CREATE SCHEMA "${bare}"`);
+      const first = await openStore(MODEL, { driver: postgresDriver(other, { schema: bare }) });
+      await first.close();
+      // as a table an earlier release created, before the index beside the column
+      await admin.query(`DROP INDEX "${bare}"."u_by_n$number"`);
+      await admin.query(`INSERT INTO "${bare}"."u" (key, doc) SELECT 'r' || g, jsonb_build_object('id', 'r' || g, 'n', `
+        + `CASE WHEN g % 2 = 0 THEN to_jsonb(g) ELSE to_jsonb('s' || g) END) FROM generate_series(0, 99) g`);
+      const held = await openStore(MODEL, { driver: postgresDriver(other, { schema: bare }) });
+      try {
+        const u = held.collection('u');
+        for (const [name, [document, externals]] of Object.entries(UNION_CASES)) {
+          assert.deepEqual(await u.execute(document, { externals }), await u.execute(document, { externals, pushdown: false }), name);
+          const plan = await u.explain(document, { externals });
+          assert.doesNotMatch(plan.sql ?? '', /interval_row"\.\(?CASE|"interval_row"\."doc"/, `${name}: no interval join over a read no index keys`);
+        }
+      }
+      finally { await held.close(); }
+    }
+    finally {
+      await admin.query(`DROP SCHEMA IF EXISTS "${bare}" CASCADE`);
+      await other.end();
+    }
+  });
 });
