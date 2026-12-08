@@ -379,7 +379,9 @@ describe('PostgreSQL store on several sessions', { skip: !url && 'JAREN_PG_URL i
 
   it('refuses every call once the session holding its owner lock is gone, and retires any other lost session', async () => {
     await fixture(async ({ pool, open }) => {
-      const owned = await open({ owner: { id: 'a' } });
+      /** @type {any[]} */
+      const told = [];
+      const owned = await open({ owner: { id: 'a', onLost: (/** @type {any} */ holder) => { told.push(holder); } } });
       await owned.collection('notes').put({ id: 'before', n: 0 });
       // the session holding this schema's owner lock — the store's first — and only it
       const holder = (await pool.query(`SELECT l.pid FROM pg_locks l JOIN pg_namespace n ON n.nspname = $2
@@ -388,6 +390,8 @@ describe('PostgreSQL store on several sessions', { skip: !url && 'JAREN_PG_URL i
       assert.equal(holder.length, 1);
       await pool.query('SELECT pg_terminate_backend($1)', [holder[0].pid]);
       await delay(200);
+      // told when the session ended, before any call
+      assert.deepEqual(told, [{ owner: null, expiresAt: null }]);
       await assert.rejects(owned.transaction(async (tx) => { await tx.collection('notes').put({ id: 'after', n: 1 }); }), { code: 'JD2061' });
       await assert.rejects(async () => owned.collection('notes').put({ id: 'after', n: 2 }), { code: 'JD2061' });
       const next = await open({ owner: { id: 'b' } });
