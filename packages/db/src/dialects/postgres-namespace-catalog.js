@@ -199,6 +199,36 @@ export function postgresNamespaceCatalog(dialect, namespace, rows) {
   return { objects, misnamed };
 }
 
+/**
+ * A store namespace's rule program rows (the dialect's
+ * `introspect.invariantPrograms`) under its logical names, as the default
+ * namespace's read: each of its tables by its logical name, and each program
+ * the store names after one of them (`ruleProgramName`) by the name the
+ * logical table gives it, its function's source naming the namespace's tables
+ * by their logical names, and holding the name it has (`physical`), which
+ * its trigger keeps. Any other row of the namespace keeps its name (it
+ * is not the store's program, and is not read back); a program whose source
+ * cannot be read under its logical names keeps its physical name, so it plans
+ * nothing. Rows of other namespaces are left out.
+ * @param {any} dialect @param {string} namespace @param {any[]} rows
+ * @returns {any[]}
+ */
+export function postgresNamespacePrograms(dialect, namespace, rows) {
+  const ours = (/** @type {string} */ name) => ownsName(namespace, name) && !isEngineTable(name);
+  /** @type {Map<string, string>} physical table → logical table */
+  const renamed = new Map();
+  for (const row of rows) if (ours(String(row.owner))) renamed.set(String(row.owner), logicalName(namespace, String(row.owner)));
+  return rows.filter((row) => renamed.has(String(row.owner))).map((row) => {
+    const owner = /** @type {string} */ (renamed.get(String(row.owner)));
+    const name = row.kind === 'trigger' ? logicalProgram(dialect, namespace, String(row.owner), String(row.name)) : null;
+    const program = name === null ? null : typeof row.program === 'string' ? JSON.parse(row.program) : row.program;
+    const source = typeof program?.function?.source === 'string' ? renameText(program.function.source, renamed) : null;
+    if (name === null || source === null || leftOver(namespace, source) !== undefined) return { ...row, owner };
+    const called = program.function.name === row.name ? name : program.function.name;
+    return { ...row, owner, name, physical: row.name, program: { ...program, function: { ...program.function, name: called, source } } };
+  });
+}
+
 /** A metadata name behind the namespace's prefix that no rename reached. @param {string} namespace @param {any} value @returns {string | undefined} */
 function leftOverIn(namespace, value) {
   if (typeof value === 'string') return ownsName(namespace, value) ? value : undefined;

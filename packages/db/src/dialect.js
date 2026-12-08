@@ -316,7 +316,8 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *     indexColumns: (index: string) => string,
  *     foreignKeysOn: () => string,
  *     foreignKeyList: (table: string) => string,
- *     namespaceCatalog?: (dialect: any, namespace: string, rows: any[]) => { objects: any[], misnamed: any[] } },
+ *     namespaceCatalog?: (dialect: any, namespace: string, rows: any[]) => { objects: any[], misnamed: any[] },
+ *     namespacePrograms?: (dialect: any, namespace: string, rows: any[]) => any[] },
  * }} spec
  * @returns {any} the frozen dialect
  */

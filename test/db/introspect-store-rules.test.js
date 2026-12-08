@@ -13,7 +13,8 @@
  * table whose programs read otherwise — a hand edit, an assertion the reader
  * does not read — keeps every program an `unmapped-object` row, with its
  * reason, and another table reads back still. A store namespace's programs
- * on PostgreSQL are not read back (MODEL-FORMAT §13.6).
+ * read back under its logical names, on SQLite and on PostgreSQL, where the
+ * store names them after the physical table (MODEL-FORMAT §13.6).
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -294,16 +295,20 @@ describe('introspect() of a store-owned table\'s own rule programs on PostgreSQL
     });
   });
 
-  it('keeps a store namespace\'s programs unmapped: they are named after the physical table', () => withPostgres(async ({ driver }) => {
-    const store = await openStore(modelOf(), { driver: driver(), namespace: 'a' });
+  it('reads a store namespace\'s programs back under its logical names, and the model read back reopens the namespace', () => withPostgres(async ({ driver, schema }) => {
+    // the default namespace holds ruled tables of its own beside the namespace's
+    await (await openStore(bookingModel(), { driver: driver() })).close();
+    let store = await openStore(modelOf(), { driver: driver(), namespace: 'a' });
+    let derived;
     try {
-      const { model: derived, report } = await store.introspect({ triggers: sqliteTriggers });
-      assert.equal(derived.entities.T.invariants, undefined);
-      const rows = unmappedPrograms(report);
-      assert.equal(rows.length, 4);
-      assert.deepEqual([...new Set(rows.map(([, why]) => why))], [reason('a store namespace on PostgreSQL names its programs after its physical table, '
-        + 'and the reader reads the default namespace\'s alone')]);
+      const read = await store.introspect({ triggers: sqliteTriggers });
+      derived = read.model;
+      assertReadBack(modelOf(), derived, read.report, postgresDialect({ searchPath: schema }), false);
+      assert.deepEqual(Object.keys(derived.entities).sort(), ['P', 'T']);
     }
+    finally { await store.close(); }
+    store = await openStore(derived, { driver: driver(), namespace: 'a' });
+    try { await assertRefuses(store, modelOf()); }
     finally { await store.close(); }
   }));
 });

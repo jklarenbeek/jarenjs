@@ -17,7 +17,7 @@ import { sqliteTriggerRule, triggerTableFacts, triggerEventOf, storeRuleProgram 
 import { postgresStoreProgram } from './dialects/store-rule-read.js';
 import { CURRENT_SPELLING } from './dialects/program-spellings.js';
 import { heldPrograms } from './physical.js';
-import { useStatementOnce } from './driver.js';
+import { chain, useStatementOnce } from './driver.js';
 import { foldIdentifier } from './invariants.js';
 import { MODEL_VERSION, IDENTIFIER } from './engine-metadata.js';
 import { loss, reportLossyType } from './introspect.js';
@@ -236,8 +236,9 @@ const TYPE_OF_CODEC = new Map([...SCALAR_CODECS].map(([type, codec]) => [codec, 
  * is read whole or not at all (one rule spans a program per operation, and a
  * program holds every rule of its operation); one that is not keeps its
  * programs `unmapped-object` rows, with the reason. A program on any other
- * table is not read back, nor one of a store namespace on PostgreSQL
- * (`schema.programs` is `null` there), which names it after its physical table.
+ * table is not read back, nor one of a store namespace where the dialect
+ * cannot read its rows under the namespace's logical names (`schema.programs`
+ * is `null` there).
  * @param {any} dialect @param {any} schema
  * @param {Record<string, any>} entities - the entities derived so far, by table
  * @returns {Map<string, { invariants: any[], programs: string[], schemas: [string, any][], typed: string[] }
@@ -310,7 +311,7 @@ function storeRules(dialect, schema, entities) {
     if (entity === undefined || entity.physical !== undefined
       || !held?.columns.some((/** @type {any} */ column) => column.name === DOC_COLUMN)) continue;
     if (schema.programs === null) {
-      refuse('a store namespace on PostgreSQL names its programs after its physical table, and the reader reads the default namespace\'s alone');
+      refuse('a store namespace names its programs after its physical table, and this engine\'s reader reads the default namespace\'s alone');
       continue;
     }
     /** The member types read so far with the ones this table's programs change, the types they show, and the members they read. @type {Map<string, string>} */
@@ -425,7 +426,8 @@ function retyped(table, entity, types) {
  * @returns {{ op: string, columns: string[], checks: any[] } | { op: string, reason: string }}
  */
 function postgresProgram(rows, trigger, member, probed) {
-  const row = rows.find((candidate) => candidate.kind === 'trigger' && candidate.owner === trigger.owner && candidate.name === trigger.name);
+  // a store namespace's row is named as its logical table names it, and holds the name the catalog's trigger has
+  const row = rows.find((candidate) => candidate.kind === 'trigger' && candidate.owner === trigger.owner && (candidate.physical ?? candidate.name) === trigger.name);
   const program = row === undefined ? undefined : typeof row.program === 'string' ? JSON.parse(row.program) : row.program;
   const event = program?.events?.length === 1 ? String(program.events[0]).toLowerCase() : '';
   if (program === undefined || !OPS.includes(event) || program.timing !== (event === 'truncate' ? 'BEFORE' : 'AFTER')
@@ -440,15 +442,20 @@ function postgresProgram(rows, trigger, member, probed) {
  * The rule programs introspection reads for `storeRules` where the catalog
  * keeps a program's fields and its function's source apart from the
  * trigger's text (PostgreSQL's `introspect.invariantPrograms`): every row of
- * the store's schema, read once; `null` in a store namespace, whose programs
- * are not read back; nothing where the trigger's text is its program (SQLite).
+ * the store's schema, read once — in a store namespace its own rows under
+ * their logical names (the dialect's `introspect.namespacePrograms`), `null`
+ * where the dialect cannot name them so; nothing where the trigger's text is
+ * its program (SQLite).
  * @param {any} connection @param {string | undefined} namespace
  * @returns {any} value-or-promise of the rows, `null` or `undefined`
  */
 function readPrograms(connection, namespace) {
-  const read = connection.dialect.introspect?.invariantPrograms;
+  const introspect = connection.dialect.introspect;
+  const read = introspect?.invariantPrograms;
   if (read === undefined) return undefined;
-  return namespace !== undefined ? null : useStatementOnce(connection, read(undefined), (statement) => statement.all([]));
+  if (namespace !== undefined && introspect.namespacePrograms === undefined) return null;
+  return useStatementOnce(connection, read(undefined), (statement) => chain(statement.all([]),
+    (/** @type {any[]} */ rows) => (namespace === undefined ? rows : introspect.namespacePrograms(connection.dialect, namespace, rows))));
 }
 
 /**

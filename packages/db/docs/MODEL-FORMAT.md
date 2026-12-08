@@ -6051,10 +6051,11 @@ than the plan (a disabled trigger) keeps every program of the table an
 `unmapped-object` row, whose `reason` names it, and another table still
 reads back. The order of two rules no program shares is not recorded: they
 read back in an order that plans the same programs. A store namespace's
-programs read back on SQLite under its logical names; on PostgreSQL, where
-the programs are named after the namespace's physical table
-(`<namespace>__<table>`), each stays an `unmapped-object` row whose `reason`
-says so.
+programs read back under its logical names on both engines: on PostgreSQL,
+where the store names them after the namespace's physical table
+(`<namespace>__<table>`) and their sources name its physical tables, each is
+read as the name and source its logical table gives it, so the model read
+back reopens the namespace; its report rows keep the names the catalog holds.
 
 ## Native column mutation documents
 

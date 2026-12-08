@@ -4468,6 +4468,21 @@ model that declares `doubleOrder` on an index led by another member is
 refused `JD0004` by the previous release; take the declaration out (a link
 drops the index beside) before going back.
 
+## 89. A store namespace's rule programs read back on PostgreSQL
+
+- `introspect({ triggers: sqliteTriggers })` in a store namespace on
+  PostgreSQL reads the store's rule programs back as the rules that plan
+  them, as in the default namespace and in a namespace on SQLite
+  ([MODEL-FORMAT §13.6](MODEL-FORMAT.md#136-porting-existing-sqlite-triggers)). Each program,
+  named after the namespace's physical table, is read under the name and
+  source its logical table gives it. They were `unmapped-object` rows ("a
+  store namespace on PostgreSQL names its programs after its physical
+  table"); that reason now stays only for an engine whose reader cannot name
+  a namespace's programs so.
+
+**Downgrade.** Nothing is written. The previous release reports those
+programs unmapped again, and its derived model declares no rule there.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
