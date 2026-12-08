@@ -1767,9 +1767,24 @@ rows of one store namespace from one engine to the other — SQLite to
 PostgreSQL or back, or between two databases of one engine. Each side is a
 SQLite file (`{ driver, path, busyTimeout? }`) or a PostgreSQL store's
 schema (`{ driver }`, the driver naming the schema). `namespace` is the
-store namespace copied, the default namespace when absent; a database that
-holds several namespaces is copied one call per namespace, and only the
-copied namespace's tables need be empty on the target.
+store namespace copied, the default namespace when absent; only the copied
+namespace's tables need be empty on the target.
+
+A database that holds several store namespaces — a default store and one per
+product, in one SQLite file or one PostgreSQL schema — is copied in ONE call
+by its list form, `transferStore(source, target, { stores: [{ model,
+namespace?, expressions?, registerFunctions? }, …], batchSize? })`: each
+entry is one namespace at its own model, migrated on its own chain on each
+side. Every namespace is read in the one source snapshot and written in the
+one target transaction, every check below is made for every namespace before
+the first row is written, and every namespace is read back before the
+commit, so a refusal in any namespace leaves none of them written. Each
+namespace is named once (the default namespace by an entry without
+`namespace`), and a store's options are given in its entry: a call giving
+`stores` beside `model`, `namespace`, `expressions` or `registerFunctions`
+is refused, as is an empty list or a namespace named twice — a `TypeError`,
+before either side is opened. The single form is the list form's case of one
+store, and answers that store's report alone.
 
 **What the host does first.** The target is opened as a store of `model` on
 its own engine (with `jobs`, so the queue's tables exist; where the source
@@ -1783,7 +1798,9 @@ rows only, and never the source's history, whose checksums are the source
 engine's. Writers to the source are stopped: the source is read in one
 snapshot, and a write after it is not carried.
 
-**What is checked before anything is written** (each refusal `JD0029`):
+**What is checked before anything is written** (each refusal `JD0029`; in
+the list form, for every namespace, and a refusal names the namespace it
+stands in):
 
 - each side's history ends at `model`: its last row's `to` fingerprint is
   the model's, and where the side keeps exact authority (§5) its last
@@ -1817,8 +1834,8 @@ in memory:
 
 1. every row is counted, hashed and scanned. A value the target cannot hold
    refuses the call here, before the target is touched;
-2. every table is copied into the target in ONE transaction (immediate on
-   SQLite), in multi-row inserts. Tables are mapped by the model, never by a
+2. every table — of every namespace, in the list form — is copied into the
+   target in ONE transaction (immediate on SQLite), in multi-row inserts. Tables are mapped by the model, never by a
    catalog scan: each collection, each owned entity and each join table as
    the open plans it on each engine, then the job queue, its checkpoints and
    its schedules. Entity tables go after the tables their foreign keys and
@@ -1827,7 +1844,8 @@ in memory:
    checks below, on PostgreSQL; `PRAGMA defer_foreign_keys` and
    `foreign_key_check` on SQLite);
 3. the target is read back inside its transaction and hashed again; a table
-   whose rows or hash differ from the source's rolls the whole copy back.
+   whose rows or hash differ from the source's rolls the whole copy back,
+   every namespace's rows with it.
 
 The transfer's own refusals are `JD0029`; a failure the target's engine
 raises while the rows go in (a rule's `JD2096`, below; a driver's) keeps its
@@ -1919,6 +1937,40 @@ target) answers the same report with `to: null` and `scanned: true`, its
 `refused` naming up to 1000 values (`table`, `key`, `column`, a JSON Pointer
 `path` into the column's document, `reason`) and `refusedCount` all of
 them.
+
+The list form answers a report of a format of its own, so a reader of one
+store's report never takes it for one. `stores` holds each namespace's
+report, in the order the entries were given, each the record above — the
+same record a call for that namespace alone answers:
+
+```json
+{
+  "format": "jaren-transfer-stores-report",
+  "version": 1,
+  "from": { "dialect": "sqlite" },
+  "to": { "dialect": "postgres" },
+  "scanned": false,
+  "stores": [
+    {
+      "format": "jaren-transfer-report", "version": 1,
+      "from": { "dialect": "sqlite" }, "to": { "dialect": "postgres" }, "namespace": null, "scanned": false,
+      "tables": [{ "table": "items", "kind": "collection", "rows": 2, "hash": "0f3a9c0d2b7e4a51c6d8e9f0a1b2c3d4" }],
+      "notCarried": [{ "table": "_jaren_migrations", "kind": "history", "rows": 1 }], "refused": [], "refusedCount": 0
+    },
+    {
+      "format": "jaren-transfer-report", "version": 1,
+      "from": { "dialect": "sqlite" }, "to": { "dialect": "postgres" }, "namespace": "shop", "scanned": false,
+      "tables": [{ "table": "orders", "kind": "collection", "rows": 2, "hash": "7c2e4b1a9d3f5e6c8b0a1d2e3f4a5b6c" }],
+      "notCarried": [{ "table": "_jaren_migrations", "kind": "history", "rows": 1 }], "refused": [], "refusedCount": 0
+    }
+  ]
+}
+```
+
+A scan of the list (a `null` target) answers it with `to: null` and
+`scanned: true`. A list copy refused for a value the target cannot hold
+carries this list report as the error's `report`: each namespace's `refused`
+and `refusedCount` stand in its own entry.
 
 ## 7. Non-goals
 

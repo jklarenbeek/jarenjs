@@ -3280,7 +3280,7 @@ export interface TransferSide {
   /** `PRAGMA busy_timeout` for a SQLite file's connection, ms (default 5000). */
   busyTimeout?: number;
 }
-/** What `transferStore` reads (MIGRATION-FORMAT §6.5). */
+/** What `transferStore` reads to copy one store namespace (MIGRATION-FORMAT §6.5). */
 export interface TransferStoreOptions extends Pick<MigrateOptions, 'expressions' | 'registerFunctions'> {
   /** The model both stores are at: the head of each side's history. */
   model: unknown;
@@ -3288,6 +3288,28 @@ export interface TransferStoreOptions extends Pick<MigrateOptions, 'expressions'
   namespace?: string;
   /** Rows read per window (default 1000). */
   batchSize?: number;
+  /** The list form's; refused beside `model`. */
+  stores?: never;
+}
+/** One store of a list transfer: the namespace it stands in and the model it is at there. */
+export interface TransferStoreEntry extends Pick<MigrateOptions, 'expressions' | 'registerFunctions'> {
+  /** The model both stores are at in this namespace: the head of each side's history there. */
+  model: unknown;
+  /** The store namespace (the default namespace when absent); each is named once in a list. */
+  namespace?: string;
+}
+/** What `transferStore` reads to copy several store namespaces of one database in one call:
+ * one source snapshot and one target transaction for all of them. Each store's options are
+ * given in its entry, so the single form's are refused beside `stores`. */
+export interface TransferStoresOptions {
+  /** The stores copied, in this order; at least one, each namespace once. */
+  stores: readonly TransferStoreEntry[];
+  /** Rows read per window (default 1000). */
+  batchSize?: number;
+  model?: never;
+  namespace?: never;
+  expressions?: never;
+  registerFunctions?: never;
 }
 /** A value the target cannot hold as read, named by where it stands. */
 export interface TransferRefusal {
@@ -3323,6 +3345,18 @@ export interface TransferReport {
   readonly refused: readonly TransferRefusal[];
   readonly refusedCount: number;
 }
+/** A list transfer's report: a format of its own, holding each store's report in the
+ * order the stores were given, each the record a call for that store alone answers. */
+export interface TransferStoresReport {
+  readonly format: 'jaren-transfer-stores-report';
+  readonly version: 1;
+  readonly from: { readonly dialect: 'sqlite' | 'postgres' };
+  /** `null` for a scan, which has no target. */
+  readonly to: { readonly dialect: 'sqlite' | 'postgres' } | null;
+  /** Whether the call only scanned the source. */
+  readonly scanned: boolean;
+  readonly stores: readonly TransferReport[];
+}
 /** Copy the rows of one store namespace into a store of another engine (or
  * another database of the same one) that the host opened and migrated to
  * `model` beforehand, its tables empty, in one transaction of the target;
@@ -3335,6 +3369,14 @@ export interface TransferReport {
  * as `error.report` (MIGRATION-FORMAT §6.5). */
 export declare function transferStore(source: TransferSide, target: TransferSide | null,
   options: TransferStoreOptions): Promise<TransferReport>;
+/** Copy several store namespaces of one database, each at its own model, in
+ * one source snapshot and ONE target transaction: every check of every store
+ * is made before the first row is written and every store is read back before
+ * the commit, so a refusal in any store leaves all of them as they were. A
+ * `null` target scans them all. A copy refused for a value the target cannot
+ * hold carries the list's scan report as `error.report`. */
+export declare function transferStore(source: TransferSide, target: TransferSide | null,
+  options: TransferStoresOptions): Promise<TransferStoresReport>;
 /** Drop every object a named namespace owns, its bookkeeping included, in
  * one transaction: never another namespace's, the default namespace's or
  * the owner lease. Each dropped object as `type:name`. A SQLite file is

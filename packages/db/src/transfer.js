@@ -8,6 +8,11 @@
  * namespace into a store the host opened and migrated beforehand on the
  * target's own chain, so the target already holds the model's tables, its
  * indexes, its rule programs and its own migration history; only rows move.
+ * Given `stores`, a list of namespaces each with its own model, it copies
+ * every one of them in the same one source snapshot and one target
+ * transaction, every check of every namespace made before the first row is
+ * written, so a database holding several namespaces moves whole or not at
+ * all. The single form is the list form's case of one store.
  * The source is never written: a SQLite file is opened read-only, and a
  * PostgreSQL schema is read in one REPEATABLE READ transaction. Both sides
  * must record the given model as the head of their history, and hold the
@@ -44,12 +49,18 @@ import { readMigrationHistory } from './migration-history.js';
 import { modelIdentity } from './migration-identity.js';
 import { advancedSequenceSql, modelShapeDrift, shapeHash, transferTablesOf } from './migrate.js';
 
-/** The options `transferStore` reads. */
-const TRANSFER_OPTIONS = Object.freeze(['model', 'namespace', 'expressions', 'registerFunctions', 'batchSize']);
+/** The options `transferStore` reads: one store's, or `stores`, a list of them. */
+const TRANSFER_OPTIONS = Object.freeze(['model', 'namespace', 'expressions', 'registerFunctions', 'batchSize', 'stores']);
+/** The members of an entry of `stores`: what one store's copy reads. */
+const STORE_OPTIONS = Object.freeze(['model', 'namespace', 'expressions', 'registerFunctions']);
 
 /** The report's format name and version: a reader that meets another refuses it. */
 const TRANSFER_REPORT_FORMAT = 'jaren-transfer-report';
 const TRANSFER_REPORT_VERSION = 1;
+/** The list form's report has a format of its own, so a reader of one store's report never
+ * mistakes it for one; it holds one report of the single form per store, unchanged. */
+const TRANSFER_STORES_REPORT_FORMAT = 'jaren-transfer-stores-report';
+const TRANSFER_STORES_REPORT_VERSION = 1;
 
 /** Rows read per window, unless `batchSize` says otherwise. */
 const WINDOW_ROWS = 1000;
@@ -173,13 +184,12 @@ async function placeOf(connection) {
  * be, and the source's says which model its rows were written under. The
  * shape is then compared as a status read compares it.
  * @param {any} connection @param {any} side @param {string} which
- * @param {any} model @param {string | undefined} namespace @param {any} options
+ * @param {any} store - one store's copy ({@link storeOf})
  */
-async function checkAtHead(connection, side, which, model, namespace, options) {
-  const names = engineNames(namespace);
+async function checkAtHead(connection, side, which, store) {
+  const { model, namespace, names, where } = store;
   const observed = await readMigrationHistory(connection, false, names);
   const rows = observed.history.rows;
-  const where = namespace === undefined ? '' : ` in namespace '${namespace}'`;
   if (rows.length === 0)
     throw refuse(`the ${which} records no migration history${where}: migrate it to the model through its chain `
       + '(a zero-step baseline, planModelMigration(model, model), records one), then transfer');
@@ -204,7 +214,7 @@ async function checkAtHead(connection, side, which, model, namespace, options) {
     if (endpoint !== null && endpoint !== modelIdentity(model))
       throw notAtHead(`its last migration '${last.id}' ends at another model of the same fingerprint`);
   }
-  const drift = await modelShapeDrift(side.driver, connection, model, namespace, options.registerFunctions, options.expressions);
+  const drift = await modelShapeDrift(side.driver, connection, model, namespace, store.registerFunctions, store.expressions);
   if (drift !== null) throw refuse(`the ${which}'s tables${where} do not hold the model's shape (${drift}); nothing was written`);
 }
 
@@ -387,9 +397,9 @@ function refusalsOf(spec, row, logical, checks, out) {
  * column one holds and the other does not: a model planned alike on both
  * engines declares the same data columns, so a difference is a table an
  * earlier release created, which the host upgrades before it transfers.
- * @param {any[]} from @param {any[]} to
+ * @param {any[]} from @param {any[]} to @param {string} where - the store's namespace, as a refusal names it
  */
-function pairTables(from, to) {
+function pairTables(from, to, where) {
   const byName = new Map(to.map((spec) => [spec.name, spec]));
   return from.map((spec) => {
     const twin = byName.get(spec.name);
@@ -397,34 +407,88 @@ function pairTables(from, to) {
     const missing = spec.logical.filter((/** @type {string} */ name) => !twin.logical.includes(name));
     const extra = twin.logical.filter((/** @type {string} */ name) => !spec.logical.includes(name));
     if (missing.length > 0 || extra.length > 0)
-      throw refuse(`table '${spec.name}' holds other columns on the two sides (${[...missing.map((/** @type {string} */ n) => `${n} on the source only`),
+      throw refuse(`table '${spec.name}'${where} holds other columns on the two sides (${[...missing.map((/** @type {string} */ n) => `${n} on the source only`),
         ...extra.map((/** @type {string} */ n) => `${n} on the target only`)].join(', ')}); upgrade the table that an earlier release created, then transfer`);
     return { from: spec, to: twin };
   });
 }
 
 /**
+ * One store's copy, read from its options: its model, its namespace, the
+ * engine's table names there, and how a refusal names where it stands. The
+ * single form's default namespace goes unnamed, as it always has; a list
+ * names the store of every refusal, the default namespace among them.
+ * @param {any} options @param {string} namespaceAt - how a bad namespace is named
+ * @param {boolean} list
+ */
+function storeOf(options, namespaceAt, list) {
+  const namespace = checkNamespace(options.namespace, namespaceAt);
+  return {
+    model: options.model, namespace, expressions: options.expressions, registerFunctions: options.registerFunctions,
+    names: engineNames(namespace),
+    where: namespace !== undefined ? ` in namespace '${namespace}'` : list ? ' in the default namespace' : '',
+  };
+}
+
+/**
+ * The stores a call copies, each read and checked before anything opens:
+ * the single form's one store, or each entry of `stores`. The list form
+ * takes every store's options in its own entry, so a call giving `stores`
+ * and one store's options beside it is refused rather than guessed at; and
+ * each namespace is named once, since a second entry would copy its rows
+ * again into the tables the first has just filled.
+ * @param {any} options @returns {any[]}
+ */
+function storesOf(options) {
+  if (options?.stores === undefined) {
+    if (options === undefined || options.model === undefined || options.model === null || typeof options.model !== 'object')
+      throw new TypeError('transferStore() needs { model }: the model both stores are at, or { stores } to copy several namespaces');
+    return [storeOf(options, "transferStore() option 'namespace'", false)];
+  }
+  for (const name of STORE_OPTIONS)
+    if (options[name] !== undefined)
+      throw new TypeError(`transferStore() takes { stores } or { model, namespace? }, not both: give option '${name}' `
+        + "in each entry of 'stores'");
+  if (!Array.isArray(options.stores) || options.stores.length === 0)
+    throw new TypeError("transferStore() option 'stores' must be a non-empty array of "
+      + '{ model, namespace?, expressions?, registerFunctions? }, one per namespace');
+  const seen = new Set();
+  return options.stores.map((/** @type {any} */ entry, /** @type {number} */ i) => {
+    const at = `transferStore() stores[${i}]`;
+    readOptions(entry, STORE_OPTIONS, at);
+    if (entry === undefined || entry.model === undefined || entry.model === null || typeof entry.model !== 'object')
+      throw new TypeError(`${at} needs { model }: the model both stores are at in its namespace`);
+    const store = storeOf(entry, `${at} member 'namespace'`, true);
+    if (seen.has(store.namespace))
+      throw new TypeError(`${at} names ${store.namespace === undefined ? 'the default namespace' : `namespace '${store.namespace}'`} `
+        + 'a second time: give each namespace one entry');
+    seen.add(store.namespace);
+    return store;
+  });
+}
+
+/**
  * Copy a store's rows from one engine to another, or scan them with no
- * target. See the module comment and MIGRATION-FORMAT §6.5.
+ * target; given `stores`, several namespaces of one database in the same one
+ * snapshot and one target transaction. See the module comment and
+ * MIGRATION-FORMAT §6.5.
  * @param {{ driver: any, path?: string, busyTimeout?: number }} source - never written
  * @param {{ driver: any, path?: string, busyTimeout?: number } | null} target - opened and
  *   migrated to the model on its own engine beforehand, its model tables empty; `null` scans
- * @param {{ model: any, namespace?: string, expressions?: Record<string, any>,
- *   registerFunctions?: (connection: any) => any, batchSize?: number }} options
- * @returns {Promise<any>} the report
+ * @param {{ model?: any, namespace?: string, expressions?: Record<string, any>,
+ *   registerFunctions?: (connection: any) => any, batchSize?: number,
+ *   stores?: { model: any, namespace?: string, expressions?: Record<string, any>,
+ *     registerFunctions?: (connection: any) => any }[] }} options
+ * @returns {Promise<any>} the report: one store's, or the list form's record of each
  */
 export async function transferStore(source, target, options) {
   checkSide(source, 'source');
   if (target !== null) checkSide(target, 'target');
   readOptions(options, TRANSFER_OPTIONS, 'transferStore()');
-  if (options === undefined || options.model === undefined || options.model === null || typeof options.model !== 'object')
-    throw new TypeError('transferStore() needs { model }: the model both stores are at');
-  const namespace = checkNamespace(options.namespace, "transferStore() option 'namespace'");
+  const stores = storesOf(options);
+  const list = options.stores !== undefined;
   const size = options.batchSize ?? WINDOW_ROWS;
   if (!Number.isSafeInteger(size) || size < 1) throw new TypeError("transferStore() option 'batchSize' must be a positive integer");
-  const model = options.model;
-  const names = engineNames(namespace);
-  const where = namespace === undefined ? '' : ` in namespace '${namespace}'`;
   /** @type {any} */ let from = null;
   /** @type {any} */ let to = null;
   let phase = 'opening the source';
@@ -435,77 +499,56 @@ export async function transferStore(source, target, options) {
       to = await openSide(target, false);
       if (await placeOf(from) === await placeOf(to)) throw refuse('the source and the target are one store: a transfer copies a store into another');
     }
-    phase = 'reading the model\'s tables';
-    const sourcePlan = transferTablesOf(from, model, namespace, options.expressions);
-    if (sourcePlan.tables === null)
-      throw refuse(`the model maps ${sourcePlan.physical.map((name) => `'${name}'`).join(', ')} to the application's own `
-        + 'table (a physical layout), whose rows a transfer does not carry: copy those tables with the application, '
-        + 'or transfer a model without them');
-    const targetPlan = to === null ? null : transferTablesOf(to, model, namespace, options.expressions);
-    phase = 'checking the source\'s history';
-    await checkAtHead(from, source, 'source', model, namespace, options);
-    if (to !== null && target !== null) {
-      phase = 'checking the target\'s history';
-      await checkAtHead(to, target, 'target', model, namespace, options);
+    /** @type {any[]} */ const plans = [];
+    for (const store of stores) {
+      phase = `reading the model's tables${store.where}`;
+      const sourcePlan = transferTablesOf(from, store.model, store.namespace, store.expressions);
+      if (sourcePlan.tables === null)
+        throw refuse(`the model${store.where} maps ${sourcePlan.physical.map((name) => `'${name}'`).join(', ')} to the application's own `
+          + 'table (a physical layout), whose rows a transfer does not carry: copy those tables with the application, '
+          + 'or transfer a model without them');
+      plans.push({ ...store, sourceOwned: sourcePlan.tables,
+        targetOwned: to === null ? null : transferTablesOf(to, store.model, store.namespace, store.expressions).tables });
+    }
+    for (const store of plans) {
+      phase = `checking the source's history${store.where}`;
+      await checkAtHead(from, source, 'source', store);
+      if (to !== null && target !== null) {
+        phase = `checking the target's history${store.where}`;
+        await checkAtHead(to, target, 'target', store);
+      }
     }
     const sourceIsSqlite = from.dialect.name === 'sqlite';
     // a value PostgreSQL cannot hold is looked for where it can come from: a SQLite source, scanned or copied to PostgreSQL
     const checks = { strings: sourceIsSqlite && (to === null || to.dialect.name === 'postgres') };
+    const sides = { from: { dialect: from.dialect.name }, to: to === null ? null : { dialect: to.dialect.name } };
     phase = 'reading the source';
     return await from.transaction(async (/** @type {any} */ scope) => {
-      const sourceTables = [...modelTables(from, sourcePlan.tables, namespace), ...await engineTables(scope, namespace)];
-      // what the target keeps of its own, and what a source may not hold
-      const notCarried = [];
-      for (const { member, kind, refused } of [...ENGINE_NOT_CARRIED,
-        ...Object.keys(names.replication).map((member) => ({ member, kind: 'replication', refused: true }))]) {
-        const table = member in names.replication ? /** @type {any} */ (names.replication)[member] : /** @type {any} */ (names)[member];
-        if ((await rowsOf(scope, scope.dialect.introspect.tableExists(), [table])).length === 0) continue;
-        const rows = await countOf(scope, table);
-        if (refused && rows > 0)
-          throw refuse(`the source's table '${logicalName(namespace, table)}'${where} holds ${rows} row(s), which a transfer does not `
-            + `carry (replication state names the source's own rows: detach the replica first); nothing was written`);
-        notCarried.push({ table: logicalName(namespace, table), kind, rows });
-      }
-      // pass one: count, hash and scan every row in the one snapshot
-      const sums = new Map();
-      /** @type {any[]} */ const refused = [];
-      let refusedCount = 0;
-      for (const spec of sourceTables) {
-        const sum = new TableSum();
-        sums.set(spec.name, sum);
-        await eachWindow(scope, spec, spec.logical, size, async (rows) => {
-          for (const row of rows) {
-            const logical = Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(spec, name, row[name])]));
-            /** @type {any[]} */ const found = [];
-            refusalsOf(spec, row, logical, checks, found);
-            refusedCount += found.length;
-            refused.push(...found.slice(0, Math.max(0, MAX_REFUSALS - refused.length)));
-            await sum.add(logical);
-          }
-        });
-      }
-      const report = {
-        format: TRANSFER_REPORT_FORMAT,
-        version: TRANSFER_REPORT_VERSION,
-        from: { dialect: from.dialect.name },
-        to: to === null ? null : { dialect: to.dialect.name },
-        namespace: namespace ?? null,
+      // pass one, for every store before any is copied: count, hash and scan every row in the one snapshot
+      /** @type {any[]} */ const scans = [];
+      for (const store of plans) scans.push(await scanStore(scope, store, checks, size, sides));
+      const reports = scans.map((scan) => scan.report);
+      const answer = !list ? reports[0] : {
+        format: TRANSFER_STORES_REPORT_FORMAT,
+        version: TRANSFER_STORES_REPORT_VERSION,
+        from: sides.from,
+        to: sides.to,
         scanned: to === null,
-        tables: sourceTables.map((spec) => ({ table: spec.name, kind: spec.kind, rows: sums.get(spec.name).rows, hash: sums.get(spec.name).hash })),
-        notCarried,
-        refused,
-        refusedCount,
+        stores: reports,
       };
-      if (to === null || targetPlan === null || targetPlan.tables === null) return report;
+      if (to === null) return answer;
+      const refusedCount = reports.reduce((count, report) => count + report.refusedCount, 0);
       if (refusedCount > 0) {
-        const first = refused.slice(0, 3).map((r) => `${r.reason} in table '${r.table}' at key ${JSON.stringify(r.key)}, `
-          + `column '${r.column}'${r.path === '' ? '' : ` path '${r.path}'`}`).join('; ');
+        const first = scans.flatMap((scan) => scan.report.refused.map((/** @type {any} */ r) => `${r.reason} in table '${r.table}'`
+          + `${scan.store.where} at key ${JSON.stringify(r.key)}, column '${r.column}'${r.path === '' ? '' : ` path '${r.path}'`}`))
+          .slice(0, 3).join('; ');
         throw Object.assign(refuse(`the source holds ${refusedCount} value(s) the ${to.dialect.name} target cannot hold as read `
           + `(${first}${refusedCount > 3 ? '; …' : ''}); the error's report names each — change them in the source, then transfer; `
-          + 'nothing was written'), { report });
+          + 'nothing was written'), { report: answer });
       }
       phase = 'copying into the target';
-      return await copyInto(scope, to, targetPlan.tables, sourceTables, sums, report, { namespace, where, size, options });
+      await copyInto(scope, to, scans, size);
+      return answer;
     }, undefined, 'deferred', from.dialect.name === 'postgres' ? { isolation: 'repeatable read' } : undefined);
   }
   catch (error) {
@@ -521,111 +564,193 @@ export async function transferStore(source, target, options) {
 }
 
 /**
- * Copy every source table into the target inside one target transaction,
+ * Read one store of the source inside the source's snapshot: refuse a
+ * replication row, list what is not carried, and count, hash and scan every
+ * row of its tables. Answers the store's report (the single form's shape)
+ * with the tables and sums its copy needs.
+ * @param {any} scope - the source's read transaction
+ * @param {any} store - one store's copy, with `sourceOwned`
+ * @param {{ strings: boolean }} checks @param {number} size
+ * @param {{ from: any, to: any }} sides - the report's dialects
+ */
+async function scanStore(scope, store, checks, size, sides) {
+  const { namespace, names, where } = store;
+  const sourceTables = [...modelTables(scope, store.sourceOwned, namespace), ...await engineTables(scope, namespace)];
+  // what the target keeps of its own, and what a source may not hold
+  const notCarried = [];
+  for (const { member, kind, refused } of [...ENGINE_NOT_CARRIED,
+    ...Object.keys(names.replication).map((member) => ({ member, kind: 'replication', refused: true }))]) {
+    const table = member in names.replication ? /** @type {any} */ (names.replication)[member] : /** @type {any} */ (names)[member];
+    if ((await rowsOf(scope, scope.dialect.introspect.tableExists(), [table])).length === 0) continue;
+    const rows = await countOf(scope, table);
+    if (refused && rows > 0)
+      throw refuse(`the source's table '${logicalName(namespace, table)}'${where} holds ${rows} row(s), which a transfer does not `
+        + `carry (replication state names the source's own rows: detach the replica first); nothing was written`);
+    notCarried.push({ table: logicalName(namespace, table), kind, rows });
+  }
+  /** @type {Map<string, TableSum>} */ const sums = new Map();
+  /** @type {any[]} */ const refused = [];
+  let refusedCount = 0;
+  for (const spec of sourceTables) {
+    const sum = new TableSum();
+    sums.set(spec.name, sum);
+    await eachWindow(scope, spec, spec.logical, size, async (rows) => {
+      for (const row of rows) {
+        const logical = Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(spec, name, row[name])]));
+        /** @type {any[]} */ const found = [];
+        refusalsOf(spec, row, logical, checks, found);
+        refusedCount += found.length;
+        refused.push(...found.slice(0, Math.max(0, MAX_REFUSALS - refused.length)));
+        await sum.add(logical);
+      }
+    });
+  }
+  const report = {
+    format: TRANSFER_REPORT_FORMAT,
+    version: TRANSFER_REPORT_VERSION,
+    from: sides.from,
+    to: sides.to,
+    namespace: namespace ?? null,
+    scanned: sides.to === null,
+    tables: sourceTables.map((spec) => {
+      const sum = /** @type {TableSum} */ (sums.get(spec.name));
+      return { table: spec.name, kind: spec.kind, rows: sum.rows, hash: sum.hash };
+    }),
+    notCarried,
+    refused,
+    refusedCount,
+  };
+  return { store, sourceTables, sums, report };
+}
+
+/**
+ * Copy every store's tables into the target inside ONE target transaction,
  * then read the target back and refuse, rolling back, any table whose rows
- * or hash differ from the source's.
+ * or hash differ from the source's. Every store's tables are paired and
+ * checked before the first row goes in, and every one is read back before
+ * the commit, so a refusal in any store leaves all of them as they were.
  * @param {any} scope - the source's read transaction
  * @param {any} to - the target connection
- * @param {any} owned - the target's planned tables
- * @param {any[]} sourceTables @param {Map<string, TableSum>} sums @param {any} report
- * @param {{ namespace: string | undefined, where: string, size: number, options: any }} context
+ * @param {any[]} scans - each store's scan ({@link scanStore})
+ * @param {number} size
  */
-async function copyInto(scope, to, owned, sourceTables, sums, report, { namespace, where, size, options }) {
-  const dialect = to.dialect, q = dialect.quoteIdentifier, postgres = dialect.name === 'postgres';
+async function copyInto(scope, to, scans, size) {
+  const dialect = to.dialect, postgres = dialect.name === 'postgres';
   if (!postgres) {
-    // an index or a trigger the insert runs may call the engine's functions, or the host's
+    // an index or a trigger the insert runs may call the engine's functions, or the host's: each host's once, as stores may share one
     await registerDeriveFunctions(to);
-    await options.registerFunctions?.(to);
+    for (const register of new Set(scans.map((scan) => scan.store.registerFunctions))) await register?.(to);
   }
-  return to.transaction(async (/** @type {any} */ write) => {
-    const targetTables = [...modelTables(to, owned, namespace), ...await engineTables(write, namespace)];
-    const pairs = pairTables(sourceTables, targetTables);
-    const occupied = [];
-    for (const spec of targetTables) if (await holdsRows(write, spec.table)) occupied.push(spec.name);
-    if (occupied.length > 0)
-      throw refuse(`the target's table(s) ${occupied.map((n) => `'${n}'`).join(', ')}${where} hold rows: a transfer copies into `
-        + 'a store whose tables are empty; nothing was written');
-    for (const { from: spec, to: twin } of pairs)
-      if (twin === undefined && sums.get(spec.name)?.rows)
-        throw refuse(`the target holds no table '${spec.name}'${where}, which the source's ${sums.get(spec.name)?.rows} row(s) need: `
-          + (spec.kind === 'job-schedules'
-            ? 'the first schedule a store writes creates it, so write one on the target store and unschedule it '
-              + '(jobs.schedule, then jobs.unschedule), then transfer'
-            : 'open the target store once with jobs, so its tables exist, then transfer'));
+  await to.transaction(async (/** @type {any} */ write) => {
+    /** @type {{ store: any, sums: Map<string, TableSum>, pairs: any[] }[]} */ const copies = [];
+    for (const { store, sourceTables, sums } of scans) {
+      const { namespace, where } = store;
+      const targetTables = [...modelTables(to, store.targetOwned, namespace), ...await engineTables(write, namespace)];
+      const pairs = pairTables(sourceTables, targetTables, where);
+      const occupied = [];
+      for (const spec of targetTables) if (await holdsRows(write, spec.table)) occupied.push(spec.name);
+      if (occupied.length > 0)
+        throw refuse(`the target's table(s) ${occupied.map((n) => `'${n}'`).join(', ')}${where} hold rows: a transfer copies into `
+          + 'a store whose tables are empty; nothing was written');
+      for (const { from: spec, to: twin } of pairs)
+        if (twin === undefined && sums.get(spec.name)?.rows)
+          throw refuse(`the target holds no table '${spec.name}'${where}, which the source's ${sums.get(spec.name)?.rows} row(s) need: `
+            + (spec.kind === 'job-schedules'
+              ? 'the first schedule a store writes creates it, so write one on the target store and unschedule it '
+                + '(jobs.schedule, then jobs.unschedule), then transfer'
+              : 'open the target store once with jobs, so its tables exist, then transfer'));
+      copies.push({ store, sums, pairs });
+    }
     // foreign keys are checked once every table is copied: a cycle has no order of its own
     await write.exec(postgres ? 'SET CONSTRAINTS ALL DEFERRED' : 'PRAGMA defer_foreign_keys = ON');
-    for (const { from: spec, to: twin } of pairs) {
-      if (twin === undefined) continue;
-      // the target's stored derived columns: copied where the source stores them too, else computed from the document
-      const computed = twin.derived.filter((/** @type {string} */ name) => !spec.derived.includes(name));
-      const copied = [...twin.logical, ...twin.derived.filter((/** @type {string} */ name) => spec.derived.includes(name))];
-      const columns = [...copied, ...computed];
-      const read = [...copied];
-      if (computed.length > 0 && !read.includes(DOC_COLUMN)) read.push(DOC_COLUMN);
-      const perStatement = Math.max(1, Math.min(size, Math.floor(MAX_PARAMETERS / Math.max(1, columns.length))));
-      const insertSql = (/** @type {number} */ count) => {
-        let at = 0;
-        const row = () => `(${columns.map((name) => {
-          const ref = dialect.parameterRef(++at, name);
-          return twin.json.has(name) ? dialect.jsonEncode(ref) : ref;
-        }).join(', ')})`;
-        return `INSERT INTO ${q(twin.table)} (${columns.map(q).join(', ')}) VALUES ${Array.from({ length: count }, row).join(', ')}`;
-      };
-      const valueOf = (/** @type {any} */ row, /** @type {string} */ name) => {
-        const value = row[name];
-        if (value === null || value === undefined) return null;
-        if (twin.json.has(name) && !spec.json.has(name)) return JSON.stringify(value);
-        if (spec.json.has(name) && !twin.json.has(name)) {
-          const parsed = JSON.parse(value);
-          return parsed !== null && typeof parsed === 'object' ? value : parsed;
-        }
-        return value;
-      };
-      await eachWindow(scope, spec, read, size, async (rows) => {
-        for (let start = 0; start < rows.length; start += perStatement) {
-          const chunk = rows.slice(start, start + perStatement);
-          /** @type {any[]} */ const params = [];
-          for (const row of chunk) {
-            const doc = computed.length > 0 && typeof row[DOC_COLUMN] === 'string' ? JSON.parse(row[DOC_COLUMN]) : undefined;
-            for (const name of copied) params.push(valueOf(row, name));
-            for (const name of computed) {
-              const derive = twin.derivedSpecs.get(name);
-              params.push(doc === undefined || derive?.segments === undefined ? null : derivedValue(derive, memberAt(doc, derive.segments)));
-            }
-          }
-          await useStatementOnce(write, insertSql(chunk.length), (statement) => statement.run(params));
-        }
-      });
-    }
+    for (const { pairs } of copies)
+      for (const pair of pairs) if (pair.to !== undefined) await copyTable(scope, write, pair, size);
     if (postgres) {
       // a foreign key the copy left unmet refuses here, inside the transaction, rather than at its commit
       await write.exec('SET CONSTRAINTS ALL IMMEDIATE');
       // a key the database allocates goes on above the highest copied one
-      for (const { to: twin } of pairs)
-        if (twin?.allocated) await rowsOf(write, advancedSequenceSql(dialect, twin.table, twin.allocated));
+      for (const { pairs } of copies)
+        for (const { to: twin } of pairs)
+          if (twin?.allocated) await rowsOf(write, advancedSequenceSql(dialect, twin.table, twin.allocated));
     }
     else {
-      for (const { to: twin } of pairs) {
-        if (twin === undefined) continue;
-        const violations = await rowsOf(write, 'SELECT "parent" FROM pragma_foreign_key_check(?)', [twin.table]);
-        if (violations.length > 0)
-          throw refuse(`the copy was rolled back: table '${twin.name}' holds ${violations.length} row(s) whose foreign key `
-            + `names no row of '${logicalName(namespace, String(violations[0].parent))}'; the target is as it was`);
+      for (const { store, pairs } of copies) {
+        for (const { to: twin } of pairs) {
+          if (twin === undefined) continue;
+          const violations = await rowsOf(write, 'SELECT "parent" FROM pragma_foreign_key_check(?)', [twin.table]);
+          if (violations.length > 0)
+            throw refuse(`the copy was rolled back: table '${twin.name}'${store.where} holds ${violations.length} row(s) whose foreign key `
+              + `names no row of '${logicalName(store.namespace, String(violations[0].parent))}'; the target is as it was`);
+        }
       }
     }
     // the target, read back in its own transaction, holds what the source holds
-    for (const { from: spec, to: twin } of pairs) {
-      if (twin === undefined) continue;
-      const sum = new TableSum();
-      await eachWindow(write, twin, spec.logical, size, async (rows) => {
-        for (const row of rows)
-          await sum.add(Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(twin, name, row[name])])));
-      });
-      const want = /** @type {TableSum} */ (sums.get(spec.name));
-      if (sum.rows !== want.rows || sum.hash !== want.hash)
-        throw refuse(`the copy was rolled back: table '${spec.name}' reads back ${sum.rows} row(s) hashing ${sum.hash} where the `
-          + `source holds ${want.rows} hashing ${want.hash}; the target is as it was`);
+    for (const { store, sums, pairs } of copies) {
+      for (const { from: spec, to: twin } of pairs) {
+        if (twin === undefined) continue;
+        const sum = new TableSum();
+        await eachWindow(write, twin, spec.logical, size, async (rows) => {
+          for (const row of rows)
+            await sum.add(Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(twin, name, row[name])])));
+        });
+        const want = /** @type {TableSum} */ (sums.get(spec.name));
+        if (sum.rows !== want.rows || sum.hash !== want.hash)
+          throw refuse(`the copy was rolled back: table '${spec.name}'${store.where} reads back ${sum.rows} row(s) hashing ${sum.hash} `
+            + `where the source holds ${want.rows} hashing ${want.hash}; the target is as it was`);
+      }
     }
-    return report;
   }, undefined, postgres ? 'deferred' : 'immediate');
+}
+
+/**
+ * Copy one table's rows from the source's snapshot into the target's
+ * transaction, a window at a time, in multi-row inserts.
+ * @param {any} scope - the source's read transaction
+ * @param {any} write - the target's transaction
+ * @param {{ from: any, to: any }} pair - the source's table and the target's twin
+ * @param {number} size
+ */
+async function copyTable(scope, write, { from: spec, to: twin }, size) {
+  const dialect = write.dialect;
+  // the target's stored derived columns: copied where the source stores them too, else computed from the document
+  const computed = twin.derived.filter((/** @type {string} */ name) => !spec.derived.includes(name));
+  const copied = [...twin.logical, ...twin.derived.filter((/** @type {string} */ name) => spec.derived.includes(name))];
+  const columns = [...copied, ...computed];
+  const read = [...copied];
+  if (computed.length > 0 && !read.includes(DOC_COLUMN)) read.push(DOC_COLUMN);
+  const perStatement = Math.max(1, Math.min(size, Math.floor(MAX_PARAMETERS / Math.max(1, columns.length))));
+  const insertSql = (/** @type {number} */ count) => {
+    let at = 0;
+    const row = () => `(${columns.map((name) => {
+      const ref = dialect.parameterRef(++at, name);
+      return twin.json.has(name) ? dialect.jsonEncode(ref) : ref;
+    }).join(', ')})`;
+    return `INSERT INTO ${dialect.quoteIdentifier(twin.table)} (${columns.map(dialect.quoteIdentifier).join(', ')}) `
+      + `VALUES ${Array.from({ length: count }, row).join(', ')}`;
+  };
+  const valueOf = (/** @type {any} */ row, /** @type {string} */ name) => {
+    const value = row[name];
+    if (value === null || value === undefined) return null;
+    if (twin.json.has(name) && !spec.json.has(name)) return JSON.stringify(value);
+    if (spec.json.has(name) && !twin.json.has(name)) {
+      const parsed = JSON.parse(value);
+      return parsed !== null && typeof parsed === 'object' ? value : parsed;
+    }
+    return value;
+  };
+  await eachWindow(scope, spec, read, size, async (rows) => {
+    for (let start = 0; start < rows.length; start += perStatement) {
+      const chunk = rows.slice(start, start + perStatement);
+      /** @type {any[]} */ const params = [];
+      for (const row of chunk) {
+        const doc = computed.length > 0 && typeof row[DOC_COLUMN] === 'string' ? JSON.parse(row[DOC_COLUMN]) : undefined;
+        for (const name of copied) params.push(valueOf(row, name));
+        for (const name of computed) {
+          const derive = twin.derivedSpecs.get(name);
+          params.push(doc === undefined || derive?.segments === undefined ? null : derivedValue(derive, memberAt(doc, derive.segments)));
+        }
+      }
+      await useStatementOnce(write, insertSql(chunk.length), (statement) => statement.run(params));
+    }
+  });
 }
