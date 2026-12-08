@@ -1008,12 +1008,49 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
    * @param {any} ref
    * @param {'any' | 'text' | 'number' | 'boolean'} [kind]
    */
-  const valueOf = (ref, kind = 'any') =>
-    (ref.column !== null && dialect.columnUsableFor(ref.type, kind)
-      && !(ref.mixed === true && ref.wholeColumn !== true && kind !== 'any' && kind !== kindOf(ref))
-      && !(ref.unpinned === true && docOf(ref) !== docColumn)
-      ? col(ref.column)
-      : dialect.jsonExtract(docOf(ref), pathText(ref), kind));
+  const valueOf = (ref, kind = 'any') => (readsColumn(ref, kind) ? col(ref.column) : documentRead(ref, kind));
+  /** Whether {@link valueOf} reads a ref's generated column at a kind.
+   * @param {any} ref @param {'any' | 'text' | 'number' | 'boolean'} kind */
+  const readsColumn = (ref, kind) => ref.column !== null && dialect.columnUsableFor(ref.type, kind)
+    && !(ref.mixed === true && ref.wholeColumn !== true && kind !== 'any' && kind !== kindOf(ref))
+    && !(ref.unpinned === true && docOf(ref) !== docColumn);
+  /** A ref's member read off the document at a kind.
+   * @param {any} ref @param {'any' | 'text' | 'number' | 'boolean'} kind */
+  const documentRead = (ref, kind) => dialect.jsonExtract(docOf(ref), pathText(ref), kind);
+  /**
+   * Whether a comparison at `kind` that {@link valueOf} answers by a ref's
+   * own column reads there a member of that kind held as the column's type,
+   * on an engine whose column converts what it holds (`typedExtract` off): a
+   * `TEXT` column holds the number 7 as '7' and 7.0 as '7.0', and a `REAL` or
+   * `INTEGER` one the string '07' as 7, as a store that validates nothing
+   * may hold them. Such a comparison reads the member off the document, as
+   * the engine does, and the column bounds the rows it reads where it can:
+   * a number among {@link numberTexts}, a string's equality at its own seek.
+   * @param {any} ref @param {'text' | 'number'} kind
+   */
+  const heldAcross = (ref, kind) => {
+    if (dialect.typedExtract === true || !readsColumn(ref, kind)) return false;
+    const typed = physical.typedColumns?.get(ref.column);
+    return typed !== undefined && typed.pathText === pathText(ref)
+      && (kind === 'number' ? typed.kind === 'text' : typed.kind !== 'text');
+  };
+  /** The range of a `TEXT` column that holds every JSON number it may hold,
+   * as its text: a minus sign or a digit first ('-7', '7.0', '1.0e+21', a
+   * finite number's every text), which the column's index seeks.
+   * @param {any} ref */
+  const numberTexts = (ref) => `${col(ref.column)} >= ${sl('-')} AND ${col(ref.column)} < ${sl(':')}`;
+  /** A string a `REAL` or `INTEGER` column holds converted, as that column
+   * holds it: the double nearest its digits in a `REAL` one (where an integer
+   * text past 2^53 compared bare reads as the exact integer, which no double
+   * equals), the number it spells in an `INTEGER` one. @param {any} ref
+   * @param {string} text */
+  const heldAs = (ref, text) => `CAST(${text} AS ${ref.type === 'number' ? 'REAL' : 'NUMERIC'})`;
+  /** The rows a condition over each row's own document holds for, by the
+   * row's identity, which a disjunction seeks beside its other branches; a
+   * condition led by a constant of the call (the bound value's kind) reads
+   * no row where that constant is false. @param {string} condition */
+  const rowsWhere = (condition) => `${dialect.rowIdentity()} IN (SELECT ${dialect.rowIdentity()} `
+    + `FROM ${q(physical.table)} WHERE ${condition})`;
   /**
    * A ref's value read as a comparison beside an integer past 2^53 reads it
    * (`wide`, {@link comparedAs}): a generated column that holds a number as
@@ -1198,7 +1235,9 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         return `(${jsonNumberAt(member)} AND ${literalComparison(dialect, param, pred.op, member, lit)})`;
       }
       const kind = typeof lit === 'number' ? 'number' : 'text';
-      const value = comparedValue(pred.ref, kind, beyondSafeInteger(lit));
+      const across = heldAcross(pred.ref, kind);
+      const value = across ? comparedAs(dialect, documentRead(pred.ref, kind), beyondSafeInteger(lit))
+        : comparedValue(pred.ref, kind, beyondSafeInteger(lit));
       const compared = () => literalComparison(dialect, param, pred.op, value, lit);
       if (dialect.typedExtract === true) {
         return pred.op === 'ne'
@@ -1216,9 +1255,15 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
           : `${jt} <> ${sl('text')}`;
         return `(${jt} IS NOT NULL AND (${notType} OR ${compared()}))`;
       }
+      // a member read off the document beside a column that holds its kind
+      // converted: a number among the column's number texts, a string's
+      // equality where the column equals it too, an ordering of strings
+      // over every row
+      const bound = !across ? '' : kind === 'number' ? `${numberTexts(pred.ref)} AND `
+        : pred.op === 'eq' ? `${col(pred.ref.column)} = ${heldAs(pred.ref, param({ literal: lit }))} AND ` : '';
       // the presence prefix keeps the form TOTAL: `NULL IN (...)` is
       // NULL, and a NULL escaping through a NOT flips a row's fate
-      return `(${jt} IS NOT NULL AND ${typeGuard} AND ${compared()})`;
+      return `(${jt} IS NOT NULL AND ${typeGuard} AND ${bound}${compared()})`;
     }
     // a seek operand never reaches here: the planner binds a seek against
     // the column that answers it (`colCmp`, through `slotFor`)
@@ -1230,7 +1275,9 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
     // value is bound as JSON there and compared in JSON space
     const name = pred.operand.ext;
     const external = () => externalSlot(name);
-    const compare = (kind) => dialect.externalCompare(valueOf(pred.ref, kind), kind);
+    // a member its column holds converted is read off the document ({@link heldAcross})
+    const compare = (kind) => dialect.externalCompare(heldAcross(pred.ref, kind) ? documentRead(pred.ref, kind)
+      : valueOf(pred.ref, kind), kind);
     // a member read by its digits compares with an external past 2^53 as
     // the engine does against the interval of integers that round to the
     // external's double, bound as its two edges (`digits`,
@@ -1257,9 +1304,19 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
     /** One bound of the external's interval as a `numeric` parameter, which a number column compares with bare.
      * @param {'low' | 'high' | 'lowExclusive' | 'highExclusive'} edge */
     const numericEdge = (edge) => dialect.externalRef(param({ external: name, json: true, decimal: edge, numeric: true, compared: true }), 'decimal');
+    /** @param {string} member */
+    const textTest = (member) => `${member} ${pred.op === 'ne' ? '=' : symbol} ${dialect.externalRef(external(), 'text')}`;
+    // a string a number column holds converted: an equality at the column's
+    // own seek and on the document, a difference on the document alone (no
+    // seek serves it), an ordering over the rows that hold a string there,
+    // which a number bound reads none of
+    const textAcross = () => (pred.op === 'eq'
+      ? `${col(pred.ref.column)} = ${heldAs(pred.ref, dialect.externalRef(external(), 'text'))} AND ${textTest(compare('text'))}`
+      : pred.op === 'ne' ? textTest(compare('text'))
+      : rowsWhere(`${dialect.valueTypeOf(external())} = ${sl('text')} AND ${jt} = ${sl('text')} AND ${textTest(compare('text'))}`));
     const textBranch = `(${jt} IS NOT NULL AND ${jt} = ${sl('text')} AND `
       + `${dialect.valueTypeOf(external())} = ${sl('text')} AND `
-      + `${compare('text')} ${pred.op === 'ne' ? '=' : symbol} ${dialect.externalRef(external(), 'text')})`;
+      + `${heldAcross(pred.ref, 'text') ? textAcross() : textTest(compare('text'))})`;
     // a JSON column compares as JSON with the external's edges, which
     // the guards keep to a number on both sides
     // a member read at the number kind by its decimal digits is NULL for any
@@ -1273,6 +1330,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         + `${typedTotal(member, decimalComparison(numericEdge, pred.op, member))})`
       : `(${jt} IS NOT NULL AND ${jt} IN ${NUMERIC()} AND `
         + `${dialect.valueTypeOf(external())} IN ${NUMERIC()} AND `
+        + `${heldAcross(pred.ref, 'number') ? `${numberTexts(pred.ref)} AND ` : ''}`
         + `${numberTest(comparesAsJson(pred.ref) ? col(pred.ref.column) : compare('number'))})`;
     const equalInSomeBranch = `(${textBranch} OR ${numberBranch})`;
     return pred.op === 'ne'
@@ -1316,7 +1374,18 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
     const branch = (kind, listSql, list, wide = false) => {
       // a JSON column holds a number of the list's intervals as JSON
       const json = kind === 'number' && comparesAsJson(pred.ref);
-      const value = json ? col(pred.ref.column) : comparedValue(pred.ref, kind, wide);
+      // a member its column holds converted is read off the document
+      // ({@link heldAcross}): a number among the column's number texts, which
+      // an external's list without a number reads none of, a string in the
+      // list at the column's own seek too, each item as the column holds it
+      // ({@link heldAs}), in the list SQLite's JSON binds
+      const across = !json && heldAcross(pred.ref, kind);
+      const value = json ? col(pred.ref.column) : across ? comparedAs(dialect, documentRead(pred.ref, kind), wide)
+        : comparedValue(pred.ref, kind, wide);
+      const bound = !across ? '' : kind === 'text'
+        ? `${col(pred.ref.column)} IN (SELECT ${heldAs(pred.ref, 'value')} FROM json_each(${listSql()}) WHERE key IS NOT NULL AND type = ${sl('text')}) AND `
+        : `${'ext' in pred.operand ? `${param({ external: pred.operand.ext, json: true, list: true, holds: kind })} = ${sl('true')} AND ` : ''}`
+          + `${numberTexts(pred.ref)} AND `;
       const seeksKind = kind === 'number' && dialect.decimalDigits === true
         && physical.kindExpressions?.has(value) === true && docOf(pred.ref) === docColumn;
       const membership = kind === 'number' && dialect.decimalDigits
@@ -1337,7 +1406,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       if (dialect.typedExtract === true && !('ext' in pred.operand))
         return beside === null ? typedTotal(value, membership) : `(${beside} IS NULL AND ${typedTotal(value, membership)})`;
       const guard = kind === 'number' ? `${jt} IN ${NUMERIC()}` : `${jt} = ${sl('text')}`;
-      return `(${jt} IS NOT NULL AND ${guard}${beside === null ? '' : ` AND ${beside} IS NULL`} AND ${membership})`;
+      return `(${jt} IS NOT NULL AND ${guard}${beside === null ? '' : ` AND ${beside} IS NULL`} AND ${bound}${membership})`;
     };
     if ('ext' in pred.operand) {
       const list = { external: pred.operand.ext };

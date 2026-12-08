@@ -97,9 +97,11 @@ describe('membership over thousands of values (SQLite)', () => {
     const plan = await items.explain(query, options);
     assert.equal(plan.mode, 'native');
     // no parameter per value: the list's one JSON value, placed in the
-    // text branch and the number branch (a member's kind is the document's)
-    assert.deepEqual(plan.params, [{ external: 'ids' }, { external: 'ids' }]);
-    assert.equal(placeholders(plan.sql), 2);
+    // text branch and the number branch (a member's kind is the document's),
+    // and whether it holds a number, which keeps the number branch, read off
+    // the document beside the string column, from reading any row without one
+    assert.deepEqual(plan.params, [{ external: 'ids' }, { external: 'ids' }, { external: 'ids' }]);
+    assert.equal(placeholders(plan.sql), 3);
     assert.match(plan.scanNarrative, /SEARCH items USING INDEX \S+ \(gx_sku=\?\)/);
     assert.match(plan.scanNarrative, /LIST SUBQUERY/);
   });

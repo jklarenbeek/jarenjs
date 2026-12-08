@@ -1,17 +1,22 @@
 //@ts-check
 /**
- * @file A member of one type compared with a list holding both strings and
- * numbers — an external's items or a `$seq` of literals — answers alike on
- * SQLite and on PostgreSQL, on a store that validates its writes and on one
- * that validates nothing and so holds a null at the member, or a string that
- * spells a number at a number member: that document is found. On PostgreSQL
- * such a store holds any string at a number member and a number at a string
- * member, and those are found too (a SQLite table refuses a string that
- * spells no number at a number member's column, and holds a number at a
- * string member's column as its text). On PostgreSQL the branch of the other
- * kind stands beside the member's column read NULL, which is what a document
- * of that kind is there, so the member's index seeks both branches and no
- * statement reads every document. Every answer equals the residual's.
+ * @file A member of one type compared with a value of the other kind — a
+ * literal, an external, a list holding both strings and numbers (an
+ * external's items or a `$seq` of literals) — answers alike on SQLite and on
+ * PostgreSQL, on a store that validates its writes and on one that validates
+ * nothing and so holds a null at the member, a number at a string member, or
+ * a string that spells a number at a number, integer or boolean member: that
+ * document is found where the engine finds it, and only there. On PostgreSQL
+ * such a store holds any string at a number member too (a SQLite table
+ * refuses one that spells no number at that member's column). A SQLite
+ * column holds a value of the other kind converted to its own type (`7` as
+ * `'7'`, `'07'` as `7`), so a comparison of that kind reads the member off
+ * the document: a number among the string column's texts of numbers, which
+ * its index seeks, a string's equality where the number column equals it too.
+ * On PostgreSQL the branch of the other kind stands beside the member's
+ * column read NULL, which is what a document of that kind is there, so the
+ * member's index seeks both branches and no statement reads every document.
+ * Every answer equals the residual's.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,20 +31,31 @@ const MODEL = {
   $model: '0.1',
   collections: {
     c: {
-      key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: 'number' }, s: { type: 'string' } } },
-      indexes: [{ name: 'by_n', path: '$.n' }, { name: 'by_s', path: '$.s' }],
+      key: '/id', schema: { type: 'object', properties: {
+        id: { type: 'string' }, n: { type: 'number' }, s: { type: 'string' }, i: { type: 'integer' }, b: { type: 'boolean' } } },
+      indexes: [{ name: 'by_n', path: '$.n' }, { name: 'by_s', path: '$.s' }, { name: 'by_i', path: '$.i' }, { name: 'by_b', path: '$.b' }],
     },
   },
 };
 const ROWS = 400;
 /** @param {any} where */
 const over = (where) => ({ $for: { it: '$[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' });
-/** What both stores hold: documents of the member's own type, and one without either member. */
-const CONFORMING = [...Array.from({ length: ROWS }, (_, g) => ({ id: `r${g}`, n: g, s: `s${g}` })), { id: 'none' }];
-/** What only a store that validates nothing holds: a null at each member, and a string that spells a number at the number member. */
-const UNVALIDATED = [{ id: 'nul', n: null, s: null }, { id: 'wq', n: '5' }];
-/** What a PostgreSQL store that validates nothing holds beside: each member of the other kind. */
-const OTHER_KIND = [{ id: 'wn', n: 's1' }, { id: 'ws', s: 7 }];
+/** What both stores hold: documents of the member's own type (every tenth string begins with digits, as a number's text does), and one without either member. */
+const CONFORMING = [...Array.from({ length: ROWS }, (_, g) => ({ id: `r${g}`, n: g, s: g % 10 === 0 ? `${g}-${g}` : `s${g}`, i: g, b: g % 2 === 0 })),
+  { id: 'none' }];
+/**
+ * What only a store that validates nothing holds: a null at each member, a
+ * string that spells a number at the number member, numbers at the string
+ * member (`10` orders after `8` and its text before `'8'`), and strings that
+ * spell a number otherwise than its digits at the number, integer and boolean
+ * members, which their columns hold as that number (past 2^53 at the number
+ * member as the double nearest it).
+ */
+const UNVALIDATED = [{ id: 'nul', n: null, s: null }, { id: 'wq', n: '5' }, { id: 'ws', s: 7 }, { id: 'wt', s: 10 },
+  { id: 'wf', s: 7.5 }, { id: 'wd', n: '07' }, { id: 'wi', i: '07', b: '01' }, { id: 'wj', i: '7', b: '1' },
+  { id: 'wl', n: '9007199254740993', i: '9007199254740993' }];
+/** What a PostgreSQL store that validates nothing holds beside: a string that spells no number at the number member. */
+const OTHER_KIND = [{ id: 'wn', n: 's1' }];
 
 /** Each case: a document, its externals, the ids it answers of {@link CONFORMING}, and those of a document of the other kind. */
 const CASES = {
@@ -50,6 +66,76 @@ const CASES = {
   numberMemberLiterals: [over({ $eq: ['$it.n', { $seq: [5, 's1'] }] }), {}, ['r5'], ['wn']],
   numberDigitsLiterals: [over({ $eq: ['$it.n', { $seq: [7, '5'] }] }), {}, ['r7'], ['wq']],
   stringMemberLiterals: [over({ $eq: ['$it.s', { $seq: ['s5', 7] }] }), {}, ['r5'], ['ws']],
+};
+/**
+ * Each case: a member compared with a value of the other kind, or with its
+ * own kind where the store may hold the other there; its externals; and the
+ * ids among {@link UNVALIDATED} and {@link OTHER_KIND} it answers where the
+ * store holds them.
+ */
+const ACROSS = {
+  numberAtString: [over({ $eq: ['$it.s', 7] }), {}, ['ws']],
+  numberFirstAtString: [over({ $eq: [7, '$it.s'] }), {}, ['ws']],
+  numberApartAtString: [over({ $ne: ['$it.s', 7] }), {}, ['wf', 'wt']],
+  numbersBelowAtString: [over({ $lt: ['$it.s', 8] }), {}, ['wf', 'ws']],
+  numbersFromAtString: [over({ $ge: ['$it.s', 7.5] }), {}, ['wf', 'wt']],
+  externalNumberAtString: [over({ $eq: ['$it.s', '$x'] }), { x: 7 }, ['ws']],
+  externalTextAtString: [over({ $eq: ['$it.s', '$x'] }), { x: 's5' }, []],
+  externalBelowAtString: [over({ $lt: ['$it.s', '$x'] }), { x: 8 }, ['wf', 'ws']],
+  externalApartAtString: [over({ $ne: ['$it.s', '$x'] }), { x: 7 }, ['wf', 'wt']],
+  numbersListAtString: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: [7, 10] }, ['ws', 'wt']],
+  textsListAtString: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: ['s5', '10-10'] }, []],
+  numbersSeqAtString: [over({ $eq: ['$it.s', { $seq: [7.5, 10] }] }), {}, ['wf', 'wt']],
+  textAtNumber: [over({ $eq: ['$it.n', '7'] }), {}, []],
+  sameTextAtNumber: [over({ $eq: ['$it.n', '07'] }), {}, ['wd']],
+  textApartAtNumber: [over({ $ne: ['$it.n', '5'] }), {}, ['wd', 'wl', 'wn']],
+  textsBelowAtNumber: [over({ $lt: ['$it.n', '1'] }), {}, ['wd']],
+  textsAboveAtNumber: [over({ $gt: ['$it.n', '10'] }), {}, ['wl', 'wn', 'wq']],
+  externalTextAtNumber: [over({ $eq: ['$it.n', '$x'] }), { x: '7' }, []],
+  externalSameTextAtNumber: [over({ $eq: ['$it.n', '$x'] }), { x: '07' }, ['wd']],
+  externalNumberAtNumber: [over({ $eq: ['$it.n', '$x'] }), { x: 7 }, []],
+  externalTextsBelowAtNumber: [over({ $lt: ['$it.n', '$x'] }), { x: '1' }, ['wd']],
+  externalNumbersBelowAtNumber: [over({ $lt: ['$it.n', '$x'] }), { x: 2 }, []],
+  externalTextApartAtNumber: [over({ $ne: ['$it.n', '$x'] }), { x: '07' }, ['wl', 'wn', 'wq']],
+  externalSpellingApartAtNumber: [over({ $ne: ['$it.n', '$x'] }), { x: '7' }, ['wd', 'wl', 'wn', 'wq']],
+  textsListAtNumber: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: ['7', '5'] }, ['wq']],
+  sameTextsListAtNumber: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: ['07', 3] }, ['wd']],
+  textsSeqAtNumber: [over({ $eq: ['$it.n', { $seq: ['7', '07'] }] }), {}, ['wd']],
+  longTextAtNumber: [over({ $eq: ['$it.n', '9007199254740993'] }), {}, ['wl']],
+  externalLongTextAtNumber: [over({ $eq: ['$it.n', '$x'] }), { x: '9007199254740993' }, ['wl']],
+  longTextsListAtNumber: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: ['9007199254740993', 1] }, ['wl']],
+  longTextsSeqAtInteger: [over({ $eq: ['$it.i', { $seq: ['9007199254740993', '7'] }] }), {}, ['wj', 'wl']],
+  longTextApartAtNumber: [over({ $not: { $eq: ['$it.n', '$ids[*]'] } }), { ids: ['9007199254740993'] }, ['wd', 'wf', 'wi', 'wj', 'wn', 'wq', 'ws', 'wt']],
+  textAtInteger: [over({ $eq: ['$it.i', '7'] }), {}, ['wj']],
+  sameTextAtInteger: [over({ $eq: ['$it.i', '07'] }), {}, ['wi']],
+  textAtBoolean: [over({ $eq: ['$it.b', '1'] }), {}, ['wj']],
+  otherTextAtBoolean: [over({ $eq: ['$it.b', '01'] }), {}, ['wi']],
+  externalTextsBelowAtInteger: [over({ $lt: ['$it.i', '$x'] }), { x: '1' }, ['wi']],
+};
+/**
+ * What the SQLite plan of a case of {@link ACROSS} seeks: each pattern its
+ * narrative matches, none of which a table scan outside a subquery does.
+ * A number at the string member seeks the column's texts of numbers, a
+ * string's equality at a number member that column's own seek, and an
+ * ordering of strings there the rows a subquery finds by their identity.
+ */
+const SEEKS = {
+  numberAtString: [/SEARCH c USING INDEX c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  externalNumberAtString: [/c_by_s \(gx_s=\?\)/, /c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  externalTextAtString: [/c_by_s \(gx_s=\?\)/, /c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  externalBelowAtString: [/c_by_s \(gx_s<\?\)/, /c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  textsListAtString: [/c_by_s \(gx_s=\?\)/, /c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  numbersSeqAtString: [/SEARCH c USING INDEX c_by_s \(gx_s>\? AND gx_s<\?\)/],
+  sameTextAtNumber: [/SEARCH c USING INDEX c_by_n \(gx_n=\?\)/],
+  externalTextAtNumber: [/INDEX 1; SEARCH c USING INDEX c_by_n \(gx_n=\?\); INDEX 2; SEARCH c USING INDEX c_by_n \(gx_n=\?\)/],
+  externalNumbersBelowAtNumber: [/INTEGER PRIMARY KEY \(rowid=\?\)/, /SEARCH c USING INDEX c_by_n \(gx_n<\?\)/],
+  textsListAtNumber: [/c_by_n \(gx_n=\?\).*c_by_n \(gx_n=\?\)/],
+  textsSeqAtNumber: [/c_by_n \(gx_n=\?\)/],
+  longTextAtNumber: [/SEARCH c USING INDEX c_by_n \(gx_n=\?\)/],
+  longTextsListAtNumber: [/c_by_n \(gx_n=\?\).*c_by_n \(gx_n=\?\)/],
+  longTextsSeqAtInteger: [/c_by_i \(gx_i=\?\)/],
+  sameTextAtInteger: [/SEARCH c USING INDEX c_by_i \(gx_i=\?\)/],
+  otherTextAtBoolean: [/SEARCH c USING INDEX c_by_b \(gx_b=\?\)/],
 };
 /** Answered as the residual answers, whatever the store holds. */
 const DIFFERENCES = {
@@ -85,13 +171,35 @@ async function answersAlike(c, held) {
   }
   for (const [name, document] of Object.entries(DIFFERENCES))
     assert.deepEqual(await c.execute(document), await c.execute(document, { pushdown: false }), name);
+  for (const [name, [document, externals, found]] of Object.entries(ACROSS)) {
+    const answer = [await c.execute(document, { externals })].flat().filter((/** @type {any} */ id) => id !== undefined);
+    assert.deepEqual(answer.filter((/** @type {string} */ id) => id.startsWith('w')),
+      found.filter((/** @type {string} */ id) => held.has(id)), name);
+    assert.deepEqual(await c.execute(document, { externals }), await c.execute(document, { externals, pushdown: false }), `${name}: as the residual`);
+  }
 }
 
 describe('SQLite: a member of one type compared with a list of both kinds', () => {
   for (const validating of [true, false]) {
     it(validating ? 'answers on a store that validates its writes' : 'finds the document of the other kind a store that validates nothing holds', async () => {
       const store = await filled(() => nodeDriver(), validating);
-      try { await answersAlike(store.collection('c'), validating ? new Set() : new Set(['wq'])); }
+      try {
+        const c = store.collection('c');
+        await answersAlike(c, validating ? new Set() : new Set(UNVALIDATED.map((doc) => doc.id)));
+        for (const [name, [document, externals]] of Object.entries(ACROSS)) {
+          const plan = await c.explain(document, { externals });
+          assert.equal(plan.mode, 'native', name);
+          for (const seek of SEEKS[/** @type {keyof typeof SEEKS} */ (name)] ?? []) assert.match(plan.scanNarrative, seek, `${name}: ${plan.scanNarrative}`);
+          if (name in SEEKS) assert.doesNotMatch(plan.scanNarrative.replace(/LIST SUBQUERY \d+; SCAN c\b/, ''), /\bSCAN c\b/, `${name}: ${plan.scanNarrative}`);
+        }
+        // a list without a number reads no row of the number branch: whether
+        // it holds one is a constant of the call, ahead of the seek
+        const strings = await c.explain(ACROSS.textsListAtString[0], { externals: ACROSS.textsListAtString[1] });
+        assert.match(strings.sql, /\? = 'true' AND "gx_s" >= '-' AND "gx_s" < ':'/);
+        // an ordering of strings at a number member keeps to the rows holding a string
+        const below = await c.explain(ACROSS.externalTextsBelowAtNumber[0], { externals: ACROSS.externalTextsBelowAtNumber[1] });
+        assert.match(below.sql, /"rowid" IN \(SELECT "rowid" FROM "c" WHERE typeof\(\?\) = 'text' AND json_type\("doc", '\$\."n"'\) = 'text' AND /);
+      }
       finally { await store.close(); }
     });
   }
@@ -130,10 +238,10 @@ describe('PostgreSQL: a member of one type compared with a list of both kinds', 
       try {
         await admin.query(`ANALYZE "${schema}"."c"`);
         const c = store.collection('c');
-        await answersAlike(c, validating ? new Set() : new Set(['wq']));
+        await answersAlike(c, validating ? new Set() : new Set(UNVALIDATED.map((doc) => doc.id)));
         if (!validating) {
           await store.transaction(async (/** @type {any} */ tx) => { for (const doc of OTHER_KIND) await tx.collection('c').put(doc); });
-          await answersAlike(c, new Set(['wq', 'wn', 'ws']));
+          await answersAlike(c, new Set([...UNVALIDATED, ...OTHER_KIND].map((doc) => doc.id)));
         }
         for (const [name, [document, externals]] of Object.entries(CASES)) {
           const plan = await c.explain(document, { externals });

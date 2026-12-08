@@ -605,18 +605,16 @@ delete it or fix it.
   each of them (half the documents without the member: 4.8 ms). Wanted: that
   branch answered without reading those rows where the store's writes keep the
   member's type, or an index that keys the member's other kind.
-- [ ] **On SQLite a number at an indexed string member is not found by a
-  number.** A store that validates nothing can hold one, and the member's
-  `TEXT` column holds it as its text (`7` as `'7'`), which a comparison with a
-  number and a list's number branch compare the column with and no number
-  equals: collection `c` keyed `/id`, `s` typed `string` with an index on
-  `$.s`, a row `{ "id": "a", "s": 7 }`: `$eq: ['$it.s', 7]` and
-  `$eq: ['$it.s', '$ids[*]']` with `ids: [7, 's5']` answer nothing natively,
-  where the engine answers `"a"`. (A string that spells no number is refused
-  at an indexed number member by its `REAL` column; one that spells a number is
-  held as that number and found.) Wanted: the number branch over a `TEXT` column
-  answered from the document where the column cannot answer it, keeping the
-  string branch's seek.
+- [ ] **On SQLite a comparison of two members answers by their schema types,
+  not by what a store that validates nothing holds there.** Two members of one
+  type compare their columns, which hold a value of the other kind converted
+  (`7` as `'7'` in a `TEXT` column), and members of two types are never equal:
+  collection `c` keyed `/id`, `s` and `t` typed `string`, `n` typed `number`,
+  rows `{ "id": "f", "s": 7, "t": "7" }` and `{ "id": "g", "s": 7, "n": 7 }`:
+  `$eq: ['$it.s', '$it.t']` answers `"f"` natively, where the engine answers
+  nothing, and `$eq: ['$it.s', '$it.n']` nothing, where the engine answers
+  `"g"`. Wanted: each side's JSON kind tested where the store may hold another,
+  without a test per row where the store validates its writes.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
