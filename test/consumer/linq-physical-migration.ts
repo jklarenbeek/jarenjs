@@ -117,8 +117,9 @@ const plannedRepair: MigrationPlan = planModelMigration(v1, v2, { dialect: sqlit
   transform: { kind: 'host', run: 'repair', version: '1' } });
 const transformed: string[] = plannedRepair.report.transformed;
 void planModelMigration(v1, v2, { dialect: sqliteDialect, transform: { User: [{ kind: 'jslt', collection: 'User', stylesheet: [] }] } });
-// @ts-expect-error — a transform is a jslt or a host step
-void planModelMigration(v1, v2, { dialect: sqliteDialect, transform: { kind: 'sql', sql: 'x' } });
+void planModelMigration(v1, v2, { dialect: sqliteDialect, transform: { kind: 'sql', sql: 'UPDATE "User" SET name = ?', params: [''] } });
+// @ts-expect-error — a transform is a jslt, a host or an sql step
+void planModelMigration(v1, v2, { dialect: sqliteDialect, transform: { kind: 'shell', run: 'x' } });
 async function scopedBaseline() {
   const baseline = await planPhysicalMigration(connection, v1, v1, { id: '0000-baseline', steps: [], dispositions: {},
     scope: { tables: ['User'] } });
