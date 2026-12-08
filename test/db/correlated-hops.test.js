@@ -699,7 +699,7 @@ describe('correlated hops: the corpus group', () => {
     'a sum over a hop leaf': 'entity.scalarAggregate',
     'a hop in a join, correlated with both bindings': 'entity.conjunctBinding',
   });
-  /** The grouping hop: native on SQLite; PostgreSQL runs every entity grouping in the engine. */
+  /** The grouping hop over one binding: native on every host. */
   const GROUPED = 'a hop beneath a grouping';
   const group = loadRelationGroups().find((entry) => entry.group === '24 correlated hops');
 
@@ -716,7 +716,7 @@ describe('correlated hops: the corpus group', () => {
         const { store } = await storeForEntityGroup(group, await driverFor(host), side);
         try {
           for (const kase of group.cases) {
-            const expectedReason = kase.name === GROUPED ? (host.pg ? 'bind.entityGrouping' : undefined) : RESIDUAL[kase.name];
+            const expectedReason = kase.name === GROUPED ? undefined : RESIDUAL[kase.name];
             const explained = await store.explain(kase.query);
             if (expectedReason === undefined) {
               assert.equal(explained.mode, 'native', `${kase.name}: ${JSON.stringify(explained.reasons)}`);

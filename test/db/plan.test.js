@@ -722,7 +722,9 @@ describe('the planner\'s reason vocabulary', () => {
     'bind.accumulation': 'an integer sum past its exactness bound, found by a run (the accumulation suite)',
     'bind.accumulationWhole': "a whole integer sum's cursor barrier, classified by a cursor (the accumulation suite)",
     'bind.entityGrouping': 'an entity grouping on a dialect whose guards are not qualified, decided by the '
-      + 'entity engine (group-order-aggregates.test.js, over a store-owned PostgreSQL table)',
+      + 'entity engine (entity-group-joins.test.js, over a join on PostgreSQL)',
+    'bind.groupDigits': 'a grouped number column holding an integer past 2^53, found by a run '
+      + '(group-order-aggregates.test.js, over a store-owned PostgreSQL table)',
     'bind.entityGroupWhole': "an entity grouping's cursor barrier, classified by the entity engine",
     'bind.raisingFunction': "a registered function's cursor barrier, classified by a cursor (the raising-function cursor suite)",
     'bind.raisingProjection': "a row residual return's cursor barrier, classified by a cursor (the raising-function cursor suite)",

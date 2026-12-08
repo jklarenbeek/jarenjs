@@ -4044,8 +4044,8 @@ tuple stays in the engine as a grouping's does (`entity.groupOrder`). A bare
 column excludes the rows where it is absent; a constructor yields an item for
 every row. A literal window applies to the distinct items. An ordering of its
 own (`$orderby`) stays in the engine. The guards of an entity grouping are
-qualified on PostgreSQL for one adopted table with no document column, so a
-store-owned table and a join are the engine's there (`bind.entityGrouping`).
+qualified on PostgreSQL over one table, so a join is the engine's there
+(`bind.entityGrouping`).
 
 A navigation hop (§10.1) is a join's correlated cousin: it never multiplies
 the outer rows, only filters, counts or decorates the row it hangs from, so
@@ -4400,8 +4400,8 @@ a number appears only where `capabilities.rowEstimates` is filled):
   PostgreSQL, over any column of that policy), over a
   join that is ordered, windowed, returns the nullable form of a sum or reads
   a whole binding, or over one binding's compound physical key whose order
-  leaves two groups tied (`entity.groupOrder`), and, on PostgreSQL, over a
-  store-owned table or any join (`bind.entityGrouping`); aggregates over
+  leaves two groups tied (`entity.groupOrder`), and, on PostgreSQL, over any
+  join (`bind.entityGrouping`); aggregates over
   groups beyond a count of singleton constructors containing keys, literals
   and row counts; windows over group returns that may omit an item, and over
   groups ordered by an integer sum or average (`plan.windowedAccumulation`);
@@ -4576,9 +4576,13 @@ tied — no order, an aggregate, a key left out — is the engine's
 pair of groups apart and lowers. A grouping over a join takes the first
 appearance from the number of its rows (§10.2), which orders by every key
 column of every binding, so a compound key needs no such refusal there. The runtime guards of an entity grouping
-(`_safe`, `_valid`) are qualified on SQLite and over a PostgreSQL table with
-no document column, an adopted one; a store-owned PostgreSQL table plans the
-set residual under `bind.entityGrouping`. An entity grouping under a window
+(`_safe`, `_valid`) are qualified on SQLite and over one PostgreSQL table. A
+store-owned PostgreSQL table's number column holds the digits its writer
+spelled: its group keys, extremes and sums are read as the doubles the engine
+holds, so two spellings of one double are one group, and a group holding an
+integer past 2^53 in such a column (`_digits`), which the engine reads by its
+own rule, is answered by the engine (`bind.groupDigits`, `JD0010` under strict
+mode). An entity grouping under a window
 is the engine's on every dialect.
 
 A `$time-bucket` `$groupby` whose aggregated path admits `null` is the

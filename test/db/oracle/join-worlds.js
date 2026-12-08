@@ -563,8 +563,7 @@ export const ORDER_WORLDS = [
       // keys it has proved: this one stays the engine's, beside a key that cannot be null
       { name: 'a grouping ordered by a nullable column', query: grouped('$e.tag'), mode: 'set', reason: 'entity.projection',
         answer: [{ n: 2 }, { g: 'a', n: 1 }, { g: 'b', n: 1 }] },
-      { name: 'a grouping ordered by a column that holds no null', query: grouped('$e.id'),
-        mode: { sqlite: 'native', postgres: 'set' }, reason: { postgres: 'bind.entityGrouping' },
+      { name: 'a grouping ordered by a column that holds no null', query: grouped('$e.id'), mode: 'native',
         answer: [{ g: 1, n: 1 }, { g: 2, n: 1 }, { g: 3, n: 1 }, { g: 4, n: 1 }] },
     ],
   },

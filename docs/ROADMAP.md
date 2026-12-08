@@ -394,23 +394,6 @@ delete it or fix it.
   over counted once and multiplied, the EXDATEs and RDATEs in the span
   subtracted and added, and a sub-daily zoned span counted around the zone's
   offset changes.
-- [ ] **PostgreSQL entity grouping over a store-owned table.** One-root scalar
-  grouping, guarded integer sums and counts and groups ordered by an integer
-  sum lower on SQLite over every table, and on PostgreSQL over one adopted
-  table with no document column; over a store-owned table, and over any join,
-  PostgreSQL plans the set residual (`bind.entityGrouping`). Lifting that
-  guard is not enough: over a `numeric` column another writer re-keyed, the
-  statement groups `2` and `2.00000000000000000001` apart where the engine
-  reads one key, and it answers a group over an integer past 2^53 that the
-  engine refuses (`JD2003`). Wanted: the group key read as the double the
-  engine holds and the row's integer check carried into the grouping,
-  qualified under SQLite's oracle with re-keyed digits. Every other shape of
-  the former umbrella (untyped or object-listing group keys, row-binding
-  returns, floating sums without a rounding proof, windows over groups, a
-  compound key's tie order, two-path comparisons outside one family,
-  disconnected bindings) answers right in the engine and is the documented
-  boundary ([MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)), where
-  `explain()` names each reason.
 - [ ] **An entity operator projection has no row residual.** A return built of
   the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
   proves (`$upper`, `$add`, `$string-length` over required typed members) runs

@@ -728,8 +728,8 @@ the query engine, now refuse by code or answer what the engine answers:
   did; only its reason reads "this grouping or distinct projection needs
   set-level maintenance" where it named the planner's, and an entity's reads
   "an entity grouping has no bounded tuple accumulator". An entity `$distinct`
-  lowers on PostgreSQL over one adopted table with no document column alone: a
-  store-owned table and a join are the engine's (`bind.entityGrouping`), and a
+  lowers on PostgreSQL over one table, an adopted one or a store's: a join is
+  the engine's (`bind.entityGrouping`), and a
   `$distinct` of a table with a compound physical key is the engine's
   (`entity.groupOrder`).
 - A `$distinct` leaf or a `$groupby` key whose member the schema lets hold an

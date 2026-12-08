@@ -185,9 +185,12 @@ export const BIND_REASONS = Object.freeze({
   accumulationWhole: 'an integer sum or average answers whole: past its exactness bound '
     + 'the engine answers it',
   // the entity engine's grouping and scalar-aggregate guards (validity,
-  // exactness) are qualified on SQLite, and on a PostgreSQL column layout
-  // with no document column
+  // exactness) are qualified on SQLite, and on PostgreSQL over one table
   entityGrouping: 'entity grouping runtime guards are qualified for SQLite',
+  // a store's number column on PostgreSQL holds a writer's digits, grouped as
+  // the double the engine reads; a group holding an integer past 2^53 or a
+  // NaN, which the engine reads as it decides, is answered by the engine
+  groupDigits: 'a grouped number column holds an integer past 2^53 or a NaN, which the engine answers',
   // an entity grouping is validated and rebuilt over all its rows at once
   entityGroupWhole: 'group results are validated and reconstructed together',
   // a registered function in the filter that can raise on a row: the

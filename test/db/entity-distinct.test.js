@@ -54,6 +54,9 @@ function distinct(/** @type {any} */ ret, /** @type {{ where?: any, order?: any[
     ...(order === undefined ? {} : { $orderby: order }), $return: ret } };
 }
 
+/** Whether a query ranges over more than one entity array, a join. @param {any} query */
+const joinedBindings = (query) => (JSON.stringify(query).match(/"\$\.\w+\[\*\]"/g) ?? []).length > 1;
+
 describe('every case of the entity corpus group is lowered or kept by the rule its name states', () => {
   const group = loadRelationGroups().find((entry) => entry.group === 'entity distinct over mapped columns');
 
@@ -65,7 +68,7 @@ describe('every case of the entity corpus group is lowered or kept by the rule i
   });
 
   for (const side of /** @type {const} */ (['indexed', 'unindexed'])) {
-    it(`plans each case native on SQLite, in the engine under its reason on PostgreSQL, and answers as the engine — ${side}`, async () => {
+    it(`plans each case native, a join on PostgreSQL in the engine under its reason, and answers as the engine — ${side}`, async () => {
       assert.ok(group);
       await onHosts(async (host, driverOf) => {
         const { store } = await storeForEntityGroup(group, await driverOf(), side);
@@ -79,14 +82,14 @@ describe('every case of the entity corpus group is lowered or kept by the rule i
               assert.equal(reasonId(explained.residual.reasons[0].reason),
                 kase.name.startsWith('a count of a distinct') ? 'entity.notFlwor' : 'entity.distinct', label);
             }
-            else if (host === 'sqlite') {
-              assert.equal(explained.mode, 'native', label);
-              assert.match(explained.sql, /GROUP BY "vk0", "tk0"/, label);
-            }
-            else {
-              // the guards of an entity grouping are qualified for one adopted table: a store-owned table is the engine's
+            else if (host === 'postgres' && joinedBindings(kase.query)) {
+              // the guards of an entity grouping are qualified over one table: a join is the engine's there
               assert.equal(explained.mode, 'set', label);
               assert.equal(reasonId(explained.residual.reasons[0].reason), 'bind.entityGrouping', label);
+            }
+            else {
+              assert.equal(explained.mode, 'native', label);
+              assert.match(explained.sql, /GROUP BY "vk0", "tk0"/, label);
             }
             assert.equal(await runEntityCase(store, group.documents, kase, 'native'), null, label);
           }

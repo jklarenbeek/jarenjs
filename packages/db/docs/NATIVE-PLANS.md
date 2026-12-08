@@ -142,8 +142,11 @@ their first appearance, and a group past the bound sends the call to the
 engine. A floating one stays in the engine, and so does a window over groups
 ordered by either (`plan.windowedAccumulation`), because the bound of a group
 the window leaves out is never read. On PostgreSQL an entity grouping lowers
-over one adopted table with no document column; over a store-owned table, and
-over any join, the engine groups (`bind.entityGrouping`). An entity ordering over a
+over one table, an adopted one or a store's, whose number columns it groups and
+folds as the doubles the engine reads, so two spellings of one double are one
+group; a group holding an integer past 2^53 in such a column sends the call to
+the engine (`bind.groupDigits`), and over any join the engine groups
+(`bind.entityGrouping`). An entity ordering over a
 document member reads it as its declared type, so a number orders numerically on
 PostgreSQL as on SQLite, in a query's `$orderby`, a load's include and a root
 load alike; a member declared with more than one type orders in the engine (a
@@ -185,8 +188,8 @@ ordered by other paths, beside a conjunct that runs as a registered function
 (`plan.registeredFunction`). An entity's distinct lowers the same way over mapped columns of
 text, integer, number and boolean types, alone or in an object constructor, over one binding
 or a connected join, with no ordering of its own; any other shape stays in the engine
-(`entity.distinct`), and on PostgreSQL it lowers over one adopted table with no document
-column (`bind.entityGrouping` otherwise).
+(`entity.distinct`), and on PostgreSQL it lowers over one table (`bind.entityGrouping` over a
+join).
 
 A count of the bare root wildcard, `{ "$count": "$[*]" }` (what a chain's
 `count()` over a collection handle sends), is the count of the scan it

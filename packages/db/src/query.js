@@ -3520,10 +3520,11 @@ export function createEntityQueryEngine(context) {
         reasons: [pushdown === false ? { construct: 'pushdown', reason: BIND_REASONS.pushdown } : ROW_PICKED] };
     }
     // the runtime guards of a grouping are qualified on PostgreSQL for one
-    // adopted table with no document column, and for no join
+    // table — an adopted one, or a store's, whose number columns hold a
+    // writer's digits and are grouped as the doubles the engine reads — and
+    // for no join
     if ((planned.plan?.group || planned.plan?.scalarAggregate) && dialect.name !== 'sqlite'
-      && !(planned.plan.bindings.length === 1 && dialect.physicalValueType
-        && mapping.entities[planned.plan.bindings[0].entity]?.document === false)) {
+      && !(planned.plan.bindings.length === 1 && dialect.physicalValueType)) {
       planned = { ...planned, mode: 'set', plan: null,
         reasons: [{ construct: '$groupby', reason: BIND_REASONS.entityGrouping }] };
     }
@@ -3892,6 +3893,14 @@ export function createEntityQueryEngine(context) {
           const group = entry.planned.plan.group;
           if (rows.some((row) => row._valid === 0))
             throw new DbRuntimeError('JD2003', 'a grouped physical column refuses a lossy or invalid value');
+          // a store's number column whose digits are not one double the engine reads as itself
+          if (rows.some((row) => row._digits === 0)) {
+            entry.runtimeReason = { construct: '$groupby', reason: BIND_REASONS.groupDigits };
+            if (strict) throw new DbCompileError('JD0010', entry.runtimeReason.reason);
+            if (profile?.refuseFullScan) throw profileEntityRefusal(
+              'the profile refuses the decoded scan required by a grouped number past one double', '/entities');
+            return runResidual(entry, document, externals);
+          }
           // the engine orders the groups before it builds an item, so an ordered key's null is met first
           const guarded = group.order === 'first-seen' ? undefined : group.order.find((term) => term.refusesNull !== undefined);
           if (guarded !== undefined && rows.some((row) => row[`tk${guarded.index}`] === 'null'))

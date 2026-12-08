@@ -13,7 +13,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { reasonId, normalizeModel, planCollection, planQuery, emitPlan, sqliteDialect, typeOfPath } from '@jarenjs/db';
+import { openStore, reasonId, normalizeModel, planCollection, planQuery, emitPlan, sqliteDialect, typeOfPath } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDriver, postgresDialect } from '@jarenjs/db/postgres';
 
@@ -151,7 +151,7 @@ describe('collection groups ordered by an integer sum or average', () => {
 describe('entity groups ordered by an integer sum or average', () => {
   for (const name of ['29 entity group order by integer sums', '30 entity group order past the exactness bound',
     '32 entity group order over members of other types']) {
-    it(`${name}: native on SQLite, in the engine on PostgreSQL's store-owned tables, the engine's answer`, async () => {
+    it(`${name}: native on every host, the engine's answer`, async () => {
       const group = loadRelationGroups().find((entry) => entry.group === name);
       assert.ok(group, name);
       await onHosts(async (host, driverOf) => {
@@ -160,8 +160,7 @@ describe('entity groups ordered by an integer sum or average', () => {
           try {
             for (const kase of group.cases) {
               const label = `${host} ${side}: ${kase.name}`;
-              const kept = ENTITY_KEPT.get(kase.name)
-                ?? (host === 'postgres' ? 'bind.entityGrouping' : undefined);
+              const kept = ENTITY_KEPT.get(kase.name);
               const explained = await store.explain(kase.query);
               if (kept === undefined) {
                 assert.equal(explained.mode, 'native', label);
@@ -381,23 +380,76 @@ describe('groups over a compound physical key', () => {
 });
 
 describe('a store-owned entity grouping', () => {
-  it('is native on SQLite and, on PostgreSQL, in the engine under a name of its own', async () => {
+  it('is native on SQLite and on PostgreSQL', async () => {
     const model = { $model: '0.1', entities: { Item: { schema: { type: 'object', required: ['id'], properties: {
       id: { type: 'integer', 'x-entity': { key: true } }, g: { type: 'string' }, v: { type: 'integer' } } } } } };
     await onBothEngines(model, async (store, host) => {
       for (const [id, g, v] of [[1, 'pos', 3], [2, 'neg', -5], [3, 'none', undefined], [4, 'pos', 4]])
         await store.entity('Item').create({ id, g, ...(v === undefined ? {} : { v }) });
       const grouped = byItems([sumKey('asc')], { g: '$g', s: { $sum: '$it.v' } });
-      const explained = await store.explain(grouped);
-      if (host === 'sqlite') assert.equal(explained.mode, 'native', host);
-      else {
-        assert.equal(explained.mode, 'set', host);
-        assert.deepEqual(explained.residual.reasons.map((/** @type {any} */ entry) => reasonId(entry.reason)),
-          ['bind.entityGrouping'], host);
-        await assert.rejects(Promise.resolve().then(() => store.execute(grouped, { strict: true })), { code: 'JD0010' }, host);
-      }
-      assert.deepEqual(await store.execute(grouped), [{ g: 'neg', s: -5 }, { g: 'none', s: 0 }, { g: 'pos', s: 7 }], host);
+      assert.equal((await store.explain(grouped)).mode, 'native', host);
+      assert.deepEqual(await store.execute(grouped, { strict: true }), [{ g: 'neg', s: -5 }, { g: 'none', s: 0 }, { g: 'pos', s: 7 }], host);
     });
+  });
+
+  // PostgreSQL keeps the digits a writer spelled in a store's number column;
+  // the engine reads each as its double, and a group holding an integer past
+  // 2^53 or a NaN, which the engine reads by its own rule, is the engine's
+  it('groups a writer\'s digits on PostgreSQL as the engine reads them, and leaves to the engine what one double does not hold', { skip: !URL && 'JAREN_PG_URL is not set' }, async () => {
+    const model = { $model: '0.1', entities: { Item: { schema: { type: 'object', required: ['id'], properties: {
+      id: { type: 'integer', 'x-entity': { key: true } }, g: { type: 'number' }, v: { type: 'integer' } } } } } };
+    const { default: pg } = await import('pg');
+    const pool = new pg.Pool({ connectionString: URL, max: 2 });
+    const schema = `group_order_digits_${process.pid}`;
+    await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE; CREATE SCHEMA "${schema}"`);
+    const store = await openStore(model, { driver: postgresDriver(pool, { schema }) });
+    try {
+      for (const [id, g, v] of [[1, 2, 3], [2, 2, 4], [3, 5, 1]]) await store.entity('Item').create({ id, g, v });
+      await store.saveChanges();
+      const grouped = { $for: { it: '$.Item[*]' }, $groupby: { g: '$it.g' }, $orderby: [{ $key: '$g', $dir: 'asc' }],
+        $return: { g: '$g', s: { $sum: '$it.v' }, lo: { $min: '$it.v' } } };
+      /** What a run answers: its items, or the code it refused with. @param {any} options */
+      const outcome = (options) => Promise.resolve().then(() => store.execute(grouped, options))
+        .then((items) => ({ items }), (/** @type {any} */ error) => ({ code: error.code }));
+      /** @param {number} id @param {string} column @param {string} digits */
+      const spell = (id, column, digits) => pool.query(`UPDATE "${schema}"."Item" SET "${column}" = $1::numeric WHERE "id" = $2`, [digits, id]);
+      assert.equal((await store.explain(grouped)).mode, 'native');
+
+      // two spellings of one double are one group, natively
+      await spell(2, 'g', '2.00000000000000000001');
+      assert.deepEqual(await store.execute(grouped, { strict: true }), [{ g: 2, s: 7, lo: 3 }, { g: 5, s: 1, lo: 1 }]);
+      assert.deepEqual(await outcome({ pushdown: false }), { items: [{ g: 2, s: 7, lo: 3 }, { g: 5, s: 1, lo: 1 }] });
+      // a fraction an integer column holds, and a number past the double range, as the engine answers them
+      await spell(1, 'v', '2.5');
+      await spell(3, 'g', '1e400');
+      assert.deepEqual(await outcome({ strict: true }), await outcome({ pushdown: false }));
+      await spell(1, 'v', '3');
+      await spell(3, 'g', '5');
+
+      // an integer past 2^53 (the column's CHECK refuses a NaN): the engine's answer, which strict mode refuses to fall back to
+      for (const [column, digits] of [['v', '9007199254740993'], ['v', '1152921504606847000'], ['v', '-9007199254740993']]) {
+        await spell(3, column, digits);
+        assert.deepEqual(await outcome({}), await outcome({ pushdown: false }), `${column} ${digits}`);
+        assert.deepEqual(await outcome({ strict: true }), { code: 'JD0010' }, `${column} ${digits}`);
+        await spell(3, column, '1');
+      }
+      assert.deepEqual(await store.execute(grouped, { strict: true }), [{ g: 2, s: 7, lo: 3 }, { g: 5, s: 1, lo: 1 }]);
+
+      // grouped by an integer column with no sum over it: two integers past 2^53 one double holds are the engine's
+      const byV = { $for: { it: '$.Item[*]' }, $groupby: { v: '$it.v' }, $orderby: [{ $key: '$v', $dir: 'asc' }], $return: { v: '$v', n: { $count: '$it' } } };
+      const counted = (/** @type {any} */ options) => Promise.resolve().then(() => store.execute(byV, options))
+        .then((items) => ({ items }), (/** @type {any} */ error) => ({ code: error.code }));
+      assert.deepEqual(await store.execute(byV, { strict: true }), [{ v: 1, n: 1 }, { v: 3, n: 1 }, { v: 4, n: 1 }]);
+      await spell(1, 'v', '9007199254740992');
+      await spell(3, 'v', '9007199254740993');
+      assert.deepEqual(await counted({}), await counted({ pushdown: false }));
+      assert.deepEqual(await counted({ strict: true }), { code: 'JD0010' });
+    }
+    finally {
+      await store.close();
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+    }
   });
 });
 

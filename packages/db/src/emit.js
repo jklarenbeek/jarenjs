@@ -716,9 +716,9 @@ function columnPairComparison(dialect, op, left, leftSql, right, rightSql, doubl
  * @param {string} valueSql
  * @returns {string}
  */
-function exactSum(dialect, valueSql) {
+function exactSum(dialect, valueSql, asDouble = dialect.numberCast) {
   return `(COUNT(${valueSql}) = 0 OR `
-    + `MAX(ABS(${dialect.numberCast(valueSql)})) <= 9007199254740991 / COUNT(${valueSql}))`;
+    + `MAX(ABS(${asDouble(valueSql)})) <= 9007199254740991 / COUNT(${valueSql}))`;
 }
 
 /**
@@ -2188,7 +2188,7 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
    * `json_type` for it — with `NULL` meaning the member is absent,
    * which is exactly what the merge reads back.
    */
-  const projectedPair = (leaf, suffix) => {
+  const projectedPair = (leaf, suffix, groupKey = false) => {
     const names = `${q(`v${suffix}`)}`;
     const typeName = `${q(`t${suffix}`)}`;
     if (leaf.count) {
@@ -2205,7 +2205,10 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
       return `${read((member) => member.value)} AS ${names}, ${read((member) => member.type)} AS ${typeName}`;
     }
     const { value, type } = readLeaf(leaf.ref, aliasOf(leaf.binding), docOf(leaf.binding));
-    return `${value} AS ${names}, ${type} AS ${typeName}`;
+    // a group's key on a store's number column is the double the engine reads,
+    // so two spellings of one double are one group, as the engine groups them
+    const keyed = groupKey && leaf.ref.flavor === 'entity-column' ? entityOrderRead(dialect, leaf.ref, value) : value;
+    return `${keyed} AS ${names}, ${type} AS ${typeName}`;
   };
   /**
    * A leaf's value and its JSON type, as expressions over the alias of the
@@ -2268,8 +2271,21 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   // A sum or an average folds its terms as doubles past which nothing
   // overflows, so even a group its guard rejects raises nothing first.
   const numericGroup = (entry) => ['sum', 'avg'].includes(entry.fn);
+  // a store's number column on an engine that keeps a writer's digits
+  // (`decimalDigits`): read as the double the engine holds, which no digits
+  // past the double range make the database raise on
+  const digitsHeld = (entry) => entry.ref?.flavor === 'entity-column' && decimalColumn(dialect, entry.ref)
+    && (entry.ref.holdsKey !== true || entry.ref.keyDigits === true);
   const groupTerm = (entry) => exactTerm(dialect, groupValue(entry));
-  const groupSafe = (entry) => exactSum(dialect, groupValue(entry));
+  const groupSafe = (entry) => exactSum(dialect, groupValue(entry), digitsHeld(entry) ? dialect.doubleRead : dialect.numberCast);
+  // the rows whose digits the double does not hold as the engine reads them:
+  // a NaN, and in an integer column an integer past 2^53, which the engine
+  // reads by its own rule — a group holding one is answered by the engine
+  const digitsKept = (entry) => {
+    const value = groupValue(entry);
+    return `(${value} IS NULL OR ${value} <> 'NaN'${entry.ref.storage === 'integer'
+      ? ` AND (ABS(${value}) <= 9007199254740991 OR ${value} <> TRUNC(${value}))` : ''})`;
+  };
   const groupValid = (entry) => {
     const { ref } = entry;
     const value = groupValue(entry);
@@ -2283,15 +2299,17 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   // the rows of a group whose NULL a SQL aggregate skips and the engine refuses
   const nullCount = (entry) => `COUNT(*) - COUNT(${groupValue(entry)})`;
   const groupEntries = group ? [...group.keys, ...group.aggregates].filter((entry) => entry.ref?.codecColumn) : [];
-  const keyPairs = group ? group.keys.map((key, i) => projectedPair({ binding: bindingOf(key), ref: key.ref }, `k${i}`)) : [];
+  const digitEntries = group && !joined ? [...group.keys, ...group.aggregates].filter(digitsHeld) : [];
+  const keyPairs = group ? group.keys.map((key, i) => projectedPair({ binding: bindingOf(key), ref: key.ref }, `k${i}`, true)) : [];
   const selection = group
     ? [...(joined ? group.keys.flatMap((_, i) => [q(`vk${i}`), q(`tk${i}`)]) : keyPairs),
       ...group.aggregates.map((entry, i) => `${groupedAggregate(entry, entry.fn === 'rows' ? 'COUNT(*)'
         : dialect.groupAggregate(entry.fn, numericGroup(entry) ? groupTerm(entry) : entry.ref.codec === 'integer'
-          ? dialect.numberCast(groupValue(entry)) : groupValue(entry)))} AS ${q(`a${i}`)}`),
+          ? dialect.numberCast(groupValue(entry)) : digitsHeld(entry) ? dialect.doubleRead(groupValue(entry)) : groupValue(entry)))} AS ${q(`a${i}`)}`),
       ...group.aggregates.flatMap((entry, i) => numericGroup(entry) ? [`${groupSafe(entry)} AS ${q(`_safe${i}`)}`] : []),
       ...group.aggregates.flatMap((entry, i) => entry.countsNulls ? [`${nullCount(entry)} AS ${q(`_nulls${i}`)}`] : []),
-      ...(groupEntries.length ? [`${groupEntries.map(groupValid).join(' AND ')} AS ${q('_valid')}`] : [])].join(', ')
+      ...(groupEntries.length ? [`${groupEntries.map(groupValid).join(' AND ')} AS ${q('_valid')}`] : []),
+      ...(digitEntries.length ? [`MIN(CASE WHEN ${digitEntries.map(digitsKept).join(' AND ')} THEN 1 ELSE 0 END) AS ${q('_digits')}`] : [])].join(', ')
     : plan.scalarAggregate
     ? `${dialect.groupAggregate(plan.scalarAggregate.fn, plan.scalarAggregate.ref.type === 'string'
       ? groupValue(plan.scalarAggregate) : numericGroup(plan.scalarAggregate) ? groupTerm(plan.scalarAggregate)
