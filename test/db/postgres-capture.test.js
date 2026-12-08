@@ -17,26 +17,71 @@ const deferred = () => Promise.withResolvers();
 describe('PostgreSQL committed journal', { skip: !url && 'JAREN_PG_URL is not set' }, () => {
   let pg, serial = 0;
   before(async () => { pg = (await import('pg')).default; });
+  // A case still running at this deadline is reported with what it waits on,
+  // and its sessions are ended, so its stores close and the process exits:
+  // a hung case fails on its own instead of holding the whole run open
+  const DEADLINE_MS = 60000;
   async function fixture(fn, max = 6) {
     const schema = `jaren_capture_${process.pid}_${serial++}`;
-    const pool = new pg.Pool({ connectionString: url, max });
-    const stores = [];
+    // every session of the fixture's pool carries the schema's name, which is
+    // how the report finds them; a session it ends errors in its client,
+    // checked out or idle, which the report has already said
+    const pool = new pg.Pool({ connectionString: url, max, application_name: schema });
+    pool.on('error', () => {});
+    const clients = new Set();
+    pool.on('connect', (client) => { clients.add(client); client.on('error', () => {}); });
+    const stores = [], drivers = [];
     const open = async (options = {}, source = pool) => {
-      const store = await openStore(model, { driver: postgresDriver(source, { schema }), ...logged, ...options });
+      const driver = postgresDriver(source, { schema });
+      drivers.push(driver);
+      const store = await openStore(model, { driver, ...logged, ...options });
       stores.push(store);
       return store;
     };
+    let timer, ended = false;
     try {
       await pool.query(`CREATE SCHEMA "${schema}"`);
-      await fn({ pool, schema, open });
-    }
-    finally {
-      try { for (const store of stores) await store.close(); }
-      finally {
-        try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
-        finally { await pool.end(); }
+      const running = fn({ pool, schema, open });
+      const expired = new Promise((resolve) => { timer = setTimeout(resolve, DEADLINE_MS, expiredMark); });
+      if (await Promise.race([running, expired]) === expiredMark) {
+        const report = await waitsOf(schema, pool, drivers);
+        ended = true;
+        await Promise.race([running.catch(() => {}), new Promise((resolve) => setTimeout(resolve, 5000))]);
+        throw new Error(`the case did not finish in ${DEADLINE_MS} ms; its sessions were ended. What it waited on: ${JSON.stringify(report)}`);
       }
     }
+    finally {
+      clearTimeout(timer);
+      try { for (const store of stores) await Promise.race([ended ? store.close().catch(() => {}) : store.close(), new Promise((resolve) => setTimeout(resolve, 5000))]); }
+      finally {
+        // the pool's sessions were ended: the schema is dropped on a session of its own
+        try { await (ended ? withAdmin((admin) => admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)) : pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`)); }
+        // a client the case still holds is never given back, which a pool's end waits for
+        finally { if (ended) { for (const client of clients) client.end().catch(() => {}); pool.end().catch(() => {}); } else await pool.end(); }
+      }
+    }
+  }
+  /** Run `fn` on a session of its own. @param {(admin: any) => Promise<any>} fn */
+  async function withAdmin(fn) {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    try { return await fn(admin); }
+    finally { await admin.end(); }
+  }
+  const expiredMark = Symbol('expired');
+  /** What the sessions named `schema` wait on, the client side's queues, and the
+   * process's live handles, read on a connection of its own; then those
+   * sessions are ended. @param {string} schema @param {any} pool @param {any[]} drivers */
+  function waitsOf(schema, pool, drivers) {
+    return withAdmin(async (admin) => {
+      const sessions = (await admin.query(`SELECT pid, state, wait_event_type, wait_event, backend_xid IS NOT NULL AS writing,
+          (now() - xact_start)::text AS in_transaction, left(query, 160) AS query FROM pg_stat_activity WHERE application_name = $1 ORDER BY pid`, [schema])).rows;
+      const locks = (await admin.query(`SELECT l.pid, l.locktype, l.mode, l.granted, l.classid, l.objid, l.relation::regclass::text AS relation
+          FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE a.application_name = $1 AND l.locktype <> 'virtualxid' ORDER BY l.pid`, [schema])).rows;
+      await admin.query('SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1', [schema]);
+      return { sessions, locks, pool: { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount },
+        drivers: drivers.map((driver) => driver.metrics?.()), handles: process.getActiveResourcesInfo() };
+    });
   }
 
   it('shares the SQLite journal patch contract, excludes rollback and nets savepoints/no-ops', async () => {
