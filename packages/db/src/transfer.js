@@ -67,12 +67,15 @@ const ENGINE_COPIED = Object.freeze([
   { member: 'jobSchedules', kind: 'job-schedules', keys: ['id'] },
 ]);
 /** The engine tables a transfer never copies: the target keeps its own history, its own lease
- * and its own capture state; a source whose change log or replication tables hold rows is refused. */
+ * and its own capture state. A change log only feeds the source's own live queries and readers,
+ * and a retained one never drains, so its rows are listed with their count rather than refused:
+ * the target's live queries start from their own snapshot. A source whose replication tables hold
+ * rows is refused, since they name the source's rows to another store. */
 const ENGINE_NOT_CARRIED = Object.freeze([
   { member: 'history', kind: 'history', refused: false },
   { member: 'identity', kind: 'history-identity', refused: false },
   { member: 'owner', kind: 'owner', refused: false },
-  { member: 'changes', kind: 'change-log', refused: true },
+  { member: 'changes', kind: 'change-log', refused: false },
   { member: 'changesState', kind: 'change-log-state', refused: false },
 ]);
 
@@ -460,8 +463,7 @@ export async function transferStore(source, target, options) {
         const rows = await countOf(scope, table);
         if (refused && rows > 0)
           throw refuse(`the source's table '${logicalName(namespace, table)}'${where} holds ${rows} row(s), which a transfer does not `
-            + `carry (${kind === 'change-log' ? 'the change log is the source\'s own: compact it or let its readers drain it first'
-              : 'replication state names the source\'s own rows: detach the replica first'}); nothing was written`);
+            + `carry (replication state names the source's own rows: detach the replica first); nothing was written`);
         notCarried.push({ table: logicalName(namespace, table), kind, rows });
       }
       // pass one: count, hash and scan every row in the one snapshot

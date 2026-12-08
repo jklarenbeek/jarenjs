@@ -1776,10 +1776,15 @@ snapshot, and a write after it is not carried.
   compared as a status read compares them (§12);
 - the model maps no entity to the application's own table (a physical
   layout, MODEL-FORMAT §12): those rows are the application's, and are named;
-- the source's change log and replication tables hold no rows (each named):
-  both describe the source's own history of writes, which a copy cannot
-  carry; the change log's state, the history, its identity and the owner
-  lease are left behind and listed in the report as not carried;
+- the source's replication tables hold no rows (each named): they name the
+  source's own rows to another store, which a copy cannot carry. The change
+  log is not carried either, but it does not refuse the copy: it feeds the
+  source's own live queries and readers, and a retained log never drains, so
+  it is listed in the report as not carried with its row count. A host whose
+  readers must not miss a change reads that count before it switches over;
+  the target's live queries start from their own snapshot. The change log's
+  state, the history, its identity and the owner lease are left behind and
+  listed in the report as not carried as well;
 - every table the target's store owns, the job tables among them, holds no
   rows, and the target holds each job table whose rows the source has;
 - no value is one the target cannot hold as read (below).
@@ -1926,7 +1931,7 @@ them.
 | `JD0026` | an atomic migration run on SQLite contains a rebuild link |
 | `JD0027` | a physical scope is malformed or names a table the plan does not own |
 | `JD0028` | legacy history needs explicit observation/adoption, or newly pending work is 0.1 |
-| `JD0029` | a store transfer between engines refused a side whose history does not end at the given model or whose tables do not hold its shape, a model with a physical layout, a source whose change log or replication tables hold rows, a target whose tables hold rows or lack a job table the source's rows need, or a value the target cannot hold; or its copy read back otherwise than the source and was rolled back whole (§6.5) |
+| `JD0029` | a store transfer between engines refused a side whose history does not end at the given model or whose tables do not hold its shape, a model with a physical layout, a source whose replication tables hold rows, a target whose tables hold rows or lack a job table the source's rows need, or a value the target cannot hold; or its copy read back otherwise than the source and was rolled back whole (§6.5) |
 
 These live in the same runtime `DB_CODES` table as the storage codes
 (MODEL-FORMAT §7); the union of both documents is proven in sync with

@@ -8,7 +8,7 @@
  * same writes made on each engine hash alike. The source is never written: a
  * SQLite file's bytes are the same after a copy and after a refusal. A side
  * not at the model's head, a model with a physical layout, a source whose
- * change log or replication tables hold rows, a target table holding rows or
+ * replication tables hold rows, a target table holding rows or
  * missing a job table, and a value the target cannot hold are each refused
  * with the target as it was; each value refused is one PostgreSQL refuses
  * itself, or one a copy would change.
@@ -252,7 +252,7 @@ describe('transferStore in a store namespace', () => {
 });
 
 describe('transferStore refusals on SQLite', () => {
-  it('refuses a source with no history, another model, a physical layout, a change log, a replication row, '
+  it('refuses a source with no history, another model, a physical layout, a replication row, '
     + 'a target holding rows or missing its job table, and one store for both; the source as it was', () => onDir(async (dir) => {
     const file = (/** @type {string} */ name) => ({ driver: nodeDriver(), path: nodePath.join(dir, name) });
     const source = file('source.db'), target = file('target.db');
@@ -274,7 +274,11 @@ describe('transferStore refusals on SQLite', () => {
 
     const captured = file('captured.db');
     await prepare(captured, sqliteDialect, seed, { open: { capture: { log: true } } });
-    await refused(transferStore(captured, target, { model: MODEL }), /table '_jaren_changes' holds \d+ row/);
+    // a change log is listed with its rows, not refused: it feeds the source's own live queries
+    const logged = await transferStore(captured, null, { model: MODEL });
+    const log = logged.notCarried.find((/** @type {any} */ entry) => entry.kind === 'change-log');
+    assert.ok(log !== undefined && log.rows > 0, `the change log is listed with its rows: ${JSON.stringify(logged.notCarried)}`);
+    assert.equal(logged.refusedCount, 0);
 
     const replicated = file('replicated.db');
     await prepare(replicated, sqliteDialect, seed);
