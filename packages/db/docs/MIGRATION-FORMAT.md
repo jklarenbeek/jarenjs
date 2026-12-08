@@ -498,7 +498,7 @@ model.
 A plan compares two models, so it cannot see what a table holds. A table an
 earlier release created opens and answers as it did while it holds the
 definitions that release wrote, and a plan between identical models plans
-nothing for it. `planColumnUpgrade(connection, model, { id?, expressions? })`
+nothing for it. `planColumnUpgrade(connection, model, { id?, expressions?, namespace? })`
 reads the catalog instead: per collection table of `model`, it compares each
 generated column, index expression and interval CHECK the table holds with what
 a fresh store of the same model creates, and plans a link from `model` to itself
@@ -747,6 +747,68 @@ probe's lock installed, after which such a release opens the store again: a
 forward link, recorded like any other. At the command line, `jaren-db plan
 --model <model> --store <db> --upgrade-programs` prints or writes the same link
 (§11).
+
+### Upgrading the definitions a namespace's tables hold
+
+Both upgrades take `namespace`, a store namespace (MODEL-FORMAT §5.1):
+`planColumnUpgrade(connection, model, { namespace })` and
+`planProgramUpgrade(connection, model, { namespace, spelling? })`
+read only that namespace's held definitions, under its physical names (its
+table `a__c`, its index `a__c_by_q`, on PostgreSQL its rule program
+`_jaren_rule_7_a__Child_insert`), and plan from them as above. The default
+namespace and every other namespace on the file or in the schema are not
+read, and the link never touches them. The link names the logical objects,
+as a link the default namespace's planner renders (`ALTER TABLE "c" …`,
+`_jaren_rule_5_Child_insert`), so it runs in the namespace as §6.2 runs every
+step there, each object behind the prefix; a statement the plan cannot spell
+so — one a run would not execute as the plan read it — refuses the plan
+(`JD0021`). The report names each definition by its logical name
+(`c.gx_q`, `Child._jaren_rule_5_Child_insert`), and the default `id` is
+suffixed past the ids the namespace's own history holds.
+
+The link records what it was planned from, under `upgrade`: the planner
+(`plan: 'columns'` or `'programs'`), the model as given, whose identity the
+document holds at both endpoints, and the planner's own options but `id`,
+`namespace` and `expressions` (`spelling`, where given); the
+host's `expressions` are code, which each run gives. A link planned without
+`namespace` carries no such record and is the document it always was. A run
+in a namespace renders the link again from that record over the
+namespace's catalog when it reaches it, inside the link's transaction and
+before its first step, as a guarded `table` step is rendered again, and runs
+it only where the planner renders its steps (their notes aside). So a link
+planned on one file runs on another file holding the namespace with the
+same definitions, and where the namespace holds others — already current,
+or another release's — it is refused before any step runs, the link rolled
+back whole: `JD0021`, *migration 'programs-1-…' is not what
+planProgramUpgrade renders for the definitions namespace 'a' holds (it
+renders 0 step(s) where the document holds 2, the first it does not render
+being step 0): the link was planned over other definitions than the
+namespace's tables hold, or changed since; plan the upgrade again in
+namespace 'a' on this database*. A step added to the link, left out or
+changed is refused the same way.
+A program holding a text no release planned refuses the run as it refuses the
+plan (`JD0002`). The shadow replays the link as it stands. On PostgreSQL a
+program upgrade's statements name the schema they were planned in, as in the
+default namespace, so the link runs in that schema.
+
+```js
+const connection = await driver.open(path, {});
+let upgrade;
+try { upgrade = (await planColumnUpgrade(connection, model, { namespace: 'a' })).migration; }
+finally { await connection.close(); }
+if (upgrade.steps.length > 0)
+  await migrate({ driver, path, namespace: 'a' }, [...previousMigrations, upgrade], { baseline, model });
+```
+
+A physical layout's programs are replaced by a physical plan, its
+preservation contract reviewed against its own source, which a namespace
+does not render again: `planProgramUpgrade` with `namespace` refuses a model
+whose physical layout holds a database rule, and `physicalTarget` beside
+`namespace` (`JD0013`). It refuses `repair` beside `namespace` too
+(`JD0013`): the open names a drifted program by its physical name, so a
+drift in a namespace is restored, or repaired in the default namespace
+before the file moves into a namespace. Such a layout's later change runs in a namespace as
+a guarded `table` step or a physical plan of such steps (§6.2).
 
 ## 4. The shadow database
 
@@ -1349,6 +1411,7 @@ PostgreSQL schema.
 | `jslt`, `query` | runs |
 | `ddl`, `sql`, `rebuild`, `derive` | runs when it is the planner's own rendering of the document's endpoints |
 | `table` | runs when `planTableMigration` renders it again in the namespace, from the definition and options it records |
+| an upgrade's `ddl` and `sql` steps | run when `planColumnUpgrade` or `planProgramUpgrade` renders the link again from the namespace's catalog, from the `upgrade` record it holds (§3) |
 | `host` | refused, in every document of the chain, and by `adoptMigrationHistory` in the namespace before it records one |
 
 A document's `sql` and `derive` steps must be what `planModelMigration`
@@ -1381,16 +1444,23 @@ below. A hand-written `sql` statement, a `ddl` or `rebuild` step that
 names a table outside its endpoints' or an engine table, and a document
 the planner rendered under options it does not record — a `derived` or
 `rtree` mapping other than those two, an upgrade planned from a database's
-held definitions (`planColumnUpgrade`, `planProgramUpgrade`) — are refused.
+held definitions without `namespace` (`planColumnUpgrade`,
+`planProgramUpgrade`) — are refused. An upgrade planned with `namespace`
+records what it was planned from (§3, "Upgrading the definitions a
+namespace's tables hold"): its record is checked — its planner, its model's
+identity at both endpoints, its options — and so are its steps, `ddl` and
+`sql` alone; then, when the run reaches it, the planner renders it again
+from the namespace's catalog, and it runs only where that is the link.
 Each refusal is `JD0021`, before any step runs on the shadow or the
 database, naming the migration, the step and its kind, and ending with the
 rule: *in a namespace a chain holds only declared steps: the planner's own
 sql and derive steps for each document's endpoints (identity.from ->
 identity.to), ddl and rebuild steps over those endpoints' own tables (as
 any release's planner spelled them), table steps planTableMigration
-renders again in the namespace, and jslt and query steps; host steps,
-hand-written sql or table steps, and a physical plan's hand-written steps
-are refused*.
+renders again in the namespace, upgrades planColumnUpgrade and
+planProgramUpgrade render again in the namespace, and jslt and query steps;
+host steps, hand-written sql or table steps, and a physical plan's
+hand-written steps are refused*.
 
 Endpoints that hold a physical layout (MODEL-FORMAT §12) are planned by
 no `ddl`, `sql`, `rebuild` or `derive` step: the planner renders none for
@@ -1492,12 +1562,12 @@ namespace (`index:item_name of table 'item' is not named behind namespace
 read under logical names: such an object, and text naming an object
 outside the namespace. A later change to such a model runs in the
 namespace as a guarded `table` step or a physical plan of such steps,
-above; a `host` step stays refused there (`JD0021`), and so does an
-upgrade planned from a database's held definitions (`planColumnUpgrade`,
-`planProgramUpgrade`), which take no namespace. A file an earlier release
-wrote takes those upgrades in its own default namespace, before it moves
-into a namespace (§6.3), so what moves holds the definitions this release
-creates.
+above; a `host` step stays refused there (`JD0021`). A table the store
+owns in a namespace takes an upgrade of its held definitions planned in that
+namespace (`planColumnUpgrade`, `planProgramUpgrade` with `namespace`, §3),
+which a run renders again from the namespace's catalog; a file an earlier
+release wrote may also take those upgrades in its own default namespace
+before it moves into a namespace (§6.3).
 
 On PostgreSQL the inventory is the schema's native catalog (§10), read
 for the namespace's objects under their logical names: its tables and
@@ -2016,7 +2086,7 @@ and `refusedCount` stand in its own entry.
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, an sql or derive step the planner does not render for the document's endpoints, a ddl or rebuild step that names a table outside them or an engine table, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3), or a chain rendered for another dialect holds a link that cannot be planned there, or one whose source settled a draft by a statement with no entry in `transforms`, or a supplied twin names other endpoints (§6.4) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, an sql or derive step the planner does not render for the document's endpoints, a ddl or rebuild step that names a table outside them or an engine table, or a table step not planned in the namespace or not what `planTableMigration` renders again there, or an upgrade planned in the namespace whose record is malformed or that `planColumnUpgrade` or `planProgramUpgrade` does not render again from the namespace's catalog (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3), or a chain rendered for another dialect holds a link that cannot be planned there, or one whose source settled a draft by a statement with no entry in `transforms`, or a supplied twin names other endpoints (§6.4) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`), or a move into a namespace failed or its copy did not verify, rolled back (§6.3) |
 | `JD0024` | a document source or target could not be read or written |

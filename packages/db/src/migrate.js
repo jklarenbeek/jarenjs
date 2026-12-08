@@ -1621,9 +1621,10 @@ export const planModelMigration = planMigration;
  *   `<table>.<constraint>` or `<table>.<index>`
  */
 export function planColumnUpgrade(connection, model, options = undefined) {
-  readOptions(options, ['id', 'expressions'], 'planColumnUpgrade()');
+  readOptions(options, ['id', 'expressions', 'namespace'], 'planColumnUpgrade()');
   if (options?.id !== undefined && options.id !== null && (typeof options.id !== 'string' || options.id === ''))
     throw refuse('JD0013', `planColumnUpgrade() option 'id' is a non-empty string, the migration's name in the history, got ${JSON.stringify(options.id)}`);
+  if (options?.namespace !== undefined) return planUpgradeInNamespace(connection, model, 'columns', options);
   const dialect = connection.dialect;
   const mapping = mappingFor(connection, options?.expressions);
   const identity = migrationIdentity(model, model);
@@ -1647,7 +1648,8 @@ export function planColumnUpgrade(connection, model, options = undefined) {
           .map((/** @type {any} */ index) => index.name);
         upgraded.push(...[...holding.types.keys(), ...holding.columns.keys(), ...holding.checks, ...holding.indexes.keys(), ...holding.containers, ...besideKeys]
           .map((name) => `${plan.table}.${name}`));
-        steps.push(...collectionSteps(collection.name, heldPlan, plan, collection, dialect, mapping).steps);
+        // a model read in a namespace names the collection's table behind its prefix in every statement
+        steps.push(...collectionSteps(namespaceOfModel(model) === undefined ? collection.name : plan.table, heldPlan, plan, collection, dialect, mapping).steps);
       }
       for (const { table, index, sql } of missing) {
         upgraded.push(`${table}.${index}`);
@@ -1746,7 +1748,7 @@ export function planColumnUpgrade(connection, model, options = undefined) {
  *   `<table>.<program>`
  */
 export function planProgramUpgrade(connection, model, options = undefined) {
-  readOptions(options, ['id', 'expressions', 'physicalTarget', 'spelling', 'repair'], 'planProgramUpgrade()');
+  readOptions(options, ['id', 'expressions', 'physicalTarget', 'spelling', 'repair', 'namespace'], 'planProgramUpgrade()');
   if (options?.id !== undefined && options.id !== null && (typeof options.id !== 'string' || options.id === ''))
     throw refuse('JD0013', `planProgramUpgrade() option 'id' is a non-empty string, the migration's name in the history, got ${JSON.stringify(options.id)}`);
   const wanted = options?.spelling ?? CURRENT_SPELLING;
@@ -1756,6 +1758,7 @@ export function planProgramUpgrade(connection, model, options = undefined) {
   if (!Array.isArray(repair) || repair.some((name) => typeof name !== 'string' || !/^[^.]+\..+$/.test(name)) || new Set(repair).size !== repair.length)
     throw refuse('JD0013', "planProgramUpgrade() option 'repair' is a list of distinct '<table>.<program>' names, each a program the open "
       + `refuses as missing or changed, got ${JSON.stringify(options?.repair)}`);
+  if (options?.namespace !== undefined) return planUpgradeInNamespace(connection, model, 'programs', options);
   const dialect = connection.dialect;
   // the plan refuses what the model's programs cannot be, as planInvariants does
   planInvariants(model, { dialect, expressions: options?.expressions, temporals: planning().temporals });
@@ -1846,6 +1849,168 @@ export function planProgramUpgrade(connection, model, options = undefined) {
       });
     });
   });
+}
+
+/** The planner each kind of upgrade a document records is rendered again by. */
+const UPGRADE_PLANNERS = Object.freeze({ columns: 'planColumnUpgrade', programs: 'planProgramUpgrade' });
+
+/**
+ * The name of a PostgreSQL rule program the open gives a table of `namespace`
+ * (`_jaren_rule_7_a__User_insert`), as the table's logical name gives it
+ * (`_jaren_rule_4_User_insert`), its long form a hash of the table; `undefined`
+ * for any other name, and on SQLite, whose triggers take the namespace's
+ * prefix. The inverse of what a run in the namespace renames
+ * ({@link programNames}).
+ * @param {any} dialect @param {string} namespace @param {Iterable<string>} tables - the logical tables
+ * @returns {(name: string) => string | undefined}
+ */
+function logicalProgramNames(dialect, namespace, tables) {
+  const logical = [...tables];
+  return (name) => {
+    if (typeof dialect?.ruleProgramName !== 'function' || !name.startsWith('_jaren_rule_')) return undefined;
+    for (const table of logical) {
+      const held = physicalName(namespace, table);
+      const counted = `_jaren_rule_${held.length}_${held}_`, hashed = dialect.ruleProgramName(held, '');
+      const suffix = name.startsWith(counted) ? name.slice(counted.length) : name.startsWith(hashed) ? name.slice(hashed.length) : '';
+      if (suffix !== '' && dialect.ruleProgramName(held, suffix) === name) return dialect.ruleProgramName(table, suffix);
+    }
+    return undefined;
+  };
+}
+
+/**
+ * `planColumnUpgrade` or `planProgramUpgrade` in a store namespace: the plan
+ * reads the namespace's held definitions alone, under its physical names (a
+ * model read in the namespace names its tables, and every object named from
+ * one, behind the prefix), and the link it returns names the logical objects
+ * — every statement spelled as the default namespace's planner spells it, so
+ * a run in the namespace moves it behind the prefix exactly as it moves a
+ * planned link's ({@link linkStatements}). Each statement is checked so: one
+ * that the run would not execute as the plan read it is refused (`JD0021`),
+ * never written. The document records what it was planned from — the
+ * planner, the model as given, and the planner's own options but `id`,
+ * `namespace` and the host's `expressions`, which each run gives — so a run
+ * in a namespace renders it again from that namespace's catalog before its
+ * first step ({@link upgradeDifference}) and runs it only where that is the
+ * document, on any file holding the namespace. A physical layout's programs
+ * are planned with their preservation contract (`planPhysicalMigration`),
+ * which this plan does not render again, so a model whose physical layout
+ * holds a database rule is refused, as `physicalTarget` is (`JD0013`).
+ * @param {any} connection @param {any} model @param {'columns' | 'programs'} of @param {any} options
+ * @returns {any} value-or-promise of what the planner returns
+ */
+function planUpgradeInNamespace(connection, model, of, options) {
+  const planner = UPGRADE_PLANNERS[of];
+  const namespace = /** @type {string} */ (checkNamespace(options.namespace, `${planner}() option 'namespace'`));
+  const names = engineNames(namespace);
+  refuseNamespaceDialect(connection, names);
+  const dialect = connection.dialect;
+  // a repair names programs as the open names them, which in a namespace is by their physical names
+  if (options.repair !== undefined)
+    throw refuse('JD0013', `${planner}() option 'repair' is not planned in namespace '${namespace}'; restore the drifted program, `
+      + 'or repair it in the default namespace before the file moves into a namespace');
+  if (options.physicalTarget !== undefined)
+    throw refuse('JD0013', `${planner}() option 'physicalTarget' reviews a physical layout's link, which a link planned in namespace '${namespace}' `
+      + 'never holds; plan the upgrade without it');
+  if (of === 'programs' && isJsonObject(model?.entities) && Object.values(model.entities).some((/** @type {any} */ entity) => entity?.physical !== undefined
+    && (entity.invariants ?? []).some((/** @type {any} */ rule) => rule?.enforcement === 'database')))
+    throw refuse('JD0013', `${planner}() option 'namespace' plans the programs of the tables a store owns; a physical layout's programs are `
+      + 'replaced by a physical plan, which a namespace renders from its guarded table steps instead: upgrade them in the default namespace '
+      + 'before the file moves into a namespace, or plan a physical migration in the namespace');
+  const { id: given, namespace: _namespace, ...inputs } = options;
+  // the planner's own inputs a run renders the link again from; the host's expressions are code, which each run gives
+  const recorded = cloneJson(Object.fromEntries(Object.entries(inputs).filter(([key, value]) => key !== 'expressions' && value !== undefined)));
+  const scoped = inNamespace(model, namespace);
+  // the id is settled after the plan, against the namespace's own history
+  const placeholder = 'upgrade';
+  const planned = of === 'columns' ? planColumnUpgrade(connection, scoped, { ...inputs, id: placeholder })
+    : planProgramUpgrade(connection, scoped, { ...inputs, id: placeholder });
+  return chain(planned, (/** @type {any} */ { migration: held, report }) => {
+    if (held.physical !== undefined)
+      throw refuse('JD0013', `${planner}() in namespace '${namespace}' planned a physical layout's link, which a namespace does not render again; `
+        + 'upgrade it in the default namespace before the file moves into a namespace');
+    let tables;
+    try { tables = ownedTables(model, model, []); }
+    catch { tables = new Set(); }
+    const program = logicalProgramNames(dialect, namespace, tables);
+    const logical = (/** @type {string} */ name) => program(name) ?? (isEngineTable(name) ? name : logicalName(namespace, name));
+    // a note names objects in single quotes, as the plan read them
+    const noteOf = (/** @type {string} */ note) => note.replace(/'([^']+)'/g, (_quoted, name) => `'${logical(name)}'`);
+    const steps = held.steps.map((/** @type {any} */ step, /** @type {number} */ index) => {
+      if ((step.kind !== 'ddl' && step.kind !== 'sql') || typeof step.sql !== 'string')
+        throw refuse('JD0021', `${planner}() in namespace '${namespace}' planned step ${index} as a ${step.kind} step, which a link in a namespace `
+          + 'does not render again; upgrade the file in its default namespace before it moves into a namespace');
+      return { ...step, sql: renameObjects(step.sql, logical), ...(typeof step.note === 'string' ? { note: noteOf(step.note) } : {}) };
+    });
+    const migration = { $migration: held.$migration, id: placeholder, from: held.from, to: held.to, identity: held.identity,
+      upgrade: { plan: of, model: cloneJson(model), options: recorded }, steps };
+    // each statement as the run in the namespace executes it must be the
+    // statement the plan read, exactly
+    const link = linkStatements(migration, dialect, namespace);
+    steps.forEach((/** @type {any} */ step, /** @type {number} */ index) => {
+      let executed;
+      try { executed = link.sql(step.sql); }
+      catch (error) { executed = /** @type {Error} */ (error)?.message; }
+      if (executed !== held.steps[index].sql)
+        throw refuse('JD0021', `${planner}() in namespace '${namespace}' cannot spell step ${index} under the namespace's logical names, `
+          + `so a run would not execute what the plan read (${String(held.steps[index].sql).slice(0, 120)}); `
+          + 'upgrade the file in its default namespace before it moves into a namespace');
+    });
+    // the report names each definition as the link does, by its logical name
+    const named = (/** @type {string} */ entry) => {
+      const at = entry.indexOf('.');
+      return at < 0 ? logical(entry) : `${logical(entry.slice(0, at))}.${logical(entry.slice(at + 1))}`;
+    };
+    const reported = Object.fromEntries(Object.entries(report).map(([key, value]) => [key, Array.isArray(value) ? value.map(named) : value]));
+    const base = of === 'columns' ? `upgrade-${held.to.slice(0, 8)}` : `programs-${recorded.spelling ?? CURRENT_SPELLING}-${held.to.slice(0, 8)}`;
+    return chain(given ?? unusedMigrationId(connection, base, names), (/** @type {string} */ id) => ({ migration: { ...migration, id }, report: reported }));
+  });
+}
+
+/**
+ * How an upgrade link a document records ({@link planUpgradeInNamespace})
+ * differs from what its planner renders for the definitions `namespace`
+ * holds, as the run reaches it: `null` when the planner renders its steps
+ * (their notes aside), else what differs. A namespace whose tables hold
+ * another definition than the one the link was planned over — already
+ * current, or another release's — plans other steps, and the link is
+ * refused there before its first step runs.
+ * @param {any} connection @param {any} migration @param {string} namespace @param {any} expressions
+ * @returns {any} value-or-promise of `string | null`
+ */
+function upgradeDifference(connection, migration, namespace, expressions) {
+  const record = migration.upgrade;
+  const planner = UPGRADE_PLANNERS[/** @type {'columns' | 'programs'} */ (record.plan)];
+  const again = planUpgradeInNamespace(connection, record.model, record.plan,
+    { ...record.options, id: migration.id, namespace, ...(expressions === undefined ? {} : { expressions }) });
+  return chain(again, (/** @type {any} */ { migration: planned }) => {
+    const keyOf = (/** @type {any[]} */ steps) => steps.map((step) => {
+      const { note: _note, ...rest } = step;
+      return canonicalizeJson(rest);
+    });
+    const want = keyOf(planned.steps), have = keyOf(migration.steps);
+    if (want.length === have.length && want.every((key, i) => key === have[i])) return null;
+    const at = have.findIndex((key, i) => key !== want[i]);
+    return `is not what ${planner} renders for the definitions namespace '${namespace}' holds `
+      + `(it renders ${planned.steps.length} step(s) where the document holds ${migration.steps.length}, `
+      + `${at < 0 ? `the first it leaves out being step ${have.length}` : at >= want.length ? `the first it does not render being step ${at}`
+        : `the first differing being step ${at}`}): the link was planned over other definitions than the namespace's tables hold, or changed `
+      + `since; plan the upgrade again in namespace '${namespace}' on this database`;
+  });
+}
+
+/**
+ * Whether a document records the upgrade it was planned as in a namespace
+ * ({@link planUpgradeInNamespace}), its record well formed: the planner, the
+ * model whose identity the document holds at both endpoints, and the options.
+ * @param {any} migration @returns {boolean}
+ */
+function isNamespaceUpgrade(migration) {
+  const record = migration?.upgrade;
+  if (!isJsonObject(record) || !Object.hasOwn(UPGRADE_PLANNERS, record.plan) || !isJsonObject(record.model) || !isJsonObject(record.options)) return false;
+  if (typeof migration.identity?.to !== 'string' || migration.identity.from !== migration.identity.to) return false;
+  try { return migrationIdentity(record.model, record.model).to === migration.identity.to; }
+  catch { return false; }
 }
 
 /**
@@ -2001,9 +2166,11 @@ function programChanges(from, to) {
 /** An unused id for a link: `base`, or `base-2`, `base-3`, … past the ids the
  * database's history holds, so a link planned again after another of the same
  * model never repeats one (`JD0013`).
- * @param {any} connection @param {string} base @returns {any} value-or-promise of the id */
-function unusedMigrationId(connection, base) {
-  return chain(readMigrationHistory(connection), (observed) => {
+ * @param {any} connection @param {string} base
+ * @param {import('./engine-metadata.js').EngineNames} [names] - the history read: a namespace's, or the default one
+ * @returns {any} value-or-promise of the id */
+function unusedMigrationId(connection, base, names = undefined) {
+  return chain(readMigrationHistory(connection, false, names), (observed) => {
     const ids = new Set(observed.history.rows.map((/** @type {any} */ row) => String(row.id)));
     let id = base;
     for (let n = 2; ids.has(id); n++) id = `${base}-${n}`;
@@ -4644,12 +4811,21 @@ function introducedViolations(before, after, names) {
  * Run one migration's steps against a connection.
  * @param {any} connection
  * @param {any} migration
- * @param {{ batchSize: number, onProgress?: Function, namespace?: string, replanTables?: boolean }} options - `namespace`: the store
- *   namespace whose tables the steps run over; `replanTables: false` (the shadow's replay) runs a namespace's table plans without
- *   rendering them again, as the primary's run does before each
+ * @param {{ batchSize: number, onProgress?: Function, namespace?: string, replanTables?: boolean, expressions?: any, upgradeRendered?: boolean, check?: Function }} options - `namespace`: the store
+ *   namespace whose tables the steps run over; `replanTables: false` (the shadow's replay) runs a namespace's table plans and
+ *   upgrades without rendering them again, as the primary's run does before each; `upgradeRendered` an upgrade rendered again already
  * @returns {any} value-or-promise
  */
 function runSteps(connection, migration, options) {
+  // an upgrade planned in a namespace runs where the planner renders it again
+  // from the namespace's catalog, here and now, as a guarded table step does
+  if (options.namespace !== undefined && options.replanTables !== false && migration.upgrade !== undefined && options.upgradeRendered !== true) {
+    return chain(upgradeDifference(connection, migration, options.namespace, options.expressions), (difference) => {
+      if (difference !== null)
+        throw refuse('JD0021', `migration '${migration.id}' ${difference}`);
+      return runSteps(connection, migration, { ...options, upgradeRendered: true });
+    });
+  }
   const dialect = connection.dialect;
   const q = dialect.quoteIdentifier;
   // a namespace's run executes each step under its own tables' names: the
@@ -5531,8 +5707,8 @@ function refuseNamespaceDialect(connection, names) {
 const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: the planner's own sql and derive "
   + 'steps for each document\'s endpoints (identity.from -> identity.to), ddl and rebuild steps over those endpoints\' '
   + 'own tables (as any release\'s planner spelled them), table steps planTableMigration renders again in the '
-  + 'namespace, and jslt and query steps; host steps, hand-written sql or table steps, and a physical plan\'s '
-  + 'hand-written steps are refused';
+  + 'namespace, upgrades planColumnUpgrade and planProgramUpgrade render again in the namespace, and jslt and query '
+  + 'steps; host steps, hand-written sql or table steps, and a physical plan\'s hand-written steps are refused';
 
 /**
  * Refuse (`JD0021`) what a run in a namespace cannot execute under that
@@ -5665,6 +5841,18 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
   };
   const cannot = (/** @type {string} */ what) => refuse('JD0021', `migration '${migration.id}' ${what}, which namespace `
     + `'${namespace}' does not run: ${NAMESPACE_CHAIN_RULE}`);
+  // an upgrade planned in a namespace is rendered again from the namespace's
+  // catalog when it runs, before its first step (upgradeDifference); here its
+  // record is checked, and that it holds the statements such a plan holds
+  if (migration?.upgrade !== undefined) {
+    if (!isNamespaceUpgrade(migration))
+      throw cannot('records an upgrade its run cannot render again: an upgrade planned with { namespace } records its planner, the model '
+        + 'its identity holds at both endpoints, and the options');
+    const at = migration.steps.findIndex((/** @type {any} */ step) => (step?.kind !== 'ddl' && step?.kind !== 'sql') || typeof step.sql !== 'string');
+    if (at >= 0)
+      throw cannot(`step ${at} is a ${migration.steps[at]?.kind} step, where an upgrade planned in a namespace holds ddl and sql steps alone`);
+    return;
+  }
   const held = migration.steps.map((/** @type {any} */ step, /** @type {number} */ index) => ({ step, index }))
     .filter(({ step }) => declared.has(step?.kind));
   /** @type {any[]} */

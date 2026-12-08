@@ -636,13 +636,6 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **Upgrading the definitions a namespace's tables hold.**
-  `planColumnUpgrade` and `planProgramUpgrade` read a database's held
-  definitions and take no namespace; a chain run in a namespace refuses their
-  links (MIGRATION-FORMAT §6.2), so a file an earlier release wrote takes them
-  before it moves in. Wanted, for the first release that changes a definition
-  a namespace's table holds: the upgrade planned in the namespace and rendered
-  again from its catalog when it runs, as a guarded `table` step is.
 
 ## Lexical search (cross-package)
 

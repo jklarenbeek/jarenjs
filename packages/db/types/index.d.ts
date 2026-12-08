@@ -2161,6 +2161,19 @@ export interface ExactMigrationDocument {
   readonly note?: string;
   readonly steps: readonly MigrationStep[];
   readonly physical?: MigrationPhysicalHeader;
+  /** What an upgrade planned in a store namespace was planned from, so a run
+   * in a namespace renders it again from that namespace's catalog before its
+   * first step (MIGRATION-FORMAT §6.2). Absent from every other link. */
+  readonly upgrade?: MigrationUpgradeRecord;
+}
+/** The record of an upgrade `planColumnUpgrade` or `planProgramUpgrade`
+ * planned with `{ namespace }`: the planner, the model as given (its identity
+ * the document's at both endpoints) and the planner's own options but `id`,
+ * `namespace` and `expressions`, which each run gives. */
+export interface MigrationUpgradeRecord {
+  readonly plan: 'columns' | 'programs';
+  readonly model: unknown;
+  readonly options: { readonly spelling?: number };
 }
 /** Structural input: legacy history/storeless documents or current exact work. */
 export type MigrationDocument = LegacyMigrationDocument | ExactMigrationDocument;
@@ -2201,6 +2214,11 @@ export interface ColumnUpgradeOptions {
   id?: string;
   /** The host's declared index-expression functions. */
   expressions?: Record<string, unknown>;
+  /** The store namespace whose tables the plan reads, behind its prefix; the
+   * link names the logical tables, records what it was planned from, and runs
+   * in that namespace, rendered again from its catalog before its first step
+   * (MIGRATION-FORMAT §6.2). The default namespace without it. */
+  namespace?: string;
 }
 export interface ColumnUpgradePlan {
   /** A link from the model to itself; no step when the tables are current. */
@@ -2236,6 +2254,11 @@ export interface ProgramUpgradeOptions {
    * program refuses the plan (`JD0013`); a drift not named still refuses it
    * (`JD0002`). */
   repair?: string[];
+  /** The store namespace whose programs the plan reads, as for
+   * `ColumnUpgradeOptions.namespace`; refused (`JD0013`) beside
+   * `physicalTarget` or `repair`, and for a model whose physical layout holds
+   * a database rule. */
+  namespace?: string;
 }
 export interface ProgramUpgradePlan {
   /** A link from the model to itself; no step when the programs are this

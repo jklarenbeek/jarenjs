@@ -4522,6 +4522,32 @@ again.
 a namespace moved in reads as any namespace does. The previous release
 refuses a source or a target without a path again.
 
+## 92. An upgrade of a namespace's held definitions, planned in the namespace
+
+- `planColumnUpgrade` and `planProgramUpgrade` take `namespace`: the plan
+  reads only that store namespace's held definitions, under its physical
+  names, and returns a link in the logical names, which records what it was
+  planned from under `upgrade`
+  ([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#upgrading-the-definitions-a-namespaces-tables-hold)).
+  A chain run in the namespace admits such a link and renders it again from
+  the namespace's catalog before its first step; where the namespace holds
+  other definitions than it was planned over the link is refused `JD0021`
+  ("is not what planColumnUpgrade renders for the definitions namespace 'a'
+  holds"), nothing changed. A link planned without `namespace` is judged in
+  a namespace as before. `planProgramUpgrade` refuses `namespace` beside
+  `physicalTarget` or `repair`, and for a model whose physical layout holds
+  a database rule (`JD0013`).
+- The rule text that ends each `JD0021` refusal of a namespace's chain
+  ([MIGRATION-FORMAT §6.2](MIGRATION-FORMAT.md#62-a-chain-in-a-store-namespace))
+  adds "upgrades planColumnUpgrade and planProgramUpgrade render again in the
+  namespace" before "and jslt and query steps".
+- Without `namespace` both plans and the links they return are as before.
+
+**Downgrade.** Nothing is written differently by a link planned without
+`namespace`. The previous release does not read the `upgrade` record of a
+link planned with it: it judges such a pending link as any other link in the
+namespace, without rendering it again; a link already applied stays applied.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

@@ -622,7 +622,8 @@ describe('the contract-only chain of a namespace', () => {
     const RULE = "namespace 'a' does not run: in a namespace a chain holds only declared steps: the planner's own sql and "
       + "derive steps for each document's endpoints (identity.from -> identity.to), ddl and rebuild steps over those "
       + "endpoints' own tables (as any release's planner spelled them), table steps planTableMigration renders again in "
-      + "the namespace, and jslt and query steps; host steps, hand-written sql or table steps, and a physical plan's "
+      + "the namespace, upgrades planColumnUpgrade and planProgramUpgrade render again in the namespace, and jslt and "
+      + "query steps; host steps, hand-written sql or table steps, and a physical plan's "
       + 'hand-written steps are refused';
     for (const [sql, table] of [['CREATE INDEX "a_elsewhere" ON "elsewhere" ("key")', 'another table'],
       ['CREATE INDEX "a_owner" ON "_jaren_owner" ("slot")', 'an engine table']]) {
