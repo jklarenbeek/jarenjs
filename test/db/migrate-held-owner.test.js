@@ -268,6 +268,47 @@ describe('migrate() with a held owner on SQLite', () => {
     finally { await lease.close(); }
   }));
 
+  it('a lease store on a model of one of the file\'s collections opens on a file holding more, writes nothing but its lease, and keeps and releases the lease while held runs create and drop tables', () => onFile(async (path, target) => {
+    /** The file's objects, by name, as another connection reads them. */
+    const objects = () => {
+      const db = new DatabaseSync(path, { readOnly: true });
+      try { return db.prepare('SELECT "type", "name", "sql" FROM sqlite_schema ORDER BY "name"').all().map((row) => `${row.type}:${row.name}:${row.sql}`); }
+      finally { db.close(); }
+    };
+    // the file holds more than the lease store's model: another table beside the product's own
+    const other = new DatabaseSync(path);
+    other.exec('CREATE TABLE "elsewhere" ("id" INTEGER PRIMARY KEY, "note" TEXT); INSERT INTO "elsewhere" VALUES (1, \'kept\')');
+    other.close();
+    const before = objects();
+    // the lease store declares only one of the file's collections, as a host's model of its own part does
+    const lease = await openStore({ $model: '0.1', collections: { items: V1.collections.items } }, { driver: nodeDriver(), path,
+      owner: { id: 'A', leaseMs: 1000 } });
+    try {
+      const added = objects().filter((object) => !before.includes(object));
+      assert.deepEqual(added.map((object) => object.split(':').slice(0, 2).join(':')), ['table:_jaren_owner'],
+        'the open wrote nothing but its lease');
+      assert.deepEqual(before.filter((object) => !objects().includes(object)), [], 'the open dropped or changed nothing');
+      // held runs create a table, then another, then drop one, while the lease store holds the file;
+      // between them the lease store renews on its own timer, a link extending it while it runs
+      const down = planModelMigration(V3, V2, { dialect: sqliteDialect, id: '0003-drop-notes' }).migration;
+      down.steps = down.steps.filter((/** @type {any} */ step) => !(step.kind === 'jslt' && step.draft));
+      await migrate(target, documents.slice(0, 1), { baseline: V1, model: V2, shadow: false, owner: HELD, hosts: hostsFor() });
+      await new Promise((resolve) => { setTimeout(resolve, 1200); });
+      await migrate(target, documents, { baseline: V1, model: V3, shadow: false, owner: HELD, hosts: hostsFor() });
+      await new Promise((resolve) => { setTimeout(resolve, 1200); });
+      await migrate(target, [...documents, down], { baseline: V1, model: V2, shadow: false, owner: HELD, hosts: hostsFor() });
+      const names = objects().map((object) => object.split(':')[1]);
+      assert.ok(names.includes('tags') && !names.includes('notes') && names.includes('elsewhere'), names.join(', '));
+      await new Promise((resolve) => { setTimeout(resolve, 1200); });
+      const row = leaseRow(path);
+      assert.equal(row?.owner, 'A');
+      assert.ok(/** @type {any} */ (row).expiresAt > Date.now(), 'the lease store kept renewing after the links');
+      await lease.collection('items').insert({ id: 'after', n: 1 });
+    }
+    finally { await lease.close(); }
+    assert.equal(leaseRow(path), undefined, 'the lease store released its lease at close');
+  }));
+
   it('refuses a held owner it cannot fence or read, before it opens anything', () => onFile(async (path, target) => {
     const refused = (/** @type {any} */ owner, /** @type {RegExp} */ said) => assert.rejects(
       migrate(target, documents, { baseline: V1, model: V3, shadow: false, owner, hosts: hostsFor() }),
