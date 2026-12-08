@@ -233,6 +233,8 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
     await admin.query(`CREATE DATABASE "${database}"`);
     const endpoint = new URL(/** @type {string} */ (url)); endpoint.pathname = `/${database}`;
     const shadowPool = new pg.Pool({ connectionString: endpoint.href, max: 2 });
+    // a session the run gave up may still be closing when the database is dropped under it
+    shadowPool.on('error', () => {});
     try {
       await shadowPool.query(`CREATE SCHEMA "${schema}"`);
       const shadowDriver = postgresDriver(shadowPool, { schema });
@@ -243,6 +245,8 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
     }
     finally {
       await shadowPool.end();
+      const open = async () => (await admin.query('SELECT count(*)::int AS n FROM pg_catalog.pg_stat_activity WHERE datname = $1', [database])).rows[0].n;
+      for (let waited = 0; await open() > 0 && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
       await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
     }
     const blocks = d1.steps.flatMap((/** @type {any} */ step) => [step.sql, ...(step.create ?? [])]).filter((sql) => /^DO /.test(String(sql)));
