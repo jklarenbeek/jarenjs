@@ -1389,6 +1389,14 @@ export type StoreOwner = StoreOwnerLease | StoreOwnerHeld;
 export interface StoreOwnerLease {
   id: string;
   leaseMs?: number;
+  /** `'database'` (the default): the whole database's lease, whatever the
+   * store's namespace, as it always was. `'namespace'`: the lease of the
+   * store's namespace alone (`<namespace>___jaren_owner`; on PostgreSQL a
+   * session lock keyed by the schema and the namespace), so several
+   * processes each own a namespace of one file; it needs `namespace` (a
+   * `TypeError` without one). The database lease and a namespace's own
+   * exclude each other across holders. */
+  scope?: 'database' | 'namespace';
   held?: undefined;
   /** Called once, outside the store's gate, when the store learns its lease
    * was taken over (SQLite: a renewal finds another holder; PostgreSQL: the
@@ -1418,6 +1426,9 @@ export interface StoreOwnerHeld {
   leaseMs?: never;
   /** A host-held owner has no lease to lose (`JD0009`). */
   onLost?: never;
+  /** A host-held owner follows the lease of its id — its namespace's own
+   * where its holder took one, else the database lease — and names none (`JD0009`). */
+  scope?: never;
   /** `'lease'`: read the lease row before each call, on the call's own
    * connection, so a held store in any thread or process follows the lease
    * of its id — refused `JD2061` (retryable) while that lease is lapsed or
@@ -1540,10 +1551,13 @@ export interface OpenStoreOptions {
    * `<namespace>__<name>`, so stores in different namespaces keep apart on
    * one file, a collection name in each. Queries, the change log and
    * introspection keep the model's names. Absent, every name is the
-   * default one. The owner lease stays one per file, so the stores of
-   * several namespaces in one process open under a host-held owner
-   * (`owner: { held: true, id }`). On PostgreSQL the names are the same,
-   * in the store's one schema, whose owner lease is one per schema. A
+   * default one. An `owner` takes the database lease, which holds every
+   * namespace; with `scope: 'namespace'` it takes its namespace's own lease
+   * instead (`<namespace>___jaren_owner`; on PostgreSQL a session lock keyed
+   * by the schema and the namespace), so stores of several namespaces own
+   * one file from several processes. The two exclude each other on one
+   * file. On PostgreSQL the names are the
+   * same, in the store's one schema. A
    * physical layout's table, its declared indexes and its rule programs
    * are named so too. */
   namespace?: string;
@@ -1939,6 +1953,9 @@ export interface MigrateOptions {
 export interface MigrationOwner {
   id: string;
   leaseMs?: number;
+  /** As a store's ({@link StoreOwnerLease}): the database lease by default,
+   * or with `'namespace'` the target namespace's own. */
+  scope?: 'database' | 'namespace';
   held?: never;
   check?: never;
 }
@@ -1959,6 +1976,8 @@ export interface MigrationOwnerHeld {
   id: string;
   /** A held run takes no lease, so it sets no length (`JD0013`). */
   leaseMs?: never;
+  /** A held run follows the lease of its id and names none (`JD0013`). */
+  scope?: never;
   /** `'lease'`: read the lease before each link, as a held store with
    * `check: 'lease'` reads it — the lease row on SQLite (refused `JD2061`,
    * retryable, while it is absent or lapsed, and for good once another id
@@ -3408,5 +3427,22 @@ export declare function transferStore(source: TransferSide, target: TransferSide
  * on one of its objects refuses the drop (MIGRATION-FORMAT §6.3). */
 export declare function dropNamespace(target: NamespaceFile | { readonly driver: Driver }, namespace: string):
   Promise<{ readonly namespace: string; readonly dropped: readonly string[] }>;
+/** One live owner lease, as `liveLeases` answers it: `namespace` `null` for
+ * the database lease; on PostgreSQL `owner` and `expiresAt`
+ * are `null`, since a session lock names neither. */
+export interface LiveLease {
+  readonly namespace: string | null;
+  readonly owner: string | null;
+  readonly expiresAt: number | null;
+}
+/** Which namespaces of a SQLite file (`{ driver, path }`) or a PostgreSQL
+ * store's schema (`{ driver }`) hold a live owner lease, in namespace order,
+ * the database lease first; read without taking or writing anything. A
+ * transfer or a move is refused (`JD2061`) while a namespace it works on
+ * holds a lease of its own, and such a refusal names those leases
+ * (`leases`); the database lease does not refuse them. `runtime.now` is the clock
+ * a SQLite lease's expiry is read against (MODEL-FORMAT §5.1). */
+export declare function liveLeases(target: NamespaceFile | { readonly driver: Driver },
+  options?: { runtime?: Partial<Runtime> }): Promise<readonly LiveLease[]>;
 
 export { sql, relational, planRelational, defineTable, planTable, planTableMigration, applyTableMigration, withForeignKeysSuspended, planSchemaChange, applySchemaChange } from './relational.js';

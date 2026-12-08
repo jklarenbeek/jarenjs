@@ -1216,14 +1216,18 @@ The run options include:
   holder in `owner` and `expiresAt`), running nothing, while another owner
   holds it; an owner that asks while the run holds it is refused as a
   second owner is; the run releases it however it ends, a refusal or a
-  failed link included. On SQLite the lease is the `_jaren_owner` row, taken
+  failed link included. The lease is the whole database's, whatever the
+  run's namespace; with `owner: { id, scope: 'namespace' }` a run of a store
+  namespace takes that namespace's own lease instead (MODEL-FORMAT §5.1),
+  which the database lease of another holder excludes. On SQLite the lease is the `_jaren_owner` row
+  (`<namespace>___jaren_owner` with `scope: 'namespace'`), taken
   in an immediate transaction and extended by each link's own transaction
   as its first write and again as its last, so it holds for `leaseMs`
   (30,000 by default, 1,000 to 2^31 − 1) from each link's commit, and no
   other writer can take it while a link runs; no timer renews it, so a
   shadow replay that outlasts `leaseMs` before the first link lets it
   lapse, and a holder that took it meanwhile refuses the next link
-  `JD2061`, which rolls back whole while the links before it stand. On PostgreSQL it is the schema's owner lock, held by the run's
+  `JD2061`, which rolls back whole while the links before it stand. On PostgreSQL it is the schema's owner lock (the namespace's own with `scope: 'namespace'`), held by the run's
   session for the whole run. A dry run takes and releases it too. Only a
   target the run opens (`{ driver, path }`) takes it: with a borrowed
   `connection`, whose lease is its holder's, `owner` is `JD0013`. A
@@ -1236,15 +1240,17 @@ The run options include:
   holds instead of taking one (HOSTS.md, "A host's migration runs join its
   lease"): the run takes nothing and releases nothing, a dry run included.
   On SQLite it follows the lease store of `id` that holds the same file in
-  the caller's thread: its acquire reads the lease row once, never creating
-  the table; each link, as its first write and again as its last, refuses
+  the caller's thread — the run's namespace's own lease where its holder
+  took one, else the database lease: its acquire reads the lease row once,
+  never creating the table; each link, as its first write and again as its last, refuses
   `JD2061` for good once that store closed or another `id` holds the row,
   retryable while there is no row — the link rolling back whole while the
   links before it stand — and otherwise extends the row of `id`, live or
   lapsed, to the store's own clock plus its own `leaseMs`, never shortening
   it. With `check: 'lease'` (the closed set a held store's `check` reads) it
   reads the row as a checked held store does, with no store to follow; on
-  PostgreSQL each link reads the schema's owner lock instead. A held run
+  PostgreSQL each link reads the schema's owner lock instead (its namespace's
+  own where a session holds one). A held run
   with no store to follow and no `check`, and any held run on PostgreSQL
   without `check`, is fenced by nothing and refused `JD0013`; so are `held`
   with `leaseMs` and a held run on a borrowed `connection`.
@@ -1626,7 +1632,14 @@ The source's main file is never written. A move:
 
 1. refuses a namespace that already holds any object in the target, its
    history among them, and a source whose owner lease a store still holds
-   (that store would go on writing the source after the copy) (`JD0021`);
+   (that store would go on writing the source after the copy) (`JD0021`),
+   and a target on which the namespace has a live owner lease of its own
+   (`scope: 'namespace'`; `JD2061`, busy and retryable, its `leases` naming
+   it), read before the occupied check — the namespace's lease table with
+   no live row is not an object it holds — and again inside the target's
+   transaction at step 5, so an owner that opened meanwhile refuses the
+   move there; the database lease and another namespace's lease do not
+   refuse it;
 2. copies the source through the driver's online backup into a kept backup
    (`backupPath`, `<source>.before-move-<epoch ms>.db` by default; a path
    that exists is refused), and that backup into a working copy beside the
@@ -1640,7 +1653,7 @@ The source's main file is never written. A move:
    its own name changed. The change log and its state, the job queue, its
    checkpoints and schedules and the replication tables are carried; the
    migration history and its identity (which the baseline replaces) and
-   the owner lease (one per file) are dropped;
+   the owner lease (the database's, or a namespace's own) are dropped;
 4. records `migration` on the working copy under the namespace, so a
    source that does not hold its baseline is refused (`JD0020`) before the
    target is touched;
@@ -1691,7 +1704,11 @@ source is never written, and the copy is one transaction. A move:
 
 1. takes the source's owner lock without waiting and holds it to the end,
    so a store holding it is refused (`JD0021`), and refuses a namespace
-   that already holds an object in the target;
+   that already holds an object in the target, and a target schema in which
+   a session holds the namespace's own owner lock (`JD2061`, read inside
+   the target's transaction at step 2 by the lock's key, so a namespace
+   with no table yet is found too); the schema's owner lock does not refuse
+   it;
 2. in one transaction on the target, at REPEATABLE READ so every read of
    the source sees one snapshot, takes the migration lock of both schemas
    without waiting — a migration running on either is refused (`JD0021`),
@@ -1745,8 +1762,12 @@ indexes, functions and triggers.
 `dropNamespace(target, namespace)` drops every object whose name is the
 namespace's (`<namespace>__…`, its bookkeeping and history included) in
 one immediate transaction with foreign keys off, and answers each as
-`type:name`. It never touches another namespace's object, the default
-namespace's or the owner lease. SQLite's own `sqlite_sequence` table
+`type:name`, the namespace's owner lease table (`<namespace>___jaren_owner`)
+among them. It never touches another namespace's object or the default
+namespace's, and it is refused `JD2061` (busy, retryable, nothing dropped)
+while the namespace's owner lease is live: its store still writes there. On
+PostgreSQL a session holding the namespace's owner lock refuses it so, found
+by the lock's key even before the namespace holds a table. SQLite's own `sqlite_sequence` table
 stays, without the namespace's rows. A call without a namespace is a
 `TypeError`: the default namespace is never dropped.
 
@@ -1873,7 +1894,13 @@ the planner renders for that engine (§6.4), or a zero-step baseline
 programs and migration history are therefore its own; a transfer copies
 rows only, and never the source's history, whose checksums are the source
 engine's. Writers to the source are stopped: the source is read in one
-snapshot, and a write after it is not carried.
+snapshot, and a write after it is not carried. A copy is refused `JD2061`
+(busy, retryable, its `leases` naming each) while, on the source or the
+target, a namespace it copies holds an owner lease of its own (`scope:
+'namespace'`, MODEL-FORMAT §5.1), read again inside the target's write
+transaction; the database lease and another namespace's lease do not
+refuse it, and a scan (`target` `null`) writes nothing and is never
+refused.
 
 **What is checked before anything is written** (each refusal `JD0029`; in
 the list form, for every namespace, and a refusal names the namespace it
@@ -2027,7 +2054,9 @@ never a path, a URL or an address:
 
 `kind` is `collection`, `entity`, `join`, `jobs`, `job-checkpoints` or
 `job-schedules`, and a table is named as the model names it (an engine
-table by its unprefixed name). A table's `hash` is 32 hex digits: the sum,
+table by its unprefixed name; in `notCarried`, a store namespace's own owner
+lease table, listed beside `_jaren_owner` where the source holds one, by its
+full name `<namespace>___jaren_owner`). A table's `hash` is 32 hex digits: the sum,
 modulo 2^128, of the first 128 bits of the SHA-256 of each row's data as
 canonical JSON (its columns by name, a document parsed), so it does not
 depend on the order rows are read in, and the same data hashes alike on

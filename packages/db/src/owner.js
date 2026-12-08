@@ -5,9 +5,17 @@
  * second Store that asks for ownership is refused by name (`JD2061`)
  * instead of writing beside it.
  *
+ * A store namespace can have an owner of its own: a store opened with
+ * `namespace` and `owner: { scope: 'namespace' }` takes the lease of its
+ * namespace, so several processes on one file or schema each own a
+ * namespace at once. Without `scope` an owner takes the database lease,
+ * whatever its namespace, as it always did; the database lease holds every
+ * namespace.
+ *
  * SQLite keeps the lease in one row of an engine table — the owner's id,
  * the holding Store's random token, the expiry — taken in an immediate
- * bracket at open, renewed every third of the lease as a write of the
+ * bracket at open (`_jaren_owner` for the database lease,
+ * `<namespace>___jaren_owner` for a namespace's own), renewed every third of the lease as a write of the
  * store's own that takes the gate's next turn and waits for the holder
  * however long it holds, and deleted at close; a
  * holder that crashed leaves the row to expire. A renewal that finds
@@ -19,7 +27,8 @@
  * that waited in the queue past the lease's expiry refuses rather than
  * write beside the next owner.
  *
- * PostgreSQL holds a session advisory lock of its own class instead: no
+ * PostgreSQL holds a session advisory lock of its own class instead, keyed
+ * by the schema and, for a namespace's own, the namespace: no
  * table, and no expiry — it is held for exactly as long as the Store's
  * session, so it is released at close (explicitly: a pooled session
  * outlives the Store) or when the session ends; a session whose release
@@ -31,18 +40,29 @@
  * A host-held owner (`owner: { held: true, id }`) takes no lease at all:
  * the host vouches that its process owns the database, so the Store writes
  * no row, starts no renewal and holds no lock, and opens from any thread of
- * that process. Its open reads the lease once and refuses (`JD2061`) while
- * a live lease of another id is held; a lease asked for after it cannot see
- * it, so keeping lease holders away from a host-held database is the host's.
- * With `check: 'lease'` it reads the owner before each call instead: the
- * lease row on SQLite, the schema's owner lock on PostgreSQL.
+ * that process. Its open reads the database lease, and its namespace's
+ * own, once and refuses (`JD2061`) while a live lease of another id is held
+ * in either; a lease asked for after it cannot see it, so keeping lease
+ * holders away from a host-held store is the host's. It follows the lease of
+ * its id: its namespace's own where the holder took one, else the database
+ * lease. With `check: 'lease'` it reads that lease's row before each call
+ * instead; on PostgreSQL that lock.
+ *
+ * The database lease and a namespace's own exclude each other across
+ * holders ({@link leasesMeet}), and a take clears a lapsed lease of the other
+ * kind, so its holder's renewal finds it lost. A transfer or a move is
+ * refused (`JD2061`) while a namespace's own lease holds a namespace it
+ * writes ({@link refuseNamespaceLeases}); the database lease holds them off
+ * no more than before. {@link liveLeases} answers which leases are live.
  */
 
 import { chain, isThenable } from '@jarenjs/core/function';
-import { platformUuid } from '@jarenjs/core/runtime';
+import { platformUuid, resolveRuntime } from '@jarenjs/core/runtime';
 
 import { DbCompileError, DbRuntimeError } from './errors.js';
 import { useStatementOnce } from './driver.js';
+import { NAMESPACE, OWNER_TABLE, namespaceOfName } from './engine-metadata.js';
+import { readOptions } from './options.js';
 
 /** The lease's default length, in milliseconds. */
 export const OWNER_LEASE_DEFAULT_MS = 30_000;
@@ -60,17 +80,22 @@ const printed = (at) => (at === null || !Number.isFinite(at) ? 'an unknown time'
  * @param {string} reason
  * @param {{ owner: string | null, expiresAt: number | null }} holder
  * @param {boolean} retryable
+ * @param {any} [strategy] - the lease or lock that refused: a namespace's own
+ *   names the refusal's `namespace`; the database lease names none, as always
  */
-function notOwner(reason, holder, retryable) {
+function notOwner(reason, holder, retryable, strategy = undefined) {
   const error = new DbRuntimeError('JD2061', reason);
   Object.assign(error, { owner: holder.owner, expiresAt: holder.expiresAt, class: 'busy', retryable });
+  if (strategy?.namespace !== undefined) Object.assign(error, { namespace: strategy.namespace });
   return error;
 }
 
 /**
  * The lease stores of this thread that hold their database, by the file they
- * hold and their owner id. A host-held store of the same id on the same file
- * follows the lease store here (`heldOwner`): it is admitted only as that
+ * hold, their owner id and their namespace. A host-held store of the same id
+ * on the same file follows the lease store here (`heldOwner`) — its own
+ * namespace's, or else one of another namespace of the file, the host's
+ * lease of its id: it is admitted only as that
  * store would be, so a lease taken over or lapsed fences both. A worker
  * thread has a registry of its own, as it has its own stores.
  *
@@ -80,14 +105,17 @@ function notOwner(reason, holder, retryable) {
  * still links a held store of one copy to the lease store of the other. The
  * symbol names the entry's shape and the key's spelling below; a release
  * that changes either changes the symbol, and copies on either side of that
- * change link no more.
- * An entry may name its lease's length (`leaseMs`) and its store's clock
- * (`now`): a migration run that joins the lease (`migrate()` with
- * `owner: { held: true }`) extends the row by that length and judges it live
- * by that clock. Both are optional, so an entry registered by an older copy
- * still links, and the run falls back to the default length and its own clock.
+ * change link no more. The database lease's key is spelled as it always
+ * was; a store namespace's own lease adds the namespace, a key no copy that keeps one
+ * lease per file looks up.
+ * An entry may name its lease's length (`leaseMs`), its store's clock
+ * (`now`) and its lease table's statements (`strategy`): a migration run that
+ * joins the lease (`migrate()` with `owner: { held: true }`) extends that
+ * table's row by that length and judges it live by that clock. All are
+ * optional, so an entry registered by an older copy still links, and the run
+ * falls back to the default length, its own clock and the default table.
  * @type {Map<string, { guard: (synchronous: boolean) => any, admitted: () => void, released: () => boolean,
- *   leaseMs?: number, now?: () => number }>}
+ *   leaseMs?: number, now?: () => number, strategy?: any }>}
  */
 const THREAD_LEASES = (() => {
   const slot = Symbol.for('@jarenjs/db thread leases 1');
@@ -98,8 +126,66 @@ const THREAD_LEASES = (() => {
   return created;
 })();
 /** The registry key: the file's identity (its device and inode where the
- * driver names it so) and the owner id, apart. @param {string} file @param {string} id */
-const leaseKey = (file, id) => `${file}\u0000${id}`;
+ * driver names it so), the owner id and, for a store namespace, the
+ * namespace, apart. @param {string} file @param {string} id @param {string} [namespace] */
+const leaseKey = (file, id, namespace = undefined) =>
+  (namespace === undefined ? `${file}\u0000${id}` : `${file}\u0000${id}\u0000${namespace}`);
+
+/** The owner id and namespace a registry key names, its file aside.
+ * @param {string} key @returns {{ file: string, id: string, namespace: string | undefined }} */
+function keyParts(key) {
+  const at = key.indexOf('\u0000');
+  const rest = key.slice(at + 1);
+  const last = rest.lastIndexOf('\u0000');
+  const namespace = last < 0 ? undefined : rest.slice(last + 1);
+  return namespace !== undefined && NAMESPACE.test(namespace)
+    ? { file: key.slice(0, at), id: rest.slice(0, last), namespace }
+    : { file: key.slice(0, at), id: rest, namespace: undefined };
+}
+
+/**
+ * The lease store of this thread a held store or run of `id` in `namespace`
+ * follows on `file`: its namespace's own lease where the holder took one
+ * (`scope: 'namespace'`), else the database lease. `null` for none.
+ * @param {string} file @param {string} id @param {string | undefined} namespace
+ */
+function threadLease(file, id, namespace) {
+  return (namespace === undefined ? undefined : THREAD_LEASES.get(leaseKey(file, id, namespace)))
+    ?? THREAD_LEASES.get(leaseKey(file, id)) ?? null;
+}
+
+/**
+ * The owner strategy of a lease on a dialect: the dialect's own — the
+ * database lease — without a namespace, its `inNamespace` answer for the
+ * lease of one store namespace (`scope: 'namespace'`).
+ * @param {any} dialect @param {string | undefined} namespace
+ */
+export function ownerStrategyOf(dialect, namespace) {
+  const strategy = dialect.owner;
+  if (strategy === undefined || strategy === null || namespace === undefined) return strategy;
+  if (typeof strategy.inNamespace !== 'function') {
+    throw new DbCompileError('JD0003', `this driver's ${dialect.name} dialect keeps one owner per database, so store `
+      + `namespace '${namespace}' cannot hold an owner of its own on it`);
+  }
+  return strategy.inNamespace(namespace);
+}
+
+/**
+ * The lease a held store or run of a namespace looks for first: its
+ * namespace's own, which its holder took with `scope: 'namespace'`; the
+ * database lease is the other. A dialect that keeps one owner per database
+ * has the database lease alone.
+ * @param {any} dialect @param {string | undefined} namespace
+ */
+const heldStrategyOf = (dialect, namespace) => (namespace === undefined || dialect.owner === undefined
+  || dialect.owner === null || typeof dialect.owner.inNamespace !== 'function'
+  ? dialect.owner : dialect.owner.inNamespace(namespace));
+
+/** How a refusal names what a lease or lock owns. @param {any} strategy @param {string} [schema] */
+const ownedWords = (strategy, schema = undefined) => {
+  const place = schema === undefined ? 'this database' : `schema "${schema}"`;
+  return strategy?.namespace === undefined ? place : `namespace '${strategy.namespace}' of ${place}`;
+};
 
 /**
  * Tell the host once that this store's lease is gone, outside the store's
@@ -151,6 +237,7 @@ const quietly = (fn) => {
  *   renewsInline: () => boolean,
  *   connection: any,
  *   identify?: (connection: any) => any,
+ *   namespace?: string,
  * }} context - `bracket` is the open path's immediate bracket; `exclusively`
  *   holds the connection for one call (the store gate, never refusing to
  *   wait; `first` takes the gate's next turn, `unbounded` waits past
@@ -158,25 +245,30 @@ const quietly = (fn) => {
  *   says whether a renewal may run from the caller's own extent — never from
  *   inside a transaction's synchronous body, whose rollback would take the
  *   renewal with it; `identify` answers the file the connection holds (null
- *   for none), which a lease store registers under and a held store looks up
+ *   for none), which a lease store registers under and a held store looks up;
+ *   `namespace` the store namespace whose lease the store takes or reads
  * @returns {{ mode: 'lease' | 'session' | 'held', acquire: () => any, guard: (synchronous: boolean) => any,
  *   admitted: (scope?: any) => any, release: () => any, holds: () => boolean }}
  */
 export function createOwnerLease(context) {
-  const { dialect, owner, now, connection } = context;
-  const strategy = dialect.owner;
-  if (strategy === undefined || strategy === null) {
+  const { dialect, owner, now, connection, namespace } = context;
+  if (dialect.owner === undefined || dialect.owner === null) {
     throw new DbCompileError('JD0003',
       `this driver's ${dialect.name} dialect has no owner strategy, so a store on it cannot be opened with { owner }`);
   }
   if ('held' in owner) {
-    if (owner.check === 'lease' && strategy.kind === 'session') return heldSessionCheck(strategy, owner, connection);
+    const strategy = heldStrategyOf(dialect, namespace);
+    if (owner.check === 'lease' && strategy.kind === 'session') {
+      return heldSessionCheck(strategy, owner, connection, HELD_STORE_WORDS, dialect.owner);
+    }
     if (owner.check === 'lease' && strategy.kind !== 'lease') {
       throw new DbCompileError('JD0009', `openStore option 'owner' check 'lease' reads the database's owner lease, `
         + `and the ${dialect.name} dialect keeps none`);
     }
-    return heldOwner(strategy, owner, now, connection, context.identify);
+    return heldOwner(strategy, owner, now, connection, context.identify, dialect.owner);
   }
+  // the database lease, or with scope: 'namespace' the store namespace's own
+  const strategy = ownerStrategyOf(dialect, /** @type {any} */ (owner).scope === 'namespace' ? namespace : undefined);
   return strategy.kind === 'session'
     ? sessionLock(strategy, context, /** @type {{ id: string, onLost?: any }} */ (owner), connection)
     : tableLease(strategy, context, /** @type {{ id: string, leaseMs: number }} */ (owner), now);
@@ -185,33 +277,41 @@ export function createOwnerLease(context) {
 /**
  * A host-held owner: the host's word that its process owns the database, so
  * nothing is taken, renewed or released, and no call is refused for want of
- * a lease. On SQLite the open reads the lease row once, never creating its
- * table: a live lease of another id refuses the open (`JD2061`), as a lease
- * request would be. A PostgreSQL session lock is not read here
- * (`check: 'lease'` reads it: `heldSessionCheck`).
+ * a lease. On SQLite the open reads its namespace's lease row once, never
+ * creating its table: a live lease of another id refuses the open
+ * (`JD2061`), as a lease request would be. A PostgreSQL session lock is not
+ * read here (`check: 'lease'` reads it: `heldSessionCheck`).
  *
  * Where a lease store of this thread holds the same file under the same id
- * (`THREAD_LEASES`), the held store follows it from its first call on: each
+ * (`THREAD_LEASES`) — in the held store's own namespace, or else in another
+ * namespace of the file, the host's one lease — the held store follows it
+ * from its first call on: each
  * call is admitted only as that store's would be — a lapsed lease is renewed
  * first and refuses while it cannot be, a lease taken over or released
  * refuses `JD2061` for good — so the
  * host's word is that store's lease. A held store of another thread or
  * process follows nothing.
- * @param {any} strategy @param {{ id: string }} owner @param {() => number} now @param {any} connection
+ * @param {any} strategy - the lease statements the held store follows: its
+ *   namespace's own, or the database lease's
+ * @param {{ id: string }} owner @param {() => number} now @param {any} connection
  * @param {((connection: any) => any) | undefined} identify
+ * @param {any} [base] - the database lease's statements, which list every lease table of the file
  */
-function heldOwner(strategy, owner, now, connection, identify) {
+function heldOwner(strategy, owner, now, connection, identify, base = strategy) {
   /** Whether every admitted call reads the lease row itself (`check: 'lease'`). */
   const checks = owner.check === 'lease';
-  /** The key this store's file and id are registered under, once read. @type {string | null} */
-  let key = null;
+  /** The file this store holds, once read. @type {string | null} */
+  let file = null;
   /** The lease store this one follows, from the first call that found it. @type {any} */
   let followed = null;
   /** The lease this store followed, refusing for good once it refused. @type {any} */
   let refusal = null;
+  /** The lease table `check: 'lease'` reads before each call: the one that
+   * held this id's lease at open. @type {any} */
+  let located = strategy;
   /** The lease store to follow, or null. */
   const lease = () => {
-    if (followed === null && key !== null) followed = THREAD_LEASES.get(key) ?? null;
+    if (followed === null && file !== null) followed = threadLease(file, owner.id, strategy.namespace);
     return followed;
   };
   /** The followed lease's refusal said as this store's: kept for good once the
@@ -236,13 +336,13 @@ function heldOwner(strategy, owner, now, connection, identify) {
    */
   const leaseRow = (row) => {
     if (row === undefined || row === null) {
-      throw notOwner(`no lease of '${owner.id}' holds this database: this host-held store reads the lease `
+      throw notOwner(`no lease of '${owner.id}' holds ${ownedWords(located)}: this host-held store reads the lease `
         + 'before each call and runs nothing while none does (its holder has closed, or not opened yet)',
       { owner: null, expiresAt: null }, true);
     }
     const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
     if (current.owner !== owner.id) {
-      throw (refusal = notOwner(`'${current.owner}' took this database over: it holds the lease until `
+      throw (refusal = notOwner(`'${current.owner}' took ${ownedWords(located)} over: it holds the lease until `
         + `${printed(current.expiresAt)}, and this host-held store of '${owner.id}' runs nothing more — close it`,
       current, false));
     }
@@ -252,27 +352,37 @@ function heldOwner(strategy, owner, now, connection, identify) {
     }
     return undefined;
   };
-  /** The lease row read on the connection the call was admitted on. @param {any} scope */
-  const checkRow = (scope) => useStatementOnce(scope, strategy.read, (statement) => chain(statement.get([]), leaseRow));
+  /** The lease row read on the connection the call was admitted on: the
+   * lease this store follows. @param {any} scope */
+  const checkRow = (scope) => useStatementOnce(scope, located.read, (statement) => chain(statement.get([]), leaseRow));
   const acquire = () => {
     if (strategy.kind !== 'lease') return undefined;
-    return chain(identify === undefined ? null : identify(connection), (file) => {
-      if (typeof file === 'string' && file !== '') key = leaseKey(file, owner.id);
-      return chain(connection.prepare(connection.dialect.introspect.tableExists()), (exists) =>
-      chain(exists.get([strategy.table]), (table) => (table === undefined ? (checks ? leaseRow(undefined) : undefined)
-        : chain(connection.prepare(strategy.read), (statement) => chain(statement.get([]), (row) => {
+    return chain(identify === undefined ? null : identify(connection), (identity) => {
+      if (typeof identity === 'string' && identity !== '') file = identity;
+      // the database lease, and the namespace's own: a live lease of another id in either refuses
+      const leases = strategy === base ? [base] : [base, strategy];
+      /** @param {number} at @returns {any} */
+      const refuseOthers = (at) => (at >= leases.length ? undefined
+        : chain(leaseRowOf(connection, leases[at], connection.dialect), (row) => {
           const live = row !== undefined && row !== null && Number(row.expiresAt) > now();
-          // a checked store opens under a lease of its id; another id's live
-          // lease refuses as below, and its lapsed one names no lease of this id
-          if (checks && (!live || String(row.owner) === owner.id))
-            return leaseRow(live || String(row?.owner ?? owner.id) === owner.id ? row : undefined);
-          if (row === undefined || row === null || String(row.owner) === owner.id || !live)
-            return undefined;
-          const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
-          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
-            + `${printed(current.expiresAt)}, so the host cannot hold it as '${owner.id}' — wait for that lease to `
-            + 'expire or for its store to close', current, true);
-        })))));
+          if (live && String(row.owner) !== owner.id) {
+            const current = { owner: String(row.owner), expiresAt: Number(row.expiresAt) };
+            throw notOwner(`another owner holds ${ownedWords(leases[at])}: '${current.owner}' holds the lease until `
+              + `${printed(current.expiresAt)}, so the host cannot hold it as '${owner.id}' — wait for that lease to `
+              + 'expire or for its store to close', current, true, leases[at]);
+          }
+          return refuseOthers(at + 1);
+        }));
+      return chain(refuseOthers(0), () => {
+        if (!checks) return undefined;
+        // a checked store opens under a lease of its id, and reads that lease
+        // from then on: its namespace's own, or the database lease
+        return chain(locateLease(connection, connection.dialect, strategy, base, owner.id), (mine) => {
+          located = mine.leased;
+          return leaseRow(mine.row !== undefined && mine.row !== null && String(mine.row.owner) === owner.id
+            ? mine.row : undefined);
+        });
+      });
     });
   };
   return {
@@ -305,6 +415,128 @@ function heldOwner(strategy, owner, now, connection, identify) {
   };
 }
 
+/**
+ * The lease row of one lease table, or undefined where the file has no such
+ * table (or the table no row).
+ * @param {any} on - a connection or a scope on one @param {any} leased - the table's statements
+ * @param {any} dialect - the connection's
+ */
+const leaseRowOf = (on, leased, dialect) => chain(useStatementOnce(on, dialect.introspect.tableExists(),
+  (statement) => statement.get([leased.table])), (table) => (table === undefined ? undefined
+  : useStatementOnce(on, leased.read, (statement) => statement.get([]))));
+
+/**
+ * Where the lease of `id` is held for a held store or run of `strategy`'s
+ * namespace: its namespace's own lease table where its row names `id` (the
+ * holder took `scope: 'namespace'`), else the database lease's.
+ * @param {any} on @param {any} dialect @param {any} strategy @param {any} base @param {string} id
+ * @returns {any} value-or-promise of `{ leased, row }`
+ */
+function locateLease(on, dialect, strategy, base, id) {
+  return chain(leaseRowOf(on, strategy, dialect), (own) => {
+    if (strategy === base || (own !== undefined && own !== null && String(own.owner) === id)) return { leased: strategy, row: own };
+    return chain(leaseRowOf(on, base, dialect), (row) => ({ leased: base, row }));
+  });
+}
+
+/**
+ * Every lease table of a SQLite file, each as its statements: the database
+ * lease's `_jaren_owner` and each store namespace's own
+ * `<namespace>___jaren_owner`, in name order.
+ * @param {any} on - a connection or a scope on one
+ * @param {any} base - the database lease's statements
+ * @returns {any} value-or-promise of the statements
+ */
+function leaseTablesOf(on, base) {
+  return chain(useStatementOnce(on, base.tables, (statement) => statement.all([])), (rows) =>
+    /** @type {any[]} */ (rows).flatMap((row) => {
+      const name = String(row.name);
+      if (name === base.table) return [base];
+      const namespace = namespaceOfName(name);
+      return namespace !== undefined && name === `${namespace}__${OWNER_TABLE}` && typeof base.inNamespace === 'function'
+        ? [base.inNamespace(namespace)] : [];
+    }));
+}
+
+/**
+ * Whether two leases (`undefined` the database lease, else the store
+ * namespace a `scope: 'namespace'` lease holds) exclude each other across
+ * holders: the database lease holds the whole file, as it always did, so it
+ * excludes every namespace's lease and every namespace's excludes it; a
+ * store namespace's lease excludes no other store namespace's. The rule
+ * every lease take reads.
+ * @param {string | undefined} a @param {string | undefined} b
+ */
+const leasesMeet = (a, b) => a === b || a === undefined || b === undefined;
+
+/**
+ * The first live lease row, in the lease tables beside `strategy`'s own (and
+ * beside `skip`) that reach its namespace, that `ours` does not claim:
+ * `{ leased, row }`, or null where there is none.
+ * @param {any} on @param {any} dialect @param {any} strategy @param {any} base
+ * @param {() => number} now @param {(row: any) => boolean} ours
+ * @param {string} [skip] - a table already read
+ * @returns {any} value-or-promise
+ */
+function reachingLease(on, dialect, strategy, base, now, ours, skip = undefined) {
+  return chain(reachingTables(on, strategy, base, skip), (/** @type {any[]} */ reach) => {
+    /** @param {number} at @returns {any} */
+    const next = (at) => (at >= reach.length ? null : chain(leaseRowOf(on, reach[at], dialect), (row) => {
+      if (row !== undefined && row !== null && Number(row.expiresAt) > now() && !ours(row)) return { leased: reach[at], row };
+      return next(at + 1);
+    }));
+    return next(0);
+  });
+}
+
+/**
+ * The lease tables beside `strategy`'s own (and beside `skip`) whose leases
+ * reach its namespace (`leasesMeet`); a table the file does not hold is read
+ * as empty.
+ * @param {any} on @param {any} strategy @param {any} base @param {string} [skip]
+ * @returns {any} value-or-promise of the tables' statements
+ */
+function reachingTables(on, strategy, base, skip = undefined) {
+  const beside = (/** @type {any} */ leased) => leased.table !== strategy.table && leased.table !== skip;
+  // a namespace's own lease is excluded by the database lease alone; a
+  // dialect that lists no lease tables keeps the database lease alone
+  if (strategy.namespace !== undefined) return [base].filter(beside);
+  if (typeof base.tables !== 'string') return [];
+  return chain(leaseTablesOf(on, base), (tables) =>
+    /** @type {any[]} */ (tables).filter((leased) => beside(leased) && leasesMeet(leased.namespace, strategy.namespace)));
+}
+
+/**
+ * Clear, in a take's own write transaction, every lapsed lease that reaches
+ * the taken one: with one lease per file a taker overwrote the lapsed row,
+ * and its holder's next renewal found it lost; with a lease per namespace
+ * the lapsed holder's row is in another table, so the taker deletes it, and
+ * that renewal finds it gone — it never renews beside the taker.
+ * @param {any} on @param {any} dialect @param {any} strategy @param {any} base @param {number} at
+ * @returns {any} value-or-promise
+ */
+function clearReachedLapsed(on, dialect, strategy, base, at) {
+  return chain(reachingTables(on, strategy, base), (/** @type {any[]} */ reach) => {
+    /** @param {number} i @returns {any} */
+    const next = (i) => (i >= reach.length ? undefined
+      : chain(useStatementOnce(on, dialect.introspect.tableExists(), (statement) => statement.get([reach[i].table])),
+        (table) => chain(table === undefined || typeof reach[i].clearLapsed !== 'string' ? undefined
+          : useStatementOnce(on, reach[i].clearLapsed, (statement) => statement.run([at])), () => next(i + 1))));
+    return next(0);
+  });
+}
+
+/** The refusal of a lease, held store or run that a live lease reaching its namespace holds off.
+ * @param {{ leased: any, row: any }} found @param {string} what - what was refused */
+const reachedBy = (found, what) => {
+  const current = { owner: String(found.row.owner), expiresAt: Number(found.row.expiresAt) };
+  const reach = found.leased.namespace === undefined ? 'the database lease holds every namespace of the file'
+    : "a namespace's own lease and the database lease exclude each other";
+  return notOwner(`another owner holds ${ownedWords(found.leased)}: '${current.owner}' holds the lease until `
+    + `${printed(current.expiresAt)}, and ${reach}, so ${what} — wait for that lease to expire or for its store to close`,
+  current, true, found.leased);
+};
+
 /** How a held store's refusals name it. */
 const HELD_STORE_WORDS = Object.freeze({ subject: 'this host-held store', each: 'call', began: 'opened',
   more: 'this store runs nothing more — close it' });
@@ -315,7 +547,7 @@ const HELD_RUN_WORDS = Object.freeze({ subject: 'this held migration run', each:
 /**
  * A host-held owner with `check: 'lease'` on PostgreSQL, whose owner is a
  * session lock: no row, no id and no expiry to read. The open finds the
- * backend that holds the schema's owner lock (pg_locks) and refuses while
+ * backend that holds its namespace's owner lock in the schema (pg_locks) and refuses while
  * none does; each admitted call reads the lock again and runs only while
  * that same backend holds it. No holder refuses while it lasts — the
  * owner's session may take the lock again, as a pooled one does; another
@@ -329,8 +561,11 @@ const HELD_RUN_WORDS = Object.freeze({ subject: 'this held migration run', each:
  * @param {{ subject: string, each: string, began: string, more: string }} [said] - how the refusals name
  *   what reads the lock: a held store, or a held migration run
  */
-function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) {
-  /** The lock's key and the schema it names, once the open read them. @type {{ objid: string, schema: string } | null} */
+function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS, base = strategy) {
+  /** The lock's key, the schema it names and its statements, once the open
+   * read them: the namespace's own lock, or where no session holds that, the
+   * schema's owner lock (the database lease).
+   * @type {{ objid: string, schema: string, lock: any } | null} */
   let located = null;
   /** The backend that held the lock at open. @type {string | null} */
   let holder = null;
@@ -338,7 +573,10 @@ function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) 
   let refusal = null;
   /** @param {any} on @param {string} sql */
   const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]), { buffered: true });
-  const none = () => notOwner(`no session holds the owner lock of schema "${located?.schema}": ${said.subject} `
+  /** @param {boolean} [both] - the open looked in the namespace's own lock and then the schema's, and found neither held */
+  const none = (both = false) => notOwner(`no session holds the owner lock of ${both
+    ? `${ownedWords(strategy, located?.schema)} or of schema "${located?.schema}"`
+    : ownedWords(located?.lock ?? strategy, located?.schema)}: ${said.subject} `
     + `of '${owner.id}' reads that lock before each ${said.each} and runs nothing while none does (its owner's store has `
     + 'closed, or not opened yet)', { owner: null, expiresAt: null }, true);
   /** @param {any} row */
@@ -348,26 +586,33 @@ function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) 
     const pid = pidOf(row);
     if (pid === null) throw none();
     if (pid !== holder) {
-      throw (refusal = notOwner(`another session took the owner lock of schema "${located?.schema}" (backend ${pid}; `
-        + `${said.subject} of '${owner.id}' ${said.began} under backend ${holder}): the schema's owner changed, and `
-        + said.more, { owner: null, expiresAt: null }, false));
+      const lock = located?.lock ?? strategy;
+      throw (refusal = notOwner(`another session took the owner lock of ${ownedWords(lock, located?.schema)} (backend ${pid}; `
+        + `${said.subject} of '${owner.id}' ${said.began} under backend ${holder}): the ${lock.namespace === undefined ? 'schema' : 'namespace'}'s owner changed, and `
+        + said.more, { owner: null, expiresAt: null }, false, lock));
     }
     return undefined;
   };
   return {
     mode: /** @type {const} */ ('held'),
-    acquire: () => chain(one(connection, strategy.locate), (row) => {
-      const objid = row?.objid;
-      if (typeof objid !== 'string' || !/^\d+$/.test(objid)) {
-        throw new DbCompileError('JD0003',
-          'the PostgreSQL session has no current schema, so there is no owner lock for { owner } to check');
-      }
-      located = { objid, schema: String(row.schema) };
-      return chain(one(connection, strategy.holder(objid)), (found) => {
-        holder = pidOf(found);
-        if (holder === null) throw none();
+    acquire: () => {
+      /** @param {any} lock @param {boolean} last - whether no other lock is left to look in */
+      const look = (lock, last) => chain(one(connection, lock.locate), (row) => {
+        const objid = row?.objid;
+        if (typeof objid !== 'string' || !/^\d+$/.test(objid)) {
+          throw new DbCompileError('JD0003',
+            'the PostgreSQL session has no current schema, so there is no owner lock for { owner } to check');
+        }
+        located = { objid, schema: String(row.schema), lock };
+        return chain(one(connection, lock.holder(objid)), (found) => {
+          holder = pidOf(found);
+          if (holder !== null) return undefined;
+          if (last) throw none(lock !== strategy);
+          return look(base, true);
+        });
       });
-    }),
+      return look(strategy, base === strategy || base === undefined || strategy.namespace === undefined);
+    },
     guard: () => {
       if (refusal !== null) throw refusal;
       return undefined;
@@ -376,7 +621,7 @@ function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) 
     admitted: (scope) => {
       if (refusal !== null) throw refusal;
       if (scope === undefined || located === null) return undefined;
-      return chain(one(scope, strategy.holder(located.objid)), held);
+      return chain(one(scope, located.lock.holder(located.objid)), held);
     },
     release: () => undefined,
     holds: () => false,
@@ -384,7 +629,15 @@ function heldSessionCheck(strategy, owner, connection, said = HELD_STORE_WORDS) 
 }
 
 /**
- * PostgreSQL: one session lock per schema.
+ * The PostgreSQL owner lock that refused a take: a store namespace's own
+ * take answers which (`outcome`), the schema's owner lock when its shared
+ * hold was refused; the schema's own take is refused by its own lock.
+ * @param {any} strategy - the lock asked for @param {any} base - the schema's owner lock @param {any} row - the take's answer
+ */
+const refusedBy = (strategy, base, row) => (strategy.namespace !== undefined && row?.outcome === 'database' ? base : strategy);
+
+/**
+ * PostgreSQL: one session lock per namespace of a schema.
  * @param {any} strategy @param {any} context
  * @param {{ id: string, onLost?: (holder: any) => unknown }} owner @param {any} connection
  */
@@ -423,8 +676,11 @@ function sessionLock(strategy, context, owner, connection) {
         throw new DbCompileError('JD0003',
           'the PostgreSQL session has no current schema, so there is nothing for { owner } to hold');
       }
-      throw notOwner(`another session owns schema "${row.schema}": it holds the store's owner lock until its `
-        + `store closes or its session ends (this store asked as '${owner.id}')`, { owner: null, expiresAt: null }, true);
+      const by = refusedBy(strategy, context.dialect?.owner, row);
+      throw notOwner(`another session owns ${ownedWords(by, row.schema)}: it holds the ${by === strategy ? "store's" : "schema's"} `
+        + `owner lock until its store closes or its session ends${by === strategy ? ''
+          : `, and the schema's owner lock holds every namespace`} (this store asked${by === strategy ? ''
+          : ` for ${ownedWords(strategy)}`} as '${owner.id}')`, { owner: null, expiresAt: null }, true, by);
     })),
     // the lock cannot be lost without its session: once that session is
     // lost (`context.lost`, the first on a store of several) every call
@@ -488,8 +744,14 @@ function tableLease(strategy, context, owner, now) {
     ? { owner: null, expiresAt: null }
     : { owner: String(row.owner), expiresAt: Number(row.expiresAt) });
 
+  /** Whether the lease's own table was dropped with its namespace (`dropNamespace`) while it was lapsed. */
+  let dropped = false;
   const lostRefusal = () => {
     const current = /** @type {{ owner: string | null, expiresAt: number | null }} */ (lost);
+    if (dropped) {
+      return notOwner(`this store's lease lapsed, and its namespace was dropped with its lease table meanwhile: this store `
+        + `is not the owner of ${ownedWords(strategy)} any more ('${owner.id}') — close it`, current, false, strategy);
+    }
     return notOwner(current.owner === null
       ? `this store's lease was taken over, and the database no longer names an owner; this store is not `
         + `its owner any more ('${owner.id}') — close it and open again`
@@ -504,7 +766,7 @@ function tableLease(strategy, context, owner, now) {
    */
   const renewOn = (scope) => {
     const until = now() + owner.leaseMs;
-    return chain(run(scope, strategy.renew, [until, holder]), (result) => {
+    const renew = () => chain(run(scope, strategy.renew, [until, holder]), (result) => {
       if (Number(result?.changes ?? 0) > 0) {
         expiresAt = until;
         return undefined;
@@ -513,6 +775,17 @@ function tableLease(strategy, context, owner, now) {
         lost = holderOf(row);
         tellLost(owner.onLost, lost);
       });
+    });
+    if (strategy.namespace === undefined) return renew();
+    // a namespace's own lease table goes with its namespace: a renewal that
+    // finds it gone lost the lease, as one that finds another holder's row
+    return chain(useStatementOnce(scope, connection.dialect.introspect.tableExists(), (statement) =>
+      statement.get([strategy.table])), (table) => {
+      if (table !== undefined) return renew();
+      dropped = true;
+      lost = { owner: null, expiresAt: null };
+      tellLost(owner.onLost, lost);
+      return undefined;
     });
   };
 
@@ -590,22 +863,28 @@ function tableLease(strategy, context, owner, now) {
         const at = now();
         if (row !== undefined && String(row.holder) !== holder && Number(row.expiresAt) > at) {
           const current = holderOf(row);
-          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+          throw notOwner(`another owner holds ${ownedWords(strategy)}: '${current.owner}' holds the lease until `
             + `${printed(current.expiresAt)} — wait for it to expire or for that store to close, or open read-only`,
-          current, true);
+          current, true, strategy);
         }
-        const until = at + owner.leaseMs;
-        return chain(connection.prepare(strategy.take), (take) => chain(take.run([owner.id, holder, until]), () => {
-          expiresAt = until;
-        }));
+        // a lease that reaches this one's namespace holds it off too, whoever holds it
+        return chain(reachingLease(connection, connection.dialect, strategy, connection.dialect.owner, () => at, () => false),
+          (/** @type {any} */ found) => {
+            if (found !== null) throw reachedBy(found, 'this store took no lease');
+            const until = at + owner.leaseMs;
+            return chain(clearReachedLapsed(connection, connection.dialect, strategy, connection.dialect.owner, at), () =>
+              chain(connection.prepare(strategy.take), (take) => chain(take.run([owner.id, holder, until]), () => {
+                expiresAt = until;
+              })));
+          });
       })))), () => {
       arm();
       // a held store of this id on this file follows this lease from now on
       return chain(identify === undefined ? null : identify(connection), (file) => {
         if (typeof file !== 'string' || file === '' || stopped) return;
-        registered = leaseKey(file, owner.id);
+        registered = leaseKey(file, owner.id, strategy.namespace);
         entry = { guard: (synchronous) => lease.guard(synchronous), admitted: () => lease.admitted(),
-          released: () => stopped, leaseMs: owner.leaseMs, now,
+          released: () => stopped, leaseMs: owner.leaseMs, now, strategy,
           pause: (/** @type {boolean} */ on) => { extendedByLinks = Math.max(0, extendedByLinks + (on ? 1 : -1)); } };
         THREAD_LEASES.set(registered, entry);
       });
@@ -682,15 +961,19 @@ function tableLease(strategy, context, owner, now) {
  *   without pooling its session, once a session lock's release went unconfirmed
  * @param {(connection: any) => any} [identify] - the file the connection
  *   holds, as a lease store registers it; a held run looks its lease store up by it
+ * @param {string} [namespace] - the store namespace the run migrates, whose lease it takes or follows
  * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
  */
-export function migrationLease(connection, owner, now, discard = undefined, identify = undefined) {
-  const strategy = connection.dialect.owner;
-  if (strategy === undefined || strategy === null) {
+export function migrationLease(connection, owner, now, discard = undefined, identify = undefined, namespace = undefined) {
+  if (connection.dialect.owner === undefined || connection.dialect.owner === null) {
     throw new DbCompileError('JD0003',
       `this driver's ${connection.dialect.name} dialect has no owner strategy, so migrate() cannot take { owner } on it`);
   }
-  if ('held' in owner) return heldMigration(connection, strategy, owner, now, identify);
+  if ('held' in owner) {
+    return heldMigration(connection, heldStrategyOf(connection.dialect, namespace), owner, now, identify, connection.dialect.owner);
+  }
+  // the database lease, or with scope: 'namespace' the run's namespace's own
+  const strategy = ownerStrategyOf(connection.dialect, /** @type {any} */ (owner).scope === 'namespace' ? namespace : undefined);
   const leased = /** @type {{ id: string, leaseMs: number }} */ (owner);
   /** @param {any} on @param {string} sql */
   const one = (on, sql) => useStatementOnce(on, sql, (statement) => statement.get([]));
@@ -706,9 +989,12 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
           throw new DbCompileError('JD0003',
             'the PostgreSQL session has no current schema, so there is nothing for { owner } to hold');
         }
-        throw notOwner(`another session owns schema "${row.schema}": it holds the store's owner lock until its `
-          + `store closes or its session ends, so this migration ran nothing (it asked as '${owner.id}')`,
-        { owner: null, expiresAt: null }, true);
+        const by = refusedBy(strategy, connection.dialect.owner, row);
+        throw notOwner(`another session owns ${ownedWords(by, row.schema)}: it holds the ${by === strategy ? "store's" : "schema's"} `
+          + `owner lock until its store closes or its session ends${by === strategy ? ''
+            : `, and the schema's owner lock holds every namespace`}, so this migration ran nothing (it asked${by === strategy ? ''
+            : ` for ${ownedWords(strategy)}`} as '${owner.id}')`,
+        { owner: null, expiresAt: null }, true, by);
       }),
       renew: () => undefined,
       // a release the server does not confirm leaves the lock with the
@@ -742,11 +1028,16 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
         const at = now();
         if (row !== undefined && row !== null && String(row.holder) !== holder && Number(row.expiresAt) > at) {
           const current = holderOf(row);
-          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+          throw notOwner(`another owner holds ${ownedWords(strategy)}: '${current.owner}' holds the lease until `
             + `${printed(current.expiresAt)}, so this migration ran nothing — wait for it to expire or for that store to close`,
-          current, true);
+          current, true, strategy);
         }
-        return chain(run(scope, strategy.take, [owner.id, holder, at + leased.leaseMs]), () => { taken = true; });
+        return chain(reachingLease(scope, connection.dialect, strategy, connection.dialect.owner, () => at, () => false),
+          (/** @type {any} */ found) => {
+            if (found !== null) throw reachedBy(found, 'this migration ran nothing');
+            return chain(clearReachedLapsed(scope, connection.dialect, strategy, connection.dialect.owner, at), () =>
+              chain(run(scope, strategy.take, [owner.id, holder, at + leased.leaseMs]), () => { taken = true; }));
+          });
       })), undefined, 'immediate'),
     renew: (/** @type {any} */ scope) => chain(run(scope, strategy.renew, [now() + leased.leaseMs, holder]), (result) => {
       if (Number(result?.changes ?? 0) > 0) return undefined;
@@ -764,13 +1055,13 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
 }
 
 /**
- * Whether a lease store of this thread holds some file under `id`: a held
- * migration run with no `check` is fenced only by such a store, so a run that
- * finds none is refused before it opens anything.
+ * Whether a lease store of this thread holds some file under `id`, in any
+ * namespace: a held migration run with no `check` is fenced only by such a
+ * store, so a run that finds none is refused before it opens anything.
  * @param {string} id
  */
 export function threadLeaseOf(id) {
-  for (const key of THREAD_LEASES.keys()) if (key.slice(key.indexOf('\u0000') + 1) === id) return true;
+  for (const key of THREAD_LEASES.keys()) if (keyParts(key).id === id) return true;
   return false;
 }
 
@@ -783,8 +1074,10 @@ export function threadLeaseOf(id) {
  * by something or refused (`JD0013`), since waiting would not fence it:
  *
  * - SQLite, a lease store of this id holding this file in this thread
- *   (`THREAD_LEASES`): the run follows it. Its acquire reads the lease row
- *   once, never creating its table. Each link's `renew`, first and last in
+ *   (`THREAD_LEASES`), of the run's namespace or another (the host's one
+ *   lease): the run follows it. Its acquire reads that store's lease row
+ *   once, never creating its table, and refuses while a live lease of
+ *   another id holds the run's own namespace. Each link's `renew`, first and last in
  *   the link's own transaction, refuses `JD2061` for good once that store
  *   closed or the row names another id (the link rolls back whole, and the
  *   links before it stand), and retryable while no row is there; a row of
@@ -794,19 +1087,21 @@ export function threadLeaseOf(id) {
  *   renewal is never called from a link: it writes on another connection,
  *   which would wait for the write lock the link holds.
  * - SQLite with `check: 'lease'` and no such store (its holder is another
- *   thread or process): the row is read as a checked held store reads it,
+ *   thread or process): the row of this id — the run's namespace's, or
+ *   another namespace's of the file — is read as a checked held store reads it,
  *   by the run's clock — none, another id's, or this id's lapsed refuses —
  *   and a link extends a row of this id by the default lease.
- * - PostgreSQL with `check: 'lease'`: each link reads the schema's owner
+ * - PostgreSQL with `check: 'lease'`: each link reads its namespace's owner
  *   lock as a checked held store reads it (`heldSessionCheck`). Without
  *   `check` a PostgreSQL run follows nothing, since lease stores there hold a
  *   session lock and register nowhere, and is refused.
  * @param {any} connection @param {any} strategy
  * @param {{ id: string, check?: 'lease' }} owner @param {() => number} now
  * @param {((connection: any) => any) | undefined} identify
+ * @param {any} [base] - the database lease's statements
  * @returns {{ acquire: () => any, renew: (scope: any) => any, release: () => any }}
  */
-function heldMigration(connection, strategy, owner, now, identify) {
+function heldMigration(connection, strategy, owner, now, identify, base = strategy) {
   const checks = owner.check === 'lease';
   /** @param {string} why */
   const unfenced = (why) => new DbCompileError('JD0013', `migrate() option 'owner' { held: true, id: '${owner.id}' } `
@@ -816,7 +1111,7 @@ function heldMigration(connection, strategy, owner, now, identify) {
     if (!checks) {
       throw unfenced('a PostgreSQL owner holds a session lock that a run of this thread cannot follow');
     }
-    const session = heldSessionCheck(strategy, owner, connection, HELD_RUN_WORDS);
+    const session = heldSessionCheck(strategy, owner, connection, HELD_RUN_WORDS, base);
     return {
       acquire: () => session.acquire(),
       renew: (/** @type {any} */ scope) => {
@@ -828,14 +1123,16 @@ function heldMigration(connection, strategy, owner, now, identify) {
   }
   /** The lease store this run follows, found at acquire. @type {any} */
   let followed = null;
+  /** The lease table the run reads and extends: the followed store's (an
+   * older copy's entry names none: the default table), or the one that held
+   * this id's lease at acquire. @type {any} */
+  let leased = strategy;
   /** The lease's clock: the followed store's own, which wrote the stamps it judges. */
   const clock = () => (typeof followed?.now === 'function' ? followed.now() : now());
   /** How far a link extends the lease: the followed store's own length. */
   const span = () => (Number.isInteger(followed?.leaseMs) && followed.leaseMs > 0 ? followed.leaseMs : OWNER_LEASE_DEFAULT_MS);
-  /** The lease row on `on`, or undefined where the database has no owner table. @param {any} on */
-  const readRow = (on) => chain(useStatementOnce(on, connection.dialect.introspect.tableExists(),
-    (statement) => statement.get([strategy.table])), (table) => (table === undefined ? undefined
-    : useStatementOnce(on, strategy.read, (statement) => statement.get([]))));
+  /** The lease row on `on`, or undefined where the database has no such table. @param {any} on */
+  const readRow = (on) => leaseRowOf(on, leased, connection.dialect);
   const nothingMore = 'this run applies nothing more — a link in flight rolled back whole, and the links before it stand';
   const closed = () => notOwner(`the lease store of '${owner.id}' this held migration run follows closed, and the `
     + `database's lease with it: ${nothingMore}; open the lease store again, then run again`,
@@ -851,12 +1148,31 @@ function heldMigration(connection, strategy, owner, now, identify) {
     + nothingMore, current, false);
   /** @param {any} row */
   const holderOf = (row) => ({ owner: String(row.owner), expiresAt: Number(row.expiresAt) });
+  /** Whether a lease row is this run's id's. @param {any} row */
+  const ours = (row) => String(row.owner) === owner.id;
   return {
     acquire: () => chain(identify === undefined ? null : identify(connection), (file) => {
-      if (typeof file === 'string' && file !== '') followed = THREAD_LEASES.get(leaseKey(file, owner.id)) ?? null;
+      if (typeof file === 'string' && file !== '') followed = threadLease(file, owner.id, strategy.namespace);
       // a closed lease store has left the registry, so one found here is open
       if (followed === null && !checks) throw unfenced(`no lease store of '${owner.id}' in this thread holds this file`);
-      return chain(readRow(connection), (row) => {
+      if (followed !== null) leased = followed.strategy ?? base;
+      const located = followed !== null ? undefined
+        : chain(locateLease(connection, connection.dialect, strategy, base, owner.id),
+          (found) => { leased = found.leased; });
+      // the other of the namespace's own lease and the database lease, once
+      // the one it follows is known: a live lease of another id there
+      // refuses, as a held store's open is refused
+      const fenced = () => {
+        const other = strategy === base ? null : leased.table === strategy.table ? base : strategy;
+        return other === null ? undefined : chain(leaseRowOf(connection, other, connection.dialect), (row) => {
+          if (row === undefined || row === null || ours(row) || !(Number(row.expiresAt) > now())) return undefined;
+          const current = holderOf(row);
+          throw notOwner(`another owner holds ${ownedWords(other)}: '${current.owner}' holds the lease until `
+            + `${printed(current.expiresAt)}, so this held migration run of '${owner.id}' ran nothing — wait for `
+            + 'that lease to expire or for its store to close', current, true, other);
+        });
+      };
+      return chain(located, () => chain(fenced(), () => chain(readRow(connection), (row) => {
         if (row === undefined || row === null) throw none();
         const current = holderOf(row);
         const live = current.expiresAt > clock();
@@ -864,9 +1180,9 @@ function heldMigration(connection, strategy, owner, now, identify) {
           // the store this run follows held the lease, and another id holds it now
           if (followed !== null) throw taken(current);
           if (!live) throw none();
-          throw notOwner(`another owner holds this database: '${current.owner}' holds the lease until `
+          throw notOwner(`another owner holds ${ownedWords(leased)}: '${current.owner}' holds the lease until `
             + `${printed(current.expiresAt)}, so this held migration run of '${owner.id}' ran nothing — wait for `
-            + 'that lease to expire or for its store to close', current, true);
+            + 'that lease to expire or for its store to close', current, true, leased);
         }
         // a followed lease that lapsed is extended by the first link; a lease
         // only checked is its holder's to renew, as a checked held store reads it
@@ -875,7 +1191,7 @@ function heldMigration(connection, strategy, owner, now, identify) {
             + 'yet: this held migration run ran nothing — run it again once its holder renews it', current, true);
         }
         return undefined;
-      });
+      })));
     }),
     renew: (/** @type {any} */ scope) => {
       if (followed !== null && followed.released()) throw closed();
@@ -886,7 +1202,7 @@ function heldMigration(connection, strategy, owner, now, identify) {
         // this id's, live or lapsed: no one took it, and while the link holds
         // the write lock no one can, so it is extended from the link's own
         // scope — after a link longer than the lease it is still this id's
-        return chain(useStatementOnce(scope, strategy.extend,
+        return chain(useStatementOnce(scope, leased.extend,
           (statement) => statement.run([clock() + span(), owner.id])), () => undefined);
       });
     },
@@ -905,4 +1221,157 @@ function heldMigration(connection, strategy, owner, now, identify) {
     },
     release: () => undefined,
   };
+}
+
+/**
+ * The owner leases live on a connection's database, one record per namespace
+ * that holds one: `{ namespace, owner, expiresAt }`, `namespace` `null` for
+ * the database lease. On SQLite every lease table of the file is read, and
+ * a row is live while its expiry is after `now()`. On PostgreSQL the
+ * schema's owner lock and the owner lock of each namespace the schema
+ * holds a table of is looked up in pg_locks: a lock names no owner id and no
+ * expiry, so both are `null`. Read-only: nothing is taken or written.
+ * @param {any} connection @param {() => number} now
+ * @returns {any} value-or-promise of `{ namespace: string | null, owner: string | null, expiresAt: number | null }[]`
+ */
+export function readLiveLeases(connection, now) {
+  if (connection?.dialect === undefined || connection.dialect === null)
+    throw new TypeError('reading the owner leases needs a connection or a scope that names its dialect');
+  const base = connection.dialect.owner;
+  if (base === undefined || base === null) return [];
+  if (base.kind === 'session') {
+    // a dialect that cannot list its schema's namespaces or their locks answers none
+    if (typeof base.relations !== 'string' || typeof base.held !== 'function') return [];
+    return chain(useStatementOnce(connection, base.relations, (statement) => statement.all([]), { buffered: true }),
+      (relations) => {
+        const namespaces = [...new Set(/** @type {any[]} */ (relations)
+          .map((row) => namespaceOfName(String(row.name))).filter((namespace) => namespace !== undefined))].sort();
+        return chain(useStatementOnce(connection, base.held(namespaces), (statement) => statement.all([]), { buffered: true }),
+          (rows) => /** @type {any[]} */ (rows).map((row) => ({
+            namespace: row.namespace === null || row.namespace === undefined ? null : String(row.namespace),
+            owner: null, expiresAt: null })));
+      });
+  }
+  // a dialect that lists no lease tables keeps the database lease alone
+  return chain(typeof base.tables === 'string' ? leaseTablesOf(connection, base) : [base], (/** @type {any[]} */ tables) => {
+    /** @type {{ namespace: string | null, owner: string | null, expiresAt: number | null }[]} */
+    const live = [];
+    /** @param {number} at @returns {any} */
+    const next = (at) => (at >= tables.length ? live : chain(leaseRowOf(connection, tables[at], connection.dialect), (row) => {
+      const expiresAt = Number(row?.expiresAt);
+      if (row !== undefined && row !== null && expiresAt > now())
+        live.push({ namespace: tables[at].namespace ?? null, owner: String(row.owner), expiresAt });
+      return next(at + 1);
+    }));
+    return next(0);
+  });
+}
+
+/** How a refusal names one live lease. @param {{ namespace: string | null, owner: string | null, expiresAt: number | null }} lease */
+const leaseWords = (lease) => `${lease.namespace === null ? 'the database lease' : `namespace '${lease.namespace}'`}`
+  + (lease.owner === null ? ' (a session holds its owner lock)' : ` ('${lease.owner}' until ${printed(lease.expiresAt)})`);
+
+/**
+ * The live own leases of `namespaces` (`scope: 'namespace'`), each looked up
+ * by its key: on SQLite its lease table's row, live while its expiry is
+ * after `now()`; on PostgreSQL its owner lock in pg_locks, which a namespace
+ * that holds no table yet may hold too. The database lease is not read.
+ * Read-only. @param {any} connection @param {() => number} now @param {string[]} namespaces
+ * @returns {any} value-or-promise of `{ namespace, owner, expiresAt }[]`
+ */
+export function readNamespaceLeases(connection, now, namespaces) {
+  const base = connection.dialect?.owner;
+  if (base === undefined || base === null || typeof base.inNamespace !== 'function' || namespaces.length === 0) return [];
+  if (base.kind === 'session') {
+    if (typeof base.held !== 'function') return [];
+    return chain(useStatementOnce(connection, base.held(namespaces), (statement) => statement.all([]), { buffered: true }),
+      (rows) => namespaces.filter((namespace) => /** @type {any[]} */ (rows).some((row) => row.namespace === namespace))
+        .map((namespace) => ({ namespace, owner: null, expiresAt: null })));
+  }
+  /** @type {{ namespace: string, owner: string | null, expiresAt: number | null }[]} */
+  const live = [];
+  /** @param {number} at @returns {any} */
+  const next = (at) => (at >= namespaces.length ? live
+    : chain(leaseRowOf(connection, base.inNamespace(namespaces[at]), connection.dialect), (row) => {
+      const expiresAt = Number(row?.expiresAt);
+      if (row !== undefined && row !== null && expiresAt > now()) live.push({ namespace: namespaces[at], owner: String(row.owner), expiresAt });
+      return next(at + 1);
+    }));
+  return next(0);
+}
+
+/**
+ * Refuse work that writes some store namespaces of a database (`JD2061`,
+ * retryable) while one of them has a live lease of its own (`scope:
+ * 'namespace'`): its store writes there, beside the work. A transfer and a
+ * move into a namespace are such work. The database lease does not refuse
+ * it, as it never did. The refusal names each lease (`leases`), and its
+ * `namespace`, `owner` and `expiresAt` are the first's.
+ * @param {any} connection @param {() => number} now
+ * @param {string} what - the work, as the refusal names it
+ * @param {string[]} namespaces - the store namespaces it reads or writes
+ * @returns {any} value-or-promise
+ */
+export function refuseNamespaceLeases(connection, now, what, namespaces) {
+  return chain(readNamespaceLeases(connection, now, namespaces), (/** @type {any[]} */ holding) => {
+    if (holding.length === 0) return undefined;
+    const place = connection.dialect?.owner?.kind === 'session' ? 'schema' : 'file';
+    throw liveLeaseRefusal(`${what} works on ${holding.map((lease) => `namespace '${lease.namespace}'`).join(', ')} of this `
+      + `${place}, and ${holding.length === 1 ? 'its own owner lease is' : 'their own owner leases are'} live: `
+      + `${holding.map(leaseWords).join(', ')}; nothing ran — run it once those stores have closed or their leases `
+      + 'expired (liveLeases() names them)', holding);
+  });
+}
+
+/**
+ * The refusal of work a live lease holds off: `JD2061`, busy and retryable,
+ * naming every live lease.
+ * @param {string} reason @param {{ namespace: string | null, owner: string | null, expiresAt: number | null }[]} leases
+ */
+export function liveLeaseRefusal(reason, leases) {
+  const error = notOwner(reason, { owner: leases[0].owner, expiresAt: leases[0].expiresAt }, true);
+  if (leases[0].namespace !== null) Object.assign(error, { namespace: leases[0].namespace });
+  Object.assign(error, { leases: Object.freeze(leases.map((lease) => Object.freeze({ ...lease }))) });
+  return error;
+}
+
+/**
+ * Which namespaces of a SQLite file (`{ driver, path }`) or a PostgreSQL
+ * store's schema (`{ driver }`) hold a live owner lease, read without taking
+ * or writing anything: `[{ namespace, owner, expiresAt }]`, `namespace` `null`
+ * for the database lease, in namespace order. On PostgreSQL `owner` and
+ * `expiresAt` are `null` (a session lock names neither), and a namespace is
+ * found by the tables the schema holds of it. `runtime.now` is the clock a
+ * SQLite lease's expiry is read against.
+ * @param {{ driver: any, path?: string, busyTimeout?: number }} target
+ * @param {{ runtime?: any }} [options]
+ * @returns {Promise<readonly { namespace: string | null, owner: string | null, expiresAt: number | null }[]>}
+ */
+export async function liveLeases(target, options = undefined) {
+  if (target === null || typeof target !== 'object' || typeof target.driver?.open !== 'function' || target.connection !== undefined)
+    throw new TypeError('liveLeases() needs { driver, path } for a SQLite file or { driver } for a PostgreSQL schema');
+  if (target.namespace !== undefined) throw new TypeError('liveLeases() target names no namespace: it answers every namespace');
+  if (options !== undefined) readOptions(options, ['runtime'], 'liveLeases()');
+  const runtime = resolveRuntime(options?.runtime);
+  const connection = target.path === undefined ? await target.driver.open(undefined)
+    : await target.driver.open(target.path, { timeout: target.busyTimeout ?? 5000, readOnly: true });
+  try {
+    const leases = /** @type {any[]} */ (await readLiveLeases(connection, runtime.now));
+    leases.sort((a, b) => (a.namespace === b.namespace ? 0 : a.namespace === null ? -1 : b.namespace === null ? 1
+      : a.namespace < b.namespace ? -1 : 1));
+    return Object.freeze(leases.map((lease) => Object.freeze(lease)));
+  }
+  finally { await connection.close(); }
+}
+
+/**
+ * The refusal of a drop while the namespace's owner lease is live.
+ * @param {string} namespace @param {any[]} held - its live lease @param {string} ran - what was not done
+ */
+export function ownedNamespace(namespace, held, ran) {
+  const [lease] = held;
+  return liveLeaseRefusal(`namespace '${namespace}' has a live owner: ${lease.owner === null
+    ? 'a session holds its owner lock' : `'${lease.owner}' holds its lease until ${printed(lease.expiresAt)}`}, `
+    + `and dropping the namespace would drop what that store still writes; ${ran} — close that store, or wait for its `
+    + 'lease to expire, then drop it', held);
 }

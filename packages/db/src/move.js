@@ -12,7 +12,8 @@
  * source is rewritten here; each index, trigger and view is created again
  * under `<namespace>__<name>`, only its own name changed. The engine's
  * migration history, its identity and the owner lease are dropped (the
- * baseline document replaces the history; the lease is one per file), and
+ * baseline document replaces the history; the target's owner holds the
+ * target's lease), and
  * the change log, its state, the job queue, its checkpoints and schedules
  * and the replication tables are carried. The zero-step baseline document
  * is then recorded on the working copy under the namespace, which refuses
@@ -24,12 +25,16 @@
  * checked and each object's text and each table's row count compared with
  * the working copy's before the commit, and any difference rolls the whole
  * transaction back. A status that is not up to date, or that reads drift,
- * drops the namespace again. The answer is a report as data.
+ * drops the namespace again. A move is refused (`JD2061`) while the
+ * namespace has a live owner lease of its own in the target (`scope:
+ * 'namespace'`), read when the move begins and again inside the target's
+ * transaction; its lease table with no live row is not an object the
+ * namespace holds. The answer is a report as data.
  *
  * `dropNamespace(target, namespace)` drops every object a named namespace
- * owns, its bookkeeping included, in one immediate transaction. It never
- * touches another namespace's objects, the default namespace's or the
- * owner lease.
+ * owns, its bookkeeping and its owner lease table included, in one immediate
+ * transaction, refused (`JD2061`) while that namespace's lease is live. It
+ * never touches another namespace's objects or the default namespace's.
  */
 import { resolveRuntime } from '@jarenjs/core/runtime';
 import { useStatementOnce } from './driver.js';
@@ -47,13 +52,15 @@ import { migrate, migrationStatus } from './migrate.js';
 import { registerDeriveFunctions } from './derive.js';
 import { dropPostgresNamespace } from './postgres-namespace-drop.js';
 import { movePostgresNamespace } from './postgres-namespace-move.js';
+import { ownedNamespace, readNamespaceLeases, refuseNamespaceLeases } from './owner.js';
 
 /** The options `moveIntoNamespace` reads. */
 const MOVE_OPTIONS = Object.freeze(['namespace', 'migration', 'baseline', 'model', 'shadow', 'shadowDriver',
   'physicalTarget', 'expressions', 'registerFunctions', 'compileSchema', 'backupPath', 'runtime']);
 
 /** The engine tables a move drops: the history and its identity, which the
- * baseline document replaces, and the owner lease, which is one per file. */
+ * baseline document replaces, and the owner lease, which the target's
+ * owner holds in the target. */
 const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE]);
 
 /** The virtual table modules whose rows a move copies through the table itself. */
@@ -130,10 +137,13 @@ const mainFile = async (connection) => (await rowsOf(connection, statements.data
 /** The names a namespace owns in a catalog: by its own name or by its table's. @param {string} namespace @param {any[]} objects */
 const ownedBy = (namespace, objects) => objects.filter((o) => ownsName(namespace, o.name) || ownsName(namespace, o.table));
 
-/** Refuse a namespace that already holds an object (its history among them) in the target.
+/** Refuse a namespace that already holds an object (its history among them) in the target. Its
+ * owner lease table is not one: a live lease of its own was refused before (`JD2061`), and the
+ * table outlives the store that closed.
  * @param {any} connection @param {string} namespace @param {string} [schema] */
 async function refuseOccupied(connection, namespace, schema = 'main') {
-  const held = ownedBy(namespace, await objectsOf(connection, schema));
+  const lease = `${namespace}__${OWNER_TABLE}`;
+  const held = ownedBy(namespace, await objectsOf(connection, schema)).filter((o) => o.name !== lease && o.table !== lease);
   if (held.length > 0)
     throw refuse('JD0021', `namespace '${namespace}' already holds ${held.length} object(s) in the target file `
       + `(${held.slice(0, 5).map((o) => `${o.type}:${o.name}`).join(', ')}${held.length > 5 ? ', …' : ''}); `
@@ -379,6 +389,8 @@ export async function moveIntoNamespace(source, target, options) {
     try { await (await target.driver.open(target.path, { readOnly: true })).close(); }
     catch { targetCreated = true; }
     targetConnection = await openSqlite(target);
+    // a store that owns the namespace by a lease of its own writes beside the move
+    await refuseNamespaceLeases(targetConnection, runtime.now, `a move into namespace '${namespace}'`, [namespace]);
     await refuseOccupied(targetConnection, namespace);
     phase = 'reading the source';
     const sourceConnection = await openSqlite(source, { readOnly: true });
@@ -458,7 +470,11 @@ export async function moveIntoNamespace(source, target, options) {
     try {
       const objects = await objectsOf(targetConnection, WORK);
       targetRows = await withSettingsOff(targetConnection, () =>
-        targetConnection.transaction((/** @type {any} */ scope) => importInto(scope, namespace, objects), undefined, 'immediate'));
+        targetConnection.transaction(async (/** @type {any} */ scope) => {
+          // read again under the write lock: an owner that opened since the move began holds it off
+          await refuseNamespaceLeases(scope, runtime.now, `a move into namespace '${namespace}'`, [namespace]);
+          return importInto(scope, namespace, objects);
+        }, undefined, 'immediate'));
       committed = true;
     }
     finally { await targetConnection.exec(`DETACH DATABASE ${WORK}`); }
@@ -513,9 +529,10 @@ export async function moveIntoNamespace(source, target, options) {
 }
 
 /**
- * Drop every object a named namespace owns, its bookkeeping included, in
- * one immediate transaction with foreign keys off; never another
- * namespace's object, the default namespace's or the owner lease.
+ * Drop every object a named namespace owns, its bookkeeping and its owner
+ * lease table included, in one immediate transaction with foreign keys off;
+ * never another namespace's object or the default namespace's. A live lease
+ * of the namespace refuses the drop (`JD2061`): its owner still writes there.
  * @param {{ driver: any, path: string, busyTimeout?: number }} target
  * @param {string} namespace
  * @returns {Promise<{ namespace: string, dropped: string[] }>} each dropped object as `type:name`
@@ -533,6 +550,8 @@ export async function dropNamespace(target, namespace) {
   try {
     connection = await openSqlite(target);
     return await withSettingsOff(connection, () => connection.transaction(async (/** @type {any} */ scope) => {
+      const held = /** @type {any[]} */ (await readNamespaceLeases(scope, resolveRuntime(undefined).now, [namespace]));
+      if (held.length > 0) throw ownedNamespace(namespace, held, 'nothing was dropped');
       const owned = (await objectsOf(scope, 'main')).filter((o) => ownsName(namespace, o.name) && o.kind !== 'shadow' && o.sql !== null);
       const dropped = [];
       for (const type of ['trigger', 'view', 'index', 'table'])

@@ -19,7 +19,7 @@ export const JOBS_TABLE = '_jaren_jobs';
 export const JOB_CHECKPOINTS_TABLE = '_jaren_job_checkpoints';
 /** Recurring job schedules: created by the first schedule a store writes. */
 export const JOB_SCHEDULES_TABLE = '_jaren_job_schedules';
-/** The owner lease: one row naming the store that owns the file. */
+/** The owner lease: one row naming the store that owns the file (the database lease). */
 export const OWNER_TABLE = '_jaren_owner';
 /** Tables excluded from model adoption and schema drift comparisons: the default namespace's. */
 export const ENGINE_TABLES = new Set([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, CHANGES_TABLE, CHANGES_STATE_TABLE,
@@ -60,9 +60,9 @@ export function checkNamespace(namespace, where = 'namespace') {
 
 /**
  * The names of the engine's own tables in a namespace: each is
- * `<namespace>__<name>`, except the owner lease, which is one per file and
- * keeps its name. Without a namespace every name is the default one
- * ({@link HISTORY_TABLE}, {@link CHANGES_TABLE}, …).
+ * `<namespace>__<name>`, the owner lease's among them (each namespace's owner
+ * holds a lease of its own). Without a namespace every name is the default
+ * one ({@link HISTORY_TABLE}, {@link CHANGES_TABLE}, {@link OWNER_TABLE}, …).
  * @param {string} [namespace] @returns {EngineNames}
  */
 export function engineNames(namespace = undefined) {
@@ -77,11 +77,11 @@ export function engineNames(namespace = undefined) {
     history: physical(HISTORY_TABLE), identity: physical(MIGRATION_IDENTITY_TABLE),
     changes: physical(CHANGES_TABLE), changesState: physical(CHANGES_STATE_TABLE),
     jobs: physical(JOBS_TABLE), jobCheckpoints: physical(JOB_CHECKPOINTS_TABLE),
-    jobSchedules: physical(JOB_SCHEDULES_TABLE), owner: OWNER_TABLE, replication,
+    jobSchedules: physical(JOB_SCHEDULES_TABLE), owner: physical(OWNER_TABLE), replication,
   };
   names = Object.freeze({ ...record, engine: Object.freeze(new Set([record.history, record.identity,
     record.changes, record.changesState, record.jobs, record.jobCheckpoints, record.jobSchedules,
-    OWNER_TABLE, ...Object.values(replication)])) });
+    record.owner, ...Object.values(replication)])) });
   NAMES.set(namespace, names);
   return names;
 }
@@ -89,13 +89,12 @@ export function engineNames(namespace = undefined) {
 /** The default namespace's names. */
 export const DEFAULT_ENGINE_NAMES = engineNames();
 
-/** The engine tables a namespace prefixes: every one but the owner lease. */
-const NAMESPACED = [...ENGINE_TABLES].filter((name) => name !== OWNER_TABLE);
+/** The engine tables a namespace prefixes: every one. */
+const NAMESPACED = [...ENGINE_TABLES];
 
 /**
  * Whether `name` is one of the engine's own tables, in any namespace: a
- * default name, or a default name but the owner lease's behind one
- * `<namespace>__` prefix.
+ * default name, or a default name behind one `<namespace>__` prefix.
  * @param {unknown} name @returns {boolean}
  */
 export function isEngineTable(name) {

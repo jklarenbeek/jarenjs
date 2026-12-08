@@ -14,7 +14,12 @@
  * written, so a database holding several namespaces moves whole or not at
  * all. The single form is the list form's case of one store.
  * The source is never written: a SQLite file is opened read-only, and a
- * PostgreSQL schema is read in one REPEATABLE READ transaction. Both sides
+ * PostgreSQL schema is read in one REPEATABLE READ transaction. A copy is
+ * refused (`JD2061`) while, on either side, a store namespace it reads or
+ * writes has a live owner lease of its own (`scope: 'namespace'`): that
+ * store would write beside the copy. It is read before the copy and again
+ * inside the target's write transaction. The database lease does not refuse
+ * a copy, a lease of another namespace does not, and a scan never is. Both sides
  * must record the given model as the head of their history, and hold the
  * shape it plans ({@link checkAtHead}).
  *
@@ -46,16 +51,18 @@
  * only, never a path or an address.
  */
 import { sha256Hex } from '@jarenjs/core/string';
+import { resolveRuntime } from '@jarenjs/core/runtime';
 import { useStatementOnce } from './driver.js';
 import { DbCompileError, ROUNDED_INTEGERS, wrapDriverError } from './errors.js';
 import { readOptions } from './options.js';
-import { checkNamespace, engineNames, logicalName } from './engine-metadata.js';
+import { OWNER_TABLE, checkNamespace, engineNames, logicalName } from './engine-metadata.js';
 import { creationOrder, DOC_COLUMN, KEY_COLUMN } from './ddl.js';
 import { derivedValue, memberAt, registerDeriveFunctions } from './derive.js';
 import { readMigrationHistory } from './migration-history.js';
 import { modelIdentity } from './migration-identity.js';
 import { advancedSequenceSql, modelShapeDrift, shapeHash, transferTablesOf } from './migrate.js';
 import { columnCodec, physicalRead } from './physical.js';
+import { refuseNamespaceLeases } from './owner.js';
 import { sqliteNamespaceMove } from './dialects/sqlite.js';
 
 /** The options `transferStore` reads: one store's, or `stores`, a list of them. */
@@ -619,6 +626,15 @@ export async function transferStore(source, target, options) {
       to = await openSide(target, false);
       if (await placeOf(from) === await placeOf(to)) throw refuse('the source and the target are one store: a transfer copies a store into another');
     }
+    // a store that owns a namespace the copy reads or writes, by a lease of
+    // its own, keeps writing beside it; a scan copies nothing
+    const leased = /** @type {string[]} */ (stores.map((store) => store.namespace).filter((namespace) => namespace !== undefined));
+    const { now } = resolveRuntime(undefined);
+    if (to !== null) {
+      phase = 'reading the owner leases';
+      await refuseNamespaceLeases(from, now, 'a transfer out of this database', leased);
+      await refuseNamespaceLeases(to, now, 'a transfer into this database', leased);
+    }
     /** @type {any[]} */ const plans = [];
     for (const store of stores) {
       phase = `reading the model's tables${store.where}`;
@@ -664,7 +680,8 @@ export async function transferStore(source, target, options) {
           + 'nothing was written'), { report: answer });
       }
       phase = 'copying into the target';
-      await copyInto(scope, to, scans, size);
+      await copyInto(scope, to, scans, size, (/** @type {any} */ write) =>
+        refuseNamespaceLeases(write, now, 'a transfer into this database', leased));
       return answer;
     }, undefined, 'deferred', from.dialect.name === 'postgres' ? { isolation: 'repeatable read' } : undefined);
   }
@@ -707,13 +724,17 @@ async function scanStore(scope, store, checks, size, sides) {
   const notCarried = [];
   for (const { member, kind, refused } of [...ENGINE_NOT_CARRIED,
     ...Object.keys(names.replication).map((member) => ({ member, kind: 'replication', refused: true }))]) {
-    const table = member in names.replication ? /** @type {any} */ (names.replication)[member] : /** @type {any} */ (names)[member];
-    if ((await rowsOf(scope, scope.dialect.introspect.tableExists(), [table])).length === 0) continue;
-    const rows = await countOf(scope, table);
-    if (refused && rows > 0)
-      throw refuse(`the source's table '${logicalName(namespace, table)}'${where} holds ${rows} row(s), which a transfer does not `
-        + `carry (replication state names the source's own rows: detach the replica first); nothing was written`);
-    notCarried.push({ table: logicalName(namespace, table), kind, rows });
+    // the owner lease: the database lease's table, and a store namespace's own beside it where the file holds one
+    const tables = member === 'owner' ? [OWNER_TABLE, ...(namespace === undefined ? [] : [names.owner])]
+      : [member in names.replication ? /** @type {any} */ (names.replication)[member] : /** @type {any} */ (names)[member]];
+    for (const table of tables) {
+      if ((await rowsOf(scope, scope.dialect.introspect.tableExists(), [table])).length === 0) continue;
+      const rows = await countOf(scope, table);
+      if (refused && rows > 0)
+        throw refuse(`the source's table '${logicalName(namespace, table)}'${where} holds ${rows} row(s), which a transfer does not `
+          + `carry (replication state names the source's own rows: detach the replica first); nothing was written`);
+      notCarried.push({ table: table === names.owner && table !== OWNER_TABLE ? table : logicalName(namespace, table), kind, rows });
+    }
   }
   /** @type {Map<string, TableSum>} */ const sums = new Map();
   /** @type {any[]} */ const refused = [];
@@ -760,8 +781,10 @@ async function scanStore(scope, store, checks, size, sides) {
  * @param {any} to - the target connection
  * @param {any[]} scans - each store's scan ({@link scanStore})
  * @param {number} size
+ * @param {(write: any) => any} leases - refuses, inside the target's write
+ *   transaction, while a namespace's own lease taken since the copy began is live
  */
-async function copyInto(scope, to, scans, size) {
+async function copyInto(scope, to, scans, size, leases) {
   const dialect = to.dialect, postgres = dialect.name === 'postgres';
   if (!postgres) {
     // an index or a trigger the insert runs may call the engine's functions, or the host's: each host's once, as stores may share one
@@ -769,6 +792,7 @@ async function copyInto(scope, to, scans, size) {
     for (const register of new Set(scans.map((scan) => scan.store.registerFunctions))) await register?.(to);
   }
   await to.transaction(async (/** @type {any} */ write) => {
+    await leases(write);
     /** @type {{ store: any, sums: Map<string, TableSum>, pairs: any[] }[]} */ const copies = [];
     for (const { store, sourceTables, sums, sequences } of scans) {
       const { namespace, where } = store;

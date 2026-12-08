@@ -90,7 +90,7 @@ export const DB_CODES = Object.freeze({
   JD2050: 'a changeset could not be decoded',
   JD2051: 'the change log is not enabled',
   JD2060: 'the maintained live state exceeded its bound',
-  JD2061: 'another context owns the database, or another owner holds its lease',
+  JD2061: 'another context owns the database, another owner holds its lease, or a live owner lease holds off work on what it owns',
   JD2062: 'the store closed with job handlers still in flight',
   JD2063: 'the store is closed',
   JD2064: 'the call was aborted while it waited for the open transaction',
@@ -344,7 +344,11 @@ export class DbCompileError extends CodedError {
  *    Store holds the lease (`owner` names it, `expiresAt` says until
  *    when; busy, retryable), and every call of a Store whose lease
  *    another holder took (not retryable — close it) or that lapsed and
- *    could not be renewed yet (retryable)
+ *    could not be renewed yet (retryable). A store namespace's own lease
+ *    (`scope: 'namespace'`) is named by `namespace`, absent where the
+ *    database lease refused, and work on a namespace that holds a live
+ *    lease of its own — a transfer or a move of it, a drop of it — is
+ *    refused (`leases` lists them; busy, retryable)
  *  - `JD2063` — a call after `close()`: every entry point of a closed
  *    store refuses by name rather than leaking the driver's own error,
  *    and a second `close()` is a no-op on every driver

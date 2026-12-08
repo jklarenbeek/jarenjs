@@ -25,7 +25,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { tempDbPath } from './helpers.js';
-import { createOwnerLease } from '../../packages/db/src/owner.js';
+import { createOwnerLease, readLiveLeases } from '../../packages/db/src/owner.js';
 import { OWNER_LOCK } from '../../packages/db/src/dialects/postgres-locks.js';
 
 const MODEL = {
@@ -534,6 +534,90 @@ describe('the session strategy (PostgreSQL), over a scripted session', () => {
       && error.retryable === true && /another session owns schema "s"/.test(error.message));
     const nowhere = lease(session([{ held: null, schema: null }]).connection);
     assert.throws(() => nowhere.acquire(), (/** @type {any} */ error) => error.code === 'JD0003' && /no current schema/.test(error.message));
+  });
+
+  it('a store namespace\'s owner (scope: namespace) holds a lock of its own and the database owner lock shared, and gives both back', () => {
+    const lock = OWNER_LOCK.inNamespace('x');
+    // shared first, given back when its own lock is refused, answering which refused it; an owner without scope takes it exclusive
+    assert.match(lock.acquire, /WHEN pg_catalog\.pg_try_advisory_lock_shared\(1246907985, .*THEN \(CASE WHEN pg_catalog\.pg_try_advisory_lock\(1246907986, .*THEN 'held' WHEN pg_catalog\.pg_advisory_unlock_shared\(1246907985, .*THEN 'namespace' ELSE 'namespace' END\) ELSE 'database' END AS outcome, .* OFFSET 0\) t$/);
+    assert.match(lock.acquire, /^SELECT \(t\.outcome = 'held'\) AS held, t\.outcome, t\.schema FROM \(SELECT CASE /);
+    assert.match(lock.release, /pg_advisory_unlock\(1246907986, .*pg_advisory_unlock_shared\(1246907985, .*= 2 AS released$/);
+    assert.doesNotMatch(OWNER_LOCK.acquire + OWNER_LOCK.release, /shared/);
+    const dialect = { name: 'postgres', owner: { kind: 'session', ...OWNER_LOCK } };
+    /** @param {any} connection @param {any} owner */
+    const inX = (connection, owner) => createOwnerLease({ dialect, owner, namespace: 'x', adopt: false, now: () => 0,
+      bracket: (/** @type {any} */ fn) => fn(), exclusively: (/** @type {any} */ fn) => fn(connection), renewsInline: () => true, connection });
+    const { connection, statements } = session([{ held: 1, schema: 's' }, { released: 1 }]);
+    const owner = inX(connection, { id: 'service', leaseMs: 30_000, scope: 'namespace' });
+    assert.strictEqual(owner.mode, 'session');
+    owner.acquire();
+    owner.release();
+    assert.strictEqual(owner.holds(), false);
+    assert.deepStrictEqual(statements, [lock.acquire, lock.release]);
+    const refused = inX(session([{ held: 0, outcome: 'namespace', schema: 's' }]).connection, { id: 'service', leaseMs: 30_000, scope: 'namespace' });
+    const refusedByWhole = inX(session([{ held: 0, outcome: 'database', schema: 's' }]).connection,
+      { id: 'service', leaseMs: 30_000, scope: 'namespace' });
+    // without scope, a store of a namespace takes the schema's own lock, as it always did
+    const whole = session([{ held: 1, schema: 's' }]);
+    inX(whole.connection, { id: 'service', leaseMs: 30_000 }).acquire();
+    assert.deepStrictEqual(whole.statements, [OWNER_LOCK.acquire]);
+    assert.throws(() => refused.acquire(), (/** @type {any} */ error) => error.code === 'JD2061' && error.namespace === 'x'
+      && /another session owns namespace 'x' of schema "s"/.test(error.message));
+    // the refusal names the lock that held it off: the schema's owner lock names no namespace, as it never did
+    assert.throws(() => refusedByWhole.acquire(), (/** @type {any} */ error) => error.code === 'JD2061' && !('namespace' in error)
+      && /another session owns schema "s": it holds the schema's owner lock .*holds every namespace \(this store asked for namespace 'x'/
+        .test(error.message));
+  });
+
+  it('a checked held store of a namespace no session owns follows the database owner, which holds every namespace', () => {
+    const lock = OWNER_LOCK.inNamespace('x');
+    const dialect = { name: 'postgres', owner: { kind: 'session', ...OWNER_LOCK } };
+    const checked = session([{ objid: '11', schema: 's' }, undefined, { objid: '22', schema: 's' }, { pid: 7 }, { pid: 7 }, { pid: 8 }]);
+    const held = createOwnerLease({ dialect, owner: { held: true, id: 'service', check: 'lease' }, namespace: 'x', adopt: false,
+      now: () => 0, bracket: (/** @type {any} */ fn) => fn(), exclusively: (/** @type {any} */ fn) => fn(checked.connection),
+      renewsInline: () => true, connection: checked.connection });
+    held.acquire();
+    assert.strictEqual(held.admitted(checked.connection), undefined);
+    assert.throws(() => held.admitted(checked.connection), (/** @type {any} */ error) => error.code === 'JD2061'
+      && error.retryable === false && /the schema's owner changed/.test(error.message));
+    assert.deepStrictEqual(checked.statements, [lock.locate, lock.holder('11'), OWNER_LOCK.locate, OWNER_LOCK.holder('22'),
+      OWNER_LOCK.holder('22'), OWNER_LOCK.holder('22')]);
+    /** A checked held store of namespace 'x' over `rows`. @param {any[]} rows */
+    const heldOver = (rows) => {
+      const over = session(rows);
+      return { connection: over.connection, store: createOwnerLease({ dialect, owner: { held: true, id: 'service', check: 'lease' },
+        namespace: 'x', adopt: false, now: () => 0, bracket: (/** @type {any} */ fn) => fn(),
+        exclusively: (/** @type {any} */ fn) => fn(over.connection), renewsInline: () => true, connection: over.connection }) };
+    };
+    // neither held at open: the refusal names both locks it looked in
+    assert.throws(() => heldOver([{ objid: '11', schema: 's' }, undefined, { objid: '22', schema: 's' }, undefined]).store.acquire(),
+      (/** @type {any} */ error) => error.code === 'JD2061' && error.retryable === true
+        && /no session holds the owner lock of namespace 'x' of schema "s" or of schema "s":/.test(error.message));
+    // the schema's owner followed and gone: the refusal names the schema's lock, not the namespace's
+    const fellBack = heldOver([{ objid: '11', schema: 's' }, undefined, { objid: '22', schema: 's' }, { pid: 7 }, undefined]);
+    fellBack.store.acquire();
+    assert.throws(() => fellBack.store.admitted(fellBack.connection), /no session holds the owner lock of schema "s":/);
+    // the namespace's own owner, where one holds it, is the one it follows
+    const own = session([{ objid: '11', schema: 's' }, { pid: 5 }]);
+    createOwnerLease({ dialect, owner: { held: true, id: 'service', check: 'lease' }, namespace: 'x', adopt: false,
+      now: () => 0, bracket: (/** @type {any} */ fn) => fn(), exclusively: (/** @type {any} */ fn) => fn(own.connection),
+      renewsInline: () => true, connection: own.connection }).acquire();
+    assert.deepStrictEqual(own.statements, [lock.locate, lock.holder('11')]);
+  });
+
+  it('reads the live leases a dialect can list: a session dialect that lists no namespaces answers none, a lease dialect with no lease tables its database lease alone', () => {
+    /** @type {string[]} */ const statements = [];
+    /** @param {any} owner */
+    const over = (owner) => ({ dialect: { name: 'scripted', owner, introspect: { tableExists: () => 'EXISTS' } },
+      prepare: (/** @type {string} */ sql) => {
+        statements.push(sql);
+        return { get: () => (sql === 'EXISTS' ? { name: 't' } : { owner: 'svc', expiresAt: 10 }), all: () => [] };
+      } });
+    assert.deepStrictEqual(readLiveLeases(over({ kind: 'session', acquire: 'A', release: 'R' }), () => 0), []);
+    assert.deepStrictEqual(statements, []);
+    assert.deepStrictEqual(readLiveLeases(over({ kind: 'lease', table: 't', read: 'READ' }), () => 0),
+      [{ namespace: null, owner: 'svc', expiresAt: 10 }]);
+    assert.deepStrictEqual(statements, ['EXISTS', 'READ']);
   });
 });
 

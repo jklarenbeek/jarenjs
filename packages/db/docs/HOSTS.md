@@ -174,6 +174,66 @@ const store = await openStore(model, {
 });
 ```
 
+**Each process can own one namespace of a shared file.** Without `scope`, an
+owner takes the database lease — `_jaren_owner` on SQLite, the schema's lock
+on PostgreSQL — whatever its store's namespace, so a program that holds one
+file for itself keeps holding all of it. Several executables that share one
+file each own a namespace instead: `owner: { id, leaseMs, scope: 'namespace' }`
+takes that namespace's own lease — on SQLite the row of
+`<namespace>___jaren_owner`, a table of the same columns as `_jaren_owner`;
+on PostgreSQL a session lock of the `namespaceOwner` class keyed by the
+schema and the namespace ([POSTGRESQL.md](POSTGRESQL.md)) — and one that
+crashes leaves only its own namespace's lease to expire. `scope: 'namespace'`
+needs `namespace` (a `TypeError` without one):
+
+```js
+// one process per product, each on the same file
+const shop = await openStore(shopModel, { driver: nodeDriver(), path: 'suite.sqlite', namespace: 'shop',
+  owner: { id: `shop@${hostname()}`, leaseMs: 30_000, scope: 'namespace' } });
+```
+
+The two modes exclude each other on one file: while the database lease is
+live, every other holder's namespace lease is refused `JD2061`, and while a
+namespace's own lease is live, another holder's database lease is (the
+refusal's `namespace` names the namespace whose lease held it off, and is
+absent where the database lease did, as it always was). An owner that takes over a lapsed lease of the other mode
+clears it, so its holder's next renewal finds it lost. A second owner of
+the same namespace is refused as above. A held Store or held run follows
+the lease of its `id`: its namespace's own where the holder took one, else
+the database lease.
+
+A transfer or a move never runs beside a namespace's own owner:
+`transferStore` into or out of the file and `moveIntoNamespace` into it are
+refused `JD2061` (busy, retryable) while a namespace they work on holds a
+lease of its own, read again inside the target's write transaction; the
+database lease and another namespace's lease do not refuse them, as the
+database lease never did. A namespace's lease table with no live row does
+not occupy the namespace for a move. `dropNamespace` is refused while the
+dropped namespace's own lease is live; a holder whose lease had lapsed when
+its namespace was dropped finds the lease lost at its next renewal
+(`onLost`). `backupTo` is an online backup, a consistent copy while others
+write, and runs beside live leases. The refusal's `leases` lists the leases that held
+the work off, and `liveLeases(target)` reads every live lease — the database
+lease as `namespace: null` — without taking or writing anything:
+
+Every process on a shared file must run this release or a later one before
+any opens with `scope: 'namespace'`. On SQLite a process of an earlier
+release neither reads nor clears a namespace's lease table: it takes the
+database lease beside live namespace leases, and its held stores do not see
+them. On PostgreSQL an earlier release's held store with `check: 'lease'`
+does not filter the lock's mode, so it may read a namespace owner's shared
+hold of the schema's lock as the schema's owner.
+
+```js
+const leases = await liveLeases({ driver: nodeDriver(), path: 'suite.sqlite' });
+// [{ namespace: 'shop', owner: 'shop@host-1', expiresAt: 1765213200000 }, …]
+```
+
+On PostgreSQL `owner` and `expiresAt` are `null` — a session lock names
+neither — and a namespace is found by the tables the schema holds of it, so
+a namespace whose owner has taken its lock but not yet created a table is
+not listed: its first open creates them right after.
+
 **A host-held owner.** `owner: { held: true, id }` takes no lease: the host
 vouches that its process owns the file, so the Store writes no `_jaren_owner`
 row, runs no renewal and holds no lock, and the host may open as many Stores

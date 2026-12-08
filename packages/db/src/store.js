@@ -2319,25 +2319,28 @@ function refuseSessionsHere(options) {
 }
 
 /**
- * Read `owner` — `{ id, leaseMs? }` or `{ held: true, id }`, a closed set:
+ * Read `owner` — `{ id, leaseMs?, scope? }` or `{ held: true, id }`, a closed set:
  * `id` a non-empty string naming the owner in every refusal, `leaseMs` a
  * whole number of milliseconds from 1,000 (a renewal runs every third of
- * it) to 2^31 − 1, 30,000 by default; `held: true` is the host-held form,
- * which takes no lease and so has no `leaseMs`. A read-only store never
+ * it) to 2^31 − 1, 30,000 by default; `scope` `'database'` (the default:
+ * the whole database's lease, whatever the store's namespace) or
+ * `'namespace'` (its namespace's own lease, which needs `namespace`: a
+ * `TypeError` without one); `held: true` is the host-held form,
+ * which takes no lease and so has no `leaseMs` or `scope`. A read-only store never
  * owns its database, so asking one to is refused rather than ignored.
  * Everything here is `JD0009`, before the driver opens.
  * @param {Record<string, any>} options
  * `onLost` a function the lease calls once when it learns it was taken over.
- * @returns {{ id: string, leaseMs: number, onLost?: Function } | { id: string, held: true } | undefined}
+ * @returns {{ id: string, leaseMs: number, onLost?: Function, scope?: 'namespace' } | { id: string, held: true } | undefined}
  */
 function readOwnerOption(options) {
   const value = options.owner;
   if (value === undefined) return undefined;
   const refuse = (/** @type {string} */ rule) => new DbCompileError('JD0009', `openStore option 'owner' ${rule}`);
   if (!isPlainOptions(value)) throw refuse(`is { id, leaseMs? } or { held: true, id, check? }, not ${describeValue(value)}`);
-  refuseUnknownMembers(value, ['id', 'leaseMs', 'held', 'onLost', 'check'], (key, hint) =>
+  refuseUnknownMembers(value, ['id', 'leaseMs', 'held', 'onLost', 'check', 'scope'], (key, hint) =>
     refuse(`member '${key}' is not one it reads${hint}`));
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, onLost, check } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, onLost, check, scope } = value;
   if (typeof id !== 'string' || id === '') throw refuse(`id is a non-empty string, not ${describeValue(id)}`);
   if (held !== undefined && held !== true)
     throw refuse(`held is true (the host holds the database) or absent (a lease), not ${describeValue(held)}`);
@@ -2347,6 +2350,14 @@ function readOwnerOption(options) {
     throw refuse('held takes no onLost: a host-held owner takes no lease, so it has none to lose');
   if (check !== undefined && held !== true)
     throw refuse('check is a held owner\'s: a lease store checks its own lease, so only { held: true, id, check } reads it');
+  if (held === true && scope !== undefined)
+    throw refuse('held takes no scope: a host-held owner follows the lease of its id, its namespace\'s own or the database\'s');
+  if (scope !== undefined && scope !== 'database' && scope !== 'namespace')
+    throw refuse(`scope is 'database' (the whole database's lease) or 'namespace' (the store namespace's own), not ${describeValue(scope)}`);
+  if (scope === 'namespace' && options.namespace === undefined) {
+    throw new TypeError("openStore option 'owner' scope 'namespace' takes the lease of the store's namespace, "
+      + "and this store names none: pass { namespace }, or leave scope out for the database lease");
+  }
   if (check !== undefined && check !== 'lease')
     throw refuse(`check is 'lease' (read the lease row before each call) or absent, not ${describeValue(check)}`);
   if (onLost !== undefined && typeof onLost !== 'function')
@@ -2360,7 +2371,7 @@ function readOwnerOption(options) {
       + 'open read-only without owner');
   }
   return held === true ? { id, held: true, ...(check === undefined ? {} : { check }) }
-    : { id, leaseMs, ...(onLost === undefined ? {} : { onLost }) };
+    : { id, leaseMs, ...(onLost === undefined ? {} : { onLost }), ...(scope === 'namespace' ? { scope } : {}) };
 }
 
 /**
@@ -2660,8 +2671,11 @@ function resolveOperators(options) {
  *   job queue, schedules, replication) `<namespace>__<name>`, so stores
  *   in different namespaces keep apart on one file; it is lower-case
  *   ASCII words joined by single underscores (a `TypeError` otherwise).
- *   Without it every name is the default one. The owner lease stays one
- *   per file.
+ *   Without it every name is the default one. An `owner` takes the database
+ *   lease, which holds every namespace; with `scope: 'namespace'` it takes
+ *   its namespace's own lease (`<namespace>___jaren_owner` on SQLite, a
+ *   session lock keyed by the schema and the namespace on PostgreSQL), so
+ *   stores of several namespaces own one file from several processes.
  *   `zoneProvider` is the injected clock: a named zone in a temporal
  *   spec (`{ "every": "P1M", "zone": "Europe/Amsterdam" }`) is host code
  *   the database cannot have, so a store that never received one refuses
@@ -3792,6 +3806,8 @@ export function openStore(model, options) {
         // same holder, never as a second one
         ownerLease ??= createOwnerLease({
           dialect, connection, owner: ownerOption, adopt: options.adopt === true, now: runtime.now,
+          // the store's namespace: a `scope: 'namespace'` owner's lease, and the one a held store looks in first
+          namespace: bookkeeping.namespace,
           bracket: (fn) => immediately(connection, fn),
           // the store gate, waiting whatever `transactions` says: a renewal
           // is the store's own write, never a caller's, and may take the

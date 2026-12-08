@@ -107,6 +107,7 @@ export { planPhysicalMigration } from './migrate.js';
 export { renderMigrationChain, compareMigrationChains } from './migration-render.js';
 export { createShadowCache } from './shadow-cache.js';
 export { moveIntoNamespace, dropNamespace } from './move.js';
+export { liveLeases } from './owner.js';
 export { transferStore } from './transfer.js';
 export { physicalObjectKey } from './migration-target.js';
 export { sql, planRelational, relational } from './relational.js';

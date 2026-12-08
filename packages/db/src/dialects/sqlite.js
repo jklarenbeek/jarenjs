@@ -423,6 +423,38 @@ function readGenerated(rows) {
 const OWNER_COLUMNS = '("slot" INTEGER PRIMARY KEY CHECK ("slot" = 1), "owner" TEXT NOT NULL, '
   + '"holder" TEXT NOT NULL, "expires_at" INTEGER NOT NULL) STRICT';
 
+/**
+ * The owner lease's statements over one lease table: `_jaren_owner` for the
+ * database lease, `<namespace>___jaren_owner` for a namespace's own — the
+ * same columns in each. `create` is the one statement an operator runs for
+ * an adopted store, which creates nothing itself.
+ * @param {string} table
+ */
+function sqliteOwnerLease(table) {
+  return {
+    kind: 'lease',
+    table,
+    create: `CREATE TABLE "${table}" ${OWNER_COLUMNS}`,
+    ensure: `CREATE TABLE IF NOT EXISTS "${table}" ${OWNER_COLUMNS}`,
+    read: `SELECT "owner", "holder", "expires_at" AS "expiresAt" FROM "${table}" WHERE "slot" = 1`,
+    take: `INSERT INTO "${table}" ("slot", "owner", "holder", "expires_at") VALUES (1, ?, ?, ?) `
+      + 'ON CONFLICT ("slot") DO UPDATE SET "owner" = excluded."owner", "holder" = excluded."holder", '
+      + '"expires_at" = excluded."expires_at"',
+    renew: `UPDATE "${table}" SET "expires_at" = ? WHERE "slot" = 1 AND "holder" = ?`,
+    release: `DELETE FROM "${table}" WHERE "slot" = 1 AND "holder" = ?`,
+    // a take clears a lapsed lease that reaches its own: that holder's next
+    // renewal then finds its row gone, as it finds a row another holder took
+    clearLapsed: `DELETE FROM "${table}" WHERE "slot" = 1 AND "expires_at" <= ?`,
+    // a migration run that joins the lease of its id extends the row whoever
+    // holds it under that id, never shortening it: the holder's own renewal
+    // and release still match its token
+    extend: `UPDATE "${table}" SET "expires_at" = MAX("expires_at", ?) WHERE "slot" = 1 AND "owner" = ?`,
+  };
+}
+
+/** Each store namespace's lease statements, once built. @type {Map<string, any>} */
+const NAMESPACE_LEASES = new Map();
+
 export const sqliteDialect = createDialect({
   name: 'sqlite',
   capabilities: {
@@ -775,23 +807,22 @@ export const sqliteDialect = createDialect({
   readChecks: sqliteChecks,
   // the owner lease (MODEL-FORMAT §5.1): one row in an engine table,
   // taken in the first-open immediate bracket, renewed on a timer and
-  // deleted on close. `create` is the one statement an operator runs for
-  // an adopted store, which creates nothing itself
+  // deleted on close — the database lease in `_jaren_owner`, a store
+  // namespace's own in `<namespace>___jaren_owner` (`inNamespace`).
+  // `tables` lists every lease table of the file, which `liveLeases` reads
   owner: Object.freeze({
-    kind: 'lease',
-    table: OWNER_TABLE,
-    create: `CREATE TABLE "${OWNER_TABLE}" ${OWNER_COLUMNS}`,
-    ensure: `CREATE TABLE IF NOT EXISTS "${OWNER_TABLE}" ${OWNER_COLUMNS}`,
-    read: `SELECT "owner", "holder", "expires_at" AS "expiresAt" FROM "${OWNER_TABLE}" WHERE "slot" = 1`,
-    take: `INSERT INTO "${OWNER_TABLE}" ("slot", "owner", "holder", "expires_at") VALUES (1, ?, ?, ?) `
-      + 'ON CONFLICT ("slot") DO UPDATE SET "owner" = excluded."owner", "holder" = excluded."holder", '
-      + '"expires_at" = excluded."expires_at"',
-    renew: `UPDATE "${OWNER_TABLE}" SET "expires_at" = ? WHERE "slot" = 1 AND "holder" = ?`,
-    release: `DELETE FROM "${OWNER_TABLE}" WHERE "slot" = 1 AND "holder" = ?`,
-    // a migration run that joins the lease of its id extends the row whoever
-    // holds it under that id, never shortening it: the holder's own renewal
-    // and release still match its token
-    extend: `UPDATE "${OWNER_TABLE}" SET "expires_at" = MAX("expires_at", ?) WHERE "slot" = 1 AND "owner" = ?`,
+    ...sqliteOwnerLease(OWNER_TABLE),
+    /** @param {string} namespace */
+    inNamespace: (namespace) => {
+      let lease = NAMESPACE_LEASES.get(namespace);
+      if (lease === undefined) {
+        lease = Object.freeze({ ...sqliteOwnerLease(`${namespace}__${OWNER_TABLE}`), namespace });
+        NAMESPACE_LEASES.set(namespace, lease);
+      }
+      return lease;
+    },
+    tables: "SELECT name FROM sqlite_schema WHERE type = 'table' AND (name = '" + OWNER_TABLE + "' "
+      + "OR substr(name, -" + (OWNER_TABLE.length + 2) + ") = '__" + OWNER_TABLE + "') ORDER BY name",
   }),
 });
 

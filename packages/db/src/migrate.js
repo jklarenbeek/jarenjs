@@ -6172,10 +6172,12 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
 }
 
 /**
- * Read `migrate()`'s `owner` — `{ id, leaseMs? }` or `{ held: true, id,
+ * Read `migrate()`'s `owner` — `{ id, leaseMs?, scope? }` or `{ held: true, id,
  * check? }`, closed sets: `id` a non-empty string naming the owner,
  * `leaseMs` a whole number of milliseconds from 1,000 to 2^31 − 1, 30,000 by
- * default. The first takes the lease for the run on the connection it opens;
+ * default, `scope` `'database'` (the default) or `'namespace'` (the
+ * namespace's own lease: a `TypeError` for a target without a namespace).
+ * The first takes the lease for the run on the connection it opens;
  * the second joins the lease its caller already holds, and takes nothing
  * (`check: 'lease'` reads that lease, as a held store's does). Either is
  * checked on the connection the run opens, so a borrowed connection, whose
@@ -6184,19 +6186,19 @@ function refuseAbsentBaseline(connection, baseline, expressions, namespace) {
  * too: waiting would not fence it. Everything here is `JD0013`, before the run
  * opens anything.
  * @param {any} value @param {any} target
- * @returns {{ id: string, leaseMs: number } | { id: string, held: true, check?: 'lease' } | undefined}
+ * @returns {{ id: string, leaseMs: number, scope?: 'namespace' } | { id: string, held: true, check?: 'lease' } | undefined}
  */
 function readMigrationOwner(value, target) {
   if (value === undefined) return undefined;
   const no = (/** @type {string} */ rule) => refuse('JD0013', `migrate() option 'owner' ${rule}`);
   if (value === null || typeof value !== 'object' || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
     throw no('is { id, leaseMs? } or { held: true, id, check? }');
-  const unknown = Object.keys(value).find((key) => !['id', 'leaseMs', 'held', 'check'].includes(key));
+  const unknown = Object.keys(value).find((key) => !['id', 'leaseMs', 'held', 'check', 'scope'].includes(key));
   if (unknown !== undefined) {
     throw no(`member '${unknown}' is not one it reads${unknown === 'onLost'
       ? ': a migration holds a lease only for its run, so it has no lease to lose afterwards' : ''}`);
   }
-  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, check } = value;
+  const { id, leaseMs = OWNER_LEASE_DEFAULT_MS, held, check, scope } = value;
   if (typeof id !== 'string' || id === '') throw no('id is a non-empty string');
   if (held !== undefined && held !== true)
     throw no('held is true (the run joins the lease its caller holds) or absent (the run takes a lease)');
@@ -6206,6 +6208,14 @@ function readMigrationOwner(value, target) {
     throw no('check is a held run\'s: a run that takes the lease holds it itself, so only { held: true, id, check } reads it');
   if (check !== undefined && check !== 'lease')
     throw no('check is \'lease\' (read the lease before each link) or absent');
+  if (held === true && scope !== undefined)
+    throw no('held takes no scope: a held run follows the lease of its id, its namespace\'s own or the database\'s');
+  if (scope !== undefined && scope !== 'database' && scope !== 'namespace')
+    throw no('scope is \'database\' (the whole database\'s lease) or \'namespace\' (the namespace\'s own)');
+  if (scope === 'namespace' && target?.namespace === undefined) {
+    throw new TypeError("migrate() option 'owner' scope 'namespace' takes the lease of the target's namespace, "
+      + 'and the target names none: pass { namespace }, or leave scope out for the database lease');
+  }
   if (held !== true && (!Number.isInteger(leaseMs) || leaseMs < OWNER_LEASE_MIN_MS || leaseMs > 2147483647))
     throw no(`leaseMs is a whole number of milliseconds from ${OWNER_LEASE_MIN_MS} to 2147483647`);
   if (target?.connection !== undefined) {
@@ -6217,7 +6227,8 @@ function readMigrationOwner(value, target) {
       + 'for the run to follow, so another owner could take the database between links — open the lease store '
       + `of '${id}' on this file in this thread first, or pass check: 'lease'`);
   }
-  return held === true ? { id, held: true, ...(check === undefined ? {} : { check }) } : { id, leaseMs };
+  return held === true ? { id, held: true, ...(check === undefined ? {} : { check }) }
+    : { id, leaseMs, ...(scope === 'namespace' ? { scope } : {}) };
 }
 
 /** Run `body` holding `lease` (none: `null`), releasing it however the body
@@ -6290,9 +6301,10 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     refuseNamespaceDialect(connection, names);
     // the owner lease, taken before the history is read and released however the run ends
     // a held run finds the lease store it follows by the file, as a held store does
+    // a namespace's run takes or follows that namespace's own lease
     const lease = owner === undefined ? null : migrationLease(connection, owner, runtime.now, discardAtClose,
       typeof target.driver?.databaseIdentity === 'function'
-        ? (/** @type {any} */ c) => target.driver.databaseIdentity(c) : sqliteDatabasePath);
+        ? (/** @type {any} */ c) => target.driver.databaseIdentity(c) : sqliteDatabasePath, names.namespace);
     return chain(migrationWriterSettings(connection, check), () => holdingLease(lease, () => chain(registerDeriveFunctions(connection), () => chain(options.registerFunctions?.(connection), () => {
       check();
       const dialect = connection.dialect, statements = historyStatements(dialect, names);

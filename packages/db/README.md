@@ -1507,7 +1507,10 @@ table, and a report as data. `dropNamespace(target, namespace)` undoes
 it, on a SQLite file and on a PostgreSQL store's schema. On PostgreSQL
 the move takes a schema's store into a namespace of another schema of the
 same database, in one transaction checked against the source's catalog. A host that owns the whole file opens each namespace with `owner: {
-held: true, id }` ([HOSTS](docs/HOSTS.md)).
+held: true, id }` ([HOSTS](docs/HOSTS.md)); separate processes each own a
+namespace with `owner: { id, leaseMs, scope: 'namespace' }`, a lease of that
+namespace alone; the whole-file lease and a namespace's own exclude each
+other ([HOSTS](docs/HOSTS.md#the-owner-lease)).
 
 Namespaces in one file, end to end — every printed value is what the
 example answers when it runs:

@@ -21,7 +21,9 @@
  * relations — a word that names a relation and a column both is refused,
  * since nothing tells the two apart. The migration history, its identity
  * and the owner lease are not carried (the baseline replaces the history;
- * the lease is one per schema). Before the commit the namespace's catalog,
+ * the target's owner holds the target's lock). A session holding the
+ * namespace's own owner lock (`scope: 'namespace'`) refuses the move
+ * (`JD2061`). Before the commit the namespace's catalog,
  * read under its logical names, is compared with the source's, and each
  * table's row count with its source's; a difference rolls everything back.
  * The baseline document is then recorded in the namespace, which refuses a
@@ -37,6 +39,7 @@ import {
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
 import { postgresCatalog } from './dialects/postgres-catalog.js';
 import { POSTGRES_LOCK_CLASSES, OWNER_LOCK } from './dialects/postgres-locks.js';
+import { refuseNamespaceLeases } from './owner.js';
 import { postgresNamespaceCatalog } from './dialects/postgres-namespace-catalog.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { clipToBytes, keyCheckName } from './ddl.js';
@@ -523,6 +526,9 @@ export async function movePostgresNamespace(source, target, options, runOptions,
         + `pg_catalog.pg_try_advisory_xact_lock(${POSTGRES_LOCK_CLASSES.migration}, pg_catalog.hashtext($2)) AS source`, [targetSchema, sourceSchema]);
       for (const [side, schema] of /** @type {const} */ ([['target', targetSchema], ['source', sourceSchema]]))
         if (locks?.[side] !== true && locks?.[side] !== 1) throw refuse(`a migration runs on schema '${schema}': move once it has finished`);
+      // a store that owns the namespace by a lock of its own writes beside the move: its
+      // lock is looked up by its key, since a namespace with no table yet may hold one
+      await refuseNamespaceLeases(scope, Date.now, `a move into namespace '${namespace}'`, [namespace]);
       const before = await catalogOf(scope, targetSchema);
       const occupied = before.filter((row) => row.type !== 'schema' && row.type !== 'dependency' && row.type !== 'column'
         && (ownsName(namespace, row.name) || ownsName(namespace, row.owner)));

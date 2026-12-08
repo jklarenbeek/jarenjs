@@ -1586,6 +1586,41 @@ A migration run takes the same lease with `migrate(target, migrations,
 `JD2061` and runs nothing while another owner holds it, and holds it until
 the run ends, so no owner opens over a schema the run is changing.
 
+**A store namespace can have an owner of its own.** Without `scope`, or
+with `scope: 'database'`, an owner takes the database lease above whatever
+its store's namespace. `owner: { id, leaseMs?, scope: 'namespace' }` takes
+its namespace's own lease instead: on SQLite one row of
+`<namespace>___jaren_owner`, a table of the same columns as `_jaren_owner`;
+on PostgreSQL a session lock of its own class keyed by the schema and the
+namespace. So several processes own one file or schema at once, one
+namespace each, and a holder that crashed leaves only its own namespace's
+lease to expire. It needs `namespace` (a `TypeError` without one). The two
+modes exclude each other across holders: while the database lease is live
+every other holder's namespace lease is refused `JD2061`, and while one is,
+another holder's database lease is (on PostgreSQL a namespace's owner holds
+the schema's lock shared, the database owner exclusive); a take clears a
+lapsed lease of the other mode, so its holder's renewal finds it lost. A
+refusal names the namespace whose lease held it off (`namespace`; absent
+where the database lease did, as before). A held store or run follows the
+lease of its id: its namespace's own where the holder took one, else the
+database lease. `transferStore` into or out of a database and
+`moveIntoNamespace` into it are refused `JD2061` (busy, retryable) while a
+namespace they work on holds a lease of its own, read again inside the
+target's write transaction; the database lease does not refuse them, as it
+never did. `dropNamespace` is refused while the dropped namespace's own
+lease is live, and a holder whose lapsed lease went with its dropped
+namespace finds it lost at its next renewal. `backupTo`, an online backup,
+runs beside live leases. Every process on a shared file must run this
+release or a later one before any opens with `scope: 'namespace'`: on
+SQLite an earlier release neither reads nor clears a namespace's lease
+table, and on PostgreSQL an earlier release's held store with `check:
+'lease'` does not filter the lock's mode. The refusal lists the leases that held the
+work off (`leases`), and `liveLeases(target)` answers every live lease
+without taking or writing anything — `[{ namespace, owner, expiresAt }]`,
+in namespace order, the database lease first as `namespace: null`; on
+PostgreSQL `owner` and `expiresAt` are `null`, since a lock names neither,
+and a namespace is found by the tables the schema holds of it.
+
 **A host can hold its database itself.** `owner: { held: true, id }` is
 the host's word that its process owns the database: the store takes no
 lease — it writes no `_jaren_owner` row, starts no renewal timer and holds
@@ -1629,9 +1664,11 @@ job queue, schedules and replication tables `<namespace>__<name>`; queries,
 the change log and introspection keep the model's names, and a store of
 one namespace sees no other's objects. On PostgreSQL the names are the
 same, in the store's one schema, so a namespace needs no right to create
-a schema. The owner lease stays one per file (`_jaren_owner`), and one per
-schema on PostgreSQL, which is why stores of several namespaces in one process
-open under a host-held owner. A namespace's migrations are its own chain,
+a schema. The owner lease is one per file (`_jaren_owner`), and one per
+schema on PostgreSQL, unless an owner asks for its namespace's own with
+`scope: 'namespace'` (§5.1): stores of several namespaces in one process
+open under a host-held owner, and stores of several namespaces in several
+processes each own their namespace. A namespace's migrations are its own chain,
 restricted to declared steps (MIGRATION-FORMAT §6.2). Without a namespace
 every name is the default one, so a file written before namespaces opens
 unchanged.
@@ -2215,7 +2252,7 @@ undefined`, as on every coded error.*
 | `JD2050` | a changeset could not be decoded |
 | `JD2051` | the change log is not enabled |
 | `JD2060` | the maintained live state exceeded its bound |
-| `JD2061` | another context owns the database, or another owner holds its lease |
+| `JD2061` | another context owns the database, another owner holds its lease, or a live owner lease holds off work on what it owns |
 | `JD2062` | the store closed with job handlers still in flight |
 | `JD2063` | the store is closed |
 | `JD2064` | the call was aborted while it waited for the open transaction |

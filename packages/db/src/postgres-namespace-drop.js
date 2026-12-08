@@ -13,12 +13,15 @@
  * the migration lock, without CASCADE: an object outside the namespace that
  * depends on one of its objects (a view, a foreign key, a trigger) makes
  * PostgreSQL refuse the drop, and nothing is dropped. Indexes, constraints,
- * triggers and owned sequences go with their tables.
+ * triggers and owned sequences go with their tables. A session that holds
+ * the namespace's owner lock refuses the drop (`JD2061`): its store still
+ * writes there.
  */
 import { useStatementOnce } from './driver.js';
 import { DbCompileError, wrapDriverError } from './errors.js';
 import { ownsName } from './engine-metadata.js';
 import { withMigrationConnection, lockMigration } from './migration-target.js';
+import { ownedNamespace, readNamespaceLeases } from './owner.js';
 
 /** The store's schema, as the session's current one: looked up by exact name. */
 const SCHEMA = '(SELECT n.oid FROM pg_catalog.pg_namespace n WHERE n.nspname = pg_catalog.current_schema())';
@@ -70,6 +73,9 @@ function programOf(dialect, table, name) {
 function dropOn(connection, namespace) {
   return connection.transaction(async (/** @type {any} */ scope) => {
     await lockMigration(scope);
+    // the namespace's owner lock, looked up by its key: a namespace with no table yet may hold one
+    const held = /** @type {any[]} */ (await readNamespaceLeases(scope, Date.now, [namespace]));
+    if (held.length > 0) throw ownedNamespace(namespace, held, 'nothing was dropped');
     const relations = await rowsOf(scope, RELATIONS);
     const owned = (/** @type {string} */ name) => ownsName(namespace, name);
     const tables = relations.filter((r) => ['r', 'p', 'f'].includes(r.kind) && owned(r.name));

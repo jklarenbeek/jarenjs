@@ -23,7 +23,7 @@ spatial/vector execution capability to this release.
 | Retry, hold limit, lost sessions | Whole-transaction retry after 40001, a Store-level hold limit that rolls back without ending the session, a lost session coded JD2087 instead of an uncaught exception: [retry](../../../test/db/transaction-retry.test.js), [hold](../../../test/db/transaction-hold.test.js) and [loss](../../../test/db/connection-loss.test.js) tests | Retry is explicit and never follows a connection loss; the server-side idle/transaction timeouts stay unset because they end the session |
 | A failure to connect | A store, a migration or a notification listener that cannot take a connection answers as before — a refused or lost socket `connection` and retryable, a full pool `JD2091` — and its message, `reason` and fields name no host, port, database or role: [connect-failure tests](../../../test/db/postgres-connect-failure.test.js) | The kept message is the bare code (`connect ECONNREFUSED`, `SQLSTATE 28P01`) or node-postgres's own sentence; the server's words for a refused login are not kept |
 | Several sessions per Store | `sessions: N` runs independent transactions and reads at once, each on a session of its own; conflicts settle in the database; capture, jobs and live queries stay exact: [session tests](../../../test/db/postgres-sessions.test.js) | The store's own unit of work runs on the first session, one call at a time; captured writes stay ordered by the capture lock; replication runs on one session |
-| Writer lock, isolation, owner | `mode: 'immediate'` loses no update between two Stores, the three isolation levels run and are reported, a lock wait past `lock_timeout` is busy and retryable, one owner per schema: [isolation](../../../test/db/postgres-isolation.test.js) and [owner](../../../test/db/postgres-owner.test.js) tests | The writer lock orders immediate transactions only; plain writes lock rows. The owner lock is cooperative and names no holder |
+| Writer lock, isolation, owner | `mode: 'immediate'` loses no update between two Stores, the three isolation levels run and are reported, a lock wait past `lock_timeout` is busy and retryable, one owner per schema and store namespace: [isolation](../../../test/db/postgres-isolation.test.js) and [owner](../../../test/db/postgres-owner.test.js) and [namespace owner](../../../test/db/postgres-namespace-leases.test.js) tests | The writer lock orders immediate transactions only; plain writes lock rows. The owner lock is cooperative and names no holder |
 | Relational statements through the Store | `store.relational` and `tx.relational` over the native cursors, the write rules shared with trusted SQL, a failed write inside a transaction contained by its savepoint: [store-bound tests](../../../test/db/relational-store.test.js) | A root native cursor holds the session until released, so other root calls wait for it; `lastInsertRowid` is never reported |
 | Physical tables and catalog | Explicit codecs, exact bigint/decimal strings, date/time distinctions, declared layout and rich loss/disposition inventory: [physical tests](../../../test/db/postgres-physical.test.js); a declared index's condition, and the key under each expression term, read back from the catalog and compared as one condition or expression across the server's spellings: [condition tests](../../../test/db/postgres-layout-condition.test.js), [expression term tests](../../../test/db/postgres-layout-expression.test.js) | Arbitrary catalog objects are inventoried, not automatically translated into model intent; a condition or key either side does not read back (a timestamp literal, a date a session under another `DateStyle` writes) is verified by the index's shape alone, and `introspect()` reports the index (`unmapped-index`) |
 | Native migrations | Reviewed native catalog artifacts, dependency/sequence preservation, receipts, transaction rollback and separate shadow replay: [migration tests](../../../test/db/postgres-migration.test.js) | Concurrent index creation and unreviewed destructive dependencies refuse; opening never silently changes an existing schema |
@@ -791,7 +791,8 @@ such schemas wait for each other there — a wait, never a wrong answer:
 | `1246907982` | migration | the transaction | by a native migration run, before it reads its receipts |
 | `1246907983` | capture | the transaction | by a captured write, before the journal allocates its high-water |
 | `1246907984` | writer | the transaction | by `mode: 'immediate'`, before the body runs |
-| `1246907985` | owner | the store's session | by `openStore(model, { owner })`, until `close()` or the session ends |
+| `1246907985` | owner | the store's session | by `openStore(model, { owner })`, until `close()` or the session ends; shared by each namespace's own owner beside its own lock |
+| `1246907986` | namespaceOwner | the store's session | by `openStore(model, { namespace, owner: { scope: 'namespace' } })`, until `close()` or the session ends |
 | `1246907990` | jobs | the transaction | by the job queue's catalog initialization, and by the first schedule's table creation ([JOBS-FORMAT §11](JOBS-FORMAT.md#11-recurring-schedules)) |
 
 Two classes never contend, and two schemas never contend for the writer or
@@ -808,6 +809,31 @@ adopted Store takes it too: it needs no table. A host-held Store with
 `owner: { held: true, id, check: 'lease' }` takes no lock but reads this one
 in `pg_locks` before each call, and runs only while the backend that held it
 at open still does ([HOSTS.md](HOSTS.md#the-owner-lease)).
+
+A store namespace can have an owner lock of its own: an owner opened with
+`scope: 'namespace'` takes the `namespaceOwner` class, its second key
+`pg_catalog.hashtext(<schema OID> || ':' || <namespace>)`, so owners of
+several namespaces of one schema hold at once and one namespace in two
+schemas has two owners. An owner without `scope` takes the `owner` class
+and the schema's OID key it always had, whatever its store's namespace. Two
+namespaces whose keys share a 32-bit hash refuse each other's owner — a
+refusal, never two owners of one namespace. The two exclude each other: a
+namespace's owner takes the `owner` lock shared beside its own (and gives
+it back if its own is refused), and the schema's owner takes it exclusive,
+so each refuses the other while namespaces' owners never wait on one
+another; an earlier release's owner, which takes it exclusive, meets them
+the same way. A refused namespace owner's `namespace` names its namespace
+where its own lock refused it, and is absent where the schema's lock did. A
+checked held Store of a namespace reads that namespace's lock, or where no
+session holds it, the schema's; an earlier release's checked held Store
+does not filter the lock's mode, so it may take a namespace owner's shared
+hold for the schema's owner — every process on the schema must run this
+release or a later one before any opens with `scope: 'namespace'`.
+`liveLeases({ driver })` answers which locks are held, the schema's (as
+`namespace: null`) and each namespace's the schema holds a table of; a
+namespace's lock taken before its first table is found by `dropNamespace`,
+`moveIntoNamespace` and `transferStore`, which look the namespace's key up
+themselves.
 
 ## Several sessions per Store
 
