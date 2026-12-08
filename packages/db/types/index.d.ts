@@ -1983,13 +1983,19 @@ export declare function classifyAssertion(query: unknown, options?: { expect?: s
   reason: string;
 };
 
+/** The options a borrowed connection's run takes: every one of
+ * {@link MigrateOptions} but `owner`, since the owner lease is the owned
+ * form's (a borrowed connection's session is its caller's). A builder typed
+ * with it passes to either overload. */
+export type BorrowedMigrateOptions = Omit<MigrateOptions, 'owner'> & { owner?: never };
+
 export declare function migrate(
   target: MigrationTarget, migrations: readonly unknown[], options: MigrateOptions,
 ): Promise<MigrationResult>;
 /** Borrowed synchronous work stays synchronous when shadow replay is disabled;
  * async connections or hooks retain their promise boundary. */
 export declare function migrate(
-  target: BorrowedMigrationTarget, migrations: readonly unknown[], options: MigrateOptions & { owner?: never },
+  target: BorrowedMigrationTarget, migrations: readonly unknown[], options: BorrowedMigrateOptions,
 ): MigrationResult | Promise<MigrationResult>;
 
 /** Render a chain planned for one dialect for another (MIGRATION-FORMAT

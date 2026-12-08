@@ -2,7 +2,7 @@ import { defineMigration, fromPlanned } from '@jarenjs/linq/migration';
 import type { MigrationDocument, ExactMigrationDocument, LegacyMigrationDocument, MigrationStep } from '@jarenjs/linq/migration';
 import { migrate, migrationStatus, planModelMigration, planPhysicalMigration, planTableMigration, readSchema, sqliteDialect } from '@jarenjs/db';
 import type { MigrationHost, MigrationHostScope, MigrationHostContext, MigrationPlan } from '@jarenjs/db';
-import type { BorrowedMigrationTarget, Driver, MigrationResult, MigrationStatusReport, PhysicalMigrationDocument, PhysicalMigrationTarget } from '@jarenjs/db';
+import type { BorrowedMigrateOptions, BorrowedMigrationTarget, Driver, MigrateOptions, MigrationResult, MigrationStatusReport, PhysicalMigrationDocument, PhysicalMigrationTarget } from '@jarenjs/db';
 import { model as v1 } from '../db/fixtures/models/v1.js';
 import { model as v2 } from '../db/fixtures/models/v2.js';
 
@@ -28,7 +28,16 @@ const mixedTarget = { connection, path: ':memory:' };
 void migrationStatus(mixedTarget, []);
 // @ts-expect-error — borrowed settings belong to their owner
 void migrate({ connection, busyTimeout: 100 }, [], { baseline: v1 });
-void [ownedResult, borrowedResult, ownedStatus, borrowedStatus, promisedBorrowed];
+// a builder typed for a borrowed run passes to either overload
+const borrowedOptions = (): BorrowedMigrateOptions => ({ baseline: v1, shadow: false });
+const builtBorrowed: MigrationResult | Promise<MigrationResult> = migrate(borrowed, [], borrowedOptions());
+const builtOwned: Promise<MigrationResult> = migrate({ driver }, [], borrowedOptions());
+declare const anyOptions: MigrateOptions;
+// @ts-expect-error — options that may name an owner do not reach a borrowed connection
+void migrate(borrowed, [], anyOptions);
+// @ts-expect-error — the owner lease is the owned form's
+void migrate(borrowed, [], { baseline: v1, shadow: false, owner: { id: 'deploy' } });
+void [ownedResult, borrowedResult, ownedStatus, borrowedStatus, promisedBorrowed, builtBorrowed, builtOwned];
 
 function resultFields(result: MigrationResult) {
   if ('dryRun' in result) {
