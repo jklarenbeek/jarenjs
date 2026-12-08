@@ -453,7 +453,10 @@ function asNamespaceReads(rows, namespace, names) {
     sql: typeof row.sql === 'string' ? text(row.sql) : row.sql }));
 }
 
-/** Catalog objects as compared across two schemas: the schema's name set aside, dependencies left out.
+/** Catalog objects as compared across two schemas: the schema's name set aside, dependencies left out,
+ * and a NOT NULL constraint (PostgreSQL 18 keeps one per column, named from its table) left to the
+ * column that carries it, whose nullability is compared with the table: the namespace's takes the name
+ * its own table gives it, which a table's long name clips apart from the source's.
  * @param {any[]} objects @param {string} schema */
 function comparable(objects, schema) {
   const blank = (/** @type {any} */ value) => {
@@ -462,7 +465,8 @@ function comparable(objects, schema) {
     if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, blank(v)]));
     return value;
   };
-  return new Map(objects.filter((o) => o.type !== 'dependency' && o.type !== 'schema' && !isEngineTable(o.owner) && !isEngineTable(o.name))
+  return new Map(objects.filter((o) => o.type !== 'dependency' && o.type !== 'schema' && !isEngineTable(o.owner) && !isEngineTable(o.name)
+    && !(o.type === 'constraint' && o.metadata?.kind === 'n'))
     .map((o) => [`${o.type}:${o.owner}:${o.name}`, canonicalizeJson(blank({ type: o.type, name: o.name, owner: o.owner,
       sql: typeof o.sql === 'string' ? unqualified(o.sql, schema) : o.sql, metadata: o.metadata }))]));
 }
