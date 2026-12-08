@@ -381,6 +381,19 @@ delete it or fix it.
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 
+- [ ] **Several processes on one SQLite file, each owning its namespace.**
+  The owner lease is one per file (`_jaren_owner`, one row) and one per
+  schema on PostgreSQL, so stores of several namespaces share a file under
+  an owner only inside one process (MODEL-FORMAT §5.1). Separate executables
+  on one file must open without an owner and lose its fencing. Wanted: a
+  lease per namespace (`<namespace>___jaren_owner`; the default namespace
+  keeps `_jaren_owner`, so no existing table changes shape), and on
+  PostgreSQL a session lock keyed per schema and namespace. File-wide work
+  (`backupTo`, `VACUUM`, a file pragma, `transferStore`, moving tables into
+  a namespace, `dropNamespace`) is refused with a code while any namespace
+  lease is live, and a read-only call answers which namespaces hold a live
+  lease. Proven by a test of several processes on one file, one killed while
+  it holds its lease.
 - [ ] **A backlog read from the tick backwards is not counted where the rule's
   occurrences are not one step apart.** A tick whose backlog is longer than
   one search reads under the limits counts the occurrences before the span it
