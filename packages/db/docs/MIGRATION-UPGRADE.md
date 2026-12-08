@@ -4423,6 +4423,31 @@ release ticked, counting a later backlog as it counted one.
 text changes. The previous release reads the same database as it did,
 reporting these programs as `unmapped-object` rows.
 
+## 87. A store namespace runs a link an earlier planner spelled otherwise
+
+- A pending link in a store namespace whose `ddl` or `rebuild` step is not
+  this release's rendering of its endpoints now runs when the step names
+  only the endpoints' own tables (or a rebuild's temporary of one) and no
+  engine table, as it runs in the default namespace
+  ([MIGRATION-FORMAT §6.2](MIGRATION-FORMAT.md#62-a-chain-in-a-store-namespace)).
+  It was refused `JD0021` ("is not the planner's rendering of the
+  document's endpoints"). A link that leaves out a step this release's
+  planner renders is no longer refused for it ("leaves out the planner's …
+  step"): the run's acceptance judges the shape it leaves, as in the
+  default namespace. `sql` and `derive` steps, `host` steps, a physical
+  plan's steps and every step over endpoints with a physical layout are
+  held as before; the refusal's rule text says so, and a `ddl` or
+  `rebuild` step it refuses adds "nor a ddl or rebuild step over their own
+  tables alone".
+- `planModelMigration`'s `transform` takes an `sql` step (a statement in
+  the plan's dialect) beside `jslt` and `host` steps; the `TypeError` for
+  another step names all three.
+
+**Downgrade.** Nothing is written differently. The previous release refuses
+those pending links in a namespace again (a link already applied stays
+applied: its receipt is checked, never its spelling), and refuses an `sql`
+transform when planning.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

@@ -615,27 +615,29 @@ describe('the contract-only chain of a namespace', () => {
   };
   const extraDdl = { kind: 'ddl', sql: 'CREATE TABLE IF NOT EXISTS "a_tags" ("key" TEXT PRIMARY KEY, "doc" BLOB NOT NULL) STRICT', note: 'by hand' };
 
-  it('refuses a hand-written ddl step before anything runs, and the default namespace still runs it', () => onFile(async (path) => {
+  it('runs ddl over the link\'s own tables as the default namespace does, and refuses ddl that names another table, before anything runs', () => onFile(async (path) => {
     const a = { driver: nodeDriver(), path, namespace: 'a' };
     await (await openStore(A0, a)).close();
     const before = objectsOf(path);
-    for (const dryRun of [false, true]) {
-      await assert.rejects(migrate(a, [withSteps(extraDdl)], { baseline: A0, model: A1, dryRun }), {
-        code: 'JD0021',
-        message: "JD0021: migration 'a-001' step 1 (ddl) is not the planner's rendering of the document's endpoints, which "
-          + "namespace 'a' does not run: in a namespace a chain holds only declared steps: the planner's own ddl, sql, rebuild "
-          + "and derive steps for each document's endpoints (identity.from -> identity.to), table steps planTableMigration "
-          + 'renders again in the namespace, and jslt and query steps; host steps and hand-written ddl, sql or table steps are refused',
-      });
+    const RULE = "namespace 'a' does not run: in a namespace a chain holds only declared steps: the planner's own sql and "
+      + "derive steps for each document's endpoints (identity.from -> identity.to), ddl and rebuild steps over those "
+      + "endpoints' own tables (as any release's planner spelled them), table steps planTableMigration renders again in "
+      + "the namespace, and jslt and query steps; host steps, hand-written sql or table steps, and a physical plan's "
+      + 'hand-written steps are refused';
+    for (const [sql, table] of [['CREATE INDEX "a_elsewhere" ON "elsewhere" ("key")', 'another table'],
+      ['CREATE INDEX "a_owner" ON "_jaren_owner" ("slot")', 'an engine table']]) {
+      for (const dryRun of [false, true]) {
+        await assert.rejects(migrate(a, [withSteps({ kind: 'ddl', sql })], { baseline: A0, model: A1, dryRun }), {
+          code: 'JD0021',
+          message: "JD0021: migration 'a-001' step 1 (ddl) is not the planner's rendering of the document's endpoints, "
+            + `nor a ddl or rebuild step over their own tables alone, which ${RULE}`,
+        }, table);
+      }
     }
     assert.deepEqual(objectsOf(path), before);
-    // a planner step left out is refused too
-    const lacking = link(A0, A1, 'a-001');
-    lacking.steps = [];
-    await assert.rejects(migrate(a, [lacking], { baseline: A0, model: A1 }),
-      { code: 'JD0021', message: /^JD0021: migration 'a-001' leaves out the planner's ddl step for its endpoints \(CREATE TABLE "a_tags"/ });
-    assert.deepEqual(objectsOf(path), before);
-    // outside a namespace nothing changed: the same chain runs
+    // an earlier spelling of a step over the link's own table runs, as outside a namespace
+    assert.deepEqual((await migrate(a, [withSteps(extraDdl)], { baseline: A0, model: A1 })).applied, ['a-001']);
+    assert.ok(objectsOf(path).includes('table:a__a_tags'));
     const { dbPath: other, cleanup } = tempDbPath();
     try {
       const target = { driver: nodeDriver(), path: other };
@@ -645,13 +647,26 @@ describe('the contract-only chain of a namespace', () => {
     finally { cleanup(); }
   }));
 
+  it('leaves a planner step a link left out to the acceptance, as the default namespace does', () => onFile(async (path) => {
+    const lacking = link(A0, A1, 'a-001');
+    lacking.steps = [];
+    /** @type {any[]} */
+    const outcomes = [];
+    for (const namespace of ['a', undefined]) {
+      const target = { driver: nodeDriver(), path, ...(namespace === undefined ? {} : { namespace }) };
+      await (await openStore(A0, target)).close();
+      outcomes.push(await migrate(target, [lacking], { baseline: A0, model: A1 }).then(() => 'applied', (error) => error.code));
+    }
+    assert.equal(outcomes[0], outcomes[1]);
+  }));
+
   it('refuses a sql step and a host step in a namespace, naming the step and the rule', () => onFile(async (path) => {
     const a = { driver: nodeDriver(), path, namespace: 'a' };
     await (await openStore(A0, a)).close();
     const before = objectsOf(path);
     const touch = { kind: 'sql', sql: 'UPDATE "a_items" SET "doc" = "doc"', note: 'touch every row' };
     await assert.rejects(migrate(a, [withSteps(touch)], { baseline: A0, model: A1 }),
-      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 \(sql\) is not the planner's rendering .*hand-written ddl, sql or table steps are refused$/ });
+      { code: 'JD0021', message: /^JD0021: migration 'a-001' step 1 \(sql\) is not the planner's rendering .*hand-written sql or table steps, and a physical plan's hand-written steps are refused$/ });
     const host = { kind: 'host', run: 'fill', version: '1' };
     const hosts = { fill: { version: '1', run: () => undefined } };
     await assert.rejects(migrate(a, [withSteps(host)], { baseline: A0, model: A1, hosts }),

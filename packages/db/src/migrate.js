@@ -41,7 +41,7 @@ import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
 import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
-import { physicalSql, renameObjects, namesOnlyAsObject } from './namespace-sql.js';
+import { physicalSql, renameObjects, namesOnlyAsObject, namedObjects } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
@@ -5491,10 +5491,11 @@ function refuseNamespaceDialect(connection, names) {
 }
 
 /** The contract a namespace's chain keeps (MIGRATION-FORMAT §6.2), the tail of each of its refusals. */
-const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: the planner's own ddl, sql, "
-  + 'rebuild and derive steps for each document\'s endpoints (identity.from -> identity.to), table steps '
-  + 'planTableMigration renders again in the namespace, and jslt and query steps; host steps and hand-written '
-  + 'ddl, sql or table steps are refused';
+const NAMESPACE_CHAIN_RULE = "in a namespace a chain holds only declared steps: the planner's own sql and derive "
+  + 'steps for each document\'s endpoints (identity.from -> identity.to), ddl and rebuild steps over those endpoints\' '
+  + 'own tables (as any release\'s planner spelled them), table steps planTableMigration renders again in the '
+  + 'namespace, and jslt and query steps; host steps, hand-written sql or table steps, and a physical plan\'s '
+  + 'hand-written steps are refused';
 
 /**
  * Refuse (`JD0021`) what a run in a namespace cannot execute under that
@@ -5590,16 +5591,25 @@ function plannedEndpoints(migration, reorder = true) {
 }
 
 /**
- * Refuse (`JD0021`) a pending document of a namespace's chain whose ddl,
- * sql, rebuild and derive steps are not exactly the planner's own rendering
- * of its endpoints (`identity.from` -> `identity.to`): hand-written text, a
- * planner step left out, or a document the planner rendered under options it
- * does not record (a `derived` or `rtree` mapping that is neither the
- * running connection's nor the dialect's own, or an upgrade planned from
- * held definitions rather than from its models). The comparison is of the
+ * Refuse (`JD0021`) a pending document of a namespace's chain that holds a
+ * step whose names the namespace cannot move faithfully: an `sql` or
+ * `derive` step that is not the planner's own rendering of its endpoints
+ * (`identity.from` -> `identity.to`) — hand-written text, or a document the
+ * planner rendered under options it does not record (a `derived` or `rtree`
+ * mapping that is neither the running connection's nor the dialect's own,
+ * or an upgrade planned from held definitions rather than from its models) —
+ * and a `ddl` or `rebuild` step that is neither the planner's rendering nor
+ * text over the endpoints' own tables alone: every statement readable, every
+ * table it names one the endpoints own (or a rebuild's temporary of one), no
+ * engine table among its objects. That is how an earlier release's planner
+ * spelled a link — another column order, a unique index without its member's
+ * kind, a join table without its second key's index — and it runs pending in
+ * a namespace as it does in the default one; a step that release did not
+ * plan is the acceptance's to judge, there as here. The comparison is of the
  * steps as a whole set — each the planner's step, as many times as the
  * planner renders it — and the shadow replay and the model acceptance after
- * each link check the order's outcome. Applied documents are bound to their
+ * each link check the order's outcome. A physical plan's steps, and every
+ * step over endpoints that hold a physical layout, are compared exactly. Applied documents are bound to their
  * receipts and are not rendered again. Endpoints that hold a physical layout
  * are planned by no ddl, sql, rebuild or derive step: the planner renders
  * none for them, and leaves their change to guarded `table` steps. Each such
@@ -5643,7 +5653,29 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
     if (![...tables].some((table) => fold(String(table)) === fold(plan.table)))
       throw cannot(`step ${index} (table) plans table '${plan.table}', which the document's endpoints do not map`);
   });
-  /** How the document differs from one rendering, or `null`. @param {any[]} planned @returns {string | null} */
+  // the tables the endpoints own, as SQLite compares names, and the
+  // temporaries a rebuild of one stages its rows in
+  const fold = (/** @type {string} */ name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  let owned;
+  try { owned = new Set([...ownedTables(endpoints[0], endpoints[1], [])].map((table) => fold(String(table)))); }
+  catch { owned = new Set(); }
+  const ownsTable = (/** @type {string} */ name) => {
+    const at = fold(name);
+    return owned.has(at) || [...owned].some((table) => at === `${table}__rebuild` || at === fold(rebuildTemporary(table)));
+  };
+  /** Whether a ddl or rebuild step is planner text over the endpoints' own
+   * tables: every statement readable, every table it names one the endpoints
+   * own, and no engine table among the objects it names — the text the
+   * namespace's names are moved in faithfully, as an earlier release's
+   * planner spelled it. @param {any} step */
+  const relaxed = !layouts && migration.physical === undefined;
+  const ownText = (step) => relaxed && (step.kind === 'ddl' || step.kind === 'rebuild') && stepTexts(step).every((text) => {
+    const names = typeof text === 'string' ? namedObjects(text) : null;
+    return names !== null && names.every(({ name, table }) => (table ? ownsTable(name) : !isEngineTable(name)));
+  });
+  /** How the document differs from one rendering, or `null`. A step the
+   * planner left out is the acceptance's to judge, as in the default
+   * namespace. @param {any[]} planned @returns {string | null} */
   const differs = (planned) => {
     const wanted = new Map();
     for (const step of planned) {
@@ -5652,13 +5684,11 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
     }
     for (const { step, index } of held) {
       const left = wanted.get(keyOf(step));
-      if (left === undefined || left.length === 0) return `step ${index} (${step.kind}) is not the planner's rendering of the document's endpoints`;
-      left.pop();
+      if (left !== undefined && left.length > 0) left.pop();
+      else if (!ownText(step)) return `step ${index} (${step.kind}) is not the planner's rendering of the document's endpoints`
+        + (relaxed && (step.kind === 'ddl' || step.kind === 'rebuild') ? ', nor a ddl or rebuild step over their own tables alone' : '');
     }
-    const missing = [...wanted.values()].flat()[0];
-    if (missing === undefined) return null;
-    const text = stepTexts(missing)[0] ?? missing.collection ?? '';
-    return `leaves out the planner's ${missing.kind} step for its endpoints (${text.length > 100 ? `${text.slice(0, 97)}...` : text})`;
+    return null;
   };
   // the mapping the running connection plans, then the dialect's own, each
   // over the order the document names its members in and then the canonical

@@ -134,6 +134,39 @@ export function renameObjects(sql, rename) {
   return from === 0 ? sql : out + sql.slice(from);
 }
 
+/** The words after which a schema object's name is a table's: the rest name an index, a trigger, a view or a function. */
+const TABLE_WORDS = new Set(['TABLE', 'REFERENCES', 'INTO', 'FROM', 'JOIN', 'UPDATE', 'ON', 'TO']);
+
+/**
+ * The names `sql` gives schema objects, as {@link renameObjects} reads them,
+ * each with whether it stands where a table is named (after `TABLE`,
+ * `REFERENCES`, `INTO`, `FROM`, `JOIN`, `UPDATE`, an index's or trigger's
+ * `ON`, or `RENAME TO`) and a relation named as text among them; `null` for
+ * text the scanner cannot read.
+ * @param {string} sql @returns {{ name: string, table: boolean }[] | null}
+ */
+export function namedObjects(sql) {
+  const tokens = sqlTokens(sql);
+  if (tokens.length === 0 && sql.trim() !== '') return null;
+  const local = commonTableNames(tokens);
+  /** @type {{ name: string, table: boolean }[]} */
+  const names = [];
+  tokens.forEach((token, i) => {
+    if (token.kind === 'string' && namesRelationText(tokens, i)) {
+      const name = quotedRelation(token.value);
+      if (name !== null && !local.has(name)) names.push({ name, table: true });
+      return;
+    }
+    if (token.kind !== 'identifier' || local.has(token.value) || !namesObject(tokens, i)) return;
+    // the word that names it: before a schema qualifier, and before `IF [NOT] EXISTS`
+    let at = tokens[i - 1]?.kind === 'symbol' && tokens[i - 1].value === '.' ? i - 3 : i - 1;
+    while (at > 0 && ['IF', 'NOT', 'EXISTS'].some((word) => isWord(tokens[at], word))) at--;
+    const word = tokens[at]?.kind === 'word' ? tokens[at].value.toUpperCase() : '';
+    names.push({ name: token.value, table: TABLE_WORDS.has(word) });
+  });
+  return names;
+}
+
 /** A name as SQLite compares it: ASCII letters case folded. @param {string} name */
 const folded = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 

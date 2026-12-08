@@ -1334,12 +1334,20 @@ PostgreSQL schema.
 | `table` | runs when `planTableMigration` renders it again in the namespace, from the definition and options it records |
 | `host` | refused, in every document of the chain, and by `adoptMigrationHistory` in the namespace before it records one |
 
-A document's `ddl`, `sql`, `rebuild` and `derive` steps must be exactly
-what `planModelMigration` renders for its `identity.from` → `identity.to`
-on the run's dialect, with the run's `expressions` and the derived-column
-and R*Tree mapping of the connection that runs it or the dialect's own —
-every step the planner renders, each as many times as it renders it,
-`note` aside. The document stays in the default namespace's logical
+A document's `sql` and `derive` steps must be what `planModelMigration`
+renders for its `identity.from` → `identity.to` on the run's dialect, with
+the run's `expressions` and the derived-column and R*Tree mapping of the
+connection that runs it or the dialect's own — each as many times as it
+renders it, `note` aside. Its `ddl` and `rebuild` steps are that rendering,
+or text over the endpoints' own tables alone: every statement readable,
+every table it names (after `TABLE`, `REFERENCES`, `INTO`, `FROM`, `JOIN`,
+`UPDATE`, an index's or a trigger's `ON`, `RENAME TO`) one the endpoints
+own or a rebuild's temporary of one, and no engine table among the objects
+it names. That is how an earlier release's planner spelled a link — another
+column order, a unique index without its member's kind, a join table
+without the index over its second key — and such a link runs pending in a
+namespace as it does in the default one: a step it does not hold that
+today's planner renders is the acceptance's to judge, in both. The document stays in the default namespace's logical
 names; the run executes each statement with every object behind the
 namespace's prefix. On PostgreSQL that includes a relation a statement
 names as text (`pg_get_serial_sequence('"Post"', …)`, `to_regclass(…)`,
@@ -1352,17 +1360,20 @@ namespace's open gives it, its table's physical name in it
 (`_jaren_rule_4_User_insert` runs as `_jaren_rule_7_a__User_insert`, or the
 hash form PostgreSQL's identifier bound needs). A `table` step and a
 physical baseline receipt are planned in a namespace on PostgreSQL too,
-below. A hand-written statement, a planner step left out, a
-free `sql` step and a document the planner rendered under options it does
-not record — a `derived` or `rtree` mapping other than those two, an
-upgrade planned from a database's held definitions (`planColumnUpgrade`,
-`planProgramUpgrade`) — are refused. Each refusal is `JD0021`, before
-any step runs on the shadow or the database, naming the migration, the
-step and its kind, and ending with the rule: *in a namespace a chain holds
-only declared steps: the planner's own ddl, sql, rebuild and derive steps
-for each document's endpoints (identity.from -> identity.to), table steps
-planTableMigration renders again in the namespace, and jslt and query
-steps; host steps and hand-written ddl, sql or table steps are refused*.
+below. A hand-written `sql` statement, a `ddl` or `rebuild` step that
+names a table outside its endpoints' or an engine table, and a document
+the planner rendered under options it does not record — a `derived` or
+`rtree` mapping other than those two, an upgrade planned from a database's
+held definitions (`planColumnUpgrade`, `planProgramUpgrade`) — are refused.
+Each refusal is `JD0021`, before any step runs on the shadow or the
+database, naming the migration, the step and its kind, and ending with the
+rule: *in a namespace a chain holds only declared steps: the planner's own
+sql and derive steps for each document's endpoints (identity.from ->
+identity.to), ddl and rebuild steps over those endpoints' own tables (as
+any release's planner spelled them), table steps planTableMigration
+renders again in the namespace, and jslt and query steps; host steps,
+hand-written sql or table steps, and a physical plan's hand-written steps
+are refused*.
 
 Endpoints that hold a physical layout (MODEL-FORMAT §12) are planned by
 no `ddl`, `sql`, `rebuild` or `derive` step: the planner renders none for
@@ -1677,7 +1688,7 @@ no drift where its database reached that model.
 | code | raised when |
 |---|---|
 | `JD0020` | a baseline, adjacent exact endpoint or supplied final model disagrees |
-| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, a ddl, sql, rebuild or derive step the planner does not render for the document's endpoints, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3), or a chain rendered for another dialect holds a link that cannot be planned there, or one whose source settled a draft by a statement with no entry in `transforms`, or a supplied twin names other endpoints (§6.4) |
+| `JD0021` | a required data transform is missing, target acceptance fails, stored rows violate an interval the link declares (§6), a PostgreSQL writer scope is not READ COMMITTED, or a chain run in a store namespace holds a step other than declared ones: a host step, an sql or derive step the planner does not render for the document's endpoints, a ddl or rebuild step that names a table outside them or an engine table, or a table step not planned in the namespace or not what `planTableMigration` renders again there (§6.2), or a namespace's physical source cannot be read under its logical names (§6.2), or a move into a namespace meets a namespace that holds objects, a source SQLite cannot rename or a document that runs steps (§6.3), or a chain rendered for another dialect holds a link that cannot be planned there, or one whose source settled a draft by a statement with no entry in `transforms`, or a supplied twin names other endpoints (§6.4) |
 | `JD0022` | an exact document/receipt or full history observation disagrees, or side authority is missing/partial/unsupported |
 | `JD0023` | a migration step failed (classified: `class` and `retryable`, the driver's error as `cause`), or a move into a namespace failed or its copy did not verify, rolled back (§6.3) |
 | `JD0024` | a document source or target could not be read or written |
