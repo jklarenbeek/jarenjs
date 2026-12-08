@@ -150,14 +150,14 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
     }
   });
   /** A store whose session runs through a proxy that can lose a reply. */
-  const lossy = async () => {
+  const lossy = async (/** @type {Record<string, any>} */ options = {}) => {
     const target = Number(new URL(/** @type {string} */ (url)).port || 5432);
     const proxy = await pgLossProxy(target);
     const through = new URL(/** @type {string} */ (url));
     through.port = String(proxy.port);
     const pool = new pg.Pool({ connectionString: through.toString(), max: 1 });
     pool.on('error', () => {});
-    const store = await openStore(DOCS, { driver: postgresDriver(pool, { schema }) });
+    const store = await openStore(DOCS, { driver: postgresDriver(pool, { schema }), ...options });
     return { store, proxy, close: async () => { await store.close().catch(() => {}); await pool.end().catch(() => {}); proxy.close(); } };
   };
 
@@ -172,9 +172,21 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
       assert.deepEqual([error.code, error.class, error.retryable], ['JD2087', 'connection', false]);
       const row = (await admin.query(`SELECT doc FROM "${schema}"."docs" WHERE key = 'k'`)).rows[0].doc;
       assert.deepEqual(row.tags, ['x'], 'it had committed — a retry would have applied it twice');
-      // 9: every later call is refused with an error of its own
+      // a store without an owner runs its next call on a fresh session
+      assert.deepEqual((await store.collection('docs').get('k'))?.tags, ['x']);
+    }
+    finally { await close(); }
+  });
+
+  it('9. a store with an owner refuses every call after its session is lost, each with an error of its own', async () => {
+    const { store, proxy, close } = await lossy({ owner: { id: 'quirk-9' } });
+    try {
+      await store.collection('docs').put({ id: 'o', tags: [] });
+      proxy.arm('INSERT');
+      const error = await store.collection('docs').put({ id: 'o', tags: ['x'] }).catch((/** @type {any} */ e) => e);
+      assert.equal(error.code, 'JD2087');
       const first = await store.transaction(async () => {}, { retry: { attempts: 5 } }).catch((/** @type {any} */ e) => e);
-      const second = await store.collection('docs').get('k').catch((/** @type {any} */ e) => e);
+      const second = await store.collection('docs').get('o').catch((/** @type {any} */ e) => e);
       assert.equal(first.code, 'JD2087');
       assert.equal(second.code, 'JD2087');
       assert.notEqual(first, second, 'not one object thrown to every caller');

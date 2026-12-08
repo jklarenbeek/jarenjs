@@ -38,7 +38,7 @@ import { chain, openConnection, baseCapabilities } from '../driver.js';
 import { createAsyncContext } from './async-context.js';
 import { postgresDialect } from '../dialects/postgres.js';
 import { DbCompileError, DbRuntimeError, wrapDriverError, connectionLost, connectFailure, isConnectionLoss, ROUNDED_INTEGERS,
-  roundedIntegerDigits } from '../errors.js';
+  roundedIntegerDigits, isJarenCoded, DB_CODES } from '../errors.js';
 import { workerQueue } from './worker-queue.js';
 import { rowBytes, queueFailure } from './worker-protocol.js';
 import { postgresSettings, postgresChannel, POSTGRES_DEFAULTS, POSTGRES_ADAPTER_OPTIONS } from './postgres-options.js';
@@ -334,13 +334,45 @@ export function adaptPostgresClient(client, options = undefined) {
     return again;
   };
   const listens = typeof client.on === 'function';
-  if (listens) client.on('error', lost);
+  const listen = () => { if (listens) client.on('error', lost); };
+  listen();
   const unlisten = () => {
     if (!listens) return;
     const off = /** @type {any} */ (client).off ?? /** @type {any} */ (client).removeListener;
     if (typeof off === 'function') off.call(client, 'error', lost);
   };
-  const status = () => client.getTransactionStatus?.() ?? (inTransaction ? 'T' : 'I');
+  /**
+   * A lost session taken again from its source (`options.reconnect`, a
+   * store opened without an owner): the next call that starts outside a
+   * transaction runs on a fresh session, the dead one given back with its
+   * error. Never inside a transaction the loss ended — its later
+   * statements would run on the fresh session in autocommit — and never
+   * for the call that met the loss, which keeps its JD2087 and its
+   * outcome. Callers arriving meanwhile share one attempt; one that fails
+   * answers JD2087, retryable, and the next call tries again.
+   * @type {Promise<void> | null}
+   */
+  let reconnecting = null;
+  const reconnect = () => reconnecting ??= (async () => {
+    unlisten();
+    try { await options.reconnect(poisoned); }
+    catch (error) {
+      const failure = isJarenCoded(error) ? error : connectFailure(error);
+      throw Object.assign(new DbRuntimeError('JD2087',
+        `${DB_CODES.JD2087}, and a fresh session could not be taken: ${failure.message}`, { cause: failure }),
+      { class: 'connection', retryable: true });
+    }
+    finally { reconnecting = null; }
+    poisoned = null; fate = 'none'; wrote = false; retire = false;
+    // a cursor declared on the dead session outlived its transaction
+    transactions += 1;
+    prepared.clear(); operationNames.clear();
+    listen();
+  })();
+  // a lost session whose transaction is settled: the next statement that
+  // starts work runs on a fresh one, idle, whatever the dead one last said
+  const status = () => (poisoned !== null && !inTransaction && typeof options?.reconnect === 'function' ? 'I'
+    : client.getTransactionStatus?.() ?? (inTransaction ? 'T' : 'I'));
   const cancel = (owner) => {
     if (activeQuery === null || activeQuery.owner !== owner || options?.cancel === undefined) return Promise.resolve();
     if (cancelling !== null) return cancelling;
@@ -375,6 +407,16 @@ export function adaptPostgresClient(client, options = undefined) {
   };
   let querySequence = 0;
   const query = async (sql, values, name, owner, writes = false) => {
+    if (poisoned !== null && !released && poisoned.code === 'JD2087') {
+      // the caller settling the transaction the loss ended: it is over,
+      // whatever the refusal below answers it
+      if (inTransaction && /^\s*(ROLLBACK|COMMIT|END)\b/i.test(sql) && !/\bTO\b/i.test(sql)) inTransaction = false;
+      // only a statement that starts work takes a fresh session: one that
+      // settles or reads on what the dead session held (a rollback, a
+      // cursor's fetch or close) has nothing to run on there
+      else if (!inTransaction && typeof options?.reconnect === 'function' && closing === undefined
+        && !/^\s*(ROLLBACK|COMMIT|END|RELEASE|SAVEPOINT|FETCH|MOVE|CLOSE)\b/i.test(sql)) await reconnect();
+    }
     if (released || poisoned) throw refusal();
     const lease = await requests.acquire(false, { timeoutMs: limits.statementTimeoutMs });
     // a statement prepared for writing may write whatever its text says
@@ -464,8 +506,9 @@ export function adaptPostgresClient(client, options = undefined) {
     limits, queueCapacity: limits.maxPending,
     metrics: () => Object.freeze({ ...requests.metrics(), ...cursors.metrics(), statements: names.size, transaction: fate }),
     transactionState: () => fate,
-    // a session the server or the network dropped: every later call refuses
-    lost: () => poisoned !== null,
+    // a session the server or the network dropped: every later call
+    // refuses, unless the next one outside a transaction takes it again
+    lost: () => poisoned !== null && (typeof options?.reconnect !== 'function' || inTransaction || poisoned.code !== 'JD2087'),
     settleCancellation: () => cancelling,
     // Initialization uses the same request owner as normal SQL and cleanup.
     query,
@@ -669,11 +712,13 @@ export function postgresDriver(source, options = undefined) {
         }
         finally { clearTimeout(timer); openOptions?.signal?.removeEventListener('abort', abandon); }
         let released = false;
+        /** A physical session given back: destroyed with an error, pooled without. */
+        const dispose = (physical, error) => (error && options?.destroy ? options.destroy(physical, error) : physical.release?.(error));
         const release = async (error) => {
           if (released) return;
           released = true;
-          if (error && options?.destroy) await options.destroy(client, error);
-          else await client.release?.(error);
+          // a reconnect that failed left no session to give back
+          if (client !== null) await dispose(client, error);
           // Destruction may finish before an already-sent cancellation does.
           // Retain the admission credit until that delivery settles as well.
           await raw.settleCancellation();
@@ -682,11 +727,12 @@ export function postgresDriver(source, options = undefined) {
         let originalPath;
         const savedSettings = new Map();
         const adapted = { query: (...args) => client.query(...args), release,
-          ...(typeof client.getTransactionStatus !== 'function' ? {} : { getTransactionStatus: () => client.getTransactionStatus() }),
+          // between a lost session and its fresh one there is none: the next starts idle
+          ...(typeof client.getTransactionStatus !== 'function' ? {} : { getTransactionStatus: () => (client === null ? 'I' : client.getTransactionStatus()) }),
           // the session's own 'error' events reach the adapter's listener
           ...(typeof client.on !== 'function' ? {} : {
-            on: (event, listener) => client.on(event, listener),
-            off: (event, listener) => (client.off ?? client.removeListener).call(client, event, listener),
+            on: (event, listener) => client?.on(event, listener),
+            off: (event, listener) => client === null ? undefined : (client.off ?? client.removeListener).call(client, event, listener),
           }) };
         const raw = adaptPostgresClient(adapted, {
           ...options, ...limits, nativeCursor: options?.cursorMode !== 'buffered', serverTimeouts: false,
@@ -694,6 +740,35 @@ export function postgresDriver(source, options = undefined) {
           cacheIdentity: client,
           destroy: (_client, error) => release(error),
           cancel: options?.cancel === undefined ? undefined : (_client, id) => options.cancel(client, id),
+          // a store opened without an owner takes a lost session again from
+          // the source, configured as this one was: the dead one goes back
+          // with its error first, so its credit returns to the pool
+          reconnect: openOptions?.reconnect !== true ? undefined : async (/** @type {any} */ error) => {
+            if (client !== null) {
+              const dead = client;
+              client = null;
+              await dispose(dead, error);
+            }
+            /** @type {any} */
+            let fresh = null;
+            let timer;
+            const take = (async () => {
+              fresh = await source.connect();
+              await configure((/** @type {string} */ sql, /** @type {any[] | undefined} */ params) => fresh.query(sql, params));
+            })();
+            const deadline = new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new DbRuntimeError('JD2091',
+                'the PostgreSQL source exceeded its acquisition deadline')), limits.acquisitionTimeoutMs);
+            });
+            try { await Promise.race([take, deadline]); }
+            catch (failure) {
+              // a session that arrives late, or failed its settings, goes back destroyed
+              take.finally(() => (fresh === null ? undefined : dispose(fresh, failure))).catch(() => {});
+              throw failure;
+            }
+            finally { clearTimeout(timer); }
+            client = fresh;
+          },
           onClose: async () => {
             for (const [name, value] of savedSettings)
               await client.query('SELECT pg_catalog.set_config($1, $2, false)', [name, value]);
@@ -706,7 +781,15 @@ export function postgresDriver(source, options = undefined) {
           if (setupFailure) throw setupFailure;
           return raw.query(sql, params);
         };
-        const initialize = async () => {
+        /**
+         * Set a fresh session up as the store reads it — its timeouts, a
+         * read-only open's default, the schema's search path — keeping what
+         * each was, which close restores before the session goes back.
+         * @param {(sql: string, params?: any[]) => any} initialQuery
+         */
+        const configure = async (initialQuery) => {
+          savedSettings.clear();
+          originalPath = undefined;
           for (const [name, value] of [['statement_timeout', limits.statementTimeoutMs], ['lock_timeout', limits.lockTimeoutMs]]) {
             const valueBefore = (await initialQuery(`SHOW ${name}`)).rows[0]?.[name];
             if (typeof valueBefore !== 'string') throw new DbRuntimeError('JD2005', `the source did not return ${name}`);
@@ -720,7 +803,6 @@ export function postgresDriver(source, options = undefined) {
             if (setting?.unit !== 'ms' || Number(setting?.value) !== value)
               throw new DbRuntimeError('JD2005', `the PostgreSQL source did not apply ${name}`);
           }
-          raw.serverTimeouts = true;
           // a read-only open is read-only at the SESSION: every transaction
           // it runs is READ ONLY, so the server refuses a write whatever path
           // issued it (25006, JD2083) — the setting restored at close, as the
@@ -745,6 +827,10 @@ export function postgresDriver(source, options = undefined) {
             // otherwise PostgreSQL implicitly searches it first.
             await initialQuery("SELECT pg_catalog.set_config('search_path', $1, false)", [`${dialect.quoteIdentifier(schema)}, pg_temp`]);
           }
+        };
+        const initialize = async () => {
+          await configure(initialQuery);
+          raw.serverTimeouts = true;
           return Promise.resolve(openConnection(raw, {
             dialect,
             synchronous: false,

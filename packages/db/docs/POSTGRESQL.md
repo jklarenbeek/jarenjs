@@ -833,12 +833,27 @@ port, database and role in node-postgres's message are dropped, and so is its
 error as the cause. `connectFailure(error)` from `@jarenjs/db` applies the same
 rule for a host that reports its own connection failures.
 
-Lost sessions are removed from admission and are never replaced inside the
-same Store. Unpinned work can continue on surviving sessions. If the first
-session is lost, the Store's own tracked unit of work refuses `JD2087`; an
-owner lock is tied to that session too. Close and reopen the Store to restore
-those facilities. This does not authorize replaying an uncertain write or
-reusing an old transaction handle.
+A Store opened without `owner` takes a lost session again from the driver's
+source, on one session or several: the next call that starts work outside a
+transaction runs on a fresh session, set up as the first was (its timeouts, a
+read-only open's default, the schema's search path), and the dead one goes back
+to the pool destroyed before the fresh one is taken. The call that met the loss
+keeps its `JD2087` and its `retryable`; a transaction the loss ended answers
+`JD2087` to each statement its body issues until it settles, so none of them
+runs on the fresh session in autocommit; a cursor opened on the dead session
+does not move to the fresh one. A fresh session the source cannot give in the
+acquisition deadline answers `JD2087`, retryable, naming no part of the
+server's address, and the next call asks again. A loss while the Store is idle
+reaches the host as nothing: its next call runs. Session state a host set
+itself through trusted SQL — a `SET`, a temporary table, a session lock — does
+not come back with the fresh session.
+
+A Store opened with `owner` is never given a fresh session: its owner lock
+ended with the session that held it. Unpinned work can continue on its
+surviving sessions; once the first session is lost, the Store's own tracked
+unit of work refuses `JD2087`, and the host closes and opens it again. None of
+this authorizes replaying an uncertain write or reusing an old transaction
+handle.
 
 The committed [measurement](../../../benchmark/postgres-sessions-result.json)
 compares one Store on N sessions with N Stores of one session each; the last

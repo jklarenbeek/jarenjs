@@ -2846,8 +2846,11 @@ export function openStore(model, options) {
     return wrapped;
   };
 
+  // a session lost under a store without an owner may be taken again on
+  // the next call outside a transaction (a driver that can, PostgreSQL's);
+  // an owner's lock ends with its session, so that store stays refused
   const openOne = () => attempt(() => options.driver.open(path,
-    { timeout: busyTimeout, readOnly, queueTimeout: options.queueTimeout }),
+    { timeout: busyTimeout, readOnly, queueTimeout: options.queueTimeout, ...(ownerOption === undefined ? { reconnect: true } : {}) }),
   (failure) => (isDriverError(failure) ? openFailure(failure) : failure));
   /**
    * A store on several sessions: the driver's own connections, opened one

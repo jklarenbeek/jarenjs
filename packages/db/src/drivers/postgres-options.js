@@ -26,7 +26,7 @@ const POSTGRES_DRIVER_OPTIONS = Object.freeze([...Object.keys(POSTGRES_DEFAULTS)
 /** What `adaptPostgresClient` reads: the driver's set, plus the members
  * the driver hands one acquired client. */
 export const POSTGRES_ADAPTER_OPTIONS = Object.freeze([...POSTGRES_DRIVER_OPTIONS,
-  'onClose', 'nativeCursor', 'serverTimeouts', 'cacheIdentity']);
+  'onClose', 'nativeCursor', 'serverTimeouts', 'cacheIdentity', 'reconnect']);
 
 /** What `postgresNotifications` reads: the limits and its listener policy. */
 export const POSTGRES_NOTIFICATION_OPTIONS = Object.freeze([...Object.keys(POSTGRES_DEFAULTS),

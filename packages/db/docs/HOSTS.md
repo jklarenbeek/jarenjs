@@ -100,8 +100,9 @@ PID-only cancellation request against a reusable session.
 listens for the session client's `'error'` event for as long as it holds
 it (pg-pool removes its own idle listener on acquire, so a backend the
 server terminated while the Store held it used to raise two uncaught
-exceptions and end the process). A lost session is marked, and every
-later call refuses `JD2087`, class `connection`. The one connection-loss
+exceptions and end the process). A lost session is marked: the call that
+met the loss refuses `JD2087`, class `connection`, and so does every later
+statement of a transaction the loss ended. The one connection-loss
 rule in `errors.js` classifies SQLSTATE class 08 and 57P01–57P03, a
 socket errno (`ECONNRESET`, `EPIPE`, `ECONNREFUSED`, `ETIMEDOUT`, …) and
 node-postgres's uncoded "Connection terminated …" alike, and sets
@@ -111,9 +112,11 @@ one that had written nothing), `false` when a writing transaction was open,
 its COMMIT was in flight, or an autocommit write was — any of them may have
 committed before the session went. A statement prepared for writing
 (trusted SQL's `access: 'write'`) counts as a write whatever its text
-(`SELECT fn()` can insert). A lost session answers every later call with a
-fresh `JD2087` of its own. `store.transaction`'s `retry`
-never retries a connection loss.
+(`SELECT fn()` can insert). A Store opened without `owner` runs its next
+call that starts work on a fresh session from the driver's source
+([POSTGRESQL.md](./POSTGRESQL.md)); a Store with `owner`, whose lock ended
+with the session, answers every later call with a fresh `JD2087` of its
+own. `store.transaction`'s `retry` never retries a connection loss.
 
 **The hold limit is the Store's, not the server's.** `holdTimeoutMs`
 (MODEL-FORMAT §5.1) rolls a transaction back without ending the session

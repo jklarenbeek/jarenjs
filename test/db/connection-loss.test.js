@@ -97,6 +97,11 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
     return rows.length;
   };
 
+  /** The store's session as the server sees it. @param {any} store */
+  const backend = (store) => store.transaction(async (/** @type {any} */ tx) => /** @type {any} */ (await tx.sql.prepare(
+    "SELECT pg_backend_pid() AS pid, current_setting('statement_timeout') AS timeout, current_setting('search_path') AS path, "
+    + "current_setting('default_transaction_read_only') AS ro", { access: 'read' }).get([])));
+
   /** Run `fn` with uncaught exceptions recorded instead of fatal. */
   const recordingUncaught = async (/** @type {(uncaught: unknown[]) => Promise<void>} */ fn) => {
     /** @type {unknown[]} */
@@ -107,17 +112,22 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
     finally { process.off('uncaughtException', listener); }
   };
 
-  it('terminating an idle Store\'s backend raises nothing uncaught; the next call is JD2087, retryable', async () => {
+  it('terminating an idle Store\'s backend raises nothing uncaught; the next call runs on a fresh session, set up as the first', async () => {
     await recordingUncaught(async (uncaught) => {
       const application = `jaren-loss-idle-${process.pid}`;
-      const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
-      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }) });
+      const pool = new pg.Pool({ connectionString: url, max: 1, application_name: application });
+      // one session at a time: the dead one goes back before a fresh one is taken
+      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema, maxConnections: 1, statementTimeoutMs: 4321 }) });
       try {
         await store.collection('docs').put({ id: 'a' });
+        const before = await backend(store);
         assert.ok(await terminate(application) >= 1);
         await new Promise((resolve) => setTimeout(resolve, 200));
-        await assert.rejects(store.collection('docs').get('a'), (/** @type {any} */ error) =>
-          error.code === 'JD2087' && error.class === 'connection' && error.retryable === true);
+        assert.deepEqual(await store.collection('docs').get('a'), { id: 'a' });
+        await store.collection('docs').put({ id: 'b' });
+        const after = await backend(store);
+        assert.notEqual(after.pid, before.pid, 'a fresh session');
+        assert.deepEqual([after.timeout, after.path], ['4321ms', `"${schema}", pg_temp`]);
         assert.deepEqual(uncaught, []);
       }
       finally {
@@ -143,6 +153,127 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
           assert.equal(primary.retryable, false, 'the transaction outcome was at stake');
           return true;
         });
+        assert.deepEqual(uncaught, []);
+      }
+      finally {
+        await store.close().catch(() => {});
+        await pool.end().catch(() => {});
+      }
+    });
+  });
+
+  it('a transaction body that goes on after its session is lost keeps refusing JD2087: nothing it writes later runs on a fresh session', async () => {
+    await recordingUncaught(async (uncaught) => {
+      const application = `jaren-loss-body-${process.pid}`;
+      const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
+      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }) });
+      try {
+        /** @type {string[]} */
+        const seen = [];
+        await assert.rejects(store.transaction(async (tx) => {
+          await tx.collection('docs').put({ id: 'body-1' });
+          await terminate(application);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          for (const id of ['body-2', 'body-3'])
+            await Promise.resolve(tx.collection('docs').put({ id })).then(() => seen.push('ok'), (error) => seen.push(error.code));
+        }), (/** @type {any} */ error) => (error instanceof AggregateError ? error.errors[0] : error).code === 'JD2087');
+        assert.deepEqual(seen, ['JD2087', 'JD2087']);
+        // the call after the transaction runs on a fresh session, and finds none of it
+        assert.deepEqual(await Promise.all(['body-1', 'body-2', 'body-3'].map((id) => store.collection('docs').get(id))),
+          [undefined, undefined, undefined]);
+        await store.collection('docs').put({ id: 'body-after' });
+        assert.deepEqual(await store.collection('docs').get('body-after'), { id: 'body-after' });
+        assert.deepEqual(uncaught, []);
+      }
+      finally {
+        await store.close().catch(() => {});
+        await pool.end().catch(() => {});
+      }
+    });
+  });
+
+  it('a read-only store takes its fresh session read-only', async () => {
+    await recordingUncaught(async (uncaught) => {
+      const application = `jaren-loss-ro-${process.pid}`;
+      const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
+      const writer = await openStore(MODEL, { driver: postgresDriver(pool, { schema }) });
+      await writer.collection('docs').put({ id: 'ro' });
+      await writer.close();
+      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }), readOnly: true });
+      try {
+        const before = await backend(store);
+        await terminate(application);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        assert.deepEqual(await store.collection('docs').get('ro'), { id: 'ro' });
+        const after = await backend(store);
+        assert.notEqual(after.pid, before.pid);
+        assert.equal(after.ro, 'on');
+        assert.deepEqual(uncaught, []);
+      }
+      finally {
+        await store.close().catch(() => {});
+        await pool.end().catch(() => {});
+      }
+    });
+  });
+
+  it('a store with an owner stays refused once its session is lost: its lock went with it', async () => {
+    await recordingUncaught(async (uncaught) => {
+      const application = `jaren-loss-owner-${process.pid}`;
+      const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
+      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }), owner: { id: 'loss' } });
+      try {
+        await store.collection('docs').put({ id: 'owned' });
+        await terminate(application);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        for (let i = 0; i < 2; i++)
+          await assert.rejects(Promise.resolve().then(() => store.collection('docs').get('owned')), { code: 'JD2087' });
+        assert.deepEqual(uncaught, []);
+      }
+      finally {
+        await store.close().catch(() => {});
+        await pool.end().catch(() => {});
+      }
+    });
+  });
+
+  it('a fresh session the source cannot give answers JD2087, retryable and naming no address, and the next call tries again', async () => {
+    await recordingUncaught(async (uncaught) => {
+      const application = `jaren-loss-down-${process.pid}`;
+      const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
+      /** @type {'up' | 'down' | 'late'} */
+      let state = 'up';
+      let connects = 0;
+      const source = { connect: async () => {
+        connects++;
+        if (state === 'down') throw Object.assign(new Error('connect ECONNREFUSED 10.9.8.7:5499'),
+          { code: 'ECONNREFUSED', errno: -111, syscall: 'connect', address: '10.9.8.7', port: 5499 });
+        if (state === 'late') await new Promise((resolve) => setTimeout(resolve, 600));
+        return pool.connect();
+      } };
+      const store = await openStore(MODEL, { driver: postgresDriver(source, { schema, acquisitionTimeoutMs: 300 }) });
+      try {
+        await store.collection('docs').put({ id: 'down' });
+        await terminate(application);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        state = 'down';
+        const opened = connects;
+        const outcomes = await Promise.allSettled([0, 1, 2].map(() => Promise.resolve().then(() => store.collection('docs').get('down'))));
+        assert.ok(connects > opened && connects - opened <= 3, 'a refused call asks the source, callers arriving together once');
+        for (const outcome of outcomes) {
+          assert.equal(outcome.status, 'rejected');
+          const error = /** @type {any} */ (outcome).reason;
+          assert.deepEqual([error.code, error.class, error.retryable], ['JD2087', 'connection', true]);
+          assert.doesNotMatch(`${error.message} ${error.cause?.message}`, /10\.9\.8\.7|5499/);
+        }
+        // a session that arrives past the acquisition deadline is refused, and given back
+        state = 'late';
+        await assert.rejects(Promise.resolve().then(() => store.collection('docs').get('down')),
+          (/** @type {any} */ error) => error.code === 'JD2087' && error.retryable === true && error.cause?.code === 'JD2091');
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        assert.equal(pool.totalCount, 0, 'the dead session and the late one went back destroyed');
+        state = 'up';
+        assert.deepEqual(await store.collection('docs').get('down'), { id: 'down' });
         assert.deepEqual(uncaught, []);
       }
       finally {

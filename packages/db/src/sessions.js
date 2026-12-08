@@ -12,7 +12,9 @@
  * other call is a root call and checks out a session. Every use of a session
  * goes through here, one call at a time per session, so a session's own gate
  * never queues. Statements go to the session the calling context holds. A
- * session the server dropped is never handed out again.
+ * session the server dropped is not handed out again — unless its driver
+ * takes it again on its next call (a store without an owner), when it
+ * reports itself lost no longer.
  */
 import { isThenable, chain } from '@jarenjs/core/function';
 import { DbCompileError, DbRuntimeError } from './errors.js';
