@@ -181,4 +181,55 @@ describe('migrate() with { owner } on PostgreSQL', { skip: !url && 'JAREN_PG_URL
     }
     finally { for (const pool of pools) await pool.end(); }
   });
+
+  // a release the server does not confirm leaves the lock with the run's
+  // session: the run closes that session rather than pooling it, and the
+  // server lets the lock go as the session ends
+  // (the driver reads a statement through a cursor declared over its text)
+  for (const [how, answer] of /** @type {[string, (client: any, config: any, values: any) => Promise<any>][]} */ ([
+    ['answers that it released nothing', (client, config, values) =>
+      client.query({ ...config, text: config.text.replace(postgresDialect().owner.release, 'SELECT false AS released') }, values)],
+    ['runs past the statement timeout', async () => { throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }); }],
+  ])) {
+    it(`closes the run's session instead of pooling it when the owner lock's release ${how}`, async () => {
+      const own = `${schema}_r`;
+      const release = postgresDialect().owner.release;
+      const pools = [new pg.Pool({ connectionString: url, max: 3 }), new pg.Pool({ connectionString: url, max: 3 })];
+      /** @type {unknown[]} */
+      const returned = [];
+      const driver = postgresDriver({ connect: async () => {
+        const client = await pools[0].connect();
+        return new Proxy(client, { get(target, key) {
+          if (key === 'query') {
+            return (/** @type {any} */ config, /** @type {any} */ values) =>
+              (typeof config === 'object' && config.text.includes(release) ? answer(target, config, values) : target.query(config, values));
+          }
+          if (key === 'release') return (/** @type {any} */ error) => { returned.push(error); return target.release(error); };
+          const value = Reflect.get(target, key);
+          return typeof value === 'function' ? value.bind(target) : value;
+        } });
+      } }, { schema: own });
+      await admin.query(`DROP SCHEMA IF EXISTS "${own}" CASCADE; CREATE SCHEMA "${own}"`);
+      try {
+        await (await openStore(V1, { driver: postgresDriver(pools[1], { schema: own }) })).close();
+        const documents = chainFor(postgresDialect({ searchPath: own })).slice(0, 1);
+        assert.deepEqual((await migrate({ driver }, documents, { baseline: V1, model: V2, shadow: false, owner: { id: 'deploy' } })).applied, ['0001-tags']);
+        const destroyed = returned.filter((error) => error !== undefined);
+        assert.equal(destroyed.length, 1, 'one session, the run\'s, goes back destroyed; every other one is pooled');
+        assert.match(String(/** @type {any} */ (destroyed[0])?.message), /still holds the store's owner lock/);
+        // the server releases the lock as that session ends
+        const { rows: [{ objid }] } = await admin.query('SELECT ((n.oid::int8 - 2147483648)::int4::int8 & 4294967295)::text AS objid '
+          + 'FROM pg_catalog.pg_namespace n WHERE n.nspname = $1', [own]);
+        const held = async () => (await admin.query("SELECT count(*)::int AS n FROM pg_catalog.pg_locks WHERE locktype = 'advisory' AND granted "
+          + 'AND classid = $1::oid AND objsubid = 2 AND objid = $2::oid', [1246907985, objid])).rows[0].n;
+        for (let waited = 0; await held() > 0 && waited < 5000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+        assert.equal(await held(), 0);
+        await (await openStore(V2, { driver: postgresDriver(pools[1], { schema: own }), owner: { id: 'app' } })).close();
+      }
+      finally {
+        for (const pool of pools) await pool.end();
+        await admin.query(`DROP SCHEMA IF EXISTS "${own}" CASCADE`);
+      }
+    });
+  }
 });
