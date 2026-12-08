@@ -85,3 +85,9 @@ const scanned: Promise<TransferReport> = transferStore({ driver: identityDriver,
 void scanned.then((report) => report.refused.map((refusal) => refusal.reason === 'nul-character' ? refusal.path : refusal.column));
 // @ts-expect-error — a transfer reads the model both stores are at
 void transferStore({ driver: identityDriver, path: 'suite.db' }, null, {});
+// A copy from one namespace into another names both in a report of version 2.
+const copiedAcross: Promise<TransferReport> = transferStore({ driver: identityDriver, path: 'product.db' }, { driver: identityDriver, path: 'suite.db' },
+  { model: identityModel, namespace: { from: null, to: 'a' } });
+void copiedAcross.then((report) => (report.version === 2 ? [report.namespace.from, report.namespace.to] : [report.namespace]));
+// @ts-expect-error — a namespace pair names both sides
+void transferStore({ driver: identityDriver, path: 'product.db' }, null, { model: identityModel, namespace: { from: 'a' } });

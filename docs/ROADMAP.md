@@ -381,13 +381,6 @@ delete it or fix it.
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 
-- [ ] **A transfer from one namespace into another.** `transferStore`'s
-  `namespace` is one option for both sides, so a copy reads and writes the
-  same namespace. Moving a product's own file (its default namespace) into a
-  namespace of a shared file takes two steps today: `moveIntoNamespace` on a
-  copy of the file, then the transfer. Wanted: a `{ from, to }` namespace
-  option, in one snapshot and one target transaction as now, the row hash
-  unchanged (it is over the logical row), on both engines.
 - [ ] **A backlog read from the tick backwards is not counted where the rule's
   occurrences are not one step apart.** A tick whose backlog is longer than
   one search reads under the limits counts the occurrences before the span it

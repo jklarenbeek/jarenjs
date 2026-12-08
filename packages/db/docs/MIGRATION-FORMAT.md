@@ -1868,6 +1868,20 @@ schema (`{ driver }`, the driver naming the schema). `namespace` is the
 store namespace copied, the default namespace when absent; only the copied
 namespace's tables need be empty on the target.
 
+`namespace` may also be `{ from, to }`: the source's rows are read under
+`from` and written under `to`, each a namespace or `null` for the default
+namespace, in the same one snapshot and one target transaction. An
+application's own file, its default namespace, is copied into a namespace of
+a shared file by `{ from: null, to: 'stock' }`. A plain namespace is the
+same on both sides, as `{ from: 'stock', to: 'stock' }` is. The target is
+opened and migrated beforehand under `to`; every check below reads the
+source under `from` and the target under `to`. Tables pair by the names the
+model gives them, so a row hashes alike under either namespace. A
+`{ from, to }` of another form — a member missing, `undefined` or unknown, a
+namespace outside the grammar — is a `TypeError`, before either side is
+opened. The source and the target are two databases whichever namespaces
+the copy names: a copy within one file or one schema is refused.
+
 A database that holds several store namespaces — a default store and one per
 product, in one SQLite file or one PostgreSQL schema — is copied in ONE call
 by its list form, `transferStore(source, target, { stores: [{ model,
@@ -1877,11 +1891,12 @@ side. Every namespace is read in the one source snapshot and written in the
 one target transaction, every check below is made for every namespace before
 the first row is written, and every namespace is read back before the
 commit, so a refusal in any namespace leaves none of them written. Each
-namespace is named once (the default namespace by an entry without
-`namespace`), and a store's options are given in its entry: a call giving
-`stores` beside `model`, `namespace`, `expressions` or `registerFunctions`
-is refused, as is an empty list or a namespace named twice — a `TypeError`,
-before either side is opened. The single form is the list form's case of one
+target namespace is written by one entry (the default namespace by an entry
+without `namespace`, or with `to: null`), and a store's options are given in
+its entry: a call giving `stores` beside `model`, `namespace`, `expressions`
+or `registerFunctions` is refused, as is an empty list or two entries
+writing one namespace — a `TypeError`, before either side is opened. Two
+entries may read one source namespace into two target namespaces. The single form is the list form's case of one
 store, and answers that store's report alone.
 
 **What the host does first.** The target is opened as a store of `model` on
@@ -1895,9 +1910,10 @@ programs and migration history are therefore its own; a transfer copies
 rows only, and never the source's history, whose checksums are the source
 engine's. Writers to the source are stopped: the source is read in one
 snapshot, and a write after it is not carried. A copy is refused `JD2061`
-(busy, retryable, its `leases` naming each) while, on the source or the
-target, a namespace it copies holds an owner lease of its own (`scope:
-'namespace'`, MODEL-FORMAT §5.1), read again inside the target's write
+(busy, retryable, its `leases` naming each) while a namespace it reads on
+the source (`from`) or writes on the target (`to`) holds an owner lease of
+its own (`scope: 'namespace'`, MODEL-FORMAT §5.1), read again inside the
+target's write
 transaction; the database lease and another namespace's lease do not
 refuse it, and a scan (`target` `null`) writes nothing and is never
 refused.
@@ -2056,11 +2072,20 @@ never a path, a URL or an address:
 `job-schedules`, and a table is named as the model names it (an engine
 table by its unprefixed name; in `notCarried`, a store namespace's own owner
 lease table, listed beside `_jaren_owner` where the source holds one, by its
-full name `<namespace>___jaren_owner`). A table's `hash` is 32 hex digits: the sum,
+full name `<namespace>___jaren_owner`). `notCarried` names the source's
+tables, under `from`.
+
+`namespace` is the one namespace both sides stand in, `null` for the default
+namespace, in a report of `version` 1. A copy from one namespace into
+another answers `version` 2, whose one difference is `namespace`: `{ "from":
+null, "to": "stock" }`, each `null` for the default namespace. A reader of
+version 1 refuses it rather than take one namespace for both sides. A scan
+given `{ from, to }` answers the same report with `to: null`, so a scan
+before a copy equals the copy's report but for `to` and `scanned`. A table's `hash` is 32 hex digits: the sum,
 modulo 2^128, of the first 128 bits of the SHA-256 of each row's data as
 canonical JSON (its columns by name, a document parsed), so it does not
 depend on the order rows are read in, and the same data hashes alike on
-either engine — a copy's report equals a scan of its target, and a store
+either engine — a copy's tables equal a scan of its target under `to`, and a store
 written the same way on each engine scans alike. Derived columns, the row
 identity and what the target makes itself are not hashed. A scan (a `null`
 target) answers the same report with `to: null` and `scanned: true`, its
@@ -2098,7 +2123,9 @@ same record a call for that namespace alone answers:
 ```
 
 A scan of the list (a `null` target) answers it with `to: null` and
-`scanned: true`. A list copy refused for a value the target cannot hold
+`scanned: true`. The list report stays `version` 1 when an entry copies one
+namespace into another: each entry is a record of its own format and
+version, version 2 where its namespace changes. A list copy refused for a value the target cannot hold
 carries this list report as the error's `report`: each namespace's `refused`
 and `refusedCount` stand in its own entry.
 

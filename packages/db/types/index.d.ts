@@ -3322,12 +3322,15 @@ export interface TransferSide {
   /** `PRAGMA busy_timeout` for a SQLite file's connection, ms (default 5000). */
   busyTimeout?: number;
 }
+/** The namespace a transfer copies: one namespace, the same on both sides, or `{ from, to }`, the
+ * source read under `from` and the target written under `to`, each `null` for the default namespace. */
+export type TransferNamespace = string | { readonly from: string | null; readonly to: string | null };
 /** What `transferStore` reads to copy one store namespace (MIGRATION-FORMAT §6.5). */
 export interface TransferStoreOptions extends Pick<MigrateOptions, 'expressions' | 'registerFunctions'> {
   /** The model both stores are at: the head of each side's history. */
   model: unknown;
-  /** The store namespace copied (the default namespace when absent). */
-  namespace?: string;
+  /** The store namespace copied (the default namespace when absent), or `{ from, to }`. */
+  namespace?: TransferNamespace;
   /** Rows read per window (default 1000). */
   batchSize?: number;
   /** The list form's; refused beside `model`. */
@@ -3337,8 +3340,9 @@ export interface TransferStoreOptions extends Pick<MigrateOptions, 'expressions'
 export interface TransferStoreEntry extends Pick<MigrateOptions, 'expressions' | 'registerFunctions'> {
   /** The model both stores are at in this namespace: the head of each side's history there. */
   model: unknown;
-  /** The store namespace (the default namespace when absent); each is named once in a list. */
-  namespace?: string;
+  /** The store namespace (the default namespace when absent), or `{ from, to }`; each target
+   * namespace is written by one entry of a list. */
+  namespace?: TransferNamespace;
 }
 /** What `transferStore` reads to copy several store namespaces of one database in one call:
  * one source snapshot and one target transaction for all of them. Each store's options are
@@ -3366,21 +3370,34 @@ export interface TransferRefusal {
    * `rounded-integer`: a PostgreSQL `numeric` integer a double does not hold. */
   readonly reason: 'nul-character' | 'lone-surrogate' | 'rounded-integer';
 }
-/** A transfer's report: a stable, versioned record that names tables only. */
-export interface TransferReport {
-  readonly format: 'jaren-transfer-report';
+/** A transfer's report: a stable, versioned record that names tables only. Version 1 names the one
+ * namespace both sides stand in; version 2, a copy from one namespace into another, names both. */
+export type TransferReport = TransferReportOneNamespace | TransferReportNamespaceChange;
+/** The report of a transfer that reads and writes one namespace. */
+export interface TransferReportOneNamespace extends TransferReportBody {
   readonly version: 1;
+  /** `null` for the default namespace. */
+  readonly namespace: string | null;
+}
+/** The report of a copy from one namespace into another: `from` the source's, `to` the target's,
+ * each `null` for the default namespace. */
+export interface TransferReportNamespaceChange extends TransferReportBody {
+  readonly version: 2;
+  readonly namespace: { readonly from: string | null; readonly to: string | null };
+}
+/** The members every version of a transfer's report holds. */
+export interface TransferReportBody {
+  readonly format: 'jaren-transfer-report';
   readonly from: { readonly dialect: 'sqlite' | 'postgres' };
   /** `null` for a scan, which has no target. */
   readonly to: { readonly dialect: 'sqlite' | 'postgres' } | null;
-  readonly namespace: string | null;
   /** Whether the call only scanned the source. */
   readonly scanned: boolean;
   /** Each table carried, by its name in the model (a physical layout's by its table; an engine table by the engine's, unprefixed):
    * its rows and an order-independent hash of their data, the same on either engine. */
   readonly tables: readonly { readonly table: string; readonly kind: 'collection' | 'entity' | 'join' | 'physical' | 'jobs' | 'job-checkpoints' | 'job-schedules';
     readonly rows: number; readonly hash: string }[];
-  /** The engine tables the source holds that a transfer does not carry. */
+  /** The engine tables the source holds that a transfer does not carry, under its namespace. */
   readonly notCarried: readonly { readonly table: string; readonly kind: 'history' | 'history-identity' | 'owner' | 'change-log' | 'change-log-state' | 'replication';
     readonly rows: number }[];
   /** The first 1000 values the target cannot hold (a scan's; a copy refuses instead). */

@@ -13,10 +13,16 @@
  * transaction, every check of every namespace made before the first row is
  * written, so a database holding several namespaces moves whole or not at
  * all. The single form is the list form's case of one store.
+ * A store's `namespace` is one namespace, read on the source and written on
+ * the target alike, or `{ from, to }`: the source's rows are read under
+ * `from` and written under `to`, each a namespace or `null` for the default
+ * namespace. Tables pair by the names the model gives them, so a row hashes
+ * alike under either namespace.
  * The source is never written: a SQLite file is opened read-only, and a
  * PostgreSQL schema is read in one REPEATABLE READ transaction. A copy is
  * refused (`JD2061`) while, on either side, a store namespace it reads or
- * writes has a live owner lease of its own (`scope: 'namespace'`): that
+ * writes (its `from` on the source, its `to` on the target) has a live
+ * owner lease of its own (`scope: 'namespace'`): that
  * store would write beside the copy. It is read before the copy and again
  * inside the target's write transaction. The database lease does not refuse
  * a copy, a lease of another namespace does not, and a scan never is. Both sides
@@ -73,6 +79,9 @@ const STORE_OPTIONS = Object.freeze(['model', 'namespace', 'expressions', 'regis
 /** The report's format name and version: a reader that meets another refuses it. */
 const TRANSFER_REPORT_FORMAT = 'jaren-transfer-report';
 const TRANSFER_REPORT_VERSION = 1;
+/** A copy from one namespace into another names both in its `namespace`, `{ from, to }`, where
+ * version 1 names one: a reader of version 1 refuses it rather than read one namespace there. */
+const TRANSFER_REPORT_MOVED_VERSION = 2;
 /** The list form's report has a format of its own, so a reader of one store's report never
  * mistakes it for one; it holds one report of the single form per store, unchanged. */
 const TRANSFER_STORES_REPORT_FORMAT = 'jaren-transfer-stores-report';
@@ -197,9 +206,11 @@ async function placeOf(connection) {
  * shape is then compared as a status read compares it.
  * @param {any} connection @param {any} side @param {string} which
  * @param {any} store - one store's copy ({@link storeOf})
+ * @param {{ namespace: string | undefined, names: any, where: string }} at - the store's namespace on this side
  */
-async function checkAtHead(connection, side, which, store) {
-  const { model, namespace, names, where } = store;
+async function checkAtHead(connection, side, which, store, at) {
+  const { model } = store;
+  const { namespace, names, where } = at;
   const observed = await readMigrationHistory(connection, false, names);
   const rows = observed.history.rows;
   if (rows.length === 0)
@@ -541,19 +552,52 @@ function pairTables(from, to, where) {
 }
 
 /**
- * One store's copy, read from its options: its model, its namespace, the
- * engine's table names there, and how a refusal names where it stands. The
- * single form's default namespace goes unnamed, as it always has; a list
- * names the store of every refusal, the default namespace among them.
+ * The namespaces one store's copy reads and writes: a namespace, the same on
+ * both sides (absent, the default namespace), or `{ from, to }`, each a
+ * namespace or `null` for the default namespace.
+ * @param {any} option @param {string} at - how a bad namespace is named
+ * @returns {{ from: string | undefined, to: string | undefined }}
+ */
+function namespacesOf(option, at) {
+  if (option === null || typeof option !== 'object') {
+    const namespace = checkNamespace(option, at);
+    return { from: namespace, to: namespace };
+  }
+  const members = Object.keys(option);
+  if (Array.isArray(option) || members.length !== 2 || option.from === undefined || option.to === undefined)
+    throw new TypeError(`${at} is a namespace, or { from, to } with each a namespace or null for the default namespace, `
+      + `not ${Array.isArray(option) ? 'an array' : `{ ${members.join(', ')} }`}`);
+  const sideOf = (/** @type {'from' | 'to'} */ member) => (option[member] === null ? undefined
+    : checkNamespace(option[member], `${at} member '${member}'`));
+  return { from: sideOf('from'), to: sideOf('to') };
+}
+
+/** How a message names a namespace. @param {string | undefined} namespace */
+const namespaceWords = (namespace) => (namespace === undefined ? 'the default namespace' : `namespace '${namespace}'`);
+
+/**
+ * One store's copy, read from its options: its model, the namespace it reads
+ * on the source and the one it writes on the target, the engine's table
+ * names in each, and how a refusal names where it stands. The single form's
+ * default namespace goes unnamed, as it always has, where both sides are
+ * one namespace; a list, or a copy from one namespace into another, names
+ * the store of every refusal, the default namespace among them.
  * @param {any} options @param {string} namespaceAt - how a bad namespace is named
  * @param {boolean} list
  */
 function storeOf(options, namespaceAt, list) {
-  const namespace = checkNamespace(options.namespace, namespaceAt);
+  const { from, to } = namespacesOf(options.namespace, namespaceAt);
+  const moved = from !== to;
+  const sideOf = (/** @type {string | undefined} */ namespace) => ({
+    namespace, names: engineNames(namespace),
+    where: namespace !== undefined || list || moved ? ` in ${namespaceWords(namespace)}` : '',
+  });
+  const source = sideOf(from), target = sideOf(to);
   return {
-    model: options.model, namespace, expressions: options.expressions, registerFunctions: options.registerFunctions,
-    names: engineNames(namespace),
-    where: namespace !== undefined ? ` in namespace '${namespace}'` : list ? ' in the default namespace' : '',
+    model: options.model, expressions: options.expressions, registerFunctions: options.registerFunctions,
+    source, target, moved,
+    // a refusal of the pair: the source's table and the target's
+    where: moved ? ` from ${namespaceWords(from)} into ${namespaceWords(to)}` : source.where,
   };
 }
 
@@ -562,8 +606,8 @@ function storeOf(options, namespaceAt, list) {
  * the single form's one store, or each entry of `stores`. The list form
  * takes every store's options in its own entry, so a call giving `stores`
  * and one store's options beside it is refused rather than guessed at; and
- * each namespace is named once, since a second entry would copy its rows
- * again into the tables the first has just filled.
+ * each namespace is written by one entry, since a second entry would copy
+ * its rows again into the tables the first has just filled.
  * @param {any} options @returns {any[]}
  */
 function storesOf(options) {
@@ -586,13 +630,16 @@ function storesOf(options) {
     if (entry === undefined || entry.model === undefined || entry.model === null || typeof entry.model !== 'object')
       throw new TypeError(`${at} needs { model }: the model both stores are at in its namespace`);
     const store = storeOf(entry, `${at} member 'namespace'`, true);
-    if (seen.has(store.namespace))
-      throw new TypeError(`${at} names ${store.namespace === undefined ? 'the default namespace' : `namespace '${store.namespace}'`} `
-        + 'a second time: give each namespace one entry');
-    seen.add(store.namespace);
+    // a second entry writing a namespace would copy its rows again into the tables the first has just filled
+    if (seen.has(store.target.namespace))
+      throw new TypeError(`${at} names ${namespaceWords(store.target.namespace)} a second time as the namespace it writes: `
+        + 'give each namespace one entry');
+    seen.add(store.target.namespace);
     return store;
   });
 }
+
+/** @typedef {string | { from: string | null, to: string | null }} TransferNamespace */
 
 /**
  * Copy a store's rows from one engine to another, or scan them with no
@@ -602,9 +649,9 @@ function storesOf(options) {
  * @param {{ driver: any, path?: string, busyTimeout?: number }} source - never written
  * @param {{ driver: any, path?: string, busyTimeout?: number } | null} target - opened and
  *   migrated to the model on its own engine beforehand, its model tables empty; `null` scans
- * @param {{ model?: any, namespace?: string, expressions?: Record<string, any>,
+ * @param {{ model?: any, namespace?: TransferNamespace, expressions?: Record<string, any>,
  *   registerFunctions?: (connection: any) => any, batchSize?: number,
- *   stores?: { model: any, namespace?: string, expressions?: Record<string, any>,
+ *   stores?: { model: any, namespace?: TransferNamespace, expressions?: Record<string, any>,
  *     registerFunctions?: (connection: any) => any }[] }} options
  * @returns {Promise<any>} the report: one store's, or the list form's record of each
  */
@@ -628,27 +675,29 @@ export async function transferStore(source, target, options) {
     }
     // a store that owns a namespace the copy reads or writes, by a lease of
     // its own, keeps writing beside it; a scan copies nothing
-    const leased = /** @type {string[]} */ (stores.map((store) => store.namespace).filter((namespace) => namespace !== undefined));
+    const leasedOn = (/** @type {'source' | 'target'} */ side) => /** @type {string[]} */ ([...new Set(stores
+      .map((store) => store[side].namespace).filter((namespace) => namespace !== undefined))]);
+    const read = leasedOn('source'), written = leasedOn('target');
     const { now } = resolveRuntime(undefined);
     if (to !== null) {
       phase = 'reading the owner leases';
-      await refuseNamespaceLeases(from, now, 'a transfer out of this database', leased);
-      await refuseNamespaceLeases(to, now, 'a transfer into this database', leased);
+      await refuseNamespaceLeases(from, now, 'a transfer out of this database', read);
+      await refuseNamespaceLeases(to, now, 'a transfer into this database', written);
     }
     /** @type {any[]} */ const plans = [];
     for (const store of stores) {
       phase = `reading the model's tables${store.where}`;
-      const sourcePlan = transferTablesOf(from, store.model, store.namespace, store.expressions);
-      const targetPlan = to === null ? null : transferTablesOf(to, store.model, store.namespace, store.expressions);
+      const sourcePlan = transferTablesOf(from, store.model, store.source.namespace, store.expressions);
+      const targetPlan = to === null ? null : transferTablesOf(to, store.model, store.target.namespace, store.expressions);
       plans.push({ ...store, sourceOwned: sourcePlan.tables, sourcePhysical: sourcePlan.physical,
         targetOwned: targetPlan?.tables ?? null, targetPhysical: targetPlan?.physical ?? null });
     }
     for (const store of plans) {
-      phase = `checking the source's history${store.where}`;
-      await checkAtHead(from, source, 'source', store);
+      phase = `checking the source's history${store.source.where}`;
+      await checkAtHead(from, source, 'source', store, store.source);
       if (to !== null && target !== null) {
-        phase = `checking the target's history${store.where}`;
-        await checkAtHead(to, target, 'target', store);
+        phase = `checking the target's history${store.target.where}`;
+        await checkAtHead(to, target, 'target', store, store.target);
       }
     }
     const sourceIsSqlite = from.dialect.name === 'sqlite';
@@ -673,7 +722,7 @@ export async function transferStore(source, target, options) {
       const refusedCount = reports.reduce((count, report) => count + report.refusedCount, 0);
       if (refusedCount > 0) {
         const first = scans.flatMap((scan) => scan.report.refused.map((/** @type {any} */ r) => `${r.reason} in table '${r.table}'`
-          + `${scan.store.where} at key ${JSON.stringify(r.key)}, column '${r.column}'${r.path === '' ? '' : ` path '${r.path}'`}`))
+          + `${scan.store.source.where} at key ${JSON.stringify(r.key)}, column '${r.column}'${r.path === '' ? '' : ` path '${r.path}'`}`))
           .slice(0, 3).join('; ');
         throw Object.assign(refuse(`the source holds ${refusedCount} value(s) the ${to.dialect.name} target cannot hold as read `
           + `(${first}${refusedCount > 3 ? '; …' : ''}); the error's report names each — change them in the source, then transfer; `
@@ -681,7 +730,7 @@ export async function transferStore(source, target, options) {
       }
       phase = 'copying into the target';
       await copyInto(scope, to, scans, size, (/** @type {any} */ write) =>
-        refuseNamespaceLeases(write, now, 'a transfer into this database', leased));
+        refuseNamespaceLeases(write, now, 'a transfer into this database', written));
       return answer;
     }, undefined, 'deferred', from.dialect.name === 'postgres' ? { isolation: 'repeatable read' } : undefined);
   }
@@ -708,7 +757,7 @@ export async function transferStore(source, target, options) {
  * @param {{ from: any, to: any }} sides - the report's dialects
  */
 async function scanStore(scope, store, checks, size, sides) {
-  const { namespace, names, where } = store;
+  const { namespace, names, where } = store.source;
   const sourceTables = [...modelTables(scope, store.sourceOwned, namespace, store.sourcePhysical,
     await physicalReferencesOf(scope, store.sourcePhysical, namespace)), ...await engineTables(scope, namespace)];
   // a SQLite AUTOINCREMENT table's next key, which may lie past its highest row (a deleted row's key is never reused)
@@ -755,10 +804,10 @@ async function scanStore(scope, store, checks, size, sides) {
   }
   const report = {
     format: TRANSFER_REPORT_FORMAT,
-    version: TRANSFER_REPORT_VERSION,
+    version: store.moved ? TRANSFER_REPORT_MOVED_VERSION : TRANSFER_REPORT_VERSION,
     from: sides.from,
     to: sides.to,
-    namespace: namespace ?? null,
+    namespace: store.moved ? { from: namespace ?? null, to: store.target.namespace ?? null } : namespace ?? null,
     scanned: sides.to === null,
     tables: sourceTables.map((spec) => {
       const sum = /** @type {TableSum} */ (sums.get(spec.name));
@@ -795,9 +844,9 @@ async function copyInto(scope, to, scans, size, leases) {
     await leases(write);
     /** @type {{ store: any, sums: Map<string, TableSum>, pairs: any[] }[]} */ const copies = [];
     for (const { store, sourceTables, sums, sequences } of scans) {
-      const { namespace, where } = store;
+      const { namespace, where } = store.target;
       const targetTables = [...modelTables(to, store.targetOwned, namespace, store.targetPhysical), ...await engineTables(write, namespace)];
-      const pairs = pairTables(sourceTables, targetTables, where);
+      const pairs = pairTables(sourceTables, targetTables, store.where);
       for (const { to: twin } of pairs) if (twin?.kind === 'physical') await checkPhysicalTarget(write, twin, where);
       const occupied = [];
       for (const spec of targetTables) if (await holdsRows(write, spec.table)) occupied.push(spec.name);
@@ -834,8 +883,8 @@ async function copyInto(scope, to, scans, size, leases) {
           if (twin === undefined) continue;
           const violations = await rowsOf(write, sqliteNamespaceMove.foreignKeyCheck(dialect.quoteIdentifier(twin.table)));
           if (violations.length > 0)
-            throw refuse(`the copy was rolled back: table '${twin.name}'${store.where} holds ${violations.length} row(s) whose foreign key `
-              + `names no row of '${logicalName(store.namespace, String(violations[0].parent))}'; the target is as it was`);
+            throw refuse(`the copy was rolled back: table '${twin.name}'${store.target.where} holds ${violations.length} row(s) whose foreign key `
+              + `names no row of '${logicalName(store.target.namespace, String(violations[0].parent))}'; the target is as it was`);
         }
       }
     }
