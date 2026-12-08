@@ -635,12 +635,6 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **A host learns of a lost owner session only from a failing call.** A
-  store opened with `owner` takes no fresh session after a loss — its lock
-  ended with the session — and exposes no signal of it, so a host holding one
-  per tenant on one driver finds the loss on that tenant's next request.
-  Wanted: a per-store signal (a promise or an event) that names the store and
-  that a host can reopen on before a request fails.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their

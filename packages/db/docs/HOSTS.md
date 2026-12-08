@@ -115,8 +115,9 @@ committed before the session went. A statement prepared for writing
 (`SELECT fn()` can insert). A Store opened without `owner` runs its next
 call that starts work on a fresh session from the driver's source
 ([POSTGRESQL.md](./POSTGRESQL.md)); a Store with `owner`, whose lock ended
-with the session, answers every later call with a fresh `JD2087` of its
-own. `store.transaction`'s `retry` never retries a connection loss.
+with the session, refuses every later call `JD2061`, not retryable, each with
+an error of its own, and tells its `onLost`. `store.transaction`'s `retry`
+never retries a connection loss.
 
 **The hold limit is the Store's, not the server's.** `holdTimeoutMs`
 (MODEL-FORMAT §5.1) rolls a transaction back without ending the session
@@ -276,7 +277,8 @@ all — 0.9 ms with 2,000 other advisory locks held.
 **Hearing that the lease was lost.** `owner: { id, leaseMs, onLost(holder) }`
 is called once, outside the Store's gate, when the Store learns its lease is
 gone — on SQLite when a renewal finds another holder's row (or none), on
-PostgreSQL when a call finds the owning session gone — with `{ owner,
+PostgreSQL as soon as the driver hears the owning session end (its error
+event, with no call made) or a call finds it gone — with `{ owner,
 expiresAt }` of the new holder (`null`s when none is named). The Store does
 not close itself: the host decides, and every later call refuses `JD2061`
 until it does. A throw or a rejection in `onLost` is ignored. Closing a Store

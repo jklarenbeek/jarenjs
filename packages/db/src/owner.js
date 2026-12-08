@@ -377,12 +377,16 @@ function sessionLock(strategy, context, owner, connection) {
   let held = false;
   /** Whether the host was told the lock went with its session. */
   let told = false;
+  const tell = () => {
+    if (!held || told) return;
+    told = true;
+    tellLost(owner.onLost, { owner: null, expiresAt: null });
+  };
+  // the host hears the session end when the driver does, before a call fails
+  context.whenLost?.(() => { if (context.lost?.() === true) tell(); });
   const refuseLost = () => {
     if (held && context.lost?.() === true) {
-      if (!told) {
-        told = true;
-        tellLost(owner.onLost, { owner: null, expiresAt: null });
-      }
+      tell();
       throw notOwner(`the session that held the owner lock of this store ('${owner.id}') ended, and the lock with it: `
         + 'this store no longer owns its database', { owner: null, expiresAt: null }, false);
     }

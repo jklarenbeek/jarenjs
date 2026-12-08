@@ -187,8 +187,9 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
       assert.equal(error.code, 'JD2087');
       const first = await store.transaction(async () => {}, { retry: { attempts: 5 } }).catch((/** @type {any} */ e) => e);
       const second = await store.collection('docs').get('o').catch((/** @type {any} */ e) => e);
-      assert.equal(first.code, 'JD2087');
-      assert.equal(second.code, 'JD2087');
+      // the store no longer owns its database: not a loss a retry recovers
+      assert.deepEqual([first.code, first.retryable], ['JD2061', false]);
+      assert.deepEqual([second.code, second.retryable], ['JD2061', false]);
       assert.notEqual(first, second, 'not one object thrown to every caller');
       assert.equal(second.attempts, undefined, "the first caller's attempts stay the first caller's");
     }

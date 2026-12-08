@@ -3802,9 +3802,11 @@ export function openStore(model, options) {
               options?.first === true, options?.unbounded === true),
           // never from inside a transaction's own synchronous body
           renewsInline: () => ctx().currentRoot === null || opened.mustQueue,
-          // on a store with several sessions the lock lives on the first one,
-          // and the others must not outlive it
-          lost: severalSessions ? () => opened.primary.lost() : undefined,
+          // the session the lock lives on — on a store with several, the
+          // first, which the others must not outlive — and the host hears
+          // it end as soon as the driver does
+          lost: () => (severalSessions ? opened.primary : opened).lost(),
+          whenLost: (/** @type {() => void} */ listener) => (severalSessions ? opened.primary : opened).whenLost?.(listener),
           // the file this store holds: a held store of the same id follows its lease
           identify: typeof options.driver.databaseIdentity === 'function'
             ? (/** @type {any} */ c) => options.driver.databaseIdentity(c) : sqliteDatabasePath,

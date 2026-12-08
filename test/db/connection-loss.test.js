@@ -217,17 +217,28 @@ describe('a lost PostgreSQL session', { skip: !url && 'JAREN_PG_URL is not set' 
     });
   });
 
-  it('a store with an owner stays refused once its session is lost: its lock went with it', async () => {
+  it('a store with an owner tells its host when its session ends, before any call, and stays refused: its lock went with it', async () => {
     await recordingUncaught(async (uncaught) => {
       const application = `jaren-loss-owner-${process.pid}`;
       const pool = new pg.Pool({ connectionString: url, max: 2, application_name: application });
-      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }), owner: { id: 'loss' } });
+      /** @type {any[]} */
+      const told = [];
+      /** @type {(value?: unknown) => void} */
+      let heard = () => {};
+      const hearing = new Promise((resolve) => { heard = resolve; });
+      const store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }),
+        owner: { id: 'loss', onLost: (/** @type {any} */ holder) => { told.push(holder); heard(); } } });
       try {
         await store.collection('docs').put({ id: 'owned' });
         await terminate(application);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        for (let i = 0; i < 2; i++)
-          await assert.rejects(Promise.resolve().then(() => store.collection('docs').get('owned')), { code: 'JD2087' });
+        // no call made: the driver heard the session end
+        await Promise.race([hearing, new Promise((resolve) => setTimeout(resolve, 2000))]);
+        assert.deepEqual(told, [{ owner: null, expiresAt: null }]);
+        for (let i = 0; i < 2; i++) {
+          await assert.rejects(Promise.resolve().then(() => store.collection('docs').get('owned')),
+            (/** @type {any} */ error) => error.code === 'JD2061' && error.retryable === false);
+        }
+        assert.equal(told.length, 1, 'told once');
         assert.deepEqual(uncaught, []);
       }
       finally {

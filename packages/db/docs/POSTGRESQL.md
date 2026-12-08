@@ -849,11 +849,13 @@ itself through trusted SQL — a `SET`, a temporary table, a session lock — do
 not come back with the fresh session.
 
 A Store opened with `owner` is never given a fresh session: its owner lock
-ended with the session that held it. Unpinned work can continue on its
-surviving sessions; once the first session is lost, the Store's own tracked
-unit of work refuses `JD2087`, and the host closes and opens it again. None of
-this authorizes replaying an uncertain write or reusing an old transaction
-handle.
+ended with the session that held it (on several sessions, the first). The call
+that met the loss answers `JD2087`; every later call refuses `JD2061`, not
+retryable, on its other sessions too, and the owner's `onLost` is told once,
+as soon as the driver hears the session end — with no call made, when the
+server ended it — so a host holding one Store per tenant closes and opens the
+one that lost it before a request fails. None of this authorizes replaying an
+uncertain write or reusing an old transaction handle.
 
 The committed [measurement](../../../benchmark/postgres-sessions-result.json)
 compares one Store on N sessions with N Stores of one session each; the last

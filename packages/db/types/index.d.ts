@@ -1391,8 +1391,9 @@ export interface StoreOwnerLease {
   leaseMs?: number;
   held?: undefined;
   /** Called once, outside the store's gate, when the store learns its lease
-   * was taken over (SQLite: a renewal finds another holder; PostgreSQL: a call
-   * finds the owning session gone). The store does not close itself and
+   * was taken over (SQLite: a renewal finds another holder; PostgreSQL: the
+   * driver hears the owning session end, with no call made, or a call finds
+   * it gone). The store does not close itself and
    * refuses every later call `JD2061`; a throw or rejection here is ignored. */
   onLost?: (holder: { owner: string | null; expiresAt: number | null }) => unknown;
 }

@@ -1104,6 +1104,8 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     queueCapacity: raw.queueCapacity ?? Infinity,
     /** Whether the binding lost its session: every later call on it refuses. */
     lost: () => raw.lost?.() === true,
+    /** Hear the session end, where the binding can tell (PostgreSQL's). @param {() => void} listener */
+    whenLost: (listener) => raw.whenLost?.(listener),
     /**
      * A transaction. `fn`'s value is returned; a throw rolls back exactly
      * this level and rethrows. A refused COMMIT or RELEASE also rolls

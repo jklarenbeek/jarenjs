@@ -313,12 +313,20 @@ export function adaptPostgresClient(client, options = undefined) {
   // the session was acquired, so without this one the process died of an
   // uncaught exception. The session is marked lost; the next call refuses
   // coded (JD2087) instead of reaching a dead socket.
+  /** Who asked to hear the session end (`whenLost`): told once per loss,
+   * outside whatever call met it. @type {Set<() => void>} */
+  const lossListeners = new Set();
+  const tellLoss = () => {
+    for (const listener of lossListeners) queueMicrotask(listener);
+  };
   const lost = (/** @type {unknown} */ error) => {
     // an autocommit write in flight has an outcome at stake too: it may
     // have committed before the session went
     const atStake = (inTransaction && wrote) || fate === 'unknown' || (activeQuery !== null && activeQuery.writes);
     if (inTransaction || atStake) fate = 'unknown';
-    poisoned ??= connectionLost(error, { outcomeAtStake: atStake });
+    if (poisoned !== null) return;
+    poisoned = connectionLost(error, { outcomeAtStake: atStake });
+    tellLoss();
   };
   /**
    * What a call on a lost or closed session is refused with. A lost
@@ -448,7 +456,9 @@ export function adaptPostgresClient(client, options = undefined) {
         // write — each may have committed before the session went
         const atStake = (inTransaction && wrote) || (/^\s*COMMIT\b/i.test(sql) && wrote) || (!inTransaction && changes);
         if (atStake) fate = 'unknown';
+        const first = poisoned === null;
         poisoned = connectionLost(error, { outcomeAtStake: atStake });
+        if (first) tellLoss();
         throw poisoned;
       }
       throw error;
@@ -509,6 +519,9 @@ export function adaptPostgresClient(client, options = undefined) {
     // a session the server or the network dropped: every later call
     // refuses, unless the next one outside a transaction takes it again
     lost: () => poisoned !== null && (typeof options?.reconnect !== 'function' || inTransaction || poisoned.code !== 'JD2087'),
+    /** Hear the session end, as soon as the driver does — its error event,
+     * or the call that met it. @param {() => void} listener */
+    whenLost: (listener) => { lossListeners.add(listener); },
     settleCancellation: () => cancelling,
     // Initialization uses the same request owner as normal SQL and cleanup.
     query,
