@@ -109,9 +109,6 @@ const rowsOf = async (scope, sql, params = [], metadata = undefined) =>
 /** Whether a declared column type is PostgreSQL's `jsonb`. @param {unknown} type */
 const isJsonType = (type) => typeof type === 'string' && /^\s*jsonb\b/i.test(type);
 
-/** Bytes as lower-case hex. @param {Uint8Array} bytes */
-const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-
 /**
  * The text a row is hashed by: JSON with every object's members in code-unit
  * order, which is canonical JSON (`canonicalizeJson`) for every value it
@@ -123,7 +120,6 @@ const hexOf = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0'
 function hashText(value) {
   if (Array.isArray(value)) return `[${value.map(hashText).join(',')}]`;
   if (value !== null && typeof value === 'object') {
-    if (ArrayBuffer.isView(value)) return JSON.stringify({ bytes: hexOf(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)) });
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${hashText(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value) ?? 'null';
