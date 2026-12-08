@@ -544,8 +544,8 @@ const POOL_TIMEOUT = 'timeout exceeded when trying to connect';
  * prints them, and may hold the socket's own error as its cause again). The
  * server's address reaches a store from its host's configuration, and a
  * failure's text is printed and logged where that configuration is not. A
- * Jaren coded error, and a fixed sentence that carries nothing under it,
- * pass as they are.
+ * Jaren coded error, and a fixed sentence with no field of its own and
+ * nothing under it, pass as they are.
  * @param {any} error - what the source's `connect()` rejected with
  * @returns {any}
  */
@@ -554,8 +554,9 @@ export function connectFailure(error) {
   const message = typeof error?.message === 'string' ? error.message : '';
   const code = typeof error?.code === 'string' && BARE_CODE.test(error.code) ? error.code : undefined;
   const sentence = LOSS_MESSAGE.exec(message)?.[0];
-  // a fixed sentence alone, with nothing under it, names nothing: it passes as it is
-  if (code === undefined && error?.cause === undefined && (message === POOL_TIMEOUT || message === sentence)) return error;
+  // a fixed sentence alone, with no field and nothing under it, names nothing: it passes as it is
+  if (code === undefined && error?.cause === undefined && Object.keys(error).length === 0
+    && (message === POOL_TIMEOUT || message === sentence)) return error;
   const text = code === undefined && message === POOL_TIMEOUT ? message
     : sentence !== undefined ? sentence
       : code === undefined ? 'the PostgreSQL source failed to connect'

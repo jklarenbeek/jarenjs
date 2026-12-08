@@ -11,8 +11,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspect } from 'node:util';
-import { openStore, connectFailure, migrationStatus } from '@jarenjs/db';
-import { postgresDriver } from '@jarenjs/db/postgres';
+import { openStore, connectFailure, migrate, migrationStatus } from '@jarenjs/db';
+import { postgresDriver, postgresNotifications } from '@jarenjs/db/postgres';
 
 const MODEL = { $model: '0.1', collections: { notes: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' } } } } } };
 /** Every part of an address the failures below carry. */
@@ -32,6 +32,7 @@ const FAILURES = {
   'a refused password': () => Object.assign(new Error('password authentication failed for user "secret_role_x"'), { code: '28P01', severity: 'FATAL' }),
   'a connection timeout': () => Object.assign(new Error('Connection terminated due to connection timeout'), { cause: socketRefused() }),
   'an uncoded failure': () => new Error('could not reach 10.77.1.9:59997 as secret_role_x on secret_db_x'),
+  'a fixed sentence with an address beside it': () => Object.assign(new Error('Connection terminated unexpectedly'), { address: '10.77.1.9', port: 59997 }),
 };
 
 /** The failure opening a store over a source whose connect() rejects with `make()`. @param {() => any} make */
@@ -54,7 +55,11 @@ describe('a failure to take a PostgreSQL connection', () => {
       'a refused password': { message: 'the PostgreSQL server refused the connection (SQLSTATE 28P01)', code: '28P01', cause: undefined },
       'a connection timeout': { message: 'Connection terminated due to connection timeout', code: undefined, cause: undefined },
       'an uncoded failure': { message: 'the PostgreSQL source failed to connect', code: undefined, cause: undefined },
+      'a fixed sentence with an address beside it': { message: 'Connection terminated unexpectedly', code: undefined, cause: undefined },
     });
+    // a fixed sentence with nothing beside or under it passes as it is
+    const full = new Error('timeout exceeded when trying to connect');
+    assert.equal(connectFailure(full), full);
     assert.deepEqual([connectFailure(socketRefused()).errno, connectFailure(socketRefused()).syscall], [-111, 'connect']);
   });
 
@@ -67,13 +72,40 @@ describe('a failure to take a PostgreSQL connection', () => {
       assert.deepEqual(named(error), [], `${name}: ${printed(error)}`);
     }
     // a lost connection is still a lost one, and may be tried again
-    for (const name of ['a refused socket', 'a connection timeout']) {
+    for (const name of ['a refused socket', 'a connection timeout', 'a fixed sentence with an address beside it']) {
       const error = await openFailure(/** @type {any} */ (FAILURES)[name]);
       assert.deepEqual([error.class, error.retryable], ['connection', true], name);
     }
     // a pool past its deadline is still told apart by its sentence
     const full = await openFailure(() => new Error('timeout exceeded when trying to connect'));
     assert.deepEqual([full.code, full.class], ['JD2091', 'queue']);
+  });
+
+  it('runs no migration and reads no history, and names nothing doing so', async () => {
+    for (const [name, make] of Object.entries(FAILURES)) {
+      const driver = () => postgresDriver({ connect: async () => { throw make(); } }, { schema: 'notes_schema' });
+      for (const [what, failure] of /** @type {[string, any][]} */ ([
+        ['migrate', await migrate({ driver: driver() }, [], { baseline: MODEL }).then(() => assert.fail('migrated'), (error) => error)],
+        ['migrationStatus', await migrationStatus({ driver: driver() }, [], { model: MODEL }).then(() => assert.fail('read'), (error) => error)]])) {
+        // a failure no driver codes stays uncoded, as it always has
+        assert.equal(failure.code, name === 'an uncoded failure' ? undefined : 'JD0023', `${what}, ${name}: ${failure.message}`);
+        assert.deepEqual(named(failure), [], `${what}, ${name}: ${printed(failure)}`);
+      }
+    }
+  });
+
+  it('lets a listener that cannot connect fail its readiness, naming nothing, after every attempt', async () => {
+    for (const [name, make] of Object.entries(FAILURES)) {
+      let attempts = 0;
+      const listener = postgresNotifications({ connect: async () => { attempts++; throw make(); } },
+        { channel: 'notes', maxReconnects: 1, retryBaseMs: 1, retryMaxMs: 1 });
+      try {
+        const failure = await listener.ready.then(() => assert.fail('the listener connected'), (/** @type {any} */ error) => error);
+        assert.deepEqual(named(failure), [], `${name}: ${printed(failure)}`);
+        assert.equal(attempts, 2, name);
+      }
+      finally { await listener.close().catch(() => {}); }
+    }
   });
 
   it('prints no part of the address of a server nothing listens at', async () => {
