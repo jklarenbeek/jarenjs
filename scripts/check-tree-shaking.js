@@ -926,7 +926,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,239,000 (measured 1238340): a lost PostgreSQL session taken again on the next call, an owner told of the loss at once, and a list over a member of several types seeking each kind's index.
 // Raised to 1,240,500 (measured 1239896): a database rule's program asking a refused locking probe again unlocked, a held migration run joining its thread's lease, and definition upgrades planned in a store namespace.
 // Raised to 1,245,000 (measured 1244329): an owner lease per store namespace, its exclusion of the database's lease and the reach of a take, and liveLeases.
-if (clientBytes > 1245000)
+// Raised to 1,247,000 (measured 1246117): a typed member compared with a value of the other kind read from the document on SQLite, and a mixed list's other kind beside the member's column on PostgreSQL.
+if (clientBytes > 1247000)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
