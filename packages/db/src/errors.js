@@ -283,10 +283,11 @@ export const DB_CODES = Object.freeze({
  *  - `JD0028` — legacy history needs explicit attestation, or pending
  *    work must be authored as an exact 0.2 migration
  *  - `JD0029` — `transferStore` refused a side not at the model's head,
- *    a model with a physical layout, a source whose replication tables
- *    hold rows, a target table holding rows or a value
- *    the target cannot hold; or the copy read back otherwise than the
- *    source and was rolled back
+ *    a source whose replication tables hold rows, a target table holding
+ *    rows, a physical layout's table the target lacks or cannot take (a
+ *    declared column missing, an undeclared NOT NULL column without a
+ *    default), a layout mapped to a view, or a value the target cannot hold;
+ *    or the copy read back otherwise than the source and was rolled back
  */
 export class DbCompileError extends CodedError {
   /**

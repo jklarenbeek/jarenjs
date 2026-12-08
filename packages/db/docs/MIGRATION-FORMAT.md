@@ -1808,8 +1808,13 @@ stands in):
   `identity.to`, or an adopted legacy prefix's model. A side with no history
   is refused. Each side's tables then hold the shape `model` plans there,
   compared as a status read compares them (§12);
-- the model maps no entity to the application's own table (a physical
-  layout, MODEL-FORMAT §12): those rows are the application's, and are named;
+- each entity the model maps to the application's own table (a physical
+  layout, MODEL-FORMAT §12) maps to a table, not a view: a view's rows live in
+  the tables it reads. The target holds that table, created by its own chain
+  (a transfer never creates it, nor a column of it), with every column the
+  layout declares; and every column the layout does not declare takes a value
+  of its own there — a NOT NULL one has a default, an identity or a generated
+  expression. A table or column the target lacks is named;
 - the source's replication tables hold no rows (each named): they name the
   source's own rows to another store, which a copy cannot carry. The change
   log is not carried either, but it does not refuse the copy: it feeds the
@@ -1837,9 +1842,11 @@ in memory:
 2. every table — of every namespace, in the list form — is copied into the
    target in ONE transaction (immediate on SQLite), in multi-row inserts. Tables are mapped by the model, never by a
    catalog scan: each collection, each owned entity and each join table as
-   the open plans it on each engine, then the job queue, its checkpoints and
-   its schedules. Entity tables go after the tables their foreign keys and
-   their rules' `$exists-row` name, and foreign keys are checked once every
+   the open plans it on each engine, each physical layout's table, then the
+   job queue, its checkpoints and its schedules. Entity tables, a physical
+   layout's among them, go after the tables their foreign keys (a physical
+   table's as the source's catalog holds them) and their rules'
+   `$exists-row` name, and foreign keys are checked once every
    row is in (`SET CONSTRAINTS ALL DEFERRED`, then `IMMEDIATE` before the
    checks below, on PostgreSQL; `PRAGMA defer_foreign_keys` and
    `foreign_key_check` on SQLite);
@@ -1859,7 +1866,18 @@ documents fits the second.
 A table's copied columns are the stored data columns both engines' plans
 declare: a collection's key and document, an entity's member columns, its
 foreign keys and its document, a join table's two keys, a job table's
-columns. A document is copied as the JSON text the source holds (SQLite's
+columns. A physical layout's table (kind `physical` in the report, named by
+its table) is copied by the columns the layout declares and no other, mapped
+by member and ordered by its key columns: a column the layout does not
+declare is neither read nor written, so it takes the target's default, and
+neither its values nor the hash depend on it. Each value is read as the
+source's store reads it, decoded by its column's codec (MODEL-FORMAT §12) to
+the value the entity answers, and encoded by the same codec as the target's
+store writes it — an `epoch-ms` stays the instant it names, a `blob-hex` the
+bytes, a `decimal` or `bigint` the exact text, a `boolean` true or false —
+and its row is hashed as those decoded values, so both engines hash it
+alike. A value the codec does not read refuses the copy, naming the table,
+the key and the column. A document is copied as the JSON text the source holds (SQLite's
 `json(doc)` written `jsonb(?)`; PostgreSQL's `doc::text` written
 `$n::jsonb`); a boolean is 1 or 0 on both; bytes pass as bytes. A table that
 holds a data column on one side only — one an earlier release created — is
@@ -1872,10 +1890,16 @@ triggers as the rows go in. A derived column the target stores where the
 source computes it (a `bbox` or `geohash` column, stored on PostgreSQL) is
 computed from the document as the store's own write computes it. A key the
 database allocates (an integer-identity collection's, an entity's `auto`
-key) goes on above the highest copied key: on PostgreSQL its sequence is
-advanced past it; SQLite allocates past the highest key itself. A sequence's
-position is not carried, only advanced; so a key PostgreSQL had handed out
-and its row since deleted may be handed out again on SQLite.
+key, a physical layout's single integer key the database allocates) goes on
+above the highest copied key: on PostgreSQL its sequence — a serial or
+identity column's — is advanced past it; SQLite allocates past the highest
+key itself. Between two SQLite files a physical table declared `AUTOINCREMENT`
+also keeps the source's counter where it lies past the highest copied key,
+so a key the source handed out and deleted is not handed out again. Otherwise
+a sequence's position is not carried, only advanced; so a key PostgreSQL had
+handed out and its row since deleted may be handed out again on SQLite.
+On PostgreSQL a physical table's identity column `GENERATED ALWAYS` takes the
+copied key (`OVERRIDING SYSTEM VALUE`).
 
 A rule's insert program (MODEL-FORMAT §13) fires on each copied row, judging
 it against the rows already copied: a rule that held when its row was written
@@ -2000,7 +2024,7 @@ and `refusedCount` stand in its own entry.
 | `JD0026` | an atomic migration run on SQLite contains a rebuild link |
 | `JD0027` | a physical scope is malformed or names a table the plan does not own |
 | `JD0028` | legacy history needs explicit observation/adoption, or newly pending work is 0.1 |
-| `JD0029` | a store transfer between engines refused a side whose history does not end at the given model or whose tables do not hold its shape, a model with a physical layout, a source whose replication tables hold rows, a target whose tables hold rows or lack a job table the source's rows need, or a value the target cannot hold; or its copy read back otherwise than the source and was rolled back whole (§6.5) |
+| `JD0029` | a store transfer between engines refused a side whose history does not end at the given model or whose tables do not hold its shape, a physical layout mapped to a view, a source whose replication tables hold rows, a target whose tables hold rows or lack a job table the source's rows need, a target lacking a physical layout's table or one of its declared columns or holding an undeclared NOT NULL column without a default, or a value the target cannot hold; or its copy read back otherwise than the source and was rolled back whole (§6.5) |
 
 These live in the same runtime `DB_CODES` table as the storage codes
 (MODEL-FORMAT §7); the union of both documents is proven in sync with

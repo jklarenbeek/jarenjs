@@ -19,8 +19,15 @@
  * shape it plans ({@link checkAtHead}).
  *
  * Tables are mapped by the model, never by a catalog scan: each collection,
- * owned entity and join table as the open plans it on each engine, and the
- * job queue, its checkpoints and its schedules. Each table's columns are the
+ * owned entity and join table as the open plans it on each engine, each
+ * entity the model maps to the application's own table (a physical layout),
+ * and the job queue, its checkpoints and its schedules. A physical layout's
+ * table is the application's, created on the target by its own chain, and
+ * only the columns the layout declares are read and written: each value is
+ * read as the source's store reads it, decoded by its column's codec to the
+ * value the entity answers, and encoded by the same codec as the target's
+ * store writes it, so an epoch, a boolean or a blob moves as what it means,
+ * not as the bytes one engine keeps it in. Each table's columns are the
  * stored columns both plans declare; what a target makes itself is left to
  * it: PostgreSQL's `rid`, SQLite's container keys and R*Tree rows (filled by
  * the triggers the insert fires), generated columns, and a derived column the
@@ -48,6 +55,8 @@ import { derivedValue, memberAt, registerDeriveFunctions } from './derive.js';
 import { readMigrationHistory } from './migration-history.js';
 import { modelIdentity } from './migration-identity.js';
 import { advancedSequenceSql, modelShapeDrift, shapeHash, transferTablesOf } from './migrate.js';
+import { columnCodec, physicalRead } from './physical.js';
+import { sqliteNamespaceMove } from './dialects/sqlite.js';
 
 /** The options `transferStore` reads: one store's, or `stores`, a list of them. */
 const TRANSFER_OPTIONS = Object.freeze(['model', 'namespace', 'expressions', 'registerFunctions', 'batchSize', 'stores']);
@@ -238,10 +247,15 @@ function probedEntities(node) {
  * the document, `made` what the engine makes itself (the row identity, a
  * container key, a generated column), and `order` the columns a window
  * keeps the rows' order by.
+ * A physical layout's table is read by its declared columns alone, each
+ * through its codec ({@link physicalTable}), and ordered by its key.
  * @param {any} connection @param {any} owned - `transferTablesOf(...).tables`
  * @param {string | undefined} namespace
+ * @param {{ name: string, layout: any }[]} physical - `transferTablesOf(...).physical`
+ * @param {Map<string, string[]>} [physicalReferences] - each physical table's foreign keys' tables, as the
+ *   source's catalog reads them: the application declares them, not the model
  */
-function modelTables(connection, owned, namespace) {
+function modelTables(connection, owned, namespace, physical, physicalReferences = new Map()) {
   const dialect = connection.dialect;
   const rid = dialect.identityColumn?.name;
   const tables = new Map();
@@ -268,16 +282,82 @@ function modelTables(connection, owned, namespace) {
   for (const [name, plan] of owned.plans) add(name, 'collection', plan);
   const joins = new Set(Object.keys(owned.mapping?.joinTables ?? {}));
   for (const [name, plan] of owned.entityPlans) add(name, joins.has(name) ? 'join' : 'entity', plan);
+  // a physical table is named by its table, which the application's own foreign keys name too
+  /** @type {Map<string, string>} */ const byEntity = new Map();
+  /** @type {Map<string, string>} */ const byTable = new Map();
+  /** @type {Map<string, any>} */ const layouts = new Map();
+  for (const { name: entity, layout } of physical) {
+    const spec = physicalTable(connection, entity, layout, namespace);
+    tables.set(spec.name, spec);
+    layouts.set(spec.name, layout);
+    byEntity.set(entity, spec.name);
+    byTable.set(layout.table, spec.name);
+  }
+  const named = (/** @type {string} */ name) => byEntity.get(name) ?? name;
   // parents first: a foreign key's table, and the entity a rule's insert program finds a row of
   const referencesOf = (/** @type {string} */ name) => {
+    const layout = layouts.get(name);
+    if (layout !== undefined)
+      return [...(physicalReferences.get(name) ?? []).map((table) => byTable.get(table) ?? logicalName(namespace, table)),
+        ...(layout.invariants ?? []).flatMap((/** @type {any} */ rule) => probedEntities(rule.assert)).map(named)];
     const plan = owned.entityPlans.get(name);
     if (plan === undefined) return [];
     const rules = owned.mapping?.entities?.[name]?.invariants ?? [];
-    return [...(plan.expectedForeignKeys ?? []).map((/** @type {any} */ fk) => logicalName(namespace, fk.references)),
-      ...rules.flatMap((/** @type {any} */ rule) => probedEntities(rule.assert))];
+    return [...(plan.expectedForeignKeys ?? []).map((/** @type {any} */ fk) => named(logicalName(namespace, fk.references))),
+      ...rules.flatMap((/** @type {any} */ rule) => probedEntities(rule.assert)).map(named)];
   };
-  const order = [...owned.plans.keys(), ...creationOrder([...owned.entityPlans.keys()], referencesOf)];
+  const order = [...owned.plans.keys(), ...creationOrder([...owned.entityPlans.keys(), ...byEntity.values()], referencesOf)];
   return order.map((name) => tables.get(name));
+}
+
+/**
+ * A physical layout's table as a copy reads and writes it on a connection:
+ * named by its table (as the application names it), its columns the ones
+ * the layout declares that the database does not generate, each with the
+ * codec the entity reads and writes it by (`columnCodec`, the one the
+ * store's entity uses), its rows ordered by its key columns. A single
+ * integer key may be one the database allocates: on PostgreSQL its sequence,
+ * if it owns one, is moved past the copied keys.
+ * @param {any} connection @param {string} entity @param {any} layout - the mapping's layout
+ * @param {string | undefined} namespace
+ */
+function physicalTable(connection, entity, layout, namespace) {
+  const name = logicalName(namespace, layout.table);
+  if (layout.kind === 'view')
+    throw refuse(`the model maps '${entity}' to the view '${name}', whose rows live in the tables it reads: map those tables, `
+      + 'or transfer a model without the view');
+  const columns = layout.columns.filter((/** @type {any} */ column) => !column.generated)
+    .map((/** @type {any} */ column) => ({ ...column, codecPlan: columnCodec(column) }));
+  const byMember = new Map(columns.map((/** @type {any} */ column) => [column.name, column]));
+  const keyColumns = layout.keys.map((/** @type {string} */ key) => layout.columns.find((/** @type {any} */ c) => c.name === key).physical);
+  const key = layout.keys.length === 1 ? byMember.get(layout.keys[0]) : undefined;
+  return {
+    name, kind: 'physical', table: layout.table, entity,
+    keys: [...layout.keys],
+    all: layout.columns.map((/** @type {any} */ column) => column.physical),
+    logical: columns.map((/** @type {any} */ column) => column.name).sort(),
+    derived: [], derivedSpecs: new Map(), json: new Set(),
+    order: keyColumns,
+    allocated: key !== undefined && ['integer', 'bigint'].includes(key.codec) ? key.physical : null,
+    physical: { columns, byMember, select: columns.map((/** @type {any} */ column) =>
+      `${physicalRead(column, connection.dialect)} AS ${connection.dialect.quoteIdentifier(column.name)}`) },
+  };
+}
+
+/**
+ * The tables each physical table's foreign keys name, as the source's
+ * catalog holds them: the application declares those keys, so a copy reads
+ * them to write a parent's rows before its children's.
+ * @param {any} scope @param {{ name: string, layout: any }[]} physical @param {string | undefined} namespace
+ * @returns {Promise<Map<string, string[]>>}
+ */
+async function physicalReferencesOf(scope, physical, namespace) {
+  const references = new Map();
+  const list = scope.dialect.introspect.foreignKeyList;
+  if (list === undefined) return references;
+  for (const { layout } of physical)
+    references.set(logicalName(namespace, layout.table), (await rowsOf(scope, list(layout.table))).map((row) => String(row.target)));
+  return references;
 }
 
 /**
@@ -316,12 +396,17 @@ let cursorCount = 0;
  * index of the table itself); on PostgreSQL through one cursor of the
  * transaction (`rid` keeps no index, so a seek would sort the table again
  * for every window), ordered by `rid`, or by the key for an engine table.
+ * A physical layout's table is read by its declared columns, each as its
+ * codec reads it (`physicalRead`), in the order of its key: on PostgreSQL
+ * through the cursor, on SQLite by a seek past the last key read, which its
+ * primary key indexes (a table WITHOUT ROWID has no row identity to seek by).
  * @param {any} scope @param {any} spec @param {string[]} columns @param {number} size
  * @param {(rows: any[]) => Promise<void>} onRows
  */
 async function eachWindow(scope, spec, columns, size, onRows) {
   const dialect = scope.dialect, q = dialect.quoteIdentifier;
-  const select = columns.map((name) => (spec.json.has(name) ? `${dialect.jsonText(q(name))} AS ${q(name)}` : q(name))).join(', ');
+  const select = spec.physical !== undefined ? spec.physical.select.join(', ')
+    : columns.map((name) => (spec.json.has(name) ? `${dialect.jsonText(q(name))} AS ${q(name)}` : q(name))).join(', ');
   if (dialect.name === 'postgres') {
     const cursor = `jaren_transfer_${++cursorCount}`;
     await scope.exec(`DECLARE ${q(cursor)} NO SCROLL CURSOR FOR SELECT ${select} FROM ${q(spec.table)} `
@@ -338,6 +423,22 @@ async function eachWindow(scope, spec, columns, size, onRows) {
     // an aborted transaction refuses the CLOSE too, and its rollback closes the cursor
     finally { if (!failed) await scope.exec(`CLOSE ${q(cursor)}`); }
     return;
+  }
+  if (spec.physical !== undefined) {
+    // the key as the table holds it, which the seek compares, beside the values as the codecs read them
+    const keys = spec.order.map((/** @type {string} */ column, /** @type {number} */ i) => `${q(column)} AS ${q(`_jaren_key_${i}`)}`);
+    const base = `SELECT ${keys.join(', ')}, ${select} FROM ${q(spec.table)}`;
+    const order = ` ORDER BY ${spec.order.map(q).join(', ')} LIMIT ${size}`;
+    const past = `(${spec.order.map(q).join(', ')}) > (${spec.order.map(() => '?').join(', ')})`;
+    /** @type {unknown[] | undefined} */ let after;
+    for (;;) {
+      /** @type {any[]} */ const rows = after === undefined ? await rowsOf(scope, `${base}${order}`)
+        : await rowsOf(scope, `${base} WHERE ${past}${order}`, after);
+      if (rows.length > 0) await onRows(rows);
+      if (rows.length < size) return;
+      const last = rows[rows.length - 1];
+      after = spec.order.map((/** @type {string} */ _, /** @type {number} */ i) => last[`_jaren_key_${i}`]);
+    }
   }
   const rid = dialect.rowIdentity(spec.all);
   if (rid === null) throw refuse(`table '${spec.name}' names a column after each of SQLite's row identities (rowid, oid, _rowid_)`);
@@ -357,6 +458,29 @@ const keyOf = (spec, row) => (spec.keys.length === 1 ? row[spec.keys[0]] ?? null
 
 /** The value a column of a row carries, a JSON column's parsed. @param {any} spec @param {string} name @param {any} value */
 const logicalValue = (spec, name, value) => (spec.json.has(name) && typeof value === 'string' ? JSON.parse(value) : value);
+
+/**
+ * The row a table's columns carry, as a copy hashes it: each column's value,
+ * a JSON column's parsed; a physical layout's each decoded by its codec to
+ * the value the entity answers (an absent one as null), so both engines hash
+ * one row alike whatever each keeps it as. A value the codec refuses is
+ * refused by name: the store itself would refuse to read it.
+ * @param {any} spec @param {any} row @returns {any}
+ */
+function logicalRow(spec, row) {
+  if (spec.physical === undefined)
+    return Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(spec, name, row[name])]));
+  /** @type {any} */ const out = {};
+  for (const name of spec.logical) {
+    const column = spec.physical.byMember.get(name);
+    try { out[name] = column.codecPlan.decode(row[name]) ?? null; }
+    catch {
+      throw refuse(`table '${spec.name}' holds, at key ${JSON.stringify(keyOf(spec, row))}, a value of column '${column.physical}' `
+        + `that its ${column.codec} codec does not read; correct the row in the source, then transfer; nothing was written`);
+    }
+  }
+  return out;
+}
 
 /**
  * The refusals a row meets, appended to `out`: a value PostgreSQL cannot
@@ -503,12 +627,9 @@ export async function transferStore(source, target, options) {
     for (const store of stores) {
       phase = `reading the model's tables${store.where}`;
       const sourcePlan = transferTablesOf(from, store.model, store.namespace, store.expressions);
-      if (sourcePlan.tables === null)
-        throw refuse(`the model${store.where} maps ${sourcePlan.physical.map((name) => `'${name}'`).join(', ')} to the application's own `
-          + 'table (a physical layout), whose rows a transfer does not carry: copy those tables with the application, '
-          + 'or transfer a model without them');
-      plans.push({ ...store, sourceOwned: sourcePlan.tables,
-        targetOwned: to === null ? null : transferTablesOf(to, store.model, store.namespace, store.expressions).tables });
+      const targetPlan = to === null ? null : transferTablesOf(to, store.model, store.namespace, store.expressions);
+      plans.push({ ...store, sourceOwned: sourcePlan.tables, sourcePhysical: sourcePlan.physical,
+        targetOwned: targetPlan?.tables ?? null, targetPhysical: targetPlan?.physical ?? null });
     }
     for (const store of plans) {
       phase = `checking the source's history${store.where}`;
@@ -575,7 +696,17 @@ export async function transferStore(source, target, options) {
  */
 async function scanStore(scope, store, checks, size, sides) {
   const { namespace, names, where } = store;
-  const sourceTables = [...modelTables(scope, store.sourceOwned, namespace), ...await engineTables(scope, namespace)];
+  const sourceTables = [...modelTables(scope, store.sourceOwned, namespace, store.sourcePhysical,
+    await physicalReferencesOf(scope, store.sourcePhysical, namespace)), ...await engineTables(scope, namespace)];
+  // a SQLite AUTOINCREMENT table's next key, which may lie past its highest row (a deleted row's key is never reused)
+  /** @type {Map<string, number>} */ const sequences = new Map();
+  if (scope.dialect.name === 'sqlite' && sourceTables.some((spec) => spec.kind === 'physical')
+    && (await rowsOf(scope, sqliteNamespaceMove.sequenceExists('main'))).length > 0) {
+    const counters = new Map((await rowsOf(scope, sqliteNamespaceMove.sequences('main'))).map((row) => [String(row.name), Number(row.seq)]));
+    for (const spec of sourceTables)
+      if (spec.kind === 'physical' && spec.allocated !== null && counters.has(spec.table))
+        sequences.set(spec.name, /** @type {number} */ (counters.get(spec.table)));
+  }
   // what the target keeps of its own, and what a source may not hold
   const notCarried = [];
   for (const { member, kind, refused } of [...ENGINE_NOT_CARRIED,
@@ -596,7 +727,7 @@ async function scanStore(scope, store, checks, size, sides) {
     sums.set(spec.name, sum);
     await eachWindow(scope, spec, spec.logical, size, async (rows) => {
       for (const row of rows) {
-        const logical = Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(spec, name, row[name])]));
+        const logical = logicalRow(spec, row);
         /** @type {any[]} */ const found = [];
         refusalsOf(spec, row, logical, checks, found);
         refusedCount += found.length;
@@ -620,7 +751,7 @@ async function scanStore(scope, store, checks, size, sides) {
     refused,
     refusedCount,
   };
-  return { store, sourceTables, sums, report };
+  return { store, sourceTables, sums, sequences, report };
 }
 
 /**
@@ -643,10 +774,11 @@ async function copyInto(scope, to, scans, size) {
   }
   await to.transaction(async (/** @type {any} */ write) => {
     /** @type {{ store: any, sums: Map<string, TableSum>, pairs: any[] }[]} */ const copies = [];
-    for (const { store, sourceTables, sums } of scans) {
+    for (const { store, sourceTables, sums, sequences } of scans) {
       const { namespace, where } = store;
-      const targetTables = [...modelTables(to, store.targetOwned, namespace), ...await engineTables(write, namespace)];
+      const targetTables = [...modelTables(to, store.targetOwned, namespace, store.targetPhysical), ...await engineTables(write, namespace)];
       const pairs = pairTables(sourceTables, targetTables, where);
+      for (const { to: twin } of pairs) if (twin?.kind === 'physical') await checkPhysicalTarget(write, twin, where);
       const occupied = [];
       for (const spec of targetTables) if (await holdsRows(write, spec.table)) occupied.push(spec.name);
       if (occupied.length > 0)
@@ -659,10 +791,10 @@ async function copyInto(scope, to, scans, size) {
               ? 'the first schedule a store writes creates it, so write one on the target store and unschedule it '
                 + '(jobs.schedule, then jobs.unschedule), then transfer'
               : 'open the target store once with jobs, so its tables exist, then transfer'));
-      copies.push({ store, sums, pairs });
+      copies.push({ store, sums, sequences, pairs });
     }
     // foreign keys are checked once every table is copied: a cycle has no order of its own
-    await write.exec(postgres ? 'SET CONSTRAINTS ALL DEFERRED' : 'PRAGMA defer_foreign_keys = ON');
+    await write.exec(postgres ? 'SET CONSTRAINTS ALL DEFERRED' : dialect.tx.deferForeignKeys);
     for (const { pairs } of copies)
       for (const pair of pairs) if (pair.to !== undefined) await copyTable(scope, write, pair, size);
     if (postgres) {
@@ -674,10 +806,13 @@ async function copyInto(scope, to, scans, size) {
           if (twin?.allocated) await rowsOf(write, advancedSequenceSql(dialect, twin.table, twin.allocated));
     }
     else {
+      for (const { sequences, pairs } of copies)
+        for (const { from: spec, to: twin } of pairs)
+          if (twin?.kind === 'physical' && sequences.has(spec.name)) await raiseSequence(write, twin, /** @type {number} */ (sequences.get(spec.name)));
       for (const { store, pairs } of copies) {
         for (const { to: twin } of pairs) {
           if (twin === undefined) continue;
-          const violations = await rowsOf(write, 'SELECT "parent" FROM pragma_foreign_key_check(?)', [twin.table]);
+          const violations = await rowsOf(write, sqliteNamespaceMove.foreignKeyCheck(dialect.quoteIdentifier(twin.table)));
           if (violations.length > 0)
             throw refuse(`the copy was rolled back: table '${twin.name}'${store.where} holds ${violations.length} row(s) whose foreign key `
               + `names no row of '${logicalName(store.namespace, String(violations[0].parent))}'; the target is as it was`);
@@ -691,7 +826,7 @@ async function copyInto(scope, to, scans, size) {
         const sum = new TableSum();
         await eachWindow(write, twin, spec.logical, size, async (rows) => {
           for (const row of rows)
-            await sum.add(Object.fromEntries(spec.logical.map((/** @type {string} */ name) => [name, logicalValue(twin, name, row[name])])));
+            await sum.add(logicalRow(twin, row));
         });
         const want = /** @type {TableSum} */ (sums.get(spec.name));
         if (sum.rows !== want.rows || sum.hash !== want.hash)
@@ -712,6 +847,7 @@ async function copyInto(scope, to, scans, size) {
  */
 async function copyTable(scope, write, { from: spec, to: twin }, size) {
   const dialect = write.dialect;
+  if (twin.physical !== undefined) { await copyPhysicalTable(scope, write, spec, twin, size); return; }
   // the target's stored derived columns: copied where the source stores them too, else computed from the document
   const computed = twin.derived.filter((/** @type {string} */ name) => !spec.derived.includes(name));
   const copied = [...twin.logical, ...twin.derived.filter((/** @type {string} */ name) => spec.derived.includes(name))];
@@ -753,4 +889,87 @@ async function copyTable(scope, write, { from: spec, to: twin }, size) {
       await useStatementOnce(write, insertSql(chunk.length), (statement) => statement.run(params));
     }
   });
+}
+
+/**
+ * Refuse a target whose physical table cannot take the copy, before a row
+ * is written: the table is the application's, created by the target's own
+ * chain, so a copy never creates it or a column of it. It must hold every
+ * column the layout declares, and a column the layout does not declare,
+ * which the copy leaves to the table, must take a value of its own: a
+ * NOT NULL one needs a default, an identity or a generated expression.
+ * @param {any} write - the target's transaction @param {any} twin - the target's table
+ * @param {string} where - the store's namespace, as a refusal names it
+ */
+async function checkPhysicalTarget(write, twin, where) {
+  const introspect = write.dialect.introspect;
+  if ((await rowsOf(write, introspect.tableExists(), [twin.table])).length === 0)
+    throw refuse(`the target holds no table '${twin.name}'${where}, which the model maps '${twin.entity}' to: the table is the `
+      + "application's, so create it on the target through the target's own chain, then transfer; nothing was written");
+  const held = await rowsOf(write, introspect.columns(twin.table));
+  const names = new Set(held.map((row) => String(row.name)));
+  const missing = twin.physical.columns.filter((/** @type {any} */ column) => !names.has(column.physical));
+  if (missing.length > 0)
+    throw refuse(`the target's table '${twin.name}'${where} holds no column ${missing.map((/** @type {any} */ c) => `'${c.physical}'`).join(', ')}, `
+      + `which the model declares for '${twin.entity}': add it on the target through the target's own chain, then transfer; nothing was written`);
+  const declared = new Set(twin.all);
+  const unfilled = held.filter((row) => !declared.has(String(row.name)) && Number(row.hidden ?? 0) === 0 && Number(row.not_null) !== 0
+    && (row.default_value === null || row.default_value === undefined) && !row.identity);
+  if (unfilled.length > 0)
+    throw refuse(`the target's table '${twin.name}'${where} holds the NOT NULL column(s) ${unfilled.map((row) => `'${row.name}'`).join(', ')} `
+      + 'with no default, which the model does not declare, so a copied row has no value for it: declare the column in the '
+      + 'layout, or give it a default on the target, then transfer; nothing was written');
+}
+
+/**
+ * Copy a physical layout's rows: each declared column read as the source's
+ * store reads it, decoded by its codec to the value the entity answers,
+ * then encoded by the target's codec of the same member and written to the
+ * column the target's layout names. On PostgreSQL an identity column
+ * GENERATED ALWAYS takes the copied key (`OVERRIDING SYSTEM VALUE`, which a
+ * table without one ignores).
+ * @param {any} scope - the source's read transaction @param {any} write - the target's transaction
+ * @param {any} spec - the source's table @param {any} twin - the target's table @param {number} size
+ */
+async function copyPhysicalTable(scope, write, spec, twin, size) {
+  const dialect = write.dialect;
+  const columns = twin.logical.map((/** @type {string} */ name) => twin.physical.byMember.get(name));
+  const perStatement = Math.max(1, Math.min(size, Math.floor(MAX_PARAMETERS / Math.max(1, columns.length))));
+  const overriding = dialect.name === 'postgres' ? ' OVERRIDING SYSTEM VALUE' : '';
+  const insertSql = (/** @type {number} */ count) => {
+    let at = 0;
+    const row = () => `(${columns.map((/** @type {any} */ column) => dialect.parameterRef(++at, column.physical)).join(', ')})`;
+    return `INSERT INTO ${dialect.quoteIdentifier(twin.table)} (${columns.map((/** @type {any} */ c) => dialect.quoteIdentifier(c.physical)).join(', ')})`
+      + `${overriding} VALUES ${Array.from({ length: count }, row).join(', ')}`;
+  };
+  await eachWindow(scope, spec, spec.logical, size, async (rows) => {
+    for (let start = 0; start < rows.length; start += perStatement) {
+      const chunk = rows.slice(start, start + perStatement);
+      /** @type {any[]} */ const params = [];
+      for (const row of chunk) {
+        const logical = logicalRow(spec, row);
+        for (const column of columns) params.push(column.codecPlan.encode(logical[column.name]));
+      }
+      await useStatementOnce(write, insertSql(chunk.length), (statement) => statement.run(params));
+    }
+  });
+}
+
+/**
+ * Raise a SQLite target's AUTOINCREMENT counter to the source's, which may
+ * lie past the highest copied key: SQLite raises it itself to the highest
+ * key a copy inserts, but a key the source handed out and then deleted is
+ * one AUTOINCREMENT never hands out again, so the target does not either.
+ * @param {any} write - the target's transaction @param {any} twin - the target's table @param {number} seq - the source's counter
+ */
+async function raiseSequence(write, twin, seq) {
+  // only a table declared AUTOINCREMENT keeps a counter, and SQLite creates the counters' table with the first such table
+  const created = (await rowsOf(write, sqliteNamespaceMove.catalog('main')))
+    .find((row) => row.type === 'table' && row.name === twin.table)?.sql;
+  if (typeof created !== 'string' || !/\bautoincrement\b/i.test(created)
+    || (await rowsOf(write, sqliteNamespaceMove.sequenceExists('main'))).length === 0) return;
+  const held = (await rowsOf(write, sqliteNamespaceMove.sequences('main'))).find((row) => row.name === twin.table);
+  if (held !== undefined && Number(held.seq) >= seq) return;
+  await useStatementOnce(write, sqliteNamespaceMove.clearSequence(), (statement) => statement.run([twin.table]));
+  await useStatementOnce(write, sqliteNamespaceMove.setSequence(), (statement) => statement.run([twin.table, seq]));
 }

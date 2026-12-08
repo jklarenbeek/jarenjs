@@ -7,7 +7,7 @@
  * keys that go on above the copied ones, and its three reports are equal; the
  * same writes made on each engine hash alike. The source is never written: a
  * SQLite file's bytes are the same after a copy and after a refusal. A side
- * not at the model's head, a model with a physical layout, a source whose
+ * not at the model's head, a source whose
  * replication tables hold rows, a target table holding rows or
  * missing a job table, and a value the target cannot hold are each refused
  * with the target as it was; each value refused is one PostgreSQL refuses
@@ -252,7 +252,7 @@ describe('transferStore in a store namespace', () => {
 });
 
 describe('transferStore refusals on SQLite', () => {
-  it('refuses a source with no history, another model, a physical layout, a replication row, '
+  it('refuses a source with no history, another model, a replication row, '
     + 'a target holding rows or missing its job table, and one store for both; the source as it was', () => onDir(async (dir) => {
     const file = (/** @type {string} */ name) => ({ driver: nodeDriver(), path: nodePath.join(dir, name) });
     const source = file('source.db'), target = file('target.db');
@@ -267,9 +267,6 @@ describe('transferStore refusals on SQLite', () => {
     const elsewhere = file('elsewhere.db');
     await prepare(elsewhere, sqliteDialect, async () => {}, { model: OTHER });
     await refused(transferStore(source, elsewhere, { model: MODEL }), /target's history does not end at the given model/);
-    const physical = { $model: '0.1', entities: { Item: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } } } },
-      physical: { table: 'item', columns: { id: { name: 'id', codec: 'integer', null: 'reject' } } } } } };
-    await refused(transferStore(source, target, { model: physical }), /maps 'Item' to the application's own table/);
     await refused(transferStore(source, source, { model: MODEL }), /one store/);
 
     const captured = file('captured.db');

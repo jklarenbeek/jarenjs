@@ -4289,7 +4289,9 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
   /** The difference between the planned shape and the database's, outside the physical layouts' tables.
    * @param {any[]} planned @param {Set<string>} tables */
   const against = (planned, tables) => chain(schemaShapeOf(connection, { columnOrder: 'ignore' }, namespace), (held) => {
-    const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name);
+    // `sqlite_sequence` is SQLite's own record of each AUTOINCREMENT table's counter, which
+    // an application's table declaring one creates: an engine table, not a shape either side plans
+    const layout = (/** @type {any} */ row) => !tables.has(row.owner) && !tables.has(row.name) && row.name !== 'sqlite_sequence';
     const wanted = planned.filter(layout), actual = held.filter(layout);
     const wantedText = JSON.stringify(wanted);
     const actualText = JSON.stringify(actual);
@@ -5140,18 +5142,21 @@ function ownedTablesOf(connection, model, expressions) {
 /**
  * What a copy between two stores of one model reads of it on `connection`
  * (`transfer.js`): the tables its store owns in `namespace`, planned as
- * {@link ownedTablesOf} plans them there, or, for a model that maps an
- * entity to the application's own table (a physical layout), only those
- * entities' names, which a copy does not carry.
+ * {@link ownedTablesOf} plans them there, and each entity the model maps to
+ * the application's own table (a physical layout) with its layout as the
+ * mapping names it in `namespace`: the table, its key members in order and
+ * its declared columns, each with its codec.
  * @param {any} connection @param {any} model @param {string | undefined} namespace
  * @param {Record<string, any> | undefined} expressions
- * @returns {{ physical: string[], tables: ReturnType<typeof ownedTablesOf> | null }}
+ * @returns {{ physical: { name: string, layout: any }[], tables: ReturnType<typeof ownedTablesOf> }}
  */
 export function transferTablesOf(connection, model, namespace, expressions) {
   const scoped = inNamespace(model, namespace);
-  const physical = [...asHistory(() => normalizeEntities(scoped)).values()]
+  const names = [...asHistory(() => normalizeEntities(scoped)).values()]
     .filter((entity) => entity.physical !== null).map((entity) => String(entity.name));
-  return { physical, tables: physical.length > 0 ? null : ownedTablesOf(connection, scoped, expressions) };
+  const mapping = names.length === 0 ? null : asHistory(() => explainMapping(scoped));
+  const physical = names.map((name) => ({ name, layout: mapping.entities[name] }));
+  return { physical, tables: ownedTablesOf(connection, scoped, expressions) };
 }
 
 /**

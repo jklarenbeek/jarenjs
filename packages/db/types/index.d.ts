@@ -3334,9 +3334,9 @@ export interface TransferReport {
   readonly namespace: string | null;
   /** Whether the call only scanned the source. */
   readonly scanned: boolean;
-  /** Each table carried, by its name in the model (or the engine's, unprefixed):
+  /** Each table carried, by its name in the model (a physical layout's by its table; an engine table by the engine's, unprefixed):
    * its rows and an order-independent hash of their data, the same on either engine. */
-  readonly tables: readonly { readonly table: string; readonly kind: 'collection' | 'entity' | 'join' | 'jobs' | 'job-checkpoints' | 'job-schedules';
+  readonly tables: readonly { readonly table: string; readonly kind: 'collection' | 'entity' | 'join' | 'physical' | 'jobs' | 'job-checkpoints' | 'job-schedules';
     readonly rows: number; readonly hash: string }[];
   /** The engine tables the source holds that a transfer does not carry. */
   readonly notCarried: readonly { readonly table: string; readonly kind: 'history' | 'history-identity' | 'owner' | 'change-log' | 'change-log-state' | 'replication';
