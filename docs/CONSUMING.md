@@ -247,7 +247,7 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 220 | db 91, core 88, json 35, validate 6 | 13.1 |
+| `.` | 226 | db 97, core 88, json 35, validate 6 | 13.4 |
 | `./app` | 1 | db 1 | 0.1 |
 | `./async-live` | 143 | core 64, db 50, json 23, validate 6 | 8.2 |
 | `./bun` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
@@ -258,7 +258,7 @@ included.
 | `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./postgres` | 123 | core 63, db 37, json 23 | 5.5 |
-| `./query` | 139 | core 63, db 47, json 23, validate 6 | 8.1 |
+| `./query` | 139 | core 63, db 47, json 23, validate 6 | 8.2 |
 | `./relational` | 129 | core 63, db 37, json 23, validate 6 | 6.6 |
 | `./schedules` | 44 | core 29, db 9, json 6 | 2.2 |
 | `./search` | 95 | core 67, json 23, db 5 | 4.4 |
@@ -279,7 +279,7 @@ included.
 | `./authoring` | 15 | core 8, linq 7 | 1.0 |
 | `./charts` | 15 | core 8, linq 7 | 1.0 |
 | `./contract` | 20 | core 10, linq 10 | 1.2 |
-| `./db` | 294 | core 101, db 91, json 38, validate 30, linq 27, formats 7 | 15.9 |
+| `./db` | 300 | core 101, db 97, json 38, validate 30, linq 27, formats 7 | 16.1 |
 | `./flow` | 19 | linq 11, core 8 | 1.1 |
 | `./forms` | 21 | linq 13, core 8 | 1.3 |
 | `./formula` | 93 | core 62, json 26, linq 5 | 4.3 |
