@@ -1978,6 +1978,12 @@ export function createQueryEngine(context) {
         && index.keys.length === 1 && 'expression' in index.keys[0] && !without.has(index.name))
         .map((/** @type {any} */ index) => index.keys[0].expression));
     },
+    // the generated columns that read their member at one kind alone, NULL
+    // wherever the document holds another, by name: each with that kind and
+    // the path it reads
+    typedColumns: new Map((physicalPlan.generated ?? []).filter((/** @type {any} */ column) => typeof column.pathText === 'string'
+      && (column.kind === 'text' || column.kind === 'number' || column.kind === 'boolean') && column.legacyTypes === undefined)
+      .map((/** @type {any} */ column) => [column.name, { kind: column.kind, pathText: column.pathText }])),
     // read when a statement is planned, after the open verified the table
     get orderedLeads() { return orderedLeadsOf(dialect, physicalPlan); },
   };

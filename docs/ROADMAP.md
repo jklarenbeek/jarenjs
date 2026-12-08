@@ -594,17 +594,29 @@ delete it or fix it.
   so a pair and an ordering compare such a key exactly where another writer
   may have spelled it otherwise. Wanted: a scalar `after` that resumes exactly
   over such a key, and the order of a key past 2^53 read as the double.
-- [ ] **On PostgreSQL a member of one type compared with an external list
-  holding both strings and numbers reads every document.** Each branch of a
-  membership in an external list stands beside whether the list holds its
-  kind, so a list of one kind seeks the member's index, and a member of
-  several types seeks the index of each kind a list holds (measured: 20,000
-  documents, half of each kind, a mixed list 46 ms before, 2.2 ms now). Over a
-  member of one type the branch of the other kind reads the member from the
-  document, since a store that validates nothing may hold that kind there and
-  no index keys it (a number member, a mixed list: 36 ms where a list of
-  numbers takes 2.4 ms). Wanted: that branch answered without the scan where
-  the store's writes keep the member's type, or an index that keys it.
+- [ ] **On PostgreSQL a list holding both kinds over a member of one type
+  reads every document without the member.** The branch of the other kind
+  reads the member from the document, since a store that validates nothing may
+  hold that kind there, and stands beside the member's column read NULL, which
+  is what the column holds for such a document, so the member's index finds
+  those rows (one run: 20,000 documents, a number member, a mixed list 39 ms
+  before, 2.2 ms now, where a list of numbers takes 2.0 ms). A document without
+  the member, or with a `null` there, is such a row too, so the branch reads
+  each of them (half the documents without the member: 4.8 ms). Wanted: that
+  branch answered without reading those rows where the store's writes keep the
+  member's type, or an index that keys the member's other kind.
+- [ ] **On SQLite a number at an indexed string member is not found by a
+  number.** A store that validates nothing can hold one, and the member's
+  `TEXT` column holds it as its text (`7` as `'7'`), which a comparison with a
+  number and a list's number branch compare the column with and no number
+  equals: collection `c` keyed `/id`, `s` typed `string` with an index on
+  `$.s`, a row `{ "id": "a", "s": 7 }`: `$eq: ['$it.s', 7]` and
+  `$eq: ['$it.s', '$ids[*]']` with `ids: [7, 's5']` answer nothing natively,
+  where the engine answers `"a"`. (A string that spells no number is refused
+  at an indexed number member by its `REAL` column; one that spells a number is
+  held as that number and found.) Wanted: the number branch over a `TEXT` column
+  answered from the document where the column cannot answer it, keeping the
+  string branch's seek.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

@@ -940,6 +940,7 @@ function probeEdge(probe, param, axis) {
  * @param {any} dialect
  * @param {{ table: string, keyColumn: string, docColumn: string, doubleColumns?: Set<string>,
  *   safeIntegerColumns?: Set<string>, indexedColumns?: Map<string, 'leads' | 'follows'>, kindExpressions?: Set<string>,
+ *   typedColumns?: Map<string, { kind: string, pathText: string }>,
  *   orderedLeads?: Map<string, 'column' | 'double'> }} physical - the
  *   table's names, the generated columns that hold a number as a double, those whose integers the
  *   schema bounds within ±(2^53 − 1), those a B-tree index keys (leading one that holds every row,
@@ -1292,6 +1293,22 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   const emitIn = (pred) => {
     const jt = typeOf(pred.ref);
     /**
+     * The member's own column, where a branch reads the member off the
+     * document and that column reads it at another kind alone
+     * (`physical.typedColumns`): NULL wherever the document holds the
+     * branch's kind, so the branch stands beside the column's NULL and seeks
+     * its index there. It answers as the branch alone does, every row of the
+     * branch's kind included, which a store that validates nothing may hold.
+     * @param {'text' | 'number'} kind @param {string} value - the branch's read
+     * @returns {string | null}
+     */
+    const otherKindColumn = (kind, value) => {
+      const column = pred.ref.column;
+      if (dialect.typedExtract !== true || column === null || value === q(column)) return null;
+      const typed = physical.typedColumns?.get(column);
+      return typed !== undefined && typed.kind !== kind && typed.pathText === pathText(pred.ref) ? col(column) : null;
+    };
+    /**
      * @param {'text' | 'number'} kind
      * @param {() => string} listSql - the list's slot, taken where it is written
      * @param {{ numbers: number[] } | { external: string }} list
@@ -1300,6 +1317,8 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       // a JSON column holds a number of the list's intervals as JSON
       const json = kind === 'number' && comparesAsJson(pred.ref);
       const value = json ? col(pred.ref.column) : comparedValue(pred.ref, kind, wide);
+      const seeksKind = kind === 'number' && dialect.decimalDigits === true
+        && physical.kindExpressions?.has(value) === true && docOf(pred.ref) === docColumn;
       const membership = kind === 'number' && dialect.decimalDigits
         ? decimalMembership(dialect, param, value, list,
           pred.ref.column !== null && value === q(pred.ref.column)
@@ -1307,17 +1326,18 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
             // a member of several types read at the number kind, where the
             // index beside its column keys that read: the intervals join it
             // there, so the list seeks that index as a column's list does
-            : physical.kindExpressions?.has(value) === true && docOf(pred.ref) === docColumn
+            : seeksKind
               ? { table: q(physical.table), column: (/** @type {string} */ row) => dialect.jsonExtract(`${row}.${docColumn}`, pathText(pred.ref), 'number'),
                 json: false, branched: 'ext' in pred.operand }
               : null)
         : inListSql(dialect, value, listSql(), kind, 'ext' in pred.operand && dialect.decimalDigits === true);
+      const beside = seeksKind ? null : otherKindColumn(kind, value);
       // an external's list is typed per branch by its own filter; the
       // member keeps the discriminator beside it, as every external does
       if (dialect.typedExtract === true && !('ext' in pred.operand))
-        return typedTotal(value, membership);
+        return beside === null ? typedTotal(value, membership) : `(${beside} IS NULL AND ${typedTotal(value, membership)})`;
       const guard = kind === 'number' ? `${jt} IN ${NUMERIC()}` : `${jt} = ${sl('text')}`;
-      return `(${jt} IS NOT NULL AND ${guard} AND ${membership})`;
+      return `(${jt} IS NOT NULL AND ${guard}${beside === null ? '' : ` AND ${beside} IS NULL`} AND ${membership})`;
     };
     if ('ext' in pred.operand) {
       const list = { external: pred.operand.ext };

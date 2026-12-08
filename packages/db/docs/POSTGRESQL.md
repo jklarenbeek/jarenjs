@@ -488,9 +488,13 @@ the member's index. A member of several types, whose column keys one kind and
 the index beside it another, seeks each kind's index — the number branch finds
 its intervals through the read the index beside the column keys — so a list
 holding both kinds seeks both. A member of one type compared with a list
-holding both kinds reads every document, since the other kind's branch reads
-the member from the document: a store that validates nothing may hold that
-kind there, and no index keys it. A list over any other member reads the member as the double, as an
+holding both kinds seeks its index for both too: the other kind's branch reads
+the member from the document, since a store that validates nothing may hold
+that kind there, and stands beside the member's column read NULL, which is what
+the column holds for a document of that kind, so the index finds those rows
+and the branch reads only them. A document without the member, or with a
+`null` there, is such a row too, so over a member most documents lack that
+branch reads most of the table. A list over any other member reads the member as the double, as an
 ordering does, and costs a membership more than the bare `numeric` did. Two
 numbers compared with each other — two members, an entity's two columns, a
 join's or a hop's columns — are read as the doubles, so they cost the `CASE`

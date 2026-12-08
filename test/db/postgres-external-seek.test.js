@@ -7,7 +7,10 @@
  * kind folds away, and the number branch compares the generated `numeric`
  * column with the interval of decimals that round to the external's double,
  * bound as `numeric`, as a literal is compared; a list of strings over a
- * string member seeks its index the same way. Every answer equals the
+ * string member seeks its index the same way. A list holding both kinds
+ * over a member of one type seeks it too: the branch of the other kind stands
+ * beside the member's column read NULL, which a document of that kind is
+ * there. Every answer equals the
  * residual's, a wide integer, an infinity and a document of another kind
  * (a store that validates nothing holds one) included.
  */
@@ -58,11 +61,13 @@ const CASES = {
   listOfFifty: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: Array.from({ length: 50 }, (_, i) => i * 41) }, true],
   listObject: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: { a: 5, b: 9 } }, true],
   listWide: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [2 ** 53, 0.1] }, true],
-  listMixed: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [5, 's1'] }, false],
+  listMixed: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [5, 's1'] }, true],
   listStrings: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: ['s1'] }, false],
   listEmpty: [over({ $eq: ['$it.n', '$ids[*]'] }), { ids: [] }, false],
   textList: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: ['s5', 's7'] }, true],
-  textListMixed: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: ['s5', 7] }, false],
+  textListMixed: [over({ $eq: ['$it.s', '$ids[*]'] }), { ids: ['s5', 7] }, true],
+  literalMixed: [over({ $eq: ['$it.n', { $seq: [5, 's1'] }] }), {}, true],
+  textLiteralMixed: [over({ $eq: ['$it.s', { $seq: ['s5', 7] }] }), {}, true],
   textExternal: [over({ $eq: ['$it.s', '$v'] }), { v: 's5' }, true],
 };
 /** The member of two types: a list of either kind, or both, seeks the index that keys it. */
@@ -98,7 +103,7 @@ describe('PostgreSQL: an external compared with an indexed number member', { ski
     // what a store that validates nothing can hold: another kind, a wide integer by two spellings, a fraction by
     // two, a number past the double range, a null
     await store.transaction(async (/** @type {any} */ tx) => {
-      for (const doc of [{ id: 's', n: 's1' }, { id: 'w1', n: 2 ** 53 }, { id: 'f', n: 0.1 }, { id: 'nul', n: null }])
+      for (const doc of [{ id: 's', n: 's1' }, { id: 'w1', n: 2 ** 53 }, { id: 'f', n: 0.1 }, { id: 'nul', n: null }, { id: 'sn', s: 7 }])
         await tx.collection('c').put(doc);
     });
     await admin.query(`INSERT INTO "${schema}"."c" (key, doc) VALUES ('w2', '{"id":"w2","n":9007199254740993}'), `
@@ -130,9 +135,12 @@ describe('PostgreSQL: an external compared with an indexed number member', { ski
     assert.deepEqual(await c.execute(CASES.atInfinity[0], { externals: CASES.atInfinity[1] }), 'big');
     assert.deepEqual(await c.execute(CASES.listWide[0], { externals: CASES.listWide[1] }), ['f', 'f2', 'w1', 'w2']);
     assert.deepEqual(await c.execute(CASES.listMixed[0], { externals: CASES.listMixed[1] }), ['r5', 's']);
+    assert.deepEqual(await c.execute(CASES.textListMixed[0], { externals: CASES.textListMixed[1] }), ['r5', 'sn']);
+    assert.deepEqual(await c.execute(CASES.literalMixed[0]), ['r5', 's']);
+    assert.deepEqual(await c.execute(CASES.textLiteralMixed[0]), ['r5', 'sn']);
   });
 
-  it('seeks the member\'s index for a number external and a list of numbers', async () => {
+  it('seeks the member\'s index for a number external, a list of numbers, and a list of both kinds', async () => {
     const c = store.collection('c');
     for (const [name, [document, externals, seeks]] of Object.entries(CASES)) {
       if (!seeks) continue;
