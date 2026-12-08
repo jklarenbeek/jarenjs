@@ -69,7 +69,7 @@ describe(`links release ${fixture.plannedBy} planned, on PostgreSQL`, { skip: !u
     pg = (await import('pg')).default;
     admin = new pg.Client({ connectionString: url });
     await admin.connect();
-    // another file builds the same schema, its documents planned for it too: one at a time, until this session ends
+    // other files build the same schema, their documents planned for it too: one at a time, until this session ends
     await admin.query('SELECT pg_advisory_lock(hashtext($1))', [fixture.schema]);
   });
   after(async () => { await admin?.end(); });
