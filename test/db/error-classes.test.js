@@ -216,6 +216,26 @@ describe('the table', () => {
     db.close();
   });
 
+  it("a database rule's program that found its row only unlocked is JD2099, the store rule's own text, never a message that quotes the marker", () => {
+    const raised = Object.assign(new Error('jaren unlockable:r:Parent'), { code: '23J02' });
+    const wrapped = /** @type {any} */ (wrapDriverError(raised, { collection: 'Child' }));
+    assert.deepStrictEqual([wrapped.code, wrapped.class, wrapped.retryable, wrapped.collection, wrapped.cause],
+      ['JD2099', 'constraint', false, 'Child', raised]);
+    assert.strictEqual(wrapped.reason, "persistence invariant 'r' found the 'Parent' row it needs only by an unlocked read: "
+      + "the writer may read the row but not lock it, which the row-level security UPDATE policy of 'Parent' refuses");
+    // an entity's name may hold a colon: the rule's, an identifier, ends at the first one
+    assert.match(wrapDriverError(Object.assign(new Error('jaren unlockable:r:a:b'), { code: '23J02' })).message, /found the 'a:b' row/);
+    const refusal = (/** @type {any} */ error) => wrapDriverError(error).code;
+    // the marker under another SQLSTATE, another text under this one, a quoted marker, and a marker naming no rule or entity
+    assert.strictEqual(refusal(Object.assign(new Error('jaren unlockable:r:Parent'), { code: '23J01' })), 'JD2005');
+    assert.strictEqual(refusal(Object.assign(new Error('another check failed'), { code: '23J02' })), 'JD2005');
+    assert.strictEqual(refusal(Object.assign(new Error('invalid input syntax for type integer: "jaren unlockable:r:Parent"'), { code: '22P02' })), 'JD2005');
+    for (const message of ['jaren unlockable:r', 'jaren unlockable::Parent', 'jaren unlockable:r:'])
+      assert.strictEqual(refusal(Object.assign(new Error(message), { code: '23J02' })), 'JD2005', message);
+    // SQLite raises none: its programs spell no lock
+    assert.strictEqual(refusal(Object.assign(new Error('jaren unlockable:r:Parent'), { code: 'ERR_SQLITE_ERROR', errcode: 1811 })), 'JD2005');
+  });
+
   it('exactly one module reads result codes or the overflow text', () => {
     const root = path.resolve('packages/db/src');
     const offenders = [];

@@ -8,9 +8,11 @@
  * chains as the release it names planned them, for SQLite and PostgreSQL:
  * collections and indexes, and entities through a retyped column, a
  * many-to-many relation, database rules added, changed and dropped, and an
- * automatic key. This release renders each link exactly so, and runs each
- * chain pending from its first model, in a namespace and in the default one,
- * and once more as a run that finds nothing to do.
+ * automatic key. This release renders each link exactly so — but for the
+ * PostgreSQL function of a rule whose probe locks, which this release spells
+ * anew (`program-spellings.js`) and the link holds as the previous spelling
+ * did — and runs each chain pending from its first model, in a namespace and
+ * in the default one, and once more as a run that finds nothing to do.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { migrate, migrationStatus, openStore, planModelMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
-import { tempDbPath } from './helpers.js';
+import { spelledBefore, tempDbPath } from './helpers.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/earlier-release-plans.json', import.meta.url), 'utf8'));
 const chains = /** @type {[string, { models: any[], documents: Record<string, any[]> }][]} */ (Object.entries(fixture.chains));
@@ -40,10 +42,11 @@ describe(`links release ${fixture.plannedBy} planned`, () => {
     for (const [name, chain] of chains) {
       for (const [dialect, documents] of Object.entries(chain.documents)) {
         documents.forEach((document, i) => {
-          const migration = planModelMigration(chain.models[i], chain.models[i + 1],
-            { dialect: dialects[/** @type {'sqlite' | 'postgres'} */ (dialect)], id: document.id }).migration;
+          const spelled = dialects[/** @type {'sqlite' | 'postgres'} */ (dialect)];
+          const migration = planModelMigration(chain.models[i], chain.models[i + 1], { dialect: spelled, id: document.id }).migration;
           migration.steps = migration.steps.filter((/** @type {any} */ step) => !(step.kind === 'jslt' && step.draft));
-          assert.deepEqual(migration, document, `${name} ${dialect} ${document.id}`);
+          // a rule function whose probe locks, which the link holds as the previous spelling planned it; SQLite spells it alike
+          assert.deepEqual(spelledBefore(migration, chain.models[i + 1], spelled), document, `${name} ${dialect} ${document.id}`);
         });
       }
     }

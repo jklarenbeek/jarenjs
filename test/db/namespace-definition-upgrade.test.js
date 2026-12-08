@@ -21,6 +21,7 @@ import { explainMapping, migrate, migrationHistory, openStore, planColumnUpgrade
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect } from '@jarenjs/db/postgres';
 import { planEntity } from '../../packages/db/src/ddl.js';
+import { CURRENT_SPELLING } from '../../packages/db/src/dialects/program-spellings.js';
 import { tempDbPath } from './helpers.js';
 import { PG_URL, withPostgres } from './store-core-engines.js';
 
@@ -272,7 +273,7 @@ describe('planProgramUpgrade in a store namespace, on PostgreSQL', () => {
       await install(pool, schema, 'a', 0);
       const { migration } = await programUpgradeOf(driver());
       assert.equal(migration.steps.length, 2);
-      await install(pool, schema, 'a', 1);
+      await install(pool, schema, 'a', CURRENT_SPELLING);
       const functions = async () => (await pool.query('SELECT p.proname AS name, p.prosrc AS source FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace '
         + 'WHERE n.nspname = $1 ORDER BY 1', [schema])).rows;
       const held = await functions();

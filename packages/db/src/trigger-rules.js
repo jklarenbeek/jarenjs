@@ -11,12 +11,12 @@
  * back carries none of this module.
  */
 import { DbCompileError } from './errors.js';
-import { DOC_COLUMN, SCALAR_CODECS, MANAGED_SQL_OPTIONS, planInvariants } from './ddl.js';
+import { DOC_COLUMN, SCALAR_CODECS, MANAGED_SQL_OPTIONS, planEntity, planInvariants } from './ddl.js';
+import { explainMapping } from './model.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { sqliteTriggerRule, triggerTableFacts, triggerEventOf, storeRuleProgram } from './dialects/sqlite-trigger-rules.js';
 import { postgresStoreProgram } from './dialects/store-rule-read.js';
-import { CURRENT_SPELLING } from './dialects/program-spellings.js';
-import { heldPrograms } from './physical.js';
+import { earlierSpellings, heldPrograms } from './physical.js';
 import { chain, useStatementOnce } from './driver.js';
 import { foldIdentifier } from './invariants.js';
 import { MODEL_VERSION, IDENTIFIER } from './engine-metadata.js';
@@ -227,7 +227,9 @@ const TYPE_OF_CODEC = new Map([...SCALAR_CODECS].map(([type, codec]) => [codec, 
  * candidates kept only where `planInvariants` over the derived model with
  * them plans exactly the programs the table holds — every one of them,
  * compared as the open compares them: SQLite's text formatting aside,
- * PostgreSQL's catalog fields and verbatim source. A column read whose
+ * PostgreSQL's catalog fields and verbatim source, where a program an earlier
+ * release planned for those rules (`program-spellings.js`) reads back as
+ * they, as the open accepts it. A column read whose
  * spelling shows a codec the derivation could not tell from another one the
  * column's type holds (PostgreSQL's `numeric` holds an integer and a number,
  * its `smallint` a boolean's 1 and 0) types its member so; the plan decides
@@ -285,7 +287,11 @@ function storeRules(dialect, schema, entities) {
       const held = programs.find((program) => program.name === item.name);
       try { return held !== undefined && comparable(String(held.sql)) === comparable(item.sql); }
       catch { return false; }
-    }) : heldPrograms(schema.programs, table, planned, () => -1).every((program) => program.spelling === CURRENT_SPELLING));
+    }) : heldPrograms(schema.programs, table, planned, earlierSpellings((spelling) => {
+      // the same rules as an earlier release planned them, which the open accepts and reports
+      const mapping = explainMapping({ $model: MODEL_VERSION, entities: model });
+      return /** @type {any} */ (planEntity(table, mapping.entities[table], mapping, dialect)).programsAt?.(spelling) ?? [];
+    })).every((program) => program.spelling >= 0));
   };
   /** The codec a derived entity's member reads as, by its column, as `types` types it. @param {string} table @param {string} physical @param {Map<string, string>} types */
   const codecOf = (table, physical, types) => {

@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { compareMigrationChains, planModelMigration, renderMigrationChain, sqliteDialect } from '@jarenjs/db';
 import { postgresDialect } from '@jarenjs/db/postgres';
+import { spelledBefore } from './helpers.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/earlier-release-plans.json', import.meta.url), 'utf8'));
 const postgres = postgresDialect({ searchPath: fixture.schema });
@@ -24,7 +25,9 @@ describe('a chain planned for SQLite, rendered for PostgreSQL', () => {
   it('is what the planner plans on PostgreSQL for each link\'s two models, and the chains are twins', () => {
     for (const [name, chain] of Object.entries(fixture.chains)) {
       const out = renderMigrationChain(chain.documents.sqlite, { source: sqliteDialect, target: postgres });
-      assert.deepEqual(out.documents, chain.documents.postgres, name);
+      // a rule function whose probe locks, which this release spells anew and the fixture holds as the previous spelling did
+      assert.deepEqual(out.documents.map((/** @type {any} */ document, /** @type {number} */ i) => spelledBefore(document, chain.models[i + 1], postgres)),
+        chain.documents.postgres, name);
       assert.deepEqual(out.rendered, chain.documents.sqlite.map((/** @type {any} */ document) => document.id));
       assert.deepEqual(compareMigrationChains(chain.documents.sqlite, out.documents), []);
       // and back again

@@ -13,6 +13,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { planModelMigration, sqliteDialect } from '@jarenjs/db';
+import { postgresDialect } from '@jarenjs/db/postgres';
+import { spelledBefore } from './helpers.js';
 
 const CLI = resolve('packages/db/src/cli.js');
 const DRIVER = resolve('test/db/fixtures/cli-render-driver.mjs');
@@ -35,7 +37,9 @@ describe('jaren-db render', () => {
       const out = run(['render', '--migrations', 'sqlite', '--driver', DRIVER, '--out', 'postgres'], dir);
       assert.equal(out.status, 0, out.stderr);
       assert.match(out.stdout, new RegExp(`rendered ${sqlite.length} link\\(s\\) for postgres, took 0 supplied; ${sqlite.length} file\\(s\\) written`));
-      assert.deepEqual(read(join(dir, 'postgres')), postgres);
+      // a rule function whose probe locks, which this release spells anew and the fixture holds as the previous spelling did
+      const spelled = postgresDialect({ searchPath: fixture.schema });
+      assert.deepEqual(read(join(dir, 'postgres')).map((document, i) => spelledBefore(document, fixture.chains.entities.models[i + 1], spelled)), postgres);
       assert.match(run(['render', '--migrations', 'sqlite', '--driver', DRIVER, '--out', 'postgres'], dir).stdout, /; 0 file\(s\) written/);
       const back = run(['render', '--migrations', 'postgres', '--driver', DRIVER, '--to-sqlite', '--out', 'again'], dir);
       assert.equal(back.status, 0, back.stderr);

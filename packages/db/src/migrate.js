@@ -2160,6 +2160,11 @@ function programChanges(from, to) {
       + 'and FOR SHARE otherwise, which needs a writer\'s UPDATE privilege on the table it probes'
       : 'each probe locks no row, as releases before the lock planned it');
   }
+  if (was.unlockedRecheck !== will.unlockedRecheck) {
+    changes.push(will.unlockedRecheck ? 'a check whose locking probe refuses the write reads it once more unlocked, and where the rule passes on '
+      + 'that read refuses JD2099, naming the probed entity: the writer may read the row but not lock it'
+      : 'a check whose locking probe refuses the write refuses in the rule\'s name, as releases before the unlocked read planned it');
+  }
   return changes.length ? `: ${changes.join('; ')}` : '';
 }
 
@@ -5900,17 +5905,28 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
   });
   /** How the document differs from one rendering, or `null`. A step the
    * planner left out is the acceptance's to judge, as in the default
-   * namespace. @param {any[]} planned @returns {string | null} */
-  const differs = (planned) => {
+   * namespace. A step that creates or replaces a rule program's function as
+   * an earlier spelling planned it (`earlier`, {@link earlierProgramTexts})
+   * is that rendering, as an earlier release planned it.
+   * @param {any[]} planned @param {Map<string, string>} earlier @returns {string | null} */
+  const differs = (planned, earlier) => {
     const wanted = new Map();
     for (const step of planned) {
       const key = keyOf(step);
       wanted.set(key, [...(wanted.get(key) ?? []), step]);
     }
-    for (const { step, index } of held) {
+    const take = (/** @type {any} */ step) => {
       const left = wanted.get(keyOf(step));
-      if (left !== undefined && left.length > 0) left.pop();
-      else if (!ownText(step)) return `step ${index} (${step.kind}) is not the planner's rendering of the document's endpoints`
+      if (left === undefined || left.length === 0) return false;
+      left.pop();
+      return true;
+    };
+    for (const { step, index } of held) {
+      if (take(step)) continue;
+      const head = step.kind === 'ddl' && typeof step.sql === 'string' ? /^CREATE (OR REPLACE )?FUNCTION /.exec(step.sql)?.[0] : undefined;
+      const current = head === undefined ? undefined : earlier.get(step.sql.slice(head.length));
+      if (current !== undefined && take({ ...step, sql: head + current })) continue;
+      if (!ownText(step)) return `step ${index} (${step.kind}) is not the planner's rendering of the document's endpoints`
         + (relaxed && (step.kind === 'ddl' || step.kind === 'rebuild') ? ', nor a ddl or rebuild step over their own tables alone' : '');
     }
     return null;
@@ -5924,20 +5940,53 @@ function refuseUnplannedSteps(migration, dialect, namespace, expressions, mappin
   /** @type {string | null} */
   let first = null;
   for (const { derived, rtree, reorder } of mappings.flatMap((each) => [{ ...each, reorder: true }, { ...each, reorder: false }])) {
-    let planned;
+    let planned, earlier;
     try {
       const { from, to } = plannedEndpoints(migration, reorder);
       planned = layouts ? [] : planMigration(from, to, { dialect, expressions, derived, rtree }).migration.steps
         .filter((/** @type {any} */ step) => declared.has(step.kind));
+      earlier = layouts ? new Map() : earlierProgramTexts([from, to], dialect, expressions);
     }
     catch (error) {
       throw cannot(`cannot be rendered again by the planner from its endpoints (${/** @type {Error} */ (error)?.message ?? error})`);
     }
-    const difference = differs(planned);
+    const difference = differs(planned, earlier);
     if (difference === null) return;
     first ??= difference;
   }
   throw cannot(/** @type {string} */ (first));
+}
+
+/**
+ * The functions of the database rules on the tables `models` own, as each
+ * earlier spelling planned them (`program-spellings.js`), by their text after
+ * `CREATE FUNCTION`, each to this release's text of the same function: a
+ * pending link an earlier release planned creates or replaces a rule program
+ * so, and the open accepts the program it leaves. A function no earlier
+ * spelling spells otherwise is not named. A physical layout's programs are
+ * left out: the planner renders no step for them.
+ * @param {any[]} models @param {any} dialect @param {any} expressions
+ * @returns {Map<string, string>}
+ */
+function earlierProgramTexts(models, dialect, expressions) {
+  const body = (/** @type {string} */ sql) => sql.replace(/^CREATE FUNCTION /, '');
+  /** @type {Map<string, string>} */
+  const texts = new Map();
+  for (const model of models) {
+    const mapping = explainMapping(model);
+    for (const [name, entity] of Object.entries(mapping.entities ?? {})) {
+      if (entity.document === false || !(entity.invariants ?? []).some((/** @type {any} */ rule) => rule.enforcement === 'database')) continue;
+      const plan = /** @type {any} */ (planEntity(name, entity, mapping, dialect, { expressions }));
+      const now = plan.programs ?? [];
+      for (let spelling = 0; spelling < CURRENT_SPELLING; spelling++) {
+        const then = plan.programsAt?.(spelling) ?? [];
+        now.forEach((/** @type {any} */ item, /** @type {number} */ i) => {
+          if (item.type === 'function' && then[i]?.type === 'function' && then[i].sql !== item.sql) texts.set(body(then[i].sql), body(item.sql));
+        });
+      }
+    }
+  }
+  return texts;
 }
 
 /** The name a rebuild temporary runs under on SQLite. @param {string} table */

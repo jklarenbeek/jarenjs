@@ -4548,6 +4548,58 @@ refuses a source or a target without a path again.
 link planned with it: it judges such a pending link as any other link in the
 namespace, without rendering it again; a link already applied stays applied.
 
+## 93. A database rule's locking probe under row-level security refuses `JD2099`
+
+A database rule's PostgreSQL program whose probe locks the row it finds
+refused a write in the rule's name (`JD2096`, `jaren invariant:<rule>`) where
+the probe missed a row the writer may read but not lock — row-level security
+reads a locking read through the table's UPDATE policy as well as its SELECT
+policy — though the row exists. A store rule has refused such a write
+`JD2099` since §82. The program now does as the store rule does
+([MODEL-FORMAT §13.3](MODEL-FORMAT.md#133-store-enforcement)): once a check
+whose probes lock refuses the write, and only then, it reads the rule again
+with every probe unlocked, and where the rule passes on that read it raises
+SQLSTATE `23J02` with `jaren unlockable:<rule>:<entity>`, naming the first
+locking probe's entity, in the order the assertion reads them, whose row only
+the unlocked read finds. A store write reports it as `JD2099` (`constraint`,
+not retryable) with the store rule's own message, naming the rule and the
+entity. Where the unlocked read finds no row either, or the rule refuses the
+row it finds, the refusal is the rule's own `JD2096`, as before.
+
+- A store this release creates installs the new programs. A store an earlier
+  release created opens as before, with no DDL: a program whose probe locks
+  keeps its text and refuses in the rule's name, and the store names it in
+  `store.earlierPrograms` (spelling 1, or 0 for one from before §69);
+  `jaren-db check` and `status` add their `programs:` line. A program whose
+  probes are all negated, or that probes nothing, and every SQLite program,
+  keeps its text, so a store of only such programs reports none.
+- `planProgramUpgrade(connection, model)` plans the reviewed link that
+  replaces them ([MIGRATION-FORMAT §3](MIGRATION-FORMAT.md#upgrading-the-programs-a-table-holds)),
+  in a store namespace too with `namespace` (§92): one `CREATE OR REPLACE
+  FUNCTION` per program whose probe locks, which takes no table lock; each
+  step's note ends "a check whose locking probe refuses the write reads it
+  once more unlocked, …". A program from before §69 takes both changes in
+  one step. The new programs need no privilege the locking ones did not.
+- A pending link the previous release planned that creates or replaces such
+  a program runs as before, in a store namespace too, where its function, the
+  previous spelling's text, counts as the planner's rendering of the link
+  ([MIGRATION-FORMAT §6.2](MIGRATION-FORMAT.md#62-a-chain-in-a-store-namespace));
+  the store then reports the program it leaves, and the link above replaces it.
+- A host that matched `JD2096` for a write under row-level security reads
+  `JD2099` after the link, as it already does for a store rule. A write
+  outside the store meets SQLSTATE `23J02` where it met `23J01`.
+- `introspect({ triggers: sqliteTriggers })` reads a store-owned table's
+  programs back as the rules that plan them where an earlier release planned
+  them for those rules, as the open accepts them; a table whose programs an
+  earlier release installed was reported `unmapped-object` before.
+
+**Downgrade.** A release before this one refuses a store whose PostgreSQL
+programs this release created or replaced (`JD0002`, `function.source`).
+Apply the link back first — `planProgramUpgrade(connection, model, { spelling: 1 })`,
+a forward link that installs the programs those releases planned — and such a
+release opens the store again. A store whose database rules lock no probe, and
+every SQLite store, is unaffected: their programs read as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

@@ -7,7 +7,7 @@
 import { compileJsonQuery } from '@jarenjs/json/query';
 import { isJsonObject } from '@jarenjs/core/object';
 import { chain, inOrder } from './driver.js';
-import { DbCompileError, DbRuntimeError } from './errors.js';
+import { DbCompileError, DbRuntimeError, unlockableRowFailure } from './errors.js';
 import { refuseUnknownModelMembers } from './options.js';
 import { IDENTIFIER } from './engine-metadata.js';
 import { memberNames } from './model-path.js';
@@ -570,22 +570,6 @@ function invariantFailure(name) {
 }
 
 /**
- * The refusal of a write whose rule a locked probe failed while the same
- * probe read unlocked finds the row and passes it: on PostgreSQL a locking
- * read sees a row through the table's row-level security UPDATE policy as
- * well as its SELECT policy, so the writer may read the row but not lock it.
- * @param {string} name - the rule @param {string} target - the probed entity
- * @returns {DbRuntimeError}
- */
-function unlockableRow(name, target) {
-  const error = new DbRuntimeError('JD2099', `persistence invariant '${name}' found the '${target}' row it needs only by an unlocked read: `
-    + `the writer may read the row but not lock it, which the row-level security UPDATE policy of '${target}' refuses`);
-  error.class = 'constraint';
-  error.retryable = false;
-  return error;
-}
-
-/**
  * Store enforcement. An update rule with `columns` is checked when the write
  * assigns one of them (`assigned` names the members a statement sets; absent,
  * it sets them all); a rule that judges changes (neither `when: "assigned"`
@@ -632,7 +616,7 @@ export function checkInvariants(rules, op, before, after, context = {}) {
           : chain(answers[j] ? true : probe(rule.probes[j], record, true), (found) => { unlocked.push(found === true); return again(j + 1); });
         return chain(again(0), () => {
           const hidden = rule.probes.find((_, j) => unlocked[j] && !answers[j]);
-          if (hidden !== undefined && rule.evaluate({ ...record, probes: unlocked }) === true) throw unlockableRow(rule.name, hidden.entity);
+          if (hidden !== undefined && rule.evaluate({ ...record, probes: unlocked }) === true) throw unlockableRowFailure(rule.name, hidden.entity);
           throw invariantFailure(rule.name);
         });
       });

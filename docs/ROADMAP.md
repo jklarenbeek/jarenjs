@@ -626,16 +626,6 @@ delete it or fix it.
   another such condition or key opens as the declared one, where SQLite
   compares the CREATE text (MODEL-FORMAT §12); `introspect()` reports such an
   index (`unmapped-index`). Wanted: read those forms into the condition form.
-- [ ] **A database rule's locking probe under row-level security refuses in
-  the rule's name.** On PostgreSQL a probe that locks the row it finds reads
-  it through the table's UPDATE policy as well as its SELECT policy. A store
-  rule whose locked probe misses a row an unlocked read finds refuses
-  `JD2099`, which names the policy (MODEL-FORMAT §13.3); a database rule's
-  program still refuses such a write in the rule's name (`JD2096`, `jaren
-  invariant:<rule>`) though the row exists. Wanted: the program's own unlocked
-  probe on that failure path and a refusal the store reports as `JD2099` — new
-  text for every installed program, so a program spelling of its own and a
-  reviewed upgrade link.
 
 ## Lexical search (cross-package)
 

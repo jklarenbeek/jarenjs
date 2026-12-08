@@ -6,7 +6,7 @@
  * Every function runs with a fixed search path, so no schema a writer puts
  * ahead of `pg_catalog` can supply its operators, casts or collations. */
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
-import { DbCompileError, INVARIANT_MARKER, INVARIANT_SQLSTATE } from '../errors.js';
+import { DbCompileError, INVARIANT_MARKER, INVARIANT_SQLSTATE, UNLOCKABLE_MARKER, UNLOCKABLE_SQLSTATE } from '../errors.js';
 import { compileInvariants, withStoredRows } from './invariant-sql.js';
 import { CURRENT_SPELLING } from './program-spellings.js';
 import { safeRange } from './row-predicate.js';
@@ -126,6 +126,26 @@ function triggerFunction(dialect, table, name, rule, on, source) {
         returns: 'trigger', arguments: '', volatility: 'v', securityDefiner: false, config: [`search_path=${SEARCH_PATH}`], source } } }];
 }
 
+/**
+ * A check's block: the refusal in the rule's name where its condition holds.
+ * A check whose probes lock and whose spelling asks again (`recheck`,
+ * `compileInvariants`) first reads the rule unlocked, on that refusal alone,
+ * so a write that passes runs no second probe; where the rule passes on that
+ * read, each locking probe in turn that finds its row only unlocked raises the
+ * unlockable-row refusal naming its entity (`UNLOCKABLE_MARKER`, the store's
+ * `JD2099`), and otherwise the rule's own refusal stands.
+ * @param {{ rule: string, when: string, recheck?: { passes: string, probes: { entity: string, locked: string, unlocked: string }[] } }} check
+ * @param {(value: string) => string} sl @returns {string}
+ */
+function checkBlock(check, sl) {
+  const refusal = `RAISE EXCEPTION USING MESSAGE = ${sl(`${INVARIANT_MARKER}${check.rule}`)}, ERRCODE = ${sl(INVARIANT_SQLSTATE)};`;
+  if (check.recheck === undefined) return `  IF ${check.when} THEN\n    ${refusal}\n  END IF;`;
+  const unlockable = check.recheck.probes.map((probe) => `      IF NOT ${probe.locked} AND ${probe.unlocked} THEN\n`
+    + `        RAISE EXCEPTION USING MESSAGE = ${POSTGRES.text(`${UNLOCKABLE_MARKER}${check.rule}:${probe.entity}`, sl)}, `
+    + `ERRCODE = ${sl(UNLOCKABLE_SQLSTATE)};\n      END IF;`);
+  return `  IF ${check.when} THEN\n    IF ${check.recheck.passes} THEN\n${unlockable.join('\n')}\n    END IF;\n    ${refusal}\n  END IF;`;
+}
+
 /** @param {any} mapping @param {any} all @param {any} dialect @param {number} limit
  * @param {number} [spelling] - the text a release planned (`program-spellings.js`) @returns {any[]} */
 export function postgresInvariantTriggers(mapping, all, dialect, limit, spelling = CURRENT_SPELLING) {
@@ -149,8 +169,7 @@ export function postgresInvariantTriggers(mapping, all, dialect, limit, spelling
     const event = program.op.toUpperCase();
     const rule = program.rules.join(',');
     const source = ['', 'BEGIN',
-      ...program.checks.map((check) => `  IF ${check.when} THEN\n`
-        + `    RAISE EXCEPTION USING MESSAGE = ${sl(`${INVARIANT_MARKER}${check.rule}`)}, ERRCODE = ${sl(INVARIANT_SQLSTATE)};\n  END IF;`),
+      ...program.checks.map((check) => checkBlock(check, sl)),
       ...program.audits.map((audit) => `  INSERT INTO ${audit.table} (${audit.names.join(', ')}) SELECT ${audit.values.join(', ')}${audit.when ? ` WHERE ${audit.when}` : ''};`),
       '  RETURN NULL;', 'END;', ''].join('\n');
     const after = triggerFunction(dialect, mapping.table, name, rule, { timing: 'AFTER', event, columns: program.columns }, source);

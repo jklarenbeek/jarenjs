@@ -49,18 +49,47 @@ const refuseRule = (why) => { throw new DbCompileError('JD0005', `database invar
  * row it finds as the store's does (`keyColumnsOnly`): that row decides that
  * the write passes. A negated probe's found row refuses the write, and no lock
  * holds an absence, so it reads unlocked, through the writer's SELECT policy.
- * SQLite spells no lock.
+ * SQLite spells no lock. Each probe that locks is handed to `locked`, with
+ * the same probe read unlocked, so the check can ask it again (`recheckOf`).
  * @param {any} all @param {any} dialect @param {(why: string) => never} fail @param {boolean} locks
+ * @param {(probe: { entity: string, locked: string, unlocked: string }) => void} [locked]
  * @returns {(args: any, value: (expression: any, keyed: boolean) => string, positive: boolean) => string}
  */
-const prober = (all, dialect, fail, locks) => (args, value, positive) => {
+const prober = (all, dialect, fail, locks, locked = undefined) => (args, value, positive) => {
   const target = probeTarget(all.entities[args.entity]);
   const matched = Object.keys(args.match);
   const keys = probeKeys(target.keys, target.indexes, matched, args.entity, fail);
   const lock = !locks || !positive ? ''
     : keyColumnsOnly(target.keys, target.indexes, matched) ? dialect.rowKeyShareLockSuffix : dialect.rowShareLockSuffix;
-  return existsRowSql({ match: args.match, target, keys }, dialect, (expression, column) => value(expression, keys.includes(column.name)), lock);
+  const read = (/** @type {string} */ suffix) => existsRowSql({ match: args.match, target, keys }, dialect,
+    (expression, column) => value(expression, keys.includes(column.name)), suffix);
+  const sql = read(lock);
+  if (lock !== '' && locked !== undefined) locked({ entity: args.entity, locked: sql, unlocked: read('') });
+  return sql;
 };
+
+/**
+ * What a check whose probes lock asks once it refuses a write (the spelling's
+ * `unlockedRecheck`, `program-spellings.js`): `passes`, the rule's condition
+ * with every probe read unlocked, true where the rule passes on what the
+ * writer may read; and each locking probe, in the order the assertion reads
+ * them, whose row only the unlocked read may find. On PostgreSQL a locking
+ * read sees a row through the table's row-level security UPDATE policy as well
+ * as its SELECT policy, so a refusal that the unlocked read turns into a pass
+ * is a row the writer may read but not lock, which the store reports as such
+ * (`JD2099`) as it does for its own probe. The unlocked condition is lowered
+ * anew, its domains the locked one's: a domain reads the rule's own row,
+ * never a probe. `null` where no probe of the check locks.
+ * @param {{ entity: string, locked: string, unlocked: string }[]} probes - the check's locking probes
+ * @param {() => string} unlocked - the rule's assertion lowered with every probe unlocked
+ * @param {Iterable<string>} domains - the check's domains
+ * @returns {{ passes: string, probes: { entity: string, locked: string, unlocked: string }[] } | null}
+ */
+function recheckOf(probes, unlocked, domains) {
+  if (probes.length === 0) return null;
+  const distinct = probes.filter((probe, i) => probes.findIndex((other) => other.locked === probe.locked) === i);
+  return { passes: `(${[...domains, unlocked()].join(' AND ')}) IS TRUE`, probes: distinct };
+}
 
 /** The alias a stored row is read under when a link judges it (`storedRowChecks`). */
 export const STORED_ROW = '_jaren_stored';
@@ -95,9 +124,12 @@ export function storedRowChecks(mapping, all, dialect, flavor) {
  * and the increments, in declaration order. A program's `name` is its suffix
  * after the table: the operation, or `update_of_<hash of its columns>`.
  * `spelling` picks the text a release planned (`program-spellings.js`): this
- * release's by default, an earlier one to recognize what a store holds.
+ * release's by default, an earlier one to recognize what a store holds. A
+ * check whose probes lock carries `recheck` where the spelling asks again
+ * unlocked (`recheckOf`); a dialect that spells no lock never meets one.
  * @param {any} mapping @param {any} all @param {any} dialect @param {any} flavor @param {number} [spelling]
- * @returns {{ op: string, name: string, columns: string[], rules: string[], checks: { rule: string, when: string }[],
+ * @returns {{ op: string, name: string, columns: string[], rules: string[],
+ *   checks: { rule: string, when: string, recheck?: ReturnType<typeof recheckOf> & {} }[],
  *   audits: { rule: string, table: string, names: string[], values: string[], when: string }[],
  *   increments: { rule: string, column: string, when: string }[] }[]}
  */
@@ -107,7 +139,10 @@ export function compileInvariants(mapping, all, dialect, flavor, spelling = CURR
   const fail = refuseRule;
   const rules = mapping.invariants ?? [];
   const columns = mapping.columns;
-  const probe = prober(all, dialect, fail, spelled.lockedProbe);
+  /** The locking probes the assertion being lowered reads, for its recheck. @type {{ entity: string, locked: string, unlocked: string }[]} */
+  let locking = [];
+  const probe = prober(all, dialect, fail, spelled.lockedProbe, (found) => { locking.push(found); });
+  const unlockedProbe = prober(all, dialect, fail, false);
   // an incremented member is the database's, like a version: never a change;
   // a store-owned table's document column holds the rest of the row
   const incremented = new Set(rules.flatMap((rule) => rule.enforcement === 'database' ? (rule.effects ?? []).map((e) => e.increment) : []));
@@ -137,7 +172,9 @@ export function compileInvariants(mapping, all, dialect, flavor, spelling = CURR
       const of = op === 'update' && rule.columns !== undefined ? rule.columns.map(physicalOf).sort() : [];
       // a rule fires on assignment when it says so or names its columns
       const guarded = op === 'update' && rule.when !== 'assigned' && of.length === 0;
+      locking = [];
       const assertion = lowering.predicate(rule.assert);
+      const probes = locking;
       if (rule.audit !== undefined) {
         const target = all.entities[rule.audit.entity];
         if (!target || target.document !== false || target.kind === 'view') fail('audit target must be a mapped application table');
@@ -162,8 +199,12 @@ export function compileInvariants(mapping, all, dialect, flavor, spelling = CURR
       }
       const program = programOf(op, of);
       program.rules.push(rule.name);
+      // the condition the rule passes on, read unlocked, lowered as the locked one was
+      const unlocked = () => rowPredicate({ flavor, dialect, resolve, fail, probe: unlockedProbe, releasedText: true }).predicate(rule.assert);
+      const recheck = spelled.unlockedRecheck ? recheckOf(probes, unlocked, lowering.domains) : null;
       program.checks.push({ rule: rule.name,
-        when: `${guarded ? `(${changed}) AND ` : ''}(${[...lowering.domains, assertion].join(' AND ')}) IS NOT TRUE` });
+        when: `${guarded ? `(${changed}) AND ` : ''}(${[...lowering.domains, assertion].join(' AND ')}) IS NOT TRUE`,
+        ...(recheck === null ? {} : { recheck }) });
       if (op === 'update') for (const effect of rule.effects ?? [])
         program.increments.push({ rule: rule.name, column: physicalOf(effect.increment), when: guarded ? `(${changed})` : '' });
     }

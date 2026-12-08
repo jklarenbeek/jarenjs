@@ -412,11 +412,34 @@ export function storeCheck(when, spelling, member, probed) {
 }
 
 /**
+ * The index just past the `END IF ;` that closes the `IF` at `at`, the blocks
+ * it nests counted, or -1 where the items end first. A parenthesised group is
+ * one item, so a word inside a condition never counts.
+ * @param {any[]} items @param {number} at @returns {number}
+ */
+function endOfBlock(items, at) {
+  let depth = 0;
+  for (let i = at; i < items.length; i++) {
+    if (isWordItem(items[i], 'END') && isWordItem(items[i + 1], 'IF') && isSymbolItem(items[i + 2], ';')) {
+      depth--;
+      i += 2;
+      if (depth === 0) return i + 1;
+    }
+    else if (isWordItem(items[i], 'IF')) depth++;
+  }
+  return -1;
+}
+
+/**
  * The rule checks of a store-owned table's PostgreSQL rule program, read from
  * its function's source (`postgresInvariantTriggers`) as candidates
  * (`storeCheck`): per `IF … THEN RAISE EXCEPTION USING MESSAGE = 'jaren
  * invariant:<rule>'` block, the rule, whether its update check is guarded by
- * an assignment, and its assertion — or a reason.
+ * an assignment, and its assertion — or a reason. A check whose probes lock
+ * asks them again unlocked before that refusal, in an `IF … END IF;` block of
+ * its own (`unlockedRecheck`, `program-spellings.js`): the reader passes over
+ * it, since that block is the assertion read again, which the plan the rules
+ * read back give renders and compares whole.
  * @param {string} source - the function's body, as the catalog keeps it
  * @param {MemberOf} member @param {ProbedOf} probed
  * @returns {{ checks: { rule: string, guarded: boolean, assert: any }[] } | { reason: string }}
@@ -432,9 +455,11 @@ export function postgresStoreProgram(source, member, probed) {
   let at = 1;
   while (isWordItem(items[at], 'IF')) {
     const then = items.findIndex((item, i) => i > at && isWordItem(item, 'THEN'));
-    const raise = items.slice(then + 1, then + 13);
+    // the unlocked recheck, where the check holds one, ends before the refusal
+    const start = then < 0 || !isWordItem(items[then + 1], 'IF') ? then + 1 : endOfBlock(items, then + 1);
+    const raise = start < 0 ? [] : items.slice(start, start + 12);
     const words = ['RAISE', 'EXCEPTION', 'USING', 'MESSAGE', '=', null, ',', 'ERRCODE', '=', null, ';', 'END'];
-    if (then < 0 || raise.length !== words.length || !isWordItem(items[then + 13], 'IF') || !isSymbolItem(items[then + 14], ';')
+    if (then < 0 || raise.length !== words.length || !isWordItem(items[start + 12], 'IF') || !isSymbolItem(items[start + 13], ';')
       || words.some((word, i) => (word === null ? raise[i]?.kind !== 'string' : !(isWordItem(raise[i], word) || isSymbolItem(raise[i], word))))
       || !raise[5].value.startsWith('jaren invariant:'))
       return { reason: 'a statement of its program is no check the rule lowering writes (a store-owned layout\'s rules write no row)' };
@@ -443,7 +468,7 @@ export function postgresStoreProgram(source, member, probed) {
     if (read === null) return { reason: 'a check is not the lowering\'s `… IS NOT TRUE`' };
     if (read.assert === undefined) return { reason: `the check of the rule '${rule}' is not an assertion the reader reads` };
     checks.push({ rule, ...read });
-    at = then + 15;
+    at = start + 14;
   }
   const end = ['RETURN', 'NULL', ';', 'END', ';'];
   if (items.length !== at + end.length || end.some((word, i) => !(isWordItem(items[at + i], word) || isSymbolItem(items[at + i], word)))) return { reason: shape };

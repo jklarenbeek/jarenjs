@@ -4,8 +4,10 @@
  * planned it. This release's PostgreSQL programs lock the row an
  * `$exists-row` probe finds where no odd number of `$not`s encloses it —
  * `FOR KEY SHARE` when every matched member is a key column, `FOR SHARE`
- * otherwise, the store probe's own choice — where an earlier release's took
- * no lock; a negated probe reads unlocked in both; SQLite's writer lock serializes writes, so
+ * otherwise, the store probe's own choice — where the earliest releases' took
+ * no lock, and a check whose probes lock asks them again unlocked once it
+ * refuses, where the releases before this one refused in the rule's name; a
+ * negated probe reads unlocked in all; SQLite's writer lock serializes writes, so
  * its programs spell none and read alike at every spelling. A store an
  * earlier release created opens, reports each program it holds at that
  * release's spelling and keeps answering as that release did; a program no
@@ -77,21 +79,23 @@ const shapeModels = () => SHAPES.flatMap((match) => [ownedModel(match), physical
 
 describe('the spellings of an installed program', () => {
   it('are the earlier releases\' and this release\'s, which this release plans', () => {
-    assert.deepEqual(PROGRAM_SPELLINGS, [{ lockedProbe: false }, { lockedProbe: true }]);
-    assert.equal(CURRENT_SPELLING, 1);
+    assert.deepEqual(PROGRAM_SPELLINGS, [{ lockedProbe: false, unlockedRecheck: false }, { lockedProbe: true, unlockedRecheck: false },
+      { lockedProbe: true, unlockedRecheck: true }]);
+    assert.equal(CURRENT_SPELLING, 2);
     assert.ok(Object.isFrozen(PROGRAM_SPELLINGS) && PROGRAM_SPELLINGS.every((spelling) => Object.isFrozen(spelling)));
     for (const model of shapeModels()) for (const dialect of [sqliteDialect, TENANT])
       assert.deepEqual(spelledItems(model, dialect, CURRENT_SPELLING), planInvariants(model, { dialect }));
   });
 
   it('read alike on SQLite, which spells no lock', () => {
-    for (const model of shapeModels()) assert.deepEqual(spelledItems(model, sqliteDialect, 0), spelledItems(model, sqliteDialect, CURRENT_SPELLING));
+    for (const model of shapeModels()) for (let spelling = 0; spelling < CURRENT_SPELLING; spelling++)
+      assert.deepEqual(spelledItems(model, sqliteDialect, spelling), spelledItems(model, sqliteDialect, CURRENT_SPELLING));
   });
 
-  it('differ on PostgreSQL only by the lock in a probing function\'s source', () => {
+  it('differ on PostgreSQL first only by the lock in a probing function\'s source', () => {
     let locked = 0;
     for (const model of shapeModels()) {
-      const earlier = spelledItems(model, TENANT, 0), current = spelledItems(model, TENANT, CURRENT_SPELLING);
+      const earlier = spelledItems(model, TENANT, 0), current = spelledItems(model, TENANT, 1);
       assert.deepEqual(current.map((item) => [item.type, item.name, item.drop]), earlier.map((item) => [item.type, item.name, item.drop]));
       current.forEach((item, i) => {
         const unlocked = (/** @type {string} */ text) => text.replace(/ FOR (KEY )?SHARE\)/g, ')');
@@ -104,8 +108,46 @@ describe('the spellings of an installed program', () => {
     // every probing function but the negated delete probe's, whose found row refuses the write and so reads unlocked
     assert.equal(locked, 9);
     const negated = shapeModels().at(-1);
-    assert.deepEqual(spelledItems(negated, TENANT, CURRENT_SPELLING).filter((item) => item.name.endsWith('_delete')),
+    assert.deepEqual(spelledItems(negated, TENANT, 1).filter((item) => item.name.endsWith('_delete')),
       spelledItems(negated, TENANT, 0).filter((item) => item.name.endsWith('_delete')));
+  });
+
+  it('differ on PostgreSQL then only by the unlocked recheck of a check whose probes lock, before its refusal', () => {
+    let rechecked = 0;
+    for (const model of shapeModels()) {
+      const earlier = spelledItems(model, TENANT, 1), current = spelledItems(model, TENANT, CURRENT_SPELLING);
+      assert.deepEqual(current.map((item) => [item.type, item.name, item.drop]), earlier.map((item) => [item.type, item.name, item.drop]));
+      current.forEach((item, i) => {
+        // the recheck is one block between a check's THEN and its refusal in the rule's name
+        const unchecked = (/** @type {string} */ text) => text.replace(/ THEN\n {4}IF .*?\n {4}END IF;\n {4}RAISE/gs, ' THEN\n    RAISE');
+        assert.equal(unchecked(item.sql), earlier[i].sql);
+        if (item.program !== undefined)
+          assert.deepEqual({ ...item.program, function: { ...item.program.function, source: unchecked(item.program.function.source) } }, earlier[i].program);
+        if (item.sql === earlier[i].sql) return;
+        rechecked++;
+        // the rule read again with every probe unlocked, then each locking probe that finds its row only so names its entity
+        const source = item.program?.function.source ?? item.sql;
+        assert.match(source, / THEN\n {4}IF \(.*\) IS TRUE THEN\n {6}IF NOT EXISTS \(.* FOR (KEY )?SHARE\) AND EXISTS \(.*[^E]\) THEN\n {8}RAISE EXCEPTION USING MESSAGE = 'jaren unlockable:r:Parent', ERRCODE = '23J02';\n {6}END IF;\n {4}END IF;\n {4}RAISE EXCEPTION USING MESSAGE = 'jaren invariant:r', ERRCODE = '23J01';/);
+      });
+    }
+    // the functions the lock changed, and no other
+    assert.equal(rechecked, 9);
+  });
+
+  it('ask again unlocked each probe that locks, in the order the assertion reads them, never a negated one', () => {
+    const P = (/** @type {any} */ match) => ({ '$exists-row': { entity: 'Parent', match } });
+    const model = { $model: '0.1', entities: { ...ownedModel({}).entities, Other: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } } } } },
+      Child: { schema: CHILD, invariants: [{ name: 'r', on: ['insert'], enforcement: 'database', assert: { $and: [
+        { '$exists-row': { entity: 'Other', match: { id: '$.new.ref' } } }, { $not: P({ id: '$.new.ref', status: 'blocked' }) }, P({ grp: '$.new.ref' })] } }] } } };
+    const [fn] = planInvariants(model, { dialect: TENANT }).filter((item) => item.name.endsWith('Child_insert'));
+    const recheck = fn.sql.slice(fn.sql.indexOf('IS TRUE THEN'), fn.sql.indexOf("RAISE EXCEPTION USING MESSAGE = 'jaren invariant:r'"));
+    assert.deepEqual([...recheck.matchAll(/MESSAGE = '([^']*)'/g)].map((match) => match[1]), ['jaren unlockable:r:Other', 'jaren unlockable:r:Parent']);
+    assert.match(recheck, /IF NOT EXISTS \(SELECT 1 FROM "tenant"\."Other" AS "_jaren_row" WHERE "_jaren_row"\."id" = NEW\."ref" FOR KEY SHARE\) AND EXISTS \(SELECT 1 FROM "tenant"\."Other" AS "_jaren_row" WHERE "_jaren_row"\."id" = NEW\."ref"\) THEN/);
+    assert.match(recheck, /IF NOT EXISTS \(SELECT 1 FROM "tenant"\."Parent" AS "_jaren_row" WHERE "_jaren_row"\."grp" = NEW\."ref" FOR SHARE\) AND EXISTS \(SELECT 1 FROM "tenant"\."Parent" AS "_jaren_row" WHERE "_jaren_row"\."grp" = NEW\."ref"\) THEN/);
+    // the rule read again holds no lock, and its negated probe as the check reads it
+    const passes = /** @type {string} */ (/\n {4}IF (\(.*\)) IS TRUE THEN\n/.exec(fn.sql)?.[1]);
+    assert.doesNotMatch(passes, /FOR (KEY )?SHARE/);
+    assert.match(passes, /NOT \(EXISTS \(SELECT 1 FROM "tenant"\."Parent" AS "_jaren_row" WHERE "_jaren_row"\."id" = NEW\."ref" AND NOT/);
   });
 
   it('lock the row a probe finds as the store probe does, by whether every matched member is a key column', () => {
@@ -128,12 +170,15 @@ describe('the spellings of an installed program', () => {
     const key = P({ id: '$.new.ref' }), status = P({ id: '$.new.ref', status: 'open' }), code = P({ code: '$.new.ref' }), group = P({ grp: '$.new.ref' });
     const withAssert = (/** @type {any} */ assert, /** @type {string} */ enforcement) => ({ $model: '0.1', entities: { ...ownedModel({}).entities,
       Child: { schema: CHILD, invariants: [{ name: 'r', on: ['insert'], enforcement, assert }] } } });
-    /** Each probe's lock, in the program's order. @param {string} sql */
-    const programLocks = (sql) => [...sql.matchAll(/EXISTS \(/g)].map((match) => {
-      let depth = 0, i = /** @type {number} */ (match.index) + 'EXISTS '.length;
-      for (; i < sql.length; i++) { depth += sql[i] === '(' ? 1 : sql[i] === ')' ? -1 : 0; if (depth === 0) break; }
-      return / FOR KEY SHARE\)$/.test(sql.slice(match.index, i + 1)) ? 'FOR KEY SHARE' : / FOR SHARE\)$/.test(sql.slice(match.index, i + 1)) ? 'FOR SHARE' : 'none';
-    });
+    /** Each probe's lock, in the order of the program's check, before the recheck that reads them again unlocked. @param {string} program */
+    const programLocks = (program) => {
+      const sql = program.slice(0, program.indexOf(' THEN\n'));
+      return [...sql.matchAll(/EXISTS \(/g)].map((match) => {
+        let depth = 0, i = /** @type {number} */ (match.index) + 'EXISTS '.length;
+        for (; i < sql.length; i++) { depth += sql[i] === '(' ? 1 : sql[i] === ')' ? -1 : 0; if (depth === 0) break; }
+        return / FOR KEY SHARE\)$/.test(sql.slice(match.index, i + 1)) ? 'FOR KEY SHARE' : / FOR SHARE\)$/.test(sql.slice(match.index, i + 1)) ? 'FOR SHARE' : 'none';
+      });
+    };
     /** Each probe's lock, as the store's resolved probes choose it. @param {any} model */
     const storeLocks = (model) => /** @type {any} */ (normalizeEntities(model)).get('Child').invariants[0].probes
       .map((/** @type {any} */ probe) => (!probe.positive ? 'none' : probe.keyShare ? 'FOR KEY SHARE' : 'FOR SHARE'));

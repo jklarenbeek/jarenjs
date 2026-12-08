@@ -15,14 +15,24 @@
  *   no odd number of `$not`s encloses locks the row it finds, `FOR KEY SHARE`
  *   or `FOR SHARE` as the store's probe does (MODEL-FORMAT §13.2); SQLite
  *   spells no lock, so its text is the same
+ * @property {boolean} unlockedRecheck - on PostgreSQL a check whose probe
+ *   locks the row it finds asks again, where the check refuses the write,
+ *   whether the rule passes with every such probe read unlocked; where it does,
+ *   the program raises the unlockable-row refusal (`UNLOCKABLE_MARKER`, the
+ *   store's `JD2099`) naming the first probed entity whose row only the
+ *   unlocked read finds, as the store's own probe does (MODEL-FORMAT §13.3),
+ *   and refuses in the rule's name otherwise; a check that locks no row, and
+ *   every SQLite program, which spells no lock, keeps its text
  */
 
 /** @type {readonly Readonly<ProgramSpelling>[]} */
 export const PROGRAM_SPELLINGS = Object.freeze([
   // every release before the probe's lock
-  Object.freeze({ lockedProbe: false }),
+  Object.freeze({ lockedProbe: false, unlockedRecheck: false }),
+  // the releases whose locked probe refused in the rule's name a row it could read but not lock
+  Object.freeze({ lockedProbe: true, unlockedRecheck: false }),
   // this release
-  Object.freeze({ lockedProbe: true }),
+  Object.freeze({ lockedProbe: true, unlockedRecheck: true }),
 ]);
 
 /** The spelling this release plans: the last. */

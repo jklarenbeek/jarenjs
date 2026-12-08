@@ -673,7 +673,9 @@ A database rule's programs (MODEL-FORMAT §13.4) carry no mark of the release
 that installed them, so the open recognizes one only as the exact text a
 release planned for the model: this release's, an earlier release's, or none.
 A program an earlier release installed opens unchanged and keeps judging writes
-as that release's did — on PostgreSQL its probes lock no row — and the store
+as that release's did — on PostgreSQL its probes lock no row, or, a release
+later, a locking probe's miss of a row the writer may read but not lock
+refuses in the rule's name rather than as `JD2099` (MODEL-FORMAT §13.3) — and the store
 names it in `store.earlierPrograms`; a text no release planned is refused
 (`JD0002`). Nothing is replaced at open. `planProgramUpgrade(connection, model,
 options?)` reads the catalog and plans the reviewed link that replaces each
@@ -743,8 +745,9 @@ program it replaces, `<table>.<program>`. Grant every writer role what the new
 programs need before applying the link (MIGRATION-UPGRADE, §69): on PostgreSQL a
 probe's lock needs the `UPDATE` privilege on a column of the table it probes.
 `{ spelling: 0 }` plans the link back to the programs the releases before the
-probe's lock installed, after which such a release opens the store again: a
-forward link, recorded like any other. At the command line, `jaren-db plan
+probe's lock installed, and `{ spelling: 1 }` to the ones the releases before
+the unlocked recheck installed, after which such a release opens the store
+again: a forward link, recorded like any other (MIGRATION-UPGRADE, §93). At the command line, `jaren-db plan
 --model <model> --store <db> --upgrade-programs` prints or writes the same link
 (§11).
 
@@ -1427,7 +1430,11 @@ it names. That is how an earlier release's planner spelled a link — another
 column order, a unique index without its member's kind, a join table
 without the index over its second key — and such a link runs pending in a
 namespace as it does in the default one: a step it does not hold that
-today's planner renders is the acceptance's to judge, in both. The document stays in the default namespace's logical
+today's planner renders is the acceptance's to judge, in both. A `ddl` step
+that creates or replaces a rule program's function as an earlier release
+spelled it for the endpoints (§3, "Upgrading the programs a table holds")
+is that rendering too, and leaves a program the open reports among
+`store.earlierPrograms`. The document stays in the default namespace's logical
 names; the run executes each statement with every object behind the
 namespace's prefix. On PostgreSQL that includes a relation a statement
 names as text (`pg_get_serial_sequence('"Post"', …)`, `to_regclass(…)`,

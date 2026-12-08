@@ -2253,7 +2253,7 @@ undefined`, as on every coded error.*
 | `JD2096` | persistence invariant rejected the mutation; constraint class |
 | `JD2097` | supervised native operation cancelled or past its response deadline; owner exit and transaction fate are reported separately |
 | `JD2098` | the transaction held its connection past its hold limit and was rolled back |
-| `JD2099` | a store rule's locking probe missed a row an unlocked read finds and the rule passes on: the writer may read the row but not lock it (row-level security UPDATE policy); constraint class |
+| `JD2099` | a store rule's locking probe, or a database rule program's on PostgreSQL, missed a row an unlocked read finds and the rule passes on: the writer may read the row but not lock it (row-level security UPDATE policy); constraint class |
 | `JD0060` | a replication envelope or snapshot is invalid |
 | `JD2100` | a replica sequence or causal dependency has a gap |
 | `JD2101` | an envelope identity names different content or an unknown local origin |
@@ -5482,8 +5482,8 @@ it first and is still open makes the probe wait for its end and read the row
 as that write left it, so a committed delete or change refuses the probing
 write. A probe that finds no row locks nothing, so a row another transaction
 inserts while the probing write is open may commit beside it: a negated
-probe ("the parent is gone") is not held. A database rule's program an
-earlier release installed (§13.4) locks nothing: another transaction may
+probe ("the parent is gone") is not held. A database rule's program the
+releases before the probe's lock installed (§13.4) locks nothing: another transaction may
 delete or change the row it found — by the key or by an index alike — and
 commit while the probing write is open, whether that write ran before the
 probe read the row (read committed reads the version committed when the
@@ -5576,10 +5576,20 @@ only then, so a write that passes runs no second statement — and where that
 read finds the row and the rule passes on it, the write is refused
 `JD2099` (`constraint`, not retryable), whose message names the rule, the
 probed entity and its row-level security UPDATE policy: the writer may read
-the row but not lock it. A database rule's program refuses such a write in
-the rule's name (`JD2096`, `jaren invariant:<rule>`) though the row exists.
-A negated probe, which reads unlocked, sees every row the SELECT policy shows.
-SQLite's probe takes no lock.
+the row but not lock it. Where several probes found nothing, the probed
+entity named is the first of them, in the order the assertion reads them,
+that the unlocked read finds. A database rule's program does the same in its
+own text: a check whose probes lock reads the rule once more with every probe
+unlocked, only once it refuses the write, and where the rule passes on that
+read, each locking probe in turn that finds its row only so raises SQLSTATE
+**`23J02`** with the message `jaren unlockable:<rule>:<entity>`, which a store
+write reports as `JD2099` with the store rule's own message; where none does,
+the rule's own refusal stands (`JD2096`, `jaren invariant:<rule>`). A program
+an earlier release installed refuses such a write in the rule's name until a
+reviewed link replaces it (§13.4). A write outside the store meets the
+SQLSTATE itself. A negated probe, which reads unlocked, sees every row the
+SELECT policy shows. SQLite's probe takes no lock, and its programs ask
+nothing again.
 
 ### 13.4 Database enforcement
 
@@ -5748,7 +5758,8 @@ missing or changed, and the route out: `planProgramUpgrade`'s `repair` plans
 the reviewed link that reinstalls a named program). A program that equals what an earlier release planned
 for the model is not changed: the store opens, the program keeps judging
 writes as that release's did — on PostgreSQL, before the probe's lock, its
-probes lock nothing — and the store reports it in `store.earlierPrograms`
+probes lock nothing, and before the unlocked read (§13.3) a locking probe's
+miss refuses in the rule's name — and the store reports it in `store.earlierPrograms`
 (`{ table, program, spelling }`, taken at open); `planProgramUpgrade` plans
 the reviewed link that replaces it (MIGRATION-FORMAT, "Upgrading the programs
 a table holds"), and `jaren-db check` and `status` name it. A text no release
@@ -5779,7 +5790,9 @@ planned is refused as before. One document plans for both engines:
   identifier limit becomes `_jaren_rule_<hash of the table>_<op>`; two tables
   that meet in one such name refuse at planning. A failure raises SQLSTATE
   **`23J01`** (class 23, integrity constraint violation) with the message
-  `jaren invariant:<rule>`. The server stores a trigger deparsed, so opening
+  `jaren invariant:<rule>`; a failure a locking probe's miss decides, where the
+  rule passes with its probes read unlocked, raises **`23J02`** with
+  `jaren unlockable:<rule>:<entity>` instead (§13.3). The server stores a trigger deparsed, so opening
   reads each program back field by field — the trigger's timing, events,
   level, `UPDATE OF` columns, `WHEN` condition, enablement and deferral, and its
   function's schema, name, language, return type, arguments, settings,
@@ -5788,7 +5801,9 @@ planned is refused as before. One document plans for both engines:
 `JD2096` is reported only for such a raise: on SQLite a message that starts
 with `jaren invariant:` (result code 1811), on PostgreSQL SQLSTATE `23J01` with
 that message — never for an error that merely quotes the marker, as an
-input-syntax error quoting a value does.
+input-syntax error quoting a value does. `JD2099` is reported for PostgreSQL's
+SQLSTATE `23J02` with a message that starts with `jaren unlockable:` and names
+a rule and an entity, alike never for a quoted one.
 
 A program runs its assertions in declaration order, then its audit inserts in
 declaration order. Assertions see the allocated identity and generated columns.
@@ -6037,7 +6052,10 @@ the programs the table holds, every one of them, compared as the open
 compares them: on SQLite formatting and comments aside, on PostgreSQL field
 by field (the trigger's timing, events, level, columns and enabled state,
 its function's language, settings and verbatim source), so there a
-formatting-only edit of a function keeps the table unmapped too. The table's
+formatting-only edit of a function keeps the table unmapped too. A program
+that equals what an earlier release planned for those rules (§13.4) is kept,
+as the open keeps it; the recheck a PostgreSQL check whose probes lock holds
+(§13.3) is the assertion read again, which the plan compares. The table's
 entity then declares them as `invariants`, and its programs leave the
 report. A column read whose spelling shows its codec types its member so,
 where the column's type holds more than one schema type: on PostgreSQL a

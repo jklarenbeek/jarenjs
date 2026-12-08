@@ -761,6 +761,15 @@ export const INVARIANT_MARKER = 'jaren invariant:';
 /** The SQLSTATE a database invariant raises on PostgreSQL: class 23,
  * integrity constraint violation, with an implementation-defined subclass. */
 export const INVARIANT_SQLSTATE = '23J01';
+/** The text a database rule's program raises on PostgreSQL where its locked
+ * probe missed a row an unlocked read finds and the rule passes on it,
+ * followed by `<rule>:<entity>`, the rule and the probed entity: a rule's
+ * name is an identifier, so the first colon after the marker ends it
+ * (MODEL-FORMAT §13.3). */
+export const UNLOCKABLE_MARKER = 'jaren unlockable:';
+/** The SQLSTATE that refusal carries: class 23, integrity constraint
+ * violation, beside the invariant's own subclass. */
+export const UNLOCKABLE_SQLSTATE = '23J02';
 /** SQLite's extended result code for a trigger's `RAISE(ABORT, …)`. */
 const SQLITE_CONSTRAINT_TRIGGER = 1811;
 
@@ -781,6 +790,42 @@ function isInvariantRefusal(error) {
   if (state !== null) return state === INVARIANT_SQLSTATE && message.startsWith(INVARIANT_MARKER);
   if (resultCodeOf(error) !== SQLITE_CONSTRAINT_TRIGGER) return false;
   return message.replace(/^SQLITE_[A-Z_]+: sqlite3 result code \d+: /, '').startsWith(INVARIANT_MARKER);
+}
+
+/**
+ * The rule and the probed entity a database rule's program names where its
+ * locked probe missed a row an unlocked read finds (`UNLOCKABLE_MARKER`, on
+ * PostgreSQL alone, which spells the lock): its dedicated SQLSTATE and a
+ * message that starts with the marker, never a message that merely quotes
+ * it. `null` for any other error.
+ * @param {any} error
+ * @returns {{ rule: string, entity: string } | null}
+ */
+function unlockableRefusalOf(error) {
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (sqlStateOf(error) !== UNLOCKABLE_SQLSTATE || !message.startsWith(UNLOCKABLE_MARKER)) return null;
+  const named = message.slice(UNLOCKABLE_MARKER.length);
+  const colon = named.indexOf(':');
+  return colon <= 0 || colon === named.length - 1 ? null : { rule: named.slice(0, colon), entity: named.slice(colon + 1) };
+}
+
+/**
+ * The refusal of a write whose rule a locked probe failed while the same
+ * probe read unlocked finds the row and passes it (`JD2099`): on PostgreSQL a
+ * locking read sees a row through the table's row-level security UPDATE
+ * policy as well as its SELECT policy, so the writer may read the row but not
+ * lock it. One text for a store rule's refusal and for a database rule's
+ * program's, which the store reads back from the program's own.
+ * @param {string} name - the rule @param {string} target - the probed entity
+ * @param {{ docPath?: string, collection?: string, key?: string | number, cause?: unknown }} [details]
+ * @returns {DbRuntimeError}
+ */
+export function unlockableRowFailure(name, target, details = undefined) {
+  const error = new DbRuntimeError('JD2099', `persistence invariant '${name}' found the '${target}' row it needs only by an unlocked read: `
+    + `the writer may read the row but not lock it, which the row-level security UPDATE policy of '${target}' refuses`, details);
+  error.class = 'constraint';
+  error.retryable = false;
+  return error;
 }
 
 /**
@@ -1012,6 +1057,9 @@ export function wrapDriverError(error, details = {}) {
     generic.retryable = false;
     return generic;
   }
+  // a database rule's program that found the row it needs only unlocked, which the store's own probe reports so too
+  const unlockable = unlockableRefusalOf(error);
+  if (unlockable !== null) return unlockableRowFailure(unlockable.rule, unlockable.entity, { ...details, cause: error });
   if (isInvariantRefusal(error)) {
     const wrapped = new DbRuntimeError('JD2096', error.message, { ...details, cause: error });
     wrapped.class = 'constraint'; wrapped.retryable = false;

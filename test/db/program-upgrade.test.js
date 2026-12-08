@@ -27,6 +27,7 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect } from '@jarenjs/db/postgres';
 import { hashContent } from '@jarenjs/core/string';
 import { planEntity } from '../../packages/db/src/ddl.js';
+import { CURRENT_SPELLING } from '../../packages/db/src/dialects/program-spellings.js';
 import { computedPhysicalTarget, programSteps } from '../../packages/db/src/migrate.js';
 import { migrationIdentity } from '../../packages/db/src/migration-identity.js';
 import { column } from './invariant-oracle.js';
@@ -123,7 +124,7 @@ const exec = (file, sql) => {
   const raw = new DatabaseSync(file);
   try { raw.exec(sql); } finally { raw.close(); }
 };
-const NONE = (/** @type {any} */ model) => ({ migration: { $migration: '0.2', id: `programs-1-${hashOf(model).slice(0, 8)}`, from: hashOf(model), to: hashOf(model),
+const NONE = (/** @type {any} */ model) => ({ migration: { $migration: '0.2', id: `programs-${CURRENT_SPELLING}-${hashOf(model).slice(0, 8)}`, from: hashOf(model), to: hashOf(model),
   identity: migrationIdentity(model, model), steps: [] }, report: { upgraded: [], absent: [], repaired: [] } });
 
 describe('planProgramUpgrade on SQLite', () => {
@@ -169,7 +170,7 @@ describe('planProgramUpgrade on SQLite', () => {
       assert.equal((await planned(file, ownedModel, { id: 'mine' })).migration.id, 'mine');
       assert.deepEqual((await planned(file, ownedModel, { spelling: 0 })).migration, { ...NONE(ownedModel).migration, id: `programs-0-${hashOf(ownedModel).slice(0, 8)}` });
       for (const [options, message] of /** @type {[any, RegExp][]} */ ([[{ ids: 'x' }, /planProgramUpgrade\(\)/], [{ id: '' }, /option 'id' is a non-empty string/],
-        [{ spelling: 2 }, /option 'spelling' is a spelling a release planned, 0 to 1, got 2/], [{ spelling: -1 }, /got -1/], [{ spelling: 0.5 }, /got 0.5/],
+        [{ spelling: 3 }, /option 'spelling' is a spelling a release planned, 0 to 2, got 3/], [{ spelling: -1 }, /got -1/], [{ spelling: 0.5 }, /got 0.5/],
         [{ spelling: '1' }, /got "1"/]])) await assert.rejects(planned(file, ownedModel, options), { code: 'JD0013', message }, JSON.stringify(options));
     });
   });
@@ -216,6 +217,8 @@ const earlierOf = async (driver, model) => {
 };
 const LOCK_NOTE = 'each probe no $not encloses locks the row it finds, FOR KEY SHARE when every member it matches is a key column and FOR SHARE '
   + "otherwise, which needs a writer's UPDATE privilege on the table it probes";
+const RECHECK_NOTE = 'a check whose locking probe refuses the write reads it once more unlocked, and where the rule passes on that read refuses '
+  + 'JD2099, naming the probed entity: the writer may read the row but not lock it';
 
 describe('planProgramUpgrade on PostgreSQL', () => {
   it('replaces a layout the store owns in place, applied with its model; the store opens current and plans nothing again', { skip }, () =>
@@ -224,11 +227,11 @@ describe('planProgramUpgrade on PostgreSQL', () => {
       await install(pool, ownedModel, 'Child', schema, 0);
       assert.deepEqual(await earlierOf(driver(), ownedModel), ['Child._jaren_rule_5_Child_insert:0', 'Child._jaren_rule_5_Child_update:0']);
       const { migration, report } = await plannedOn(driver(), ownedModel);
-      const current = itemsOf(ownedModel, 'Child', postgresDialect({ searchPath: schema }), 1).filter((/** @type {any} */ item) => item.type === 'function');
+      const current = itemsOf(ownedModel, 'Child', postgresDialect({ searchPath: schema }), CURRENT_SPELLING).filter((/** @type {any} */ item) => item.type === 'function');
       const hash = hashOf(ownedModel);
-      assert.deepEqual({ migration, report }, { migration: { $migration: '0.2', id: `programs-1-${hash.slice(0, 8)}`, from: hash, to: hash,
+      assert.deepEqual({ migration, report }, { migration: { $migration: '0.2', id: `programs-${CURRENT_SPELLING}-${hash.slice(0, 8)}`, from: hash, to: hash,
         identity: migrationIdentity(ownedModel, ownedModel), steps: current.map((/** @type {any} */ item) => ({ kind: 'ddl', sql: orReplace(item.sql),
-          note: `replace the rule program '${item.name}' on 'Child' as this release plans it: ${LOCK_NOTE}` })) },
+          note: `replace the rule program '${item.name}' on 'Child' as this release plans it: ${LOCK_NOTE}; ${RECHECK_NOTE}` })) },
       report: { upgraded: ['Child._jaren_rule_5_Child_insert', 'Child._jaren_rule_5_Child_update'], absent: [], repaired: [] } });
       const target = { driver: driver() };
       const options = { baseline: ownedModel, model: ownedModel, shadow: false };
@@ -242,11 +245,12 @@ describe('planProgramUpgrade on PostgreSQL', () => {
       const back = (await plannedOn(driver(), ownedModel, { spelling: 0 })).migration;
       assert.deepEqual([back.id, back.steps.map((/** @type {any} */ step) => step.note)], [`programs-0-${hash.slice(0, 8)}`,
         ['_jaren_rule_5_Child_insert', '_jaren_rule_5_Child_update'].map((name) => `replace the rule program '${name}' on 'Child' as spelling 0 planned it: `
-          + 'each probe locks no row, as releases before the lock planned it')]);
+          + 'each probe locks no row, as releases before the lock planned it; a check whose locking probe refuses the write refuses in the rule\'s name, '
+          + 'as releases before the unlocked read planned it')]);
       assert.deepEqual((await migrate(target, [migration, back], options)).applied, [back.id]);
       assert.deepEqual(await earlierOf(driver(), ownedModel), ['Child._jaren_rule_5_Child_insert:0', 'Child._jaren_rule_5_Child_update:0']);
       const again = (await plannedOn(driver(), ownedModel)).migration;
-      assert.equal(again.id, `programs-1-${hash.slice(0, 8)}-2`);
+      assert.equal(again.id, `programs-${CURRENT_SPELLING}-${hash.slice(0, 8)}-2`);
       // a link edited after its review, which leaves a program no release planned, is refused before it commits
       const edited = { ...again, steps: again.steps.map((/** @type {any} */ step, /** @type {number} */ i) => (i === 0 ? { ...step, sql: step.sql.replace('BEGIN', 'BEGIN\n') } : step)) };
       await assert.rejects(migrate(target, [migration, back, edited], options), { code: 'JD0023',
@@ -287,7 +291,7 @@ describe('planProgramUpgrade on PostgreSQL', () => {
       const { migration, report } = await plannedOn(driver(), added);
       assert.deepEqual([migration.steps.length, report], [2, { upgraded: ['Child._jaren_rule_5_Child_insert', 'Child._jaren_rule_5_Child_update'],
         absent: ['Parent._jaren_rule_6_Parent_insert'], repaired: [] }]);
-      const [fn] = itemsOf(ownedModel, 'Child', postgresDialect({ searchPath: schema }), 1);
+      const [fn] = itemsOf(ownedModel, 'Child', postgresDialect({ searchPath: schema }), CURRENT_SPELLING);
       await pool.query(orReplace(fn.sql).replace('BEGIN', 'BEGIN\n'));
       await assert.rejects(plannedOn(driver(), ownedModel), { code: 'JD0002', message: "JD0002: planProgramUpgrade(): the program '_jaren_rule_5_Child_insert' on "
         + "'Child' holds a text no release planned for this model, which a link would overwrite; restore it, or name it in the option repair to reinstall it, and plan again" });
