@@ -172,8 +172,11 @@ describe("the planner takes a narrowing's repair: transform", () => {
     assert.deepEqual(planModelMigration(requiring, V1, { dialect: sqliteDialect }).report.widened, ['docs']);
     assert.throws(() => planModelMigration(requiring, V1, { dialect: sqliteDialect, transform: jslt }), /plans no draft transform/);
     assert.throws(() => planModelMigration(V1, V2, { dialect: sqliteDialect, transform: { other: jslt } }), /names 'other'/);
-    assert.throws(() => planModelMigration(V1, V2, { dialect: sqliteDialect, transform: /** @type {any} */ ({ kind: 'sql', sql: 'x' }) }),
-      /a jslt step .* or a host step/);
+    // an sql step is a transform as a chain's twin carries it; a step of no kind the run executes is refused
+    const sql = { kind: 'sql', sql: 'UPDATE docs SET doc = doc' };
+    assert.deepEqual(planModelMigration(V1, V2, { dialect: sqliteDialect, id: 's', transform: sql }).migration.steps, [sql]);
+    assert.throws(() => planModelMigration(V1, V2, { dialect: sqliteDialect, transform: /** @type {any} */ ({ kind: 'shell', run: 'x' }) }),
+      /a jslt step .*, a host step .* or an sql step/);
     assert.throws(() => planModelMigration(V1, V2, { dialect: sqliteDialect, transform: [] }), /at least one step/);
   });
 
@@ -223,7 +226,7 @@ describe("the planner takes a narrowing's repair: transform", () => {
     assert.deepEqual(planModelMigration(PHYSICAL, PHYSICAL, { dialect: sqliteDialect }).report.transformed, []);
     assert.throws(() => planModelMigration(PHYSICAL, PHYSICAL, { dialect: sqliteDialect, transform: { kind: 'host', run: 'h', version: '1' } }),
       /plans no draft transform/);
-    assert.throws(() => planModelMigration(PHYSICAL, PHYSICAL, { dialect: sqliteDialect, transform: /** @type {any} */ ({ kind: 'sql', sql: 'x' }) }),
-      /a jslt step .* or a host step/);
+    assert.throws(() => planModelMigration(PHYSICAL, PHYSICAL, { dialect: sqliteDialect, transform: { kind: 'sql', sql: 'x' } }),
+      /plans no draft transform/);
   });
 });

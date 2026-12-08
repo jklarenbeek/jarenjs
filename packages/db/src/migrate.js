@@ -5952,11 +5952,11 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
     readOptions(options, ['baseline', 'model', 'compileSchema', 'dryRun', 'batchSize', 'onProgress',
       'shadow', 'shadowPath', 'shadowDriver', 'shadowFixture', 'shadowCache', 'physicalTarget', 'registerFunctions',
       'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic', 'owner'], 'migrate()');
-    owner = readMigrationOwner(options?.owner, target);
     readMigrationControls(options, 'migrate()');
     if (!Array.isArray(migrations)) throw new TypeError('migrate needs the full ordered migration list');
     if (!options || typeof options !== 'object' || options.baseline === undefined)
       throw new TypeError('migrate needs { baseline }: the model the store was first created with');
+    owner = readMigrationOwner(options.owner, target);
     batchSize = options.batchSize ?? 500;
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new TypeError('batchSize must be a positive safe integer');
     [migrations, options] = snapshotMigrationInputs(migrations, options);

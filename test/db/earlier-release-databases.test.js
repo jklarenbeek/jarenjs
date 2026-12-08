@@ -76,6 +76,8 @@ for (const database of postgresDatabases) {
       const admin = new pg.Client({ connectionString: url });
       await admin.connect();
       try {
+        // another file builds the same schema, its documents planned for it too: one at a time, until this session ends
+        await admin.query('SELECT pg_advisory_lock(hashtext($1))', [plans.schema]);
         await admin.query(`DROP SCHEMA IF EXISTS "${plans.schema}" CASCADE; CREATE SCHEMA "${plans.schema}"`);
         await admin.query(database.statements.join('\n'));
         const pool = new pg.Pool({ connectionString: url, max: 3 });
