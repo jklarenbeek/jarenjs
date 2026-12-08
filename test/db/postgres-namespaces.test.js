@@ -8,6 +8,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { migrate, migrationStatus, openStore, planModelMigration, planPhysicalMigration, planTableMigration, applyTableMigration, readSchema } from '@jarenjs/db';
+import { tablePlanDifference } from '../../packages/db/src/table-migration.js';
 import { postgresDriver } from '@jarenjs/db/postgres';
 import { preservationSchemaOf, physicalObjectKey } from '../../packages/db/src/migration-target.js';
 
@@ -526,6 +527,9 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
       plan = await planTableMigration(connection, { dialect: 'postgres', schema, catalog: after },
         { id: 'widen', table: 'item', statements: [sql], dispositions: preserve(before), namespace: 'a' });
       assert.doesNotMatch(JSON.stringify(plan), /a__/);
+      // a plan whose recorded options cannot be planned again over the source it names is told apart, not run
+      assert.match(String(await tablePlanDifference(connection, { ...plan, options: { ...plan.options, statements: 42 } }, 'a')),
+        /^cannot be planned again from its definition and options \(/);
       upgrade = await planPhysicalMigration(connection, MODEL, REVISED, { id: '0001-widen', steps: [{ kind: 'table', plan }], namespace: 'a',
         dispositions: preserve(before),
         physicalTarget: { dialect: 'postgres', schema, catalog: after } });
