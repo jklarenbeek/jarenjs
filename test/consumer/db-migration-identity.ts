@@ -1,8 +1,8 @@
 // Public installed DB declarations: exact output, legacy input, and ownership.
 import { adoptMigrationHistory, migrationHistory, planModelMigration, sqliteDialect as identityDialect, MIGRATION_VERSION,
-  moveIntoNamespace, dropNamespace } from '@jarenjs/db';
+  moveIntoNamespace, dropNamespace, transferStore } from '@jarenjs/db';
 import type { AdoptMigrationHistoryResult, MigrationHistoryObservation, ExactMigrationDocument,
-  LegacyMigrationDocument, Driver, NamespaceMoveReport } from '@jarenjs/db';
+  LegacyMigrationDocument, Driver, NamespaceMoveReport, TransferReport } from '@jarenjs/db';
 
 declare const identityDriver: Driver;
 declare const identityConnection: unknown;
@@ -76,3 +76,12 @@ void moved.then((report) => report.tables.map((table) => table.sourceRows === ta
 void moveIntoNamespace({ driver: identityDriver, path: 'product.db' }, { driver: identityDriver, path: 'suite.db' }, { namespace: 'a', migration: legacyIdentityDocument });
 const droppedNamespace: Promise<{ readonly dropped: readonly string[] }> = dropNamespace({ driver: identityDriver, path: 'suite.db' }, 'a');
 void droppedNamespace;
+
+// A transfer answers its report, a scan too; it needs the model both stores are at.
+const transferred: Promise<TransferReport> = transferStore({ driver: identityDriver, path: 'suite.db' }, { driver: identityDriver },
+  { model: identityModel, batchSize: 500 });
+void transferred.then((report) => report.tables.map((table) => [table.table, table.rows, table.hash]));
+const scanned: Promise<TransferReport> = transferStore({ driver: identityDriver, path: 'suite.db' }, null, { model: identityModel, namespace: 'a' });
+void scanned.then((report) => report.refused.map((refusal) => refusal.reason === 'nul-character' ? refusal.path : refusal.column));
+// @ts-expect-error — a transfer reads the model both stores are at
+void transferStore({ driver: identityDriver, path: 'suite.db' }, null, {});

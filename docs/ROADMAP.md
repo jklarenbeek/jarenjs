@@ -636,16 +636,16 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **Moving a store from one engine to another.** A store that starts on
-  SQLite and moves to PostgreSQL (or back) has no way across: replication
-  enrols only an empty store (`JD2105`) and its snapshot is one bounded
-  document, and a host's own copy passes by what the store keeps beside its
-  rows. Wanted: one call that copies an open store into a store opened with
-  the same model on an empty database of another engine, in one transaction
-  of the target — the model's rows as stored, the migration history and
-  identity, pending and scheduled jobs with their checkpoints — reading the
-  source in bounded pages, refusing before it writes a value the target cannot
-  hold, and comparing counts and content hashes per table at the end.
+- [ ] **A transfer between engines carries a model's tables only, one
+  namespace per transaction.** `transferStore` (MIGRATION-FORMAT §6.5) copies
+  the rows of a store's collections, owned entities, join tables and job
+  tables into a store migrated on the target engine's own chain, and refuses a
+  model that maps an entity to the application's own table (a physical
+  layout), whose rows it does not carry. A database holding several
+  namespaces is copied one call, and one target transaction, per namespace.
+  Wanted: a physical layout's rows copied by its declared columns, and the
+  calls of one database run inside one transaction the host holds on the
+  target, so a failed namespace leaves none of them written.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their

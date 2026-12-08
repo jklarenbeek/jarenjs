@@ -77,6 +77,7 @@ export const DB_CODES = Object.freeze({
   JD0026: 'an atomic migration run on SQLite contains a rebuild link',
   JD0027: 'a physical scope is malformed or names a table the plan does not own',
   JD0028: 'legacy migration authority needs attestation',
+  JD0029: 'a store transfer between engines was refused, or its copy did not verify and was rolled back',
   JD2001: 'insert found the key already present, or the key is stored under two spellings',
   JD2002: 'a usable key could not be resolved for the write, or an explicit key disagrees with the document',
   JD2003: 'a value or staged operation violates its data contract',
@@ -281,6 +282,11 @@ export const DB_CODES = Object.freeze({
  *    the plan does not own
  *  - `JD0028` — legacy history needs explicit attestation, or pending
  *    work must be authored as an exact 0.2 migration
+ *  - `JD0029` — `transferStore` refused a side not at the model's head,
+ *    a model with a physical layout, a source whose change log or
+ *    replication tables hold rows, a target table holding rows or a value
+ *    the target cannot hold; or the copy read back otherwise than the
+ *    source and was rolled back
  */
 export class DbCompileError extends CodedError {
   /**

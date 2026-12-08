@@ -1742,6 +1742,162 @@ gate can hold: a database at link N on either engine is at the same model.
 Each engine's `migrationStatus(target, documents, { model })` then reports
 no drift where its database reached that model.
 
+### 6.5 Copying a store to another engine
+
+`transferStore(source, target, { model, namespace?, expressions?,
+registerFunctions?, batchSize? })`, exported from `@jarenjs/db`, copies the
+rows of one store namespace from one engine to the other — SQLite to
+PostgreSQL or back, or between two databases of one engine. Each side is a
+SQLite file (`{ driver, path, busyTimeout? }`) or a PostgreSQL store's
+schema (`{ driver }`, the driver naming the schema). `namespace` is the
+store namespace copied, the default namespace when absent; a database that
+holds several namespaces is copied one call per namespace, and only the
+copied namespace's tables need be empty on the target.
+
+**What the host does first.** The target is opened as a store of `model` on
+its own engine (with `jobs`, so the queue's tables exist; where the source
+holds schedules, the target store writes one schedule and unschedules it,
+since a store's first schedule creates their table) and migrated on its own
+chain — the twin
+the planner renders for that engine (§6.4), or a zero-step baseline
+`planModelMigration(model, model)`. The target's tables, indexes, rule
+programs and migration history are therefore its own; a transfer copies
+rows only, and never the source's history, whose checksums are the source
+engine's. Writers to the source are stopped: the source is read in one
+snapshot, and a write after it is not carried.
+
+**What is checked before anything is written** (each refusal `JD0029`):
+
+- each side's history ends at `model`: its last row's `to` fingerprint is
+  the model's, and where the side keeps exact authority (§5) its last
+  receipt's document ends at the model exactly — a 0.2 document's
+  `identity.to`, or an adopted legacy prefix's model. A side with no history
+  is refused. Each side's tables then hold the shape `model` plans there,
+  compared as a status read compares them (§12);
+- the model maps no entity to the application's own table (a physical
+  layout, MODEL-FORMAT §12): those rows are the application's, and are named;
+- the source's change log and replication tables hold no rows (each named):
+  both describe the source's own history of writes, which a copy cannot
+  carry; the change log's state, the history, its identity and the owner
+  lease are left behind and listed in the report as not carried;
+- every table the target's store owns, the job tables among them, holds no
+  rows, and the target holds each job table whose rows the source has;
+- no value is one the target cannot hold as read (below).
+
+**The copy.** The source is never written: a SQLite file opens read-only (a
+reader of a WAL file may leave an empty log and its index beside it, as any
+reader does; no page changes), and a PostgreSQL schema is read in one
+REPEATABLE READ transaction. Inside that one snapshot the source is read
+three times, a window of `batchSize` rows (1000 by default) at a time, in the
+order of its row identity — `rowid` on SQLite, by a seek; `rid` on
+PostgreSQL, through one cursor — so a large store streams without being held
+in memory:
+
+1. every row is counted, hashed and scanned. A value the target cannot hold
+   refuses the call here, before the target is touched;
+2. every table is copied into the target in ONE transaction (immediate on
+   SQLite), in multi-row inserts. Tables are mapped by the model, never by a
+   catalog scan: each collection, each owned entity and each join table as
+   the open plans it on each engine, then the job queue, its checkpoints and
+   its schedules. Entity tables go after the tables their foreign keys and
+   their rules' `$exists-row` name, and foreign keys are checked once every
+   row is in (`SET CONSTRAINTS ALL DEFERRED`, then `IMMEDIATE` before the
+   checks below, on PostgreSQL; `PRAGMA defer_foreign_keys` and
+   `foreign_key_check` on SQLite);
+3. the target is read back inside its transaction and hashed again; a table
+   whose rows or hash differ from the source's rolls the whole copy back.
+
+The transfer's own refusals are `JD0029`; a failure the target's engine
+raises while the rows go in (a rule's `JD2096`, below; a driver's) keeps its
+own code. Either way the target transaction rolls back and the target is as
+it was. On PostgreSQL every statement runs under the driver's
+`statementTimeoutMs` (30 s by default) — the first window of a table sorts
+it by `rid` — and a window's rows under its `allMaxBytes` (16 MiB): for a
+large store, raise the first and choose a `batchSize` whose window of
+documents fits the second.
+
+A table's copied columns are the stored data columns both engines' plans
+declare: a collection's key and document, an entity's member columns, its
+foreign keys and its document, a join table's two keys, a job table's
+columns. A document is copied as the JSON text the source holds (SQLite's
+`json(doc)` written `jsonb(?)`; PostgreSQL's `doc::text` written
+`$n::jsonb`); a boolean is 1 or 0 on both; bytes pass as bytes. A table that
+holds a data column on one side only — one an earlier release created — is
+refused, naming the column.
+
+**What the target makes itself.** PostgreSQL's `rid` is allocated afresh, in
+the source's row order, so insertion order is kept. Generated columns, SQLite's
+container keys and R\*Tree rows are made by the target's own definitions and
+triggers as the rows go in. A derived column the target stores where the
+source computes it (a `bbox` or `geohash` column, stored on PostgreSQL) is
+computed from the document as the store's own write computes it. A key the
+database allocates (an integer-identity collection's, an entity's `auto`
+key) goes on above the highest copied key: on PostgreSQL its sequence is
+advanced past it; SQLite allocates past the highest key itself. A sequence's
+position is not carried, only advanced; so a key PostgreSQL had handed out
+and its row since deleted may be handed out again on SQLite.
+
+A rule's insert program (MODEL-FORMAT §13) fires on each copied row, judging
+it against the rows already copied: a rule that held when its row was written
+but does not hold on the whole data refuses the copy, rolled back. A rule that
+reads another entity's row (`$exists-row`) finds it, since that table is
+copied first.
+
+**Jobs.** Every job row is carried as it stands: pending, done, failed,
+dead and cancelled jobs with their `last_error`, their results, their
+checkpoints, and each schedule. A job
+that was claimed when the source was last written is carried leased: its
+lease expires on the target and the job is claimed again — at least once,
+as a lease that expires anywhere is (JOBS-FORMAT).
+
+**Values the target cannot hold.** Scanned on a SQLite source copied to
+PostgreSQL, or scanned alone:
+
+- `nul-character` — U+0000 in any string: a text column, a document's string
+  or member name. PostgreSQL's `text` refuses the byte, `jsonb` the escape;
+- `lone-surrogate` — an unpaired surrogate in a document (a store keeps it as
+  its JSON escape, SQLite holds that text), which `jsonb` refuses.
+
+On a PostgreSQL source, `rounded-integer` — a `numeric` column's integer a
+double does not hold — is refused on every target, since the copy reads it
+as the double nearest to it. A copy refused here carries the scan's report as
+the error's `report`.
+
+**The report** is a record a host stores and compares, naming tables only —
+never a path, a URL or an address:
+
+```json
+{
+  "format": "jaren-transfer-report",
+  "version": 1,
+  "from": { "dialect": "sqlite" },
+  "to": { "dialect": "postgres" },
+  "namespace": null,
+  "scanned": false,
+  "tables": [
+    { "table": "items", "kind": "collection", "rows": 2, "hash": "0f3a9c0d2b7e4a51c6d8e9f0a1b2c3d4" },
+    { "table": "_jaren_jobs", "kind": "jobs", "rows": 3, "hash": "5e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b" }
+  ],
+  "notCarried": [{ "table": "_jaren_migrations", "kind": "history", "rows": 1 }],
+  "refused": [],
+  "refusedCount": 0
+}
+```
+
+`kind` is `collection`, `entity`, `join`, `jobs`, `job-checkpoints` or
+`job-schedules`, and a table is named as the model names it (an engine
+table by its unprefixed name). A table's `hash` is 32 hex digits: the sum,
+modulo 2^128, of the first 128 bits of the SHA-256 of each row's data as
+canonical JSON (its columns by name, a document parsed), so it does not
+depend on the order rows are read in, and the same data hashes alike on
+either engine — a copy's report equals a scan of its target, and a store
+written the same way on each engine scans alike. Derived columns, the row
+identity and what the target makes itself are not hashed. A scan (a `null`
+target) answers the same report with `to: null` and `scanned: true`, its
+`refused` naming up to 1000 values (`table`, `key`, `column`, a JSON Pointer
+`path` into the column's document, `reason`) and `refusedCount` all of
+them.
+
 ## 7. Non-goals
 
 - **Down migrations are not shipped.** A JSLT transform is not
@@ -1770,6 +1926,7 @@ no drift where its database reached that model.
 | `JD0026` | an atomic migration run on SQLite contains a rebuild link |
 | `JD0027` | a physical scope is malformed or names a table the plan does not own |
 | `JD0028` | legacy history needs explicit observation/adoption, or newly pending work is 0.1 |
+| `JD0029` | a store transfer between engines refused a side whose history does not end at the given model or whose tables do not hold its shape, a model with a physical layout, a source whose change log or replication tables hold rows, a target whose tables hold rows or lack a job table the source's rows need, or a value the target cannot hold; or its copy read back otherwise than the source and was rolled back whole (§6.5) |
 
 These live in the same runtime `DB_CODES` table as the storage codes
 (MODEL-FORMAT §7); the union of both documents is proven in sync with

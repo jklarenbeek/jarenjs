@@ -3245,6 +3245,69 @@ export declare function moveIntoNamespace(source: NamespaceFile, target: Namespa
  * `backupPath` is refused. */
 export declare function moveIntoNamespace(source: { readonly driver: Driver }, target: { readonly driver: Driver },
   options: Omit<MoveIntoNamespaceOptions, 'backupPath'>): Promise<NamespaceMoveReport>;
+/** One side of a transfer: a SQLite file by `{ driver, path }`, or a
+ * PostgreSQL store's schema by `{ driver }` (the driver names the schema). */
+export interface TransferSide {
+  driver: Driver;
+  path?: string;
+  /** `PRAGMA busy_timeout` for a SQLite file's connection, ms (default 5000). */
+  busyTimeout?: number;
+}
+/** What `transferStore` reads (MIGRATION-FORMAT §6.5). */
+export interface TransferStoreOptions extends Pick<MigrateOptions, 'expressions' | 'registerFunctions'> {
+  /** The model both stores are at: the head of each side's history. */
+  model: unknown;
+  /** The store namespace copied (the default namespace when absent). */
+  namespace?: string;
+  /** Rows read per window (default 1000). */
+  batchSize?: number;
+}
+/** A value the target cannot hold as read, named by where it stands. */
+export interface TransferRefusal {
+  readonly table: string;
+  /** The row's key: one value, or the parts of a composite key. */
+  readonly key: unknown;
+  readonly column: string;
+  /** A JSON Pointer into the column's document, `''` for the column itself. */
+  readonly path: string;
+  /** `nul-character`: U+0000, which PostgreSQL's `text` and `jsonb` refuse;
+   * `lone-surrogate`: an unpaired surrogate in a document, which `jsonb` refuses;
+   * `rounded-integer`: a PostgreSQL `numeric` integer a double does not hold. */
+  readonly reason: 'nul-character' | 'lone-surrogate' | 'rounded-integer';
+}
+/** A transfer's report: a stable, versioned record that names tables only. */
+export interface TransferReport {
+  readonly format: 'jaren-transfer-report';
+  readonly version: 1;
+  readonly from: { readonly dialect: 'sqlite' | 'postgres' };
+  /** `null` for a scan, which has no target. */
+  readonly to: { readonly dialect: 'sqlite' | 'postgres' } | null;
+  readonly namespace: string | null;
+  /** Whether the call only scanned the source. */
+  readonly scanned: boolean;
+  /** Each table carried, by its name in the model (or the engine's, unprefixed):
+   * its rows and an order-independent hash of their data, the same on either engine. */
+  readonly tables: readonly { readonly table: string; readonly kind: 'collection' | 'entity' | 'join' | 'jobs' | 'job-checkpoints' | 'job-schedules';
+    readonly rows: number; readonly hash: string }[];
+  /** The engine tables the source holds that a transfer does not carry. */
+  readonly notCarried: readonly { readonly table: string; readonly kind: 'history' | 'history-identity' | 'owner' | 'change-log' | 'change-log-state' | 'replication';
+    readonly rows: number }[];
+  /** The first 1000 values the target cannot hold (a scan's; a copy refuses instead). */
+  readonly refused: readonly TransferRefusal[];
+  readonly refusedCount: number;
+}
+/** Copy the rows of one store namespace into a store of another engine (or
+ * another database of the same one) that the host opened and migrated to
+ * `model` beforehand, its tables empty, in one transaction of the target;
+ * or, with a `null` target, scan the source alone. The source is never
+ * written: a SQLite file opens read-only, a PostgreSQL schema is read in one
+ * REPEATABLE READ transaction. The transfer's own refusals are `JD0029`; a
+ * failure the target's engine raises while the rows go in keeps its own code
+ * (a rule's `JD2096`, a driver's). Either way the target is as it was, and a
+ * copy refused for a value the target cannot hold carries the scan's report
+ * as `error.report` (MIGRATION-FORMAT §6.5). */
+export declare function transferStore(source: TransferSide, target: TransferSide | null,
+  options: TransferStoreOptions): Promise<TransferReport>;
 /** Drop every object a named namespace owns, its bookkeeping included, in
  * one transaction: never another namespace's, the default namespace's or
  * the owner lease. Each dropped object as `type:name`. A SQLite file is

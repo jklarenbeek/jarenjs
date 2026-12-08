@@ -3373,7 +3373,7 @@ function carriedSequenceSql(dialect, from, to, column) {
  * (a table holding only keys at or below zero allocates 1 next).
  * @param {any} dialect @param {string} table @param {string} column @returns {string}
  */
-function advancedSequenceSql(dialect, table, column) {
+export function advancedSequenceSql(dialect, table, column) {
   const q = dialect.quoteIdentifier;
   const sequence = serialSequenceSql(dialect, table, column);
   return `WITH ${q('_jaren_sequence')} AS (SELECT GREATEST(pg_catalog.nextval(${sequence}), `
@@ -5135,6 +5135,38 @@ function ownedTablesOf(connection, model, expressions) {
     }
     return { collections, plans, entities, entityPlans, mapping: entityMapping };
   });
+}
+
+/**
+ * What a copy between two stores of one model reads of it on `connection`
+ * (`transfer.js`): the tables its store owns in `namespace`, planned as
+ * {@link ownedTablesOf} plans them there, or, for a model that maps an
+ * entity to the application's own table (a physical layout), only those
+ * entities' names, which a copy does not carry.
+ * @param {any} connection @param {any} model @param {string | undefined} namespace
+ * @param {Record<string, any> | undefined} expressions
+ * @returns {{ physical: string[], tables: ReturnType<typeof ownedTablesOf> | null }}
+ */
+export function transferTablesOf(connection, model, namespace, expressions) {
+  const scoped = inNamespace(model, namespace);
+  const physical = [...asHistory(() => normalizeEntities(scoped)).values()]
+    .filter((entity) => entity.physical !== null).map((entity) => String(entity.name));
+  return { physical, tables: physical.length > 0 ? null : ownedTablesOf(connection, scoped, expressions) };
+}
+
+/**
+ * The first way the tables `connection` holds in `namespace` depart from
+ * the shape `model` plans there, or `null`: the comparison a status read
+ * against a model makes ({@link compareShapeToModel}), for a caller that
+ * holds the model but not the chain that reached it.
+ * @param {any} driver - the reference a SQLite shape is planned on
+ * @param {any} connection @param {any} model @param {string | undefined} namespace
+ * @param {((connection: any) => any) | undefined} registerFunctions
+ * @param {Record<string, any> | undefined} expressions
+ * @returns {any} value-or-promise of `string | null`
+ */
+export function modelShapeDrift(driver, connection, model, namespace, registerFunctions, expressions) {
+  return compareShapeToModel(driver, connection, inNamespace(model, namespace), registerFunctions, expressions);
 }
 
 /**
