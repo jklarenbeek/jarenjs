@@ -177,7 +177,7 @@ async function openSide(side, readOnly) {
 /** Where a connection reads: a SQLite file, or a PostgreSQL database and schema. @param {any} connection */
 async function placeOf(connection) {
   if (connection.dialect.name === 'sqlite')
-    return `sqlite:${(await rowsOf(connection, 'PRAGMA database_list')).find((row) => row.name === 'main')?.file ?? ''}`;
+    return `sqlite:${(await rowsOf(connection, connection.dialect.introspect.pragma('database_list'))).find((row) => row.name === 'main')?.file ?? ''}`;
   const [row] = await rowsOf(connection, 'SELECT pg_catalog.current_database() AS db, '
     + 'pg_catalog.pg_postmaster_start_time()::text AS started, pg_catalog.current_schema() AS schema');
   return `postgres:${row.db}:${row.started}:${row.schema}`;
