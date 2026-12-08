@@ -71,7 +71,7 @@ function dropOn(connection, namespace) {
     const tableNames = new Set(tables.map((t) => String(t.name)));
     const triggers = (await rowsOf(scope, TRIGGERS)).filter((t) => tableNames.has(String(t.table)));
     // a program a trigger of the namespace calls, and one named after a table the namespace holds
-    const programs = new Set(triggers.filter((t) => t.local === true && String(t.function).includes('_jaren_rule_')).map((t) => String(t.function)));
+    const programs = new Set(triggers.filter((t) => (t.local === true || t.local === 1) && String(t.function).includes('_jaren_rule_')).map((t) => String(t.function)));
     const functions = (await rowsOf(scope, FUNCTIONS)).filter((f) => owned(String(f.name)) || programs.has(String(f.signature))
       || [...tableNames].some((table) => programOf(connection.dialect, table, String(f.name))));
     const types = (await rowsOf(scope, TYPES)).filter((t) => owned(String(t.name)));

@@ -46,6 +46,7 @@ import { sqliteNamespaceMove as statements } from './dialects/sqlite.js';
 import { migrate, migrationStatus } from './migrate.js';
 import { registerDeriveFunctions } from './derive.js';
 import { dropPostgresNamespace } from './postgres-namespace-drop.js';
+import { movePostgresNamespace } from './postgres-namespace-move.js';
 
 /** The options `moveIntoNamespace` reads. */
 const MOVE_OPTIONS = Object.freeze(['namespace', 'migration', 'baseline', 'model', 'shadow', 'shadowDriver',
@@ -327,8 +328,13 @@ async function importInto(scope, namespace, objects) {
  * @returns {Promise<any>} the report
  */
 export async function moveIntoNamespace(source, target, options) {
-  checkFileTarget(source, 'moveIntoNamespace() source');
-  checkFileTarget(target, 'moveIntoNamespace() target');
+  // a PostgreSQL store's schema is named by its driver, not by a path
+  const schemas = [source, target].every((side) => side !== null && typeof side === 'object' && side.path === undefined
+    && side.connection === undefined && side.namespace === undefined && typeof side.driver?.open === 'function');
+  if (!schemas) {
+    checkFileTarget(source, 'moveIntoNamespace() source');
+    checkFileTarget(target, 'moveIntoNamespace() target');
+  }
   readOptions(options, MOVE_OPTIONS, 'moveIntoNamespace()');
   if (options === undefined || options.namespace === undefined)
     throw new TypeError('moveIntoNamespace() needs { namespace }: the namespace the source moves into');
@@ -337,6 +343,8 @@ export async function moveIntoNamespace(source, target, options) {
   if (migration === null || typeof migration !== 'object' || !Array.isArray(migration.steps) || typeof migration.id !== 'string')
     throw new TypeError('moveIntoNamespace() needs { migration }: the zero-step baseline document the namespace starts its history with');
   if (options.baseline === undefined) throw new TypeError('moveIntoNamespace() needs { baseline }: the model the source holds');
+  if (options.backupPath !== undefined && schemas)
+    throw new TypeError('moveIntoNamespace() keeps no backup on PostgreSQL: the source is never written and the copy is one transaction');
   if (options.backupPath !== undefined) checkSqliteTargetPath(options.backupPath, 'moveIntoNamespace() backupPath');
   const runtime = resolveRuntime(options.runtime);
   if (migration.steps.length > 0)
@@ -350,6 +358,7 @@ export async function moveIntoNamespace(source, target, options) {
     runOptions.runtime = options.runtime;
     statusOptions.runtime = options.runtime;
   }
+  if (schemas) return movePostgresNamespace(source, target, { ...options, namespace }, runOptions, statusOptions);
 
   const workPath = temporaryPathFor(target.path, runtime.random);
   const backupPath = options.backupPath ?? `${source.path}.before-move-${runtime.now()}.db`;

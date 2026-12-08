@@ -1504,7 +1504,9 @@ migration, baseline })` brings an application's standalone file into the
 shared one without writing it: a kept backup, SQLite's own renames on a
 working copy, one immediate transaction that copies and verifies every
 table, and a report as data. `dropNamespace(target, namespace)` undoes
-it, on a SQLite file and on a PostgreSQL store's schema. A host that owns the whole file opens each namespace with `owner: {
+it, on a SQLite file and on a PostgreSQL store's schema. On PostgreSQL
+the move takes a schema's store into a namespace of another schema of the
+same database, in one transaction checked against the source's catalog. A host that owns the whole file opens each namespace with `owner: {
 held: true, id }` ([HOSTS](docs/HOSTS.md)).
 
 Namespaces in one file, end to end — every printed value is what the

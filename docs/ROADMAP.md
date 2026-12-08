@@ -652,12 +652,6 @@ delete it or fix it.
   probe on that failure path and a refusal the store reports as `JD2099` — new
   text for every installed program, so a program spelling of its own and a
   reviewed upgrade link.
-- [ ] **Moving a store into a namespace on PostgreSQL.** A namespace's
-  stores, chains, status, physical receipts and guarded `table` steps run
-  on PostgreSQL in the store's one schema, and `dropNamespace` drops a
-  namespace's objects there, but `moveIntoNamespace` moves SQLite files.
-  Wanted: a move of a schema's store into a namespace of another schema,
-  which never writes the source.
 - [ ] **Upgrading the definitions a namespace's tables hold.**
   `planColumnUpgrade` and `planProgramUpgrade` read a database's held
   definitions and take no namespace; a chain run in a namespace refuses their

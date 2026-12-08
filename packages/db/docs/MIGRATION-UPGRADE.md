@@ -4501,7 +4501,7 @@ programs unmapped again, and its derived model declares no rule there.
 **Downgrade.** Nothing is written. The previous release prints the address
 again.
 
-## 91. `dropNamespace` on a PostgreSQL store's schema
+## 91. `moveIntoNamespace` and `dropNamespace` on a PostgreSQL store's schema
 
 - `dropNamespace({ driver }, namespace)` drops a store namespace from a
   PostgreSQL schema: every object named behind its prefix and the rule
@@ -4510,9 +4510,17 @@ again.
   It threw a `TypeError` ("needs { driver, path }") there before.
 - An object outside the namespace that depends on one of its objects makes
   it refuse (`JD0023`, nothing dropped): drop that object first.
+- `moveIntoNamespace({ driver }, { driver }, { namespace, migration,
+  baseline, shadow: false })` moves the store in one schema into a
+  namespace of another schema of the same database, never writing the
+  source (MIGRATION-FORMAT §6.3). It threw a `TypeError` for a source or a
+  target without a path before. Plan the baseline with the target's
+  dialect, `postgresDialect({ searchPath })`, where the model has
+  database rules.
 
-**Downgrade.** Nothing is written but the drop itself. The previous
-release refuses a target without a path again.
+**Downgrade.** Nothing is written but the move and the drop themselves:
+a namespace moved in reads as any namespace does. The previous release
+refuses a source or a target without a path again.
 
 ## Measured costs
 

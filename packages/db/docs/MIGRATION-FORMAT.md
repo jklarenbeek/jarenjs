@@ -1516,8 +1516,9 @@ directly.
 model?, backupPath?, … })` brings a product's standalone SQLite file
 (`source`, `{ driver, path }`) into one namespace of a shared file
 (`target`), and `dropNamespace(target, namespace)` undoes it. Both are
-exported from `@jarenjs/db`; the move is SQLite's, and the drop runs on
-both engines. `migration` is the zero-step
+exported from `@jarenjs/db` and run on both engines: on PostgreSQL the
+source and the target are two schemas of one database, each `{ driver }`
+(below). `migration` is the zero-step
 baseline document the namespace's history starts with —
 `planModelMigration(model, model)` for a product the planner renders, the
 zero-step physical receipt (§6.2) for hand-spelled tables, reviewed on the
@@ -1587,6 +1588,51 @@ keep the old name), and a virtual table of a module other than `rtree`
 and `fts5`, or a contentless `fts5` table, whose rows read back without
 their text. A document that runs steps is refused too (`JD0021`): a move records
 a baseline and runs nothing.
+
+On PostgreSQL `moveIntoNamespace({ driver }, { driver }, options)` moves
+the store in the source driver's schema into a namespace of the target
+driver's schema, in the same database (two databases, or one schema for
+both, are refused, `JD0021`). There is no backup and no working copy: the
+source is never written, and the copy is one transaction. A move:
+
+1. takes the source's owner lock without waiting and holds it to the end,
+   so a store holding it is refused (`JD0021`), and refuses a namespace
+   that already holds an object in the target;
+2. in one transaction on the target, at REPEATABLE READ so every read of
+   the source sees one snapshot, takes the migration lock of both schemas
+   and reads the source's catalog;
+3. creates each object again behind the namespace's prefix: the
+   sequences, the tables (each column's type, collation, default,
+   identity, generation and `NOT NULL`), then the rows, the sequences'
+   positions, the constraints (keys, checks, then foreign keys), the
+   indexes, the functions and last the triggers, so no rule fires on the
+   copy. A rule program takes the name the store gives it after its
+   physical table (`ruleProgramName`, hashed where the name would pass
+   the identifier limit); every other name is `<namespace>__<name>`, cut
+   as PostgreSQL cuts a name past 63 bytes, as a store opened in the
+   namespace names it. A name is replaced where it stands: an index's, a
+   trigger's and a foreign key's by its place in the statement, a
+   relation a string cast to `regclass` names, and, in a function's body,
+   a word naming one of the source's relations (not after a `.`). The
+   history, its identity and the owner lease are not carried;
+4. before the commit compares the namespace's catalog, read under its
+   logical names, with the source's, and each table's rows with its
+   source's; any difference rolls the transaction back (`JD0023`, the
+   difference named);
+5. records `migration` in the namespace (`JD0020` for a source not at its
+   baseline) and reads its status; a failure there drops the namespace
+   again (`JD0023`).
+
+A source is refused (`JD0021`) where a move would not carry it whole: a
+view, a partitioned, inherited or foreign table, row-level security or a
+policy, a type declared in the source schema, an extension's function in
+it, a function that sets a search path naming it, and a function body
+naming a relation that is also a column's name, which nothing tells
+apart. A store with database rules plans its baseline with the target's
+dialect (`postgresDialect({ searchPath })`), and a move records it with
+`shadow: false` unless a shadow driver is passed. The report's
+`backupPath` is `null`; `renamed` lists sequences, tables, constraints,
+indexes, functions and triggers.
 
 `dropNamespace(target, namespace)` drops every object whose name is the
 namespace's (`<namespace>__…`, its bookkeeping and history included) in

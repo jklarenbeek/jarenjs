@@ -3200,8 +3200,9 @@ export interface NamespaceMoveReport {
   readonly namespace: string;
   readonly source: string;
   readonly target: string;
-  /** The kept copy of the source, as it was copied. */
-  readonly backupPath: string;
+  /** The kept copy of the source, as it was copied; `null` on PostgreSQL,
+   * where the source is never written and the copy is one transaction. */
+  readonly backupPath: string | null;
   /** The baseline document's id, and what the run recorded. */
   readonly baseline: string;
   readonly applied: readonly string[];
@@ -3210,7 +3211,7 @@ export interface NamespaceMoveReport {
   readonly tables: readonly { readonly name: string; readonly table: string; readonly sourceRows: number; readonly targetRows: number | null }[];
   /** Each object renamed: a table or virtual table by SQLite's rename, an
    * index, trigger or view created again under its new name. */
-  readonly renamed: readonly { readonly type: 'table' | 'virtual table' | 'index' | 'trigger' | 'view'; readonly from: string; readonly to: string }[];
+  readonly renamed: readonly { readonly type: 'table' | 'virtual table' | 'index' | 'trigger' | 'view' | 'sequence' | 'constraint' | 'function'; readonly from: string; readonly to: string }[];
   readonly engine: {
     /** The engine tables carried, by their names in the namespace. */
     readonly carried: readonly string[];
@@ -3228,6 +3229,15 @@ export interface NamespaceMoveReport {
  * verify, `JD0020` when the source is not at its baseline. */
 export declare function moveIntoNamespace(source: NamespaceFile, target: NamespaceFile,
   options: MoveIntoNamespaceOptions): Promise<NamespaceMoveReport>;
+/** Move the store in one PostgreSQL schema (the source driver's) into a
+ * namespace of another schema of the same database (the target driver's),
+ * never writing the source: its owner lock held, one REPEATABLE READ
+ * transaction that creates every object behind the prefix, copies the
+ * rows and compares the namespace's catalog with the source's before it
+ * commits, then the baseline recorded (MIGRATION-FORMAT §6.3). No backup:
+ * `backupPath` is refused. */
+export declare function moveIntoNamespace(source: { readonly driver: Driver }, target: { readonly driver: Driver },
+  options: Omit<MoveIntoNamespaceOptions, 'backupPath'>): Promise<NamespaceMoveReport>;
 /** Drop every object a named namespace owns, its bookkeeping included, in
  * one transaction: never another namespace's, the default namespace's or
  * the owner lease. Each dropped object as `type:name`. A SQLite file is
