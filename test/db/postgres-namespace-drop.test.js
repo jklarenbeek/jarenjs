@@ -82,6 +82,9 @@ describe('dropping a store namespace on PostgreSQL', { skip: !url && 'JAREN_PG_U
     await seed(driver(), 'b');
     const before = await catalogOf(admin);
     await seed(driver(), 'a');
+    // a host's own objects behind the prefix go with the namespace: a view on its table, a domain, a sequence
+    await admin.query(`SET search_path TO ${SCHEMA}; CREATE VIEW "a__positive" AS SELECT * FROM "a__T" WHERE n > 0;
+      CREATE DOMAIN a__count AS integer CHECK (VALUE >= 0); CREATE SEQUENCE a__counter; RESET search_path`);
     const opened = await catalogOf(admin);
     // the namespace's hashed program is named by no prefix of the namespace
     const hashed = opened.functions.filter((name) => !before.functions.includes(name) && !name.includes('a__'));
@@ -89,7 +92,9 @@ describe('dropping a store namespace on PostgreSQL', { skip: !url && 'JAREN_PG_U
     const report = await dropNamespace({ driver: driver() }, 'a');
     assert.equal(report.namespace, 'a');
     assert.ok(report.dropped.includes('table:a__T') && report.dropped.includes(`function:${hashed[0]}`)
-      && report.dropped.includes('index:a__c_by_v$double') && report.dropped.includes('table:a___jaren_jobs'), report.dropped.join('\n'));
+      && report.dropped.includes('index:a__c_by_v$double') && report.dropped.includes('table:a___jaren_jobs')
+      && report.dropped.includes('view:a__positive') && report.dropped.includes('type:a__count') && report.dropped.includes('sequence:a__counter'),
+    report.dropped.join('\n'));
     assert.deepEqual(await catalogOf(admin), before);
     assert.deepEqual(await readBack(driver()), [{ id: 'c1', v: 1.5 }, 1]);
     assert.deepEqual(await readBack(driver(), 'b'), [{ id: 'c1', v: 1.5 }, 1]);

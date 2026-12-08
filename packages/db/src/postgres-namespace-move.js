@@ -36,9 +36,10 @@ import {
 } from './engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
 import { postgresCatalog } from './dialects/postgres-catalog.js';
-import { POSTGRES_LOCK_CLASSES, OWNER_LOCK, transactionLock } from './dialects/postgres-locks.js';
+import { POSTGRES_LOCK_CLASSES, OWNER_LOCK } from './dialects/postgres-locks.js';
 import { postgresNamespaceCatalog } from './dialects/postgres-namespace-catalog.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
+import { clipToBytes, keyCheckName } from './ddl.js';
 import { utf8ByteLength } from '@jarenjs/core/string';
 import { migrate, migrationStatus } from './migrate.js';
 import { dropPostgresNamespace } from './postgres-namespace-drop.js';
@@ -50,15 +51,33 @@ const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TA
 /** PostgreSQL's identifier limit, in bytes. */
 const IDENTIFIER_BYTES = 63;
 
-/** A name as PostgreSQL keeps it: cut to its identifier limit, on a character's boundary. @param {string} name */
-function truncated(name) {
-  if (utf8ByteLength(name) <= IDENTIFIER_BYTES) return name;
-  let out = '';
-  for (const character of name) {
-    if (utf8ByteLength(out + character) > IDENTIFIER_BYTES) break;
-    out += character;
+/**
+ * The name PostgreSQL gives an object it names after its table
+ * (`makeObjectName`): the table's name, the columns' and the label joined by
+ * `_`, the longer of the two names cut a byte at a time until the whole fits
+ * the identifier limit, each on a character's boundary.
+ * @param {string} table @param {string | undefined} columns @param {string} label
+ */
+function engineName(table, columns, label) {
+  const room = IDENTIFIER_BYTES - (columns === undefined ? 0 : 1) - label.length - 1;
+  let [kept, keptColumns] = [utf8ByteLength(table), columns === undefined ? 0 : utf8ByteLength(columns)];
+  while (kept + keptColumns > room) {
+    if (kept > keptColumns) kept -= 1;
+    else keptColumns -= 1;
   }
-  return out;
+  return [clipToBytes(table, kept), ...(columns === undefined ? [] : [clipToBytes(columns, keptColumns)]), label].join('_');
+}
+
+/**
+ * The name PostgreSQL chooses on table `to` for an object it named `name` on
+ * table `from` after the table and one of `columns` under one of `labels`, or
+ * undefined where `name` is none of those.
+ * @param {string} name @param {string} from @param {string} to @param {(string | undefined)[]} columns @param {string[]} labels
+ */
+function chosenAgain(name, from, to, columns, labels) {
+  for (const label of labels) for (const column of columns)
+    if (engineName(from, column, label) === name) return engineName(to, column, label);
+  return undefined;
 }
 
 /** @param {string} name */
@@ -115,12 +134,14 @@ function applyEdits(sql, edits) {
  * constraint and function name to the name it takes in the namespace.
  */
 class Renamer {
-  /** @param {string} source @param {string} target @param {Map<string, string>} names @param {Set<string>} columns */
-  constructor(source, target, names, columns) {
+  /** @param {string} source @param {string} target @param {Map<string, string>} names @param {Set<string>} columns
+   * @param {Set<string>} [only] - the names a free-text rename may replace: relations, sequences, functions */
+  constructor(source, target, names, columns, only = undefined) {
     this.source = source;
     this.target = target;
     this.names = names;
     this.columns = columns;
+    this.only = only;
   }
 
   /** The namespace's name for a source name. @param {string} name */
@@ -143,7 +164,7 @@ class Renamer {
     const at = tokens[i].at, last = tokens[qualified ? i + 2 : i];
     const name = nameOf(last);
     const to = this.names.get(name);
-    if (to === undefined) return null;
+    if (to === undefined || (this.only !== undefined && !this.only.has(name))) return null;
     const end = endOf(sql, last);
     if (end === undefined) return null;
     return { edit: { at, end, text: qualified ? `${q(this.target)}.${q(to)}` : q(to) }, next: qualified ? i + 3 : i + 1 };
@@ -198,6 +219,7 @@ class Renamer {
    * @param {string} sql @param {string} what
    */
   body(sql, what) {
+    if (this.only === undefined) throw new Error('a body rename needs the names it may replace');
     const tokens = /** @type {any[]} */ (sqlTokens(sql));
     const edits = [];
     for (let i = 0; i < tokens.length; i++) {
@@ -224,6 +246,11 @@ function columnSql(column, identitySequence, names) {
   if (m.typeSchema !== 'pg_catalog' && m.typeSchema === names.source)
     throw refuse(`the source's column '${column.owner}.${column.name}' is of type '${m.typeName}', declared in the source schema`);
   const parts = [q(column.name), m.type];
+  // the storage and compression the column holds, which a type's default need not be
+  const storage = ({ p: 'PLAIN', e: 'EXTERNAL', m: 'MAIN', x: 'EXTENDED' })[/** @type {'p'} */ (m.storage)];
+  if (storage !== undefined) parts.push(`STORAGE ${storage}`);
+  const compression = ({ p: 'pglz', l: 'lz4' })[/** @type {'p'} */ (m.compression)];
+  if (compression !== undefined) parts.push(`COMPRESSION ${compression}`);
   if (m.collation !== null && m.collation !== undefined && m.collation !== 'default')
     parts.push(`COLLATE ${q(m.collationSchema)}.${q(m.collation)}`);
   if (m.generated === 's' || m.generated === 'v')
@@ -279,19 +306,35 @@ function planMove(dialect, rows, source, target, namespace) {
   }
   /** @type {Map<string, string>} */
   const names = new Map();
-  const name = (/** @type {string} */ from) => {
-    // a name past the identifier limit is cut as PostgreSQL cuts the one a store opened in the namespace creates
-    const to = programs.get(from) ?? truncated(physicalName(namespace, from));
-    names.set(from, to);
-  };
-  for (const row of rows) {
-    if (row.type === 'table' || row.type === 'sequence' || row.type === 'index' || row.type === 'constraint' || row.type === 'trigger') {
-      if (!dropped(row.owner)) name(row.name);
+  // a name past the identifier limit is cut as PostgreSQL cuts the one a store opened in the namespace creates
+  const prefixed = (/** @type {string} */ from) => clipToBytes(physicalName(namespace, from), IDENTIFIER_BYTES);
+  // a name PostgreSQL or the store chose after its table's is chosen again after the table's name in the
+  // namespace, as an open there chooses it: a key, a CHECK, a sequence its column owns
+  const chosen = (/** @type {any} */ row) => {
+    if (row.type === 'sequence') {
+      const m = row.metadata;
+      return m.table === null || m.column === null ? undefined : chosenAgain(row.name, m.table, prefixed(m.table), [m.column], ['seq']);
     }
-    else if (row.type === 'function') name(row.owner);
+    if (row.type !== 'constraint') return undefined;
+    const columns = /** @type {string[]} */ (row.metadata.columns ?? []);
+    const key = columns.find((column) => keyCheckName(dialect, row.owner, column) === row.name);
+    if (key !== undefined) return keyCheckName(dialect, prefixed(row.owner), key);
+    return chosenAgain(row.name, row.owner, prefixed(row.owner), [undefined, ...columns, ...(columns.length > 1 ? [columns.join('_')] : [])],
+      ['pkey', 'key', 'check', 'fkey', 'excl']);
+  };
+  const renamed = rows.filter((row) => (row.type === 'function' && !dropped(row.owner))
+    || (['table', 'sequence', 'index', 'constraint', 'trigger'].includes(row.type) && !dropped(row.owner)));
+  // a key's index carries its constraint's name: the constraint names both
+  const later = (/** @type {any} */ row) => (row.type === 'constraint' || row.type === 'sequence' ? 0 : 1);
+  for (const row of renamed.sort((a, b) => later(a) - later(b))) {
+    const from = row.type === 'function' ? row.owner : row.name;
+    if (!names.has(from)) names.set(from, programs.get(from) ?? chosen(row) ?? prefixed(from));
   }
   const columns = new Set(of('column').map((column) => column.name));
   const renamer = new Renamer(source, target, names, columns);
+  // a function's body names relations, sequences and functions; a constraint's, an index's or a trigger's name stays
+  const bodies = new Renamer(source, target, names, columns, new Set(rows.filter((row) => row.type === 'table' || row.type === 'sequence')
+    .map((row) => String(row.name)).concat(functions.map((fn) => String(fn.owner)))));
 
   const sequences = of('sequence').filter((s) => !dropped(s.metadata.table ?? ''));
   const identity = new Map(sequences.filter((s) => s.metadata.dependency === 'i').map((s) => [`${s.metadata.table}.${s.metadata.column}`, s]));
@@ -329,8 +372,8 @@ function planMove(dialect, rows, source, target, namespace) {
   for (const c of [...constraints].sort((a, b) => rank(a) - rank(b))) {
     const definition = c.metadata.kind === 'f' ? renamer.positional(c.sql, [['REFERENCES']], `constraint '${c.name}'`)
       : renamer.positional(c.sql, [], `constraint '${c.name}'`);
-    plan.constraints.push(`ALTER TABLE ${q(renamer.to(c.owner))} ADD CONSTRAINT ${q(renamer.to(c.name))} ${definition}`
-      + (c.metadata.validated === false && (c.metadata.kind === 'c' || c.metadata.kind === 'f') ? ' NOT VALID' : ''));
+    // pg_get_constraintdef prints NOT VALID for a constraint not validated
+    plan.constraints.push(`ALTER TABLE ${q(renamer.to(c.owner))} ADD CONSTRAINT ${q(renamer.to(c.name))} ${definition}`);
     plan.renamed.push({ type: 'constraint', from: c.name, to: renamer.to(c.name) });
   }
   const keyed = new Set(constraints.filter((c) => ['p', 'u', 'x'].includes(c.metadata.kind)).map((c) => `${c.owner}.${c.name}`));
@@ -342,7 +385,7 @@ function planMove(dialect, rows, source, target, namespace) {
     if (fn.sql === null) throw refuse(`the source's function '${fn.name}' is an aggregate or a window function, which a move does not carry`);
     const config = JSON.stringify(fn.metadata.config ?? []);
     if (config.includes(source)) throw refuse(`the source's function '${fn.name}' sets a search path naming the source schema`);
-    plan.functions.push(renamer.body(fn.sql, `function '${fn.name}'`));
+    plan.functions.push(bodies.body(fn.sql, `function '${fn.name}'`));
     plan.renamed.push({ type: 'function', from: fn.owner, to: renamer.to(fn.owner) });
   }
   for (const trigger of triggers) {
@@ -378,14 +421,17 @@ function unqualified(sql, schema) {
 }
 
 /**
- * The source's catalog as its namespace reads it back: each name PostgreSQL
- * cuts behind the prefix cut so, the prefix stripped again — in the object's
- * name, its owner's and its text.
- * @param {any[]} rows @param {string} namespace
+ * The source's catalog as its namespace reads it back: each name as the move
+ * names it in the namespace (`names`), the prefix stripped again — in the
+ * object's name, its owner's and its text.
+ * @param {any[]} rows @param {string} namespace @param {Map<string, string>} names
  */
-function asNamespaceReads(rows, namespace) {
+function asNamespaceReads(rows, namespace, names) {
   const prefix = physicalName(namespace, '');
-  const cut = (/** @type {string} */ name) => (name.startsWith('_jaren_rule_') ? name : truncated(prefix + name).slice(prefix.length));
+  const cut = (/** @type {string} */ name) => {
+    const to = names.get(name);
+    return to !== undefined && to.startsWith(prefix) ? to.slice(prefix.length) : name;
+  };
   const renamed = new Map();
   for (const row of rows) for (const name of [row.name, row.owner]) if (typeof name === 'string' && cut(name) !== name) renamed.set(name, cut(name));
   if (renamed.size === 0) return rows;
@@ -466,8 +512,12 @@ export async function movePostgresNamespace(source, target, options, runOptions,
     const sourceSchema = String(from.schema), targetSchema = String(to.schema);
     phase = 'copying into the target';
     const report = await connection.transaction(async (/** @type {any} */ scope) => {
-      await scope.exec(transactionLock(POSTGRES_LOCK_CLASSES.migration));
-      await rowsOf(scope, `SELECT pg_catalog.pg_advisory_xact_lock(${POSTGRES_LOCK_CLASSES.migration}, pg_catalog.hashtext($1))`, [sourceSchema]);
+      // taken without waiting: the snapshot the copy reads is the first statement's, and it must not
+      // be one a migration that held the lock commits past
+      const [locks] = await rowsOf(scope, `SELECT pg_catalog.pg_try_advisory_xact_lock(${POSTGRES_LOCK_CLASSES.migration}, pg_catalog.hashtext($1)) AS target, `
+        + `pg_catalog.pg_try_advisory_xact_lock(${POSTGRES_LOCK_CLASSES.migration}, pg_catalog.hashtext($2)) AS source`, [targetSchema, sourceSchema]);
+      for (const [side, schema] of /** @type {const} */ ([['target', targetSchema], ['source', sourceSchema]]))
+        if (locks?.[side] !== true && locks?.[side] !== 1) throw refuse(`a migration runs on schema '${schema}': move once it has finished`);
       const before = await catalogOf(scope, targetSchema);
       const occupied = before.filter((row) => row.type !== 'schema' && row.type !== 'dependency' && row.type !== 'column'
         && (ownsName(namespace, row.name) || ownsName(namespace, row.owner)));
@@ -485,7 +535,7 @@ export async function movePostgresNamespace(source, target, options, runOptions,
       const after = (await catalogOf(scope, targetSchema)).filter((row) => row.schema === targetSchema);
       const logical = postgresNamespaceCatalog(connection.dialect, namespace, after);
       if (logical.misnamed.length > 0) throw refuse(`the copy names ${logical.misnamed[0].type}:${logical.misnamed[0].name} outside the namespace`);
-      const difference = differenceOf(comparable(asNamespaceReads(rows.filter((row) => !DROPPED.includes(row.owner)), namespace), sourceSchema),
+      const difference = differenceOf(comparable(asNamespaceReads(rows.filter((row) => !DROPPED.includes(row.owner)), namespace, plan.names), sourceSchema),
         comparable(logical.objects, targetSchema));
       if (difference !== null) throw new DbCompileError('JD0023', `the copy into namespace '${namespace}' was rolled back: ${difference}; the target schema is as it was`);
       const tables = [];
@@ -533,11 +583,14 @@ export async function movePostgresNamespace(source, target, options, runOptions,
     throw failure;
   }
   finally {
+    // a session that cannot release its lock or close is discarded with it: the move's outcome stands
     if (held !== null) {
       try { await rowsOf(held, OWNER_LOCK.release); }
       catch { /* the session closes below, and its lock with it */ }
-      await held.close({ discard: true }).catch(() => {});
+      try { await held.close({ discard: true }); }
+      catch { /* nothing the move wrote depends on it */ }
     }
-    await connection?.close().catch(() => {});
+    try { await connection?.close(); }
+    catch { /* nothing the move wrote depends on it */ }
   }
 }

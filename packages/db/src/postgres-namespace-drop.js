@@ -45,6 +45,11 @@ const TYPES = 'SELECT t.typname AS name, t.typtype AS kind FROM pg_catalog.pg_ty
 /** @param {string} name */
 const q = (name) => `"${name.replaceAll('"', '""')}"`;
 
+/** Run `DROP <what> <names>` for the rows given, one statement, when there are any. @param {any} scope @param {string} what @param {any[]} rows */
+async function dropAll(scope, what, rows) {
+  if (rows.length > 0) await scope.exec(`DROP ${what} ${rows.map((row) => q(String(row.name))).join(', ')}`);
+}
+
 /** Every row `sql` answers on `scope`. @param {any} scope @param {string} sql @returns {Promise<any[]>} */
 const rowsOf = async (scope, sql) => /** @type {any[]} */ (await useStatementOnce(scope, sql, (statement) => statement.all([])));
 
@@ -84,21 +89,16 @@ function dropOn(connection, namespace) {
       ...tables.map((t) => `table:${t.name}`),
     ];
     // views first, then every table in one statement (a foreign key between two of them is no dependent outside)
-    for (const kind of ['v', 'm']) {
-      const names = views.filter((v) => v.kind === kind).map((v) => q(v.name));
-      if (names.length > 0) await scope.exec(`DROP ${kind === 'm' ? 'MATERIALIZED VIEW' : 'VIEW'} ${names.join(', ')}`);
-    }
-    const plain = tables.filter((t) => t.kind !== 'f').map((t) => q(t.name));
-    if (plain.length > 0) await scope.exec(`DROP TABLE ${plain.join(', ')}`);
-    const foreign = tables.filter((t) => t.kind === 'f').map((t) => q(t.name));
-    if (foreign.length > 0) await scope.exec(`DROP FOREIGN TABLE ${foreign.join(', ')}`);
+    const kinds = (/** @type {any[]} */ rows, /** @type {string[]} */ wanted) => rows.filter((r) => wanted.includes(r.kind));
+    await dropAll(scope, 'VIEW', kinds(views, ['v']));
+    await dropAll(scope, 'MATERIALIZED VIEW', kinds(views, ['m']));
+    await dropAll(scope, 'TABLE', kinds(tables, ['r', 'p']));
+    await dropAll(scope, 'FOREIGN TABLE', kinds(tables, ['f']));
     // what the tables did not take with them: a sequence of its own, an index on another's table
-    const left = await rowsOf(scope, RELATIONS);
-    const sequences = left.filter((r) => r.kind === 'S' && owned(r.name));
-    if (sequences.length > 0) await scope.exec(`DROP SEQUENCE ${sequences.map((s) => q(s.name)).join(', ')}`);
-    for (const sequence of relations.filter((r) => r.kind === 'S' && owned(r.name))) dropped.push(`sequence:${sequence.name}`);
-    const stray = left.filter((r) => (r.kind === 'i' || r.kind === 'I') && owned(r.name));
-    if (stray.length > 0) await scope.exec(`DROP INDEX ${stray.map((i) => q(i.name)).join(', ')}`);
+    const left = (await rowsOf(scope, RELATIONS)).filter((r) => owned(String(r.name)));
+    await dropAll(scope, 'SEQUENCE', kinds(left, ['S']));
+    for (const sequence of kinds(relations, ['S']).filter((r) => owned(String(r.name)))) dropped.push(`sequence:${sequence.name}`);
+    await dropAll(scope, 'INDEX', kinds(left, ['i', 'I']));
     for (const fn of functions) {
       const what = fn.kind === 'p' ? 'PROCEDURE' : fn.kind === 'a' ? 'AGGREGATE' : 'FUNCTION';
       await scope.exec(`DROP ${what} ${fn.signature}`);

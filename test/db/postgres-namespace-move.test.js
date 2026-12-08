@@ -15,6 +15,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore, moveIntoNamespace, dropNamespace, planModelMigration } from '@jarenjs/db';
 import { postgresDriver, postgresDialect } from '@jarenjs/db/postgres';
+import { POSTGRES_LOCK_CLASSES } from '../../packages/db/src/dialects/postgres-locks.js';
 
 const url = process.env.JAREN_PG_URL;
 const SOURCE = 'jaren_move_source', TARGET = 'jaren_move_target';
@@ -46,6 +47,35 @@ async function stateOf(client, schema) {
     triggers: await rows('SELECT t.tgname, c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND NOT t.tgisinternal ORDER BY 1'),
     constraints: await rows('SELECT k.conname FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace WHERE n.nspname = $1 ORDER BY 1'),
     data,
+  };
+}
+
+/**
+ * A namespace of the target schema as its logical names read: each object's
+ * kind and name behind the prefix, and each trigger's table, name (a rule
+ * program's by its suffix) and its function's source with the prefix taken
+ * out — what a store opened in any namespace holds alike.
+ * @param {any} client @param {string} namespace
+ */
+async function namespaceOf(client, namespace) {
+  const prefix = `${namespace}__`;
+  const strip = (/** @type {string} */ text) => text.replaceAll(prefix, '');
+  // the history a baseline records: a store that was never migrated has none
+  const history = (/** @type {string} */ text) => /_jaren_migration/.test(text);
+  const named = async (/** @type {string} */ sql) => (await client.query(sql, [TARGET, `${prefix}%`])).rows
+    .map((/** @type {any} */ row) => strip(Object.values(row).join(':'))).filter((text) => !history(text)).sort();
+  // a rule program is named after its physical table, by a count or, for a long name, a hash of it
+  const dialect = postgresDialect({ searchPath: TARGET });
+  const program = (/** @type {string} */ table, /** @type {string} */ name) => {
+    const lead = dialect.ruleProgramName(table, '');
+    return name.startsWith(lead) ? `program:${name.slice(lead.length)}` : name;
+  };
+  return {
+    relations: await named('SELECT c.relkind::text, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname LIKE $2'),
+    constraints: await named('SELECT k.conname, c.relname FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname LIKE $2'),
+    triggers: (await client.query('SELECT c.relname AS "table", t.tgname, p.prosrc FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid '
+      + 'JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname LIKE $2 AND NOT t.tgisinternal', [TARGET, `${prefix}%`])).rows
+      .map((/** @type {any} */ row) => [strip(row.table), program(row.table, row.tgname), strip(row.prosrc)].join(':')).sort(),
   };
 }
 
@@ -107,6 +137,8 @@ describe('moving a PostgreSQL store\'s schema into a namespace', { skip: !url &&
     assert.deepEqual(report.engine, { carried: ['a___jaren_job_checkpoints', 'a___jaren_jobs'], dropped: [],
       recorded: ['a___jaren_migrations', 'a___jaren_migration_identity'] });
     assert.deepEqual(await stateOf(admin, SOURCE), sourceBefore);
+    // what moved in is what a store opened in a namespace creates, its long names cut alike
+    assert.deepEqual(await namespaceOf(admin, 'a'), await namespaceOf(admin, 'b'));
 
     // the namespace opens as a store: its rows, its rules, its keys going on, its index beside
     const store = await openStore(MODEL, { driver: target(), namespace: 'a', jobs: true });
@@ -139,6 +171,43 @@ describe('moving a PostgreSQL store\'s schema into a namespace', { skip: !url &&
     await refused(context, () => moveIntoNamespace({ driver: source() }, { driver: target() }, OPTIONS), 'JD0021', /namespace 'a' already holds \d+ object\(s\) in schema 'jaren_move_target'/);
     await refused(context, () => moveIntoNamespace({ driver: source() }, { driver: source() }, { ...OPTIONS, namespace: 'c' }), 'JD0021', /one schema/);
     await assert.rejects(moveIntoNamespace({ driver: source() }, { driver: target() }, { ...OPTIONS, namespace: 'd', backupPath: '/x.db' }), /keeps no backup on PostgreSQL/);
+  }));
+
+  it('drops the namespace again when the baseline is not what moved in, and refuses before anything when it cannot record one', () => withSchemas(async (context) => {
+    const { source, target } = context;
+    await seed(source());
+    const other = structuredClone(MODEL);
+    /** @type {any} */ (other.collections).d = { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' } } } };
+    const migration = planModelMigration(other, other, { dialect: postgresDialect({ searchPath: TARGET }), id: '0000-other' }).migration;
+    await refused(context, () => moveIntoNamespace({ driver: source() }, { driver: target() }, { ...OPTIONS, migration, baseline: other }), 'JD0020', /./);
+    await assert.rejects(moveIntoNamespace({ driver: source() }, { driver: target() }, { ...OPTIONS, shadow: undefined }), /shadow: false \} or a shadowDriver/);
+  }));
+
+  it('refuses while a migration runs on either schema', () => withSchemas(async (context) => {
+    const { admin, source, target } = context;
+    await seed(source());
+    const { migration } = POSTGRES_LOCK_CLASSES;
+    for (const schema of [SOURCE, TARGET]) {
+      await admin.query('SELECT pg_advisory_lock($1, hashtext($2))', [migration, schema]);
+      try {
+        await refused(context, () => moveIntoNamespace({ driver: source() }, { driver: target() }, OPTIONS), 'JD0021', new RegExp(`a migration runs on schema '${schema}'`));
+      }
+      finally { await admin.query('SELECT pg_advisory_unlock($1, hashtext($2))', [migration, schema]); }
+    }
+  }));
+
+  it('carries a column\'s storage and compression, and rolls back where a privilege granted on the source is not carried', () => withSchemas(async (context) => {
+    const { admin, source, target } = context;
+    await seed(source());
+    await admin.query(`ALTER TABLE ${SOURCE}.c ALTER COLUMN doc SET STORAGE EXTERNAL, ALTER COLUMN doc SET COMPRESSION pglz`);
+    const report = await moveIntoNamespace({ driver: source() }, { driver: target() }, OPTIONS);
+    assert.equal(report.namespace, 'a');
+    const [held] = (await admin.query("SELECT a.attstorage, a.attcompression FROM pg_attribute a WHERE a.attrelid = to_regclass($1) AND a.attname = 'doc'", [`${TARGET}."a__c"`])).rows;
+    assert.deepEqual([held.attstorage, held.attcompression], ['e', 'p']);
+    await dropNamespace({ driver: target() }, 'a');
+    await admin.query(`GRANT SELECT ON ${SOURCE}."P" TO PUBLIC`);
+    await refused(context, () => moveIntoNamespace({ driver: source() }, { driver: target() }, OPTIONS), 'JD0023',
+      /^JD0023: the copy into namespace 'a' was rolled back: the namespace's table:P:P is not the source's \(.*\); the target schema is as it was$/s);
   }));
 
   it('refuses a function whose body names a relation that is a column\'s name too', () => withSchemas(async (context) => {

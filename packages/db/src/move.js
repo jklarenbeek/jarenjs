@@ -358,7 +358,12 @@ export async function moveIntoNamespace(source, target, options) {
     runOptions.runtime = options.runtime;
     statusOptions.runtime = options.runtime;
   }
-  if (schemas) return movePostgresNamespace(source, target, { ...options, namespace }, runOptions, statusOptions);
+  if (schemas) {
+    // the baseline is recorded after the copy commits: a run that cannot record it is refused before
+    if (options.shadow !== false && options.shadowDriver === undefined)
+      throw new TypeError('moveIntoNamespace() on PostgreSQL records its baseline with { shadow: false } or a shadowDriver');
+    return movePostgresNamespace(source, target, { ...options, namespace }, runOptions, statusOptions);
+  }
 
   const workPath = temporaryPathFor(target.path, runtime.random);
   const backupPath = options.backupPath ?? `${source.path}.before-move-${runtime.now()}.db`;

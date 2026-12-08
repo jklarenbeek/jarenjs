@@ -1600,16 +1600,24 @@ source is never written, and the copy is one transaction. A move:
    that already holds an object in the target;
 2. in one transaction on the target, at REPEATABLE READ so every read of
    the source sees one snapshot, takes the migration lock of both schemas
-   and reads the source's catalog;
+   without waiting — a migration running on either is refused (`JD0021`),
+   since the snapshot is taken before any wait would end — and reads the
+   source's catalog;
 3. creates each object again behind the namespace's prefix: the
-   sequences, the tables (each column's type, collation, default,
-   identity, generation and `NOT NULL`), then the rows, the sequences'
+   sequences, the tables (each column's type, storage, compression,
+   collation, default, identity, generation and `NOT NULL`), then the rows, the sequences'
    positions, the constraints (keys, checks, then foreign keys), the
    indexes, the functions and last the triggers, so no rule fires on the
    copy. A rule program takes the name the store gives it after its
    physical table (`ruleProgramName`, hashed where the name would pass
-   the identifier limit); every other name is `<namespace>__<name>`, cut
-   as PostgreSQL cuts a name past 63 bytes, as a store opened in the
+   the identifier limit). A name PostgreSQL chose after the table's (its
+   key's `_pkey`, a column's `_check`, `_key`, `_fkey` or `_excl`, the
+   `_seq` of a sequence a column owns), or the store did (a key column's
+   `_jaren_key` CHECK), is chosen again after the table's name in the
+   namespace, as an open there chooses it: where the name would pass 63
+   bytes PostgreSQL shortens the longer of the table's and the columns'
+   parts and keeps the suffix. Every other name is `<namespace>__<name>`,
+   cut as PostgreSQL cuts a name past 63 bytes, as a store opened in the
    namespace names it. A name is replaced where it stands: an index's, a
    trigger's and a foreign key's by its place in the statement, a
    relation a string cast to `regclass` names, and, in a function's body,
@@ -1628,9 +1636,15 @@ view, a partitioned, inherited or foreign table, row-level security or a
 policy, a type declared in the source schema, an extension's function in
 it, a function that sets a search path naming it, and a function body
 naming a relation that is also a column's name, which nothing tells
-apart. A store with database rules plans its baseline with the target's
+apart. A privilege granted on a source object is not carried: the
+comparison names the object and rolls the copy back (`JD0023`); grant it
+again after a move of the source without it. A store with database rules plans its baseline with the target's
 dialect (`postgresDialect({ searchPath })`), and a move records it with
-`shadow: false` unless a shadow driver is passed. The report's
+`shadow: false` or a `shadowDriver`; without either the call is a
+`TypeError` before anything is read. Each statement of the copy runs
+under the target driver's statement deadline (`statementTimeoutMs`): a
+table whose rows, keys or indexes take longer than it to copy and build
+needs a target driver with a longer one. The report's
 `backupPath` is `null`; `renamed` lists sequences, tables, constraints,
 indexes, functions and triggers.
 
