@@ -629,7 +629,8 @@ export function orderedLeadsOf(dialect, plan) {
   const plain = plan.heldPlain ?? new Set();
   for (const index of plan.expected?.indexes ?? [])
     if (index.ordered === true && index.where === undefined && !plain.has(index.name)) leads.set(index.columns[0], 'column');
-  for (const index of plan.orderIndexes ?? []) if (!plain.has(index.name)) leads.set(index.column, 'double');
+  // an index beside one led by another member keys that member as it stands, not a double
+  for (const index of plan.orderIndexes ?? []) if (!plain.has(index.name) && 'expression' in index.keys[0]) leads.set(index.column, 'double');
   return leads;
 }
 

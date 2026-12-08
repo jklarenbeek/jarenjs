@@ -16,6 +16,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { openStore, planCollection, planColumnUpgrade, planMigration, migrate, normalizeModel, sqliteDialect } from '@jarenjs/db';
+import { orderIndexSql } from '../../packages/db/src/ddl.js';
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
 
 import { PG_URL, withPostgres } from './store-core-engines.js';
@@ -32,6 +33,8 @@ const MODEL = { $model: '0.1',
 /** @param {any} engine */
 const planOf = (engine) => planCollection('c', normalizeModel(MODEL).get('c'), engine);
 const DOUBLE = (/** @type {string} */ column) => dialect.doubleRead(`"${column}"`);
+/** The statement that creates a planned index beside. @param {any} index @param {string} table */
+const orderIndexSqlOf = (index, table) => orderIndexSql(dialect, table, index);
 /** The indexes this release creates on the tables of {@link MODEL} but the primary keys, as the server spells them:
  * a number's own index, which its comparisons seek, plain beside the one over its double. */
 const CREATED = [
@@ -273,7 +276,8 @@ describe('the indexes the store creates in the order a statement reads', () => {
     assert.deepEqual([plain.orderIndexes, plain.createSql.filter((/** @type {string} */ sql) => sql.includes('$double'))], [[], []]);
     assert.ok(plain.createSql.includes('CREATE INDEX "c_by_n" ON "c" ("gx_n")'));
     for (const [index, pointer, message] of [
-      [{ name: 'by_s', path: '$.s', doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /holds another kind/],
+      [{ name: 'by_s', path: '$.s', doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /none of its members \('\$\.s'\) holds numbers alone/],
+      [{ name: 'by_sk', path: ['$.s', '$.k'], doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /none of its members \('\$\.s', '\$\.k'\) holds numbers alone/],
       [{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /declares 'unique'/],
       [{ name: 'by_n', path: '$.n', where: { $eq: ['$.s', 'x'] }, doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /declares 'where'/],
       [{ name: 'by_n', path: '$.n', doubleOrder: 1 }, '/collections/c/indexes/0/doubleOrder', /true or false/],
@@ -288,4 +292,66 @@ describe('the indexes the store creates in the order a statement reads', () => {
     assert.deepEqual(planMigration(MODEL, undeclared, { dialect, id: 'undeclare' }).migration.steps.map((/** @type {any} */ step) => step.sql),
       ['DROP INDEX IF EXISTS "c_by_n$double"']);
   });
+});
+
+/** A number after another member: a page of one group ordered by the number. */
+const GROUPED = { $model: '0.1',
+  collections: { r: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, g: { type: 'string' }, n: { type: 'number' } } },
+    indexes: [{ name: 'by_gn', path: ['$.g', '$.n'], doubleOrder: true }] } },
+  entities: { P: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, g: { type: 'string' }, n: { type: 'number' } } },
+    indexes: [{ name: 'by_gn', path: ['$.g', '$.n'], doubleOrder: true }] } } };
+/** The page: one group, ordered by its number, then the key. @param {string} root */
+const groupPage = (root) => ({ $subsequence: [{ $for: { it: `$${root}[*]` }, $where: { $eq: ['$it.g', 'g3'] }, $orderby: ['$it.n', '$it.id'], $return: '$it.id' }, 0, 5] });
+
+describe('an index beside one whose number follows another member', () => {
+  it('keys the members before the number as they stand, the number as its double, and the row identity', () => {
+    const plan = planCollection('r', normalizeModel(GROUPED).get('r'), dialect);
+    assert.deepEqual(plan.orderIndexes.map((/** @type {any} */ index) => orderIndexSqlOf(index, 'r')),
+      [`CREATE INDEX "r_by_gn$double" ON "r" ("gx_g" NULLS FIRST, ${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    // led by a number, the index beside keys that double alone, as every release has
+    const led = structuredClone(GROUPED);
+    led.collections.r.indexes = [{ name: 'by_ng', path: ['$.n', '$.g'], doubleOrder: true }];
+    assert.deepEqual(planCollection('r', normalizeModel(led).get('r'), dialect).orderIndexes.map((/** @type {any} */ index) => orderIndexSqlOf(index, 'r')),
+      [`CREATE INDEX "r_by_ng$double" ON "r" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    // SQLite holds the double in the column: the declaration changes nothing there
+    assert.deepEqual(planCollection('r', normalizeModel(GROUPED).get('r'), sqliteDialect).orderIndexes, []);
+  });
+
+  it('pages one group by its number through the index beside, answers as the engine, reads it back and reopens', { skip: !PG_URL && 'JAREN_PG_URL is not set' }, () => withCapture(async (context) => {
+    let store = await openStore(GROUPED, { driver: context.captured() });
+    try {
+      for (let i = 0; i < 400; i++) {
+        await store.collection('r').insert({ id: `r${String(i).padStart(3, '0')}`, ...(i % 9 ? { g: `g${i % 7}` } : {}), ...(i % 11 ? { n: (i * 37) % 101 + (i % 2) / 2 } : {}) });
+        store.entity('P').create({ id: `p${String(i).padStart(3, '0')}`, g: `g${i % 7}`, ...(i % 11 ? { n: (i * 37) % 101 } : {}) });
+      }
+      await store.saveChanges();
+    }
+    finally { await store.close(); }
+    const indexes = await created(context);
+    assert.ok(indexes.includes('CREATE INDEX "r_by_gn$double" ON r (gx_g NULLS FIRST, DOUBLE(gx_n) NULLS FIRST, rid)'), indexes.join('\n'));
+    assert.ok(indexes.includes('CREATE INDEX "P_by_gn$double" ON "P" (g NULLS FIRST, DOUBLE(n) NULLS FIRST, rid)'), indexes.join('\n'));
+    store = await openStore(GROUPED, { driver: context.captured() });
+    try {
+      /** @type {[string, () => Promise<any>, () => Promise<any>][]} */
+      const pages = [
+        ['r_by_gn$double', () => store.collection('r').execute(groupPage('')), () => store.collection('r').execute(groupPage(''), { pushdown: false })],
+        ['P_by_gn$double', () => store.execute(groupPage('.P')), () => store.execute(groupPage('.P'), { pushdown: false })]];
+      for (const [index, read, engine] of pages) {
+        assert.deepEqual(await read(), await engine(), index);
+        const plan = await planOfCall(context, read);
+        // read in the index's order: the number presorted, the key sorting its ties only
+        assert.match(plan, new RegExp(`Index Scan using "${index.replace('$', '\\$')}" `), `${index}: ${plan}`);
+        assert.doesNotMatch(plan, /(^|\n)\s*(->\s+)?Sort\n/, plan);
+      }
+      const { model: derived } = await store.introspect();
+      assert.deepEqual([derived.collections.r.indexes, derived.entities.P.indexes],
+        [[{ name: 'by_gn', path: ['$.g', '$.n'], doubleOrder: true }], [{ name: 'by_gn', path: ['$.g', '$.n'], doubleOrder: true }]]);
+      await (await openStore(derived, { driver: context.driver() })).close();
+    }
+    finally { await store.close(); }
+    // the index beside keyed otherwise is refused by the open
+    await context.pool.query(`SET search_path TO "${context.schema}"; DROP INDEX "r_by_gn$double"; CREATE INDEX "r_by_gn$double" ON r ("gx_g" NULLS FIRST, gx_n NULLS FIRST, rid)`);
+    const opened = await openStore(GROUPED, { driver: context.driver() }).then(async (/** @type {any} */ s) => { await s.close(); return null; }, (/** @type {any} */ error) => error);
+    assert.ok(opened?.code === 'JD0002' && /index 'r_by_gn\$double' keys \(gx_g, gx_n, rid\)/.test(opened.message), opened?.message);
+  }));
 });

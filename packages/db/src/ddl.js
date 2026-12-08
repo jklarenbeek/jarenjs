@@ -894,21 +894,26 @@ export function planCollection(name, collection, dialect, options = undefined) {
   for (const index of orderable) if (!numericColumns.has(index.columns[0])) index.ordered = true;
   // a member read at the number kind holds its digits, and is ordered as its double;
   // one of several kinds is ordered by the engine
-  const numbersOnly = (/** @type {any} */ index) => {
-    const path = Array.isArray(index.declared.paths) ? index.declared.paths[0] : undefined;
+  const numbersOnly = (/** @type {any} */ index, /** @type {number} */ at) => {
+    const path = Array.isArray(index.declared.paths) ? index.declared.paths[at] : undefined;
     const type = path === undefined ? undefined : schemaNodeAt(collection.schema, compileIndexPath(path, `${index.declared.docPath}/path`).segments)?.type;
     return (Array.isArray(type) ? type : [type]).every((kind) => kind === 'number' || kind === 'integer' || kind === 'null');
   };
   const numberColumns = new Set(generated.filter((g) => numericColumns.has(g.name) && g.kind === 'number').map((g) => g.name));
-  // the index beside is the declaration's (`doubleOrder`): one more index every write keeps
+  // the index beside is the declaration's (`doubleOrder`): one more index every write keeps.
+  // It keys the double of each member that holds numbers alone, and the rest as they are
   const declaredDouble = indexes.filter((index) => index.declared.doubleOrder === true);
+  /** The columns an index beside keys the double of. @type {Set<string>} */
+  const doubleColumns = new Set();
   for (const index of declaredDouble) {
-    if (!numbersOnly(index) || !numberColumns.has(index.columns[0])) {
+    const doubles = index.columns.filter((/** @type {string} */ column, /** @type {number} */ at) => numbersOnly(index, at) && numberColumns.has(column));
+    if (doubles.length === 0) {
       throw new DbCompileError('JD0004', `index '${index.declared.name}' declares doubleOrder, which keys the double of a member that holds numbers alone; `
-        + `its first member '${index.declared.paths?.[0]}' holds another kind`, `${index.declared.docPath}/doubleOrder`);
+        + `none of its members (${(index.declared.paths ?? []).map((/** @type {string} */ path) => `'${path}'`).join(', ')}) holds numbers alone`, `${index.declared.docPath}/doubleOrder`);
     }
+    for (const column of doubles) doubleColumns.add(column);
   }
-  const orderIndexes = orderIndexesOf(dialect, declaredDouble, numberColumns);
+  const orderIndexes = orderIndexesOf(dialect, declaredDouble, doubleColumns);
   // a declared interval: the two bound columns the collection's plain
   // indexes give its span member (held at normalization), and the one
   // CHECK that makes every stored span a half-open one for every writer
@@ -1554,39 +1559,45 @@ export function ordersIndex(dialect, index) {
 
 /**
  * The indexes beside each declared index that declares `doubleOrder`
- * (MODEL-FORMAT §2), led by a number column ({@link ordersIndex}: non-unique,
+ * (MODEL-FORMAT §2) over a number column ({@link ordersIndex}: non-unique,
  * over columns alone), on an engine whose column holds the digits a writer
  * spelled (`decimalDigits`): a statement orders such a member as the double
  * the engine holds (`doubleRead`), and a join compares it so, which the
- * column's own index (what a comparison seeks, kept plain) does not key. Each
- * keys that double `NULLS FIRST` and the row identity after it, named
- * `<of>$double`; it is one more index every write keeps, so it is declared,
- * and a table an earlier release created, or one a link gave the declaration
- * without rebuilding the index, goes without it (`planColumnUpgrade` creates
- * it). An index under a condition has none: a statement that reads no
- * condition reads none.
+ * column's own index (what a comparison seeks, kept plain) does not key. One
+ * beside an index led by a number column keys that double `NULLS FIRST` and
+ * the row identity after it, as every release has; one beside an index led
+ * by another member keys the declared index's columns in its order, a number
+ * column as its double, each `NULLS FIRST`, and the row identity after them —
+ * so an ordering by a number after equalities on the members before it reads
+ * that index in order too. Each is named `<of>$double`; it is one more index every write
+ * keeps, so it is declared, and a table an earlier release created, or one a
+ * link gave the declaration without rebuilding the index, goes without it
+ * (`planColumnUpgrade` creates it). An index under a condition has none: a
+ * statement that reads no condition reads none.
  * @param {any} dialect
  * @param {{ name: string, columns: string[], unique?: boolean, terms?: string[], where?: string }[]} indexes - the planned declared indexes
  * @param {Set<string>} numberColumns - the columns that hold a number by its digits
- * @returns {{ name: string, of: string, column: string, keys: ({ expression: string, nullsFirst: true } | { column: string })[] }[]}
+ * @returns {{ name: string, of: string, column: string, keys: ({ expression: string, nullsFirst: true } | { column: string, nullsFirst?: true })[] }[]}
  */
 export function orderIndexesOf(dialect, indexes, numberColumns) {
   if (dialect.capabilities.orderedIndexes !== true || dialect.decimalDigits !== true) return [];
-  return indexes.filter((index) => ordersIndex(dialect, index) && index.where === undefined && numberColumns.has(index.columns[0]))
+  const first = /** @type {true} */ (true);
+  return indexes.filter((index) => ordersIndex(dialect, index) && index.where === undefined && index.columns.some((column) => numberColumns.has(column)))
     .map((index) => ({ name: kindIndexName(dialect, index.name, 'double'), of: index.name, column: index.columns[0],
-      keys: [{ expression: dialect.doubleRead(dialect.quoteIdentifier(index.columns[0])), nullsFirst: /** @type {true} */ (true) },
-        { column: /** @type {string} */ (dialect.identityColumn?.name) }] }));
+      keys: [...(numberColumns.has(index.columns[0]) ? index.columns.slice(0, 1) : index.columns).map((column) => (numberColumns.has(column)
+        ? { expression: dialect.doubleRead(dialect.quoteIdentifier(column)), nullsFirst: first } : { column, nullsFirst: first })),
+      { column: /** @type {string} */ (dialect.identityColumn?.name) }] }));
 }
 
 /**
  * The statement that creates an index {@link orderIndexesOf} plans.
  * @param {any} dialect @param {string} table
- * @param {{ name: string, keys: ({ expression: string, nullsFirst?: boolean } | { column: string })[] }} index
+ * @param {{ name: string, keys: ({ expression: string, nullsFirst?: boolean } | { column: string, nullsFirst?: boolean })[] }} index
  * @returns {string}
  */
 export function orderIndexSql(dialect, table, index) {
   return `CREATE INDEX ${dialect.quoteIdentifier(index.name)} ON ${dialect.quoteIdentifier(table)} (${index.keys
-    .map((key) => ('column' in key ? dialect.quoteIdentifier(key.column) : `${key.expression}${key.nullsFirst === true ? ' NULLS FIRST' : ''}`))
+    .map((key) => `${'column' in key ? dialect.quoteIdentifier(key.column) : key.expression}${key.nullsFirst === true ? ' NULLS FIRST' : ''}`)
     .join(', ')})`;
 }
 
@@ -2092,7 +2103,9 @@ export function heldOrdered(dialect, have, columns, want) {
  * ({@link orderIndexesOf}) as that index's `doubleOrder`, which plans it
  * again: named for it, a non-unique B-tree of the model's
  * shape under no condition, keying the double of its first column `NULLS
- * FIRST` and the row identity. Any other index is read as it is held.
+ * FIRST` and the row identity, or its columns in order, a number's as its
+ * double, each `NULLS FIRST`, and the row identity. Any other index is read
+ * as it is held.
  * @param {any} dialect
  * @param {{ name: string, unique: boolean, partial: boolean, columns: (string | null)[], terms?: (string | null)[],
  *   plain: boolean, shaped?: boolean, options?: string, conforming: boolean }[]} indexes
@@ -2110,13 +2123,19 @@ export function readOrderedIndexes(dialect, indexes) {
   /** The indexes an index beside keys the double of, by name. @type {Set<string>} */
   const doubled = new Set();
   const kept = read.filter((index) => {
-    if (index.unique || index.partial || index.shaped !== true || index.options !== orderedOptions(1)
-      || index.columns.length !== 2 || index.columns[0] !== null || index.columns[1] !== identity) return true;
+    if (index.unique || index.partial || index.shaped !== true || index.columns.at(-1) !== identity
+      || index.options !== orderedOptions(index.columns.length - 1) || !index.columns.includes(null)) return true;
     const of = read.find((candidate) => !candidate.unique && !candidate.partial && candidate.columns[0] !== null
       && kindIndexName(dialect, candidate.name, 'double') === index.name);
-    const term = index.terms?.[0];
-    if (of === undefined || typeof term !== 'string'
-      || dialect.readBack?.indexKey(term, dialect.doubleRead(dialect.quoteIdentifier(/** @type {string} */ (of.columns[0]))), index.conforming) !== null) return true;
+    // the declared index's columns, each as it stands or keyed by its double, and
+    // just the first where that is a number's double, as orderIndexesOf plans them
+    const keyed = of === undefined ? [] : index.columns[0] === null ? of.columns.slice(0, 1) : of.columns;
+    if (of === undefined || keyed.length !== index.columns.length - 1 || !keyed.every((/** @type {string | null} */ column, /** @type {number} */ at) => {
+      if (index.columns[at] !== null) return index.columns[at] === column;
+      const term = index.terms?.[at];
+      return column !== null && typeof term === 'string'
+        && dialect.readBack?.indexKey(term, dialect.doubleRead(dialect.quoteIdentifier(column)), index.conforming) === null;
+    })) return true;
     doubled.add(of.name);
     return false;
   });
@@ -2141,15 +2160,20 @@ function verifyOrderIndexes(connection, planned, rows, disagree) {
     const name = String(row.name);
     const want = planned.get(name);
     const order = keyOrderOf(row);
-    if (Number(row.uniq) !== 0 || order.shaped !== true || order.options !== orderedOptions(1)
+    if (Number(row.uniq) !== 0 || order.shaped !== true || order.options !== orderedOptions(want.keys.length - 1)
       || (row.predicate !== null && row.predicate !== undefined))
-      disagree(`index '${name}' is not the B-tree the model creates beside '${want.of}' (its double NULLS FIRST, then the row identity, under no condition)`);
+      disagree(`index '${name}' is not the B-tree the model creates beside '${want.of}' (its members, a number as its double, NULLS FIRST, then the row identity, under no condition)`);
     return chain(catalogRead(connection, 'indexKeyColumns', name), (statement) =>
       chain(statement.all([]), (keys) => {
-        const [double, identity] = keys;
-        const difference = keys.length !== 2 || typeof double?.term !== 'string' || (double.name !== null && double.name !== undefined)
-          || identity.name !== want.keys[1].column ? `keys (${keys.map((key) => key.term ?? key.name).join(', ')})`
-          : dialect.readBack.indexKey(double.term, want.keys[0].expression, readsConforming(row));
+        const listed = `keys (${keys.map((/** @type {any} */ key) => key.term ?? key.name).join(', ')})`;
+        // each key as planned: a number's double by its expression, any other member and the row identity by its column
+        const difference = keys.length !== want.keys.length ? listed : want.keys.reduce((/** @type {string | null} */ found, /** @type {any} */ planned, /** @type {number} */ at) => {
+          if (found !== null) return found;
+          const key = keys[at];
+          if (!('expression' in planned)) return key.name === planned.column ? null : listed;
+          return typeof key.term !== 'string' || (key.name !== null && key.name !== undefined) ? listed
+            : dialect.readBack.indexKey(key.term, planned.expression, readsConforming(row));
+        }, null);
         if (difference !== null) disagree(`index '${name}' ${difference}`);
         return null;
       }));
@@ -2757,9 +2781,9 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
       ...(terms === undefined ? {} : { terms, reads: [...index.reads] }), ...(where === undefined ? {} : { where }) };
     if (orderedIndex(declared)) Object.assign(declared, { ordered: true });
     if (index.doubleOrder === true) {
-      if (!numberColumns.has(declared.columns[0])) {
+      if (!declared.columns.some((column) => numberColumns.has(column))) {
         throw new DbCompileError('JD0004', `index '${index.name}' declares doubleOrder, which keys the double of a number column; `
-          + `its first member '${declared.columns[0]}' holds another kind`, `${indexPath}/doubleOrder`);
+          + `none of its members (${declared.columns.map((column) => `'${column}'`).join(', ')}) holds numbers alone`, `${indexPath}/doubleOrder`);
       }
       doubled.push(declared);
     }

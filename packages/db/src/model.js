@@ -295,8 +295,8 @@ function normalizeEntityIndexes(spec, docPath) {
 /**
  * An index's `doubleOrder` (MODEL-FORMAT §2): `true` or `false`, on an index
  * over member paths that is neither unique nor conditional — the index beside
- * it keys the first member's double for every row, so an ordering and a
- * join's equality over it read that index, which a condition or a unique
+ * it keys a number member's double for every row, after the members before
+ * it, so an ordering and a join's equality over it read that index, which a condition or a unique
  * index's own key does not give. Whether the member holds numbers is the
  * planner's (`ddl.js` `orderIndexesOf`), which reads the schema.
  * @param {any} index @param {string} docPath - the index's pointer
@@ -309,7 +309,7 @@ export function refuseDoubleOrder(index, docPath) {
   const conflict = index.unique === true ? 'unique' : index.where !== undefined ? 'where'
     : index.expression !== undefined ? 'expression' : index.derive !== undefined ? 'derive' : null;
   if (conflict !== null)
-    throw modelError(`doubleOrder keys the double of an index's first member beside a non-unique index over member paths under no condition; this index declares '${conflict}'`,
+    throw modelError(`doubleOrder keys the double of an index's number members beside a non-unique index over member paths under no condition; this index declares '${conflict}'`,
       `${docPath}/doubleOrder`, 'JD0004');
 }
 

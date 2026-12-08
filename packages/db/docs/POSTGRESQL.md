@@ -148,7 +148,12 @@ spelling, and such an ordering is sorted unless the index declares
 `doubleOrder` (MODEL-FORMAT §2): beside an index led by a number column, under
 no condition, that declares it, the store creates `"<index>$double"`, keying
 that double `NULLS FIRST` and the row identity, which an ordering and a
-join's or a hop's equality of two number columns read. It is declared because
+join's or a hop's equality of two number columns read. Beside one led by
+another member it keys the index's columns in order, each number column as
+its double, each `NULLS FIRST`, and the row identity — `"r_by_scope$double"
+ON r ("gx_scopeId" NULLS FIRST, <double of gx_seq> NULLS FIRST, rid)` — so a
+page of one scope ordered by its number reads that index in order and stops
+after its window (an Incremental Sort over the ties the next term breaks). It is declared because
 it is the cost: the respelled index keys the columns it held before and one
 more, and costs a write next to nothing more, where the index beside is one
 more index every write that sets the member keeps. A unique index keeps its plain spelling

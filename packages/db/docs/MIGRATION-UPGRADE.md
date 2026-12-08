@@ -4448,6 +4448,26 @@ those pending links in a namespace again (a link already applied stays
 applied: its receipt is checked, never its spelling), and refuses an `sql`
 transform when planning.
 
+## 88. `doubleOrder` on an index whose number follows another member
+
+- An index that declares `doubleOrder` may be led by a member that is not a
+  number, so long as one of its members holds numbers alone
+  ([MODEL-FORMAT §2](MODEL-FORMAT.md#2-the-model-document)). It was refused
+  `JD0004` ("its first member … holds another kind"); the refusal now
+  names every member ("none of its members (…) holds numbers alone").
+- On PostgreSQL the index beside such an index keys its columns in order,
+  each number column as its double, each `NULLS FIRST`, and the row
+  identity — so a page of one group ordered by its number (`$eq` on the
+  members before it, `$orderby` the number) reads that index in order
+  instead of sorting the group. An index led by a number keeps the index
+  beside every release created: that double alone and the row identity.
+  SQLite plans nothing new.
+
+**Downgrade.** Nothing changes for a model the previous release opened. A
+model that declares `doubleOrder` on an index led by another member is
+refused `JD0004` by the previous release; take the declaration out (a link
+drops the index beside) before going back.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

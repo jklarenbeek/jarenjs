@@ -590,8 +590,9 @@ delete it or fix it.
 - [ ] **On PostgreSQL an ordering over a unique member is sorted, and a
   descending page deep into its order walks the index.** A non-unique index
   the store creates over a column a statement orders bare keys it `NULLS
-  FIRST` with the row identity after it, and an index led by a number column
-  that declares `doubleOrder` has one beside it over the double, so a window,
+  FIRST` with the row identity after it, and an index over a number column
+  that declares `doubleOrder` has one beside it over the double (after the
+  members before the number, which a page of one group reads), so a window,
   a load's `orderBy` and a keyset page read them — an ordering with `$empty:
   'greatest'` in two ordered, limited branches under one sort of their rows —
   and an ascending page past a value seeks the index from it; a table an
