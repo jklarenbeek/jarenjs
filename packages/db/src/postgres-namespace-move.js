@@ -258,8 +258,9 @@ function columnSql(column, identitySequence, names) {
   else if (m.identity === 'a' || m.identity === 'd') {
     if (identitySequence === undefined) throw refuse(`the identity of '${column.owner}.${column.name}' names no sequence`);
     const s = identitySequence.metadata;
+    // an identity's sequence takes the column's type: PostgreSQL refuses an AS among its options
     parts.push(`GENERATED ${m.identity === 'a' ? 'ALWAYS' : 'BY DEFAULT'} AS IDENTITY (SEQUENCE NAME ${q(names.to(identitySequence.name))} `
-      + `AS ${s.type} START WITH ${s.start} INCREMENT BY ${s.increment} MINVALUE ${s.min} MAXVALUE ${s.max} CACHE ${s.cache} ${s.cycle ? 'CYCLE' : 'NO CYCLE'})`);
+      + `START WITH ${s.start} INCREMENT BY ${s.increment} MINVALUE ${s.min} MAXVALUE ${s.max} CACHE ${s.cache} ${s.cycle ? 'CYCLE' : 'NO CYCLE'})`);
   }
   else if (column.sql !== null) parts.push(`DEFAULT ${names.positional(column.sql, [], `default of '${column.owner}.${column.name}'`)}`);
   if (m.nullable === false) parts.push('NOT NULL');
