@@ -902,12 +902,17 @@ export function planCollection(name, collection, dialect, options = undefined) {
   const numberColumns = new Set(generated.filter((g) => numericColumns.has(g.name) && g.kind === 'number').map((g) => g.name));
   // the index beside is the declaration's (`doubleOrder`): one more index every write keeps.
   // It keys the double of each member that holds numbers alone, and the rest as they are
+  // The declaration is the model's, so it holds on every engine: a member of the integer type
+  // holds numbers alone too, though its column is not the number column on an engine that keeps no
+  // digits (SQLite), which keys no index beside for it
   const declaredDouble = indexes.filter((index) => index.declared.doubleOrder === true);
+  const numberKinded = new Set(generated.filter((g) => g.kind === 'number').map((g) => g.name));
   /** The columns an index beside keys the double of. @type {Set<string>} */
   const doubleColumns = new Set();
   for (const index of declaredDouble) {
-    const doubles = index.columns.filter((/** @type {string} */ column, /** @type {number} */ at) => numbersOnly(index, at) && numberColumns.has(column));
-    if (doubles.length === 0) {
+    const holding = index.columns.filter((/** @type {string} */ column, /** @type {number} */ at) => numbersOnly(index, at) && numberKinded.has(column));
+    const doubles = holding.filter((/** @type {string} */ column) => numberColumns.has(column));
+    if (holding.length === 0) {
       throw new DbCompileError('JD0004', `index '${index.declared.name}' declares doubleOrder, which keys the double of a member that holds numbers alone; `
         + `none of its members (${(index.declared.paths ?? []).map((/** @type {string} */ path) => `'${path}'`).join(', ')}) holds numbers alone`, `${index.declared.docPath}/doubleOrder`);
     }
@@ -2742,6 +2747,8 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   /** @param {{ unique?: boolean, terms?: string[], columns: string[] }} index */
   const orderedIndex = (index) => ordersIndex(dialect, index) && !numberColumns.has(index.columns[0]) && !epochs.has(index.columns[0])
     && !index.columns.some((column) => notNull.has(column));
+  const numberMembers = new Set(entityMapping.columns.filter((/** @type {any} */ column) => column.key !== true && !fkNames.has(column.name)
+    && !epochs.has(column.name) && (column.storage === 'number' || column.storage === 'integer')).map((/** @type {any} */ column) => column.name));
   /** The declared indexes that declare `doubleOrder`. @type {any[]} */
   const doubled = [];
   for (const [column, unique] of indexUnique) {
@@ -2781,7 +2788,8 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
       ...(terms === undefined ? {} : { terms, reads: [...index.reads] }), ...(where === undefined ? {} : { where }) };
     if (orderedIndex(declared)) Object.assign(declared, { ordered: true });
     if (index.doubleOrder === true) {
-      if (!declared.columns.some((column) => numberColumns.has(column))) {
+      // a member of the integer type holds numbers alone on every engine, its column the number one or not
+      if (!declared.columns.some((column) => numberColumns.has(column) || numberMembers.has(column))) {
         throw new DbCompileError('JD0004', `index '${index.name}' declares doubleOrder, which keys the double of a number column; `
           + `none of its members (${declared.columns.map((column) => `'${column}'`).join(', ')}) holds numbers alone`, `${indexPath}/doubleOrder`);
       }
