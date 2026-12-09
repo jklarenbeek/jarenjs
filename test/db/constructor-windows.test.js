@@ -875,7 +875,8 @@ describe('a document that violates its schema is outside the proof', () => {
 // ————— entities —————
 
 /**
- * @type {{ counts: Set<string>, kept: Map<string, { reason: string, raises?: string }>, native: Set<string> }}
+ * @type {{ counts: Set<string>, kept: Map<string, { reason: string, raises?: string }>, native: Set<string>,
+ *   row: Set<string> }}
  */
 const ENTITY_COUNTS = {
   counts: new Set([
@@ -905,11 +906,13 @@ const ENTITY_COUNTS = {
     ['a count of an operator over a nested operator', { reason: 'entity.projection' }],
     ['a count of a sum of a string member', { reason: 'entity.projection', raises: 'JQ2001' }],
     ['a count of a concatenation of an object member', { reason: 'entity.projection', raises: 'JQ2001' }],
-    // the entity planner has no row residual: a window over an operator projection is the engine's
-    ['a window over an operator projection stays in the engine', { reason: 'entity.projection' }],
-    ['an offset window over an operator projection stays in the engine', { reason: 'entity.projection' }],
   ]),
   native: new Set(['a window over a member projection is native']),
+  // the statement fetches and windows the rows, and the engine runs the return over each
+  row: new Set([
+    'a window over an operator projection runs per fetched row',
+    'an offset window over an operator projection runs per fetched row',
+  ]),
 };
 
 describe('entities: a count over a constructor', () => {
@@ -917,7 +920,8 @@ describe('entities: a count over a constructor', () => {
     const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
     assert.ok(group);
     for (const kase of group.cases) {
-      const listed = [ENTITY_COUNTS.counts.has(kase.name), ENTITY_COUNTS.kept.has(kase.name), ENTITY_COUNTS.native.has(kase.name)];
+      const listed = [ENTITY_COUNTS.counts.has(kase.name), ENTITY_COUNTS.kept.has(kase.name),
+        ENTITY_COUNTS.native.has(kase.name), ENTITY_COUNTS.row.has(kase.name)];
       assert.equal(listed.filter(Boolean).length, 1, `'${kase.name}' is in exactly one table`);
       assert.equal(engineOutcome(kase.query, group.documents).code, ENTITY_COUNTS.kept.get(kase.name)?.raises, kase.name);
     }
@@ -941,6 +945,14 @@ describe('entities: a count over a constructor', () => {
               assert.deepEqual(await strict(), engineOutcome(kase.query, group.documents).value, label);
             }
             else if (ENTITY_COUNTS.native.has(kase.name)) assert.equal(explained.mode, 'native', label);
+            else if (ENTITY_COUNTS.row.has(kase.name)) {
+              assert.equal(explained.mode, 'row', label);
+              assert.equal(explained.residual.mode, 'row', label);
+              assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', label);
+              assert.match(explained.sql, /\b(LIMIT|OFFSET)\b/, label);
+              assert.equal(explained.streaming, 'row', label);
+              await assert.rejects(strict, { code: 'JD0010' }, label);
+            }
             else {
               const kept = ENTITY_COUNTS.kept.get(kase.name);
               assert.equal(explained.mode, 'set', label);
@@ -959,7 +971,7 @@ describe('entities: a count over a constructor', () => {
     });
   });
 
-  it('a window over an operator projection of an entity stays in the engine, wrapped as a chain emits it', async () => {
+  it('a window over an operator projection of an entity runs per fetched row, wrapped as a chain emits it', async () => {
     const group = loadRelationGroups().find((entry) => entry.group === '11 entity selects');
     assert.ok(group);
     const document = [{ $subsequence: [{ $for: { it: '$.Post[*]' }, $orderby: { $key: '$it.pid' },
@@ -968,7 +980,7 @@ describe('entities: a count over a constructor', () => {
       const { store } = await storeForEntityGroup(group, await driverOf(), 'indexed');
       try {
         const explained = await store.explain(document);
-        assert.equal(explained.mode, 'set', host);
+        assert.equal(explained.mode, 'row', host);
         assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', host);
         await assert.rejects(Promise.resolve().then(() => store.execute(document, { strict: true })), { code: 'JD0010' }, host);
         assert.deepEqual(await store.execute(document), await store.execute(document, { pushdown: false }), host);
@@ -978,7 +990,7 @@ describe('entities: a count over a constructor', () => {
     });
   });
 
-  it('a count fetches the count, and one row, however many rows the entity holds', async () => {
+  it('a count fetches the count, and a window over an operator projection its rows, however many rows the entity holds', async () => {
     const raw = new DatabaseSync(':memory:');
     let fetched = 0;
     const db = await adaptNodeDatabase({
@@ -1009,6 +1021,108 @@ describe('entities: a count over a constructor', () => {
       fetched = 0;
       assert.equal(await store.execute(document, { pushdown: false }), 120);
       assert.ok(fetched >= 120, `the engine reads every row: ${fetched}`);
+      const window = { $subsequence: [{ $for: { w: '$.Word[*]' }, $orderby: ['$w.id'],
+        $return: { id: '$w.id', t: { $upper: '$w.text' } } }, 5, 3] };
+      fetched = 0;
+      assert.deepEqual(await store.execute(window), [{ id: 6, t: 'W6' }, { id: 7, t: 'W7' }, { id: 8, t: 'W8' }]);
+      assert.equal(fetched, 3, 'the statement fetches the window alone');
+    }
+    finally { await store.close(); }
+  });
+});
+
+describe('entities: an operator projection runs per fetched row', () => {
+  const P = '$.Person[*]';
+  const upper = { id: '$p.id', n: { $upper: '$p.name' } };
+  const owned = { $eq: ['$q.ownerId', '$p.id'] };
+  /** @type {[string, any, 'row' | 'set'][]} the document, and the mode it plans to */
+  const CASES = [
+    ['an operator alone', { $for: { p: P }, $orderby: ['$p.id'], $return: { $upper: '$p.name' } }, 'row'],
+    // an operator alone may yield no item for a row, so a window over its rows is not one over its items
+    ['a window over an operator alone', { $subsequence: [{ $for: { p: P }, $orderby: ['$p.id'],
+      $return: { $upper: '$p.name' } }, 0, 2] }, 'set'],
+    ['a window over a reversed constructor', { $subsequence: [{ $reverse: { $for: { p: P }, $orderby: ['$p.id'],
+      $return: upper } }, 1, 2] }, 'row'],
+    ['an array constructor under a filter', { $for: { p: P }, $where: { $gt: ['$p.age', 1] }, $orderby: ['$p.id'],
+      $return: ['$p.id', { $default: ['$p.nick', 'none'] }, { $exists: '$p.bio' }, { $count: '$p.tup' }] }, 'row'],
+    ['a constructor over a member that may be absent or null', { $for: { p: P }, $orderby: ['$p.id'],
+      $return: { id: '$p.id', v: { $concat: ['$p.nick', ':', '$p.age'] }, w: { $add: ['$p.age', 1] } } }, 'row'],
+    // a join is several rows at once, and a hop reads a root the fetched row is not
+    ['a constructor over a join', { $for: { p: P, q: '$.Pet[*]' }, $where: owned,
+      $return: { n: { $upper: '$p.name' }, k: '$q.kind' } }, 'set'],
+    ['a constructor beside a hop count', { $for: { p: P }, $orderby: ['$p.id'], $return: { ...upper,
+      c: { $count: { $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' } } } }, 'set'],
+    // a nested source the planner flattens no longer runs as the document writes it
+    ['a constructor over a flattened source', { $for: { p: { $for: { x: P }, $return: '$x' } },
+      $return: { n: { $upper: '$p.name' } } }, 'set'],
+  ];
+
+  it('one binding streams the return over its rows, and anything else is the engine\'s', async () => {
+    const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
+    assert.ok(group);
+    await onHosts(async (host, driverOf) => {
+      const { store } = await storeForEntityGroup(group, await driverOf(), 'indexed');
+      try {
+        for (const [name, document, mode] of CASES) {
+          const label = `${host}: ${name}`;
+          const explained = await store.explain(document);
+          assert.equal(explained.mode, mode, label);
+          assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', label);
+          assert.equal(explained.streaming, mode === 'row' ? 'row' : 'buffered', label);
+          assert.equal(explained.sql === null, mode === 'set', label);
+          assert.equal(explained.order === null, mode === 'set', label);
+          assert.equal(typeof explained.scanNarrative, mode === 'set' ? 'undefined' : 'string', label);
+          const kase = { name, query: document };
+          assert.equal(await runEntityCase(store, group.documents, kase, 'native'), null, label);
+          assert.equal(await runEntityCase(store, group.documents, kase, 'residual'), null, label);
+          const items = [];
+          for await (const item of store.entity('Person').cursor(document)) items.push(item);
+          const answer = engineOutcome(document, group.documents).value;
+          assert.deepEqual(items, answer === undefined ? [] : Array.isArray(answer) ? answer : [answer], label);
+        }
+      }
+      finally { await store.close(); }
+    });
+  });
+
+  it('an external the statement cannot bind sends the call to the engine, named, bare or wrapped as a chain emits it', async () => {
+    const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
+    assert.ok(group);
+    const { store } = await storeForEntityGroup(group, nodeDriver(), 'indexed');
+    const bare = { $for: { p: P }, $where: { $eq: ['$p.age', '$flag'] }, $orderby: ['$p.id'], $return: upper };
+    try {
+      for (const document of [bare, [bare]]) {
+        const label = JSON.stringify(document).slice(0, 1) === '[' ? 'wrapped' : 'bare';
+        assert.equal((await store.explain(document, { externals: { flag: 36 } })).mode, 'row', label);
+        assert.deepEqual(await store.execute(document, { externals: { flag: 36 } }),
+          engineOutcome(document, group.documents, { flag: 36 }).value, label);
+        const externals = { flag: true };
+        const explained = await store.explain(document, { externals });
+        assert.equal(explained.mode, 'set', label);
+        assert.equal(explained.barrier?.construct, 'external', label);
+        assert.equal(explained.sql, null, label);
+        const answer = await store.execute(document, { externals, pushdown: false });
+        assert.deepEqual(await store.execute(document, { externals }), answer, label);
+        const items = [];
+        for await (const item of store.entity('Person').cursor(document, { externals })) items.push(item);
+        assert.deepEqual(items, Array.isArray(document) ? [answer] : answer === undefined ? [] : [answer].flat(), label);
+      }
+    }
+    finally { await store.close(); }
+  });
+
+  it('a profile that refuses a full scan reads the statement\'s own plan, as it does for a native one', async () => {
+    const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
+    assert.ok(group);
+    const { store } = await storeForEntityGroup(group, nodeDriver(), 'indexed');
+    const profile = { refuseFullScan: true, maxRows: 100 };
+    try {
+      const keyed = { $for: { p: P }, $where: { $eq: ['$p.id', 'p1'] }, $return: upper };
+      assert.equal((await store.explain(keyed, { profile })).mode, 'row');
+      assert.deepEqual(await store.execute(keyed, { profile }), engineOutcome(keyed, group.documents).value);
+      const scanned = { $for: { p: P }, $return: upper };
+      assert.equal((await store.explain(scanned, { profile })).mode, 'row');
+      await assert.rejects(Promise.resolve().then(() => store.execute(scanned, { profile })), { code: 'JD0011' });
     }
     finally { await store.close(); }
   });
@@ -1060,6 +1174,29 @@ describe('entities: a string operator takes the members the database and the eng
           if (raises === undefined) assert.equal(run.value, 3, label);
         }
       }
+    });
+  });
+
+  it('a return run per fetched row reads each column as the engine reads the decoded row', async () => {
+    // a NULL that is no member, a NULL that is a present `null`
+    const document = { $subsequence: [{ $for: { w: '$.Word[*]' }, $orderby: ['$w.wid'], $return: {
+      w: '$w.wid', g: { $default: ['$w.gap', 'none'] }, h: { $default: ['$w.hole', 'none'] },
+      m: { $exists: '$w.maybe' }, j: { $concat: ['$w.maybe', '-', '$w.gap', '-', '$w.plain'] },
+      t: { $add: ['$w.tally', 0.5] } } }, 1] };
+    // a value read through a codec, which PostgreSQL keeps out of every native statement
+    const dated = { $for: { w: '$.Word[*]' }, $return: [{ $default: ['$w.day', 'never'] }, { $exists: '$w.day' }] };
+    await onBothEnginesPhysical(wordsModel, WORDS_DDL, async (store, host) => {
+      assert.equal((await store.explain(document)).mode, 'row', host);
+      const answer = await store.execute(document);
+      assert.deepEqual(answer, await store.execute(document, { pushdown: false }), host);
+      assert.equal(answer.length, 2, host);
+      assert.equal(answer[0].g, 'none', host);
+      assert.equal(answer[0].h, null, host);
+      const items = [];
+      for await (const item of store.entity('Word').cursor(document)) items.push(item);
+      assert.deepEqual(items, answer, host);
+      assert.equal((await store.explain(dated)).mode, host === 'postgres' ? 'set' : 'row', host);
+      assert.deepEqual(await store.execute(dated), await store.execute(dated, { pushdown: false }), host);
     });
   });
 

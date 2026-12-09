@@ -128,7 +128,8 @@ describe('a set, group or barrier plan declares that it materializes', () => {
       [users, { $for: { it: '$[*]' }, $groupby: { g: '$it.active' }, $return: { g: '$g', n: { $count: '$it' } } }, {}, '$groupby'],
       [users, FLAGGED, { flag: true }, 'external'],
       [users, [{ $for: { it: '$[*]' }, $return: '$it' }], {}, 'window'],
-      [rows, { $for: { r: '$.Row[*]' }, $return: { n: { $count: '$r.n' } } }, {}, '$return'],
+      // an upper-case of a number raises in the engine, so the return is no row residual's
+      [rows, { $for: { r: '$.Row[*]' }, $return: { n: { $upper: '$r.n' } } }, {}, '$return'],
       [rows, { $for: { r: '$.Row[*]' }, $let: { k: 1 }, $return: '$r' }, {}, '$let'],
     ];
     for (const [handle, document, externals, construct] of cases) {
@@ -354,7 +355,7 @@ describe('strictStreaming refuses a buffered plan before any statement runs', ()
       codeIs('JD0037', /strictStreaming refused a plan that buffers: '\$let'/));
     assert.throws(() => users.query(FLAGGED, { externals: { flag: true }, strictStreaming: true }),
       codeIs('JD0037', /'external' — the external 'flag'/));
-    assert.throws(() => rows.cursor({ $for: { r: '$.Row[*]' }, $return: { n: { $count: '$r.n' } } },
+    assert.throws(() => rows.cursor({ $for: { r: '$.Row[*]' }, $return: { n: { $upper: '$r.n' } } },
       { strictStreaming: true }), codeIs('JD0037', /'\$return'/));
     assert.strictEqual(counters.all + counters.iterate + counters.next, 0, 'no statement ran');
     const seen = [];
@@ -364,6 +365,11 @@ describe('strictStreaming refuses a buffered plan before any statement runs', ()
     for await (const row of rows.cursor({ $for: { r: '$.Row[*]' }, $where: { $gt: ['$r.n', 3] }, $return: '$r' },
       { strictStreaming: true })) streamed.push(row.n);
     assert.deepStrictEqual(streamed, [4, 5]);
+    // a return of operators that cannot raise runs over each row the statement hands it
+    const counted = [];
+    for await (const item of rows.cursor({ $for: { r: '$.Row[*]' }, $where: { $gt: ['$r.n', 3] },
+      $return: { n: { $count: '$r.n' } } }, { strictStreaming: true })) counted.push(item);
+    assert.deepStrictEqual(counted, [{ n: 1 }, { n: 1 }]);
     // a whole answer has no stream to hold to: execute refuses the option as misuse
     assert.throws(() => users.execute(set, { strictStreaming: true }), codeIs('JD0013', /'strictStreaming' applies to a cursor/));
     await store.close();

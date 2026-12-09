@@ -188,7 +188,7 @@ describe('cancellation performs no further pulls', () => {
 });
 
 describe('a barrier plan still materializes and records why', () => {
-  it('a projection of member paths STREAMS; one an operator touches buffers and names $return', async () => {
+  it('a projection of member paths, or of operators that cannot raise, STREAMS; one another operator touches buffers and names $return', async () => {
     const { client, counters } = await seeded(6);
     // a member path projects into the statement, so the cursor pulls
     const streamed = client.entities.Row.select((r) => r.n);
@@ -203,9 +203,24 @@ describe('a barrier plan still materializes and records why', () => {
     assert.deepStrictEqual(pulled, [1, 2]);
     assert.ok(counters.iterate >= 1, 'a row-streamable plan pulls through iterate()');
 
+    // a sum of an integer member raises on no row: the engine runs it over each row the statement hands it
+    counters.iterate = 0;
+    const summed = client.entities.Row.select((r) => ({ c: r.n.add(1) }));
+    const summing = client.entities.Row.cursor(summed.toDocument());
+    assert.strictEqual(summing.streaming, 'row');
+    assert.strictEqual(summing.barrier, null);
+    const added = [];
+    for await (const item of summed) {
+      added.push(item);
+      if (added.length === 2) break;
+    }
+    assert.deepStrictEqual(added, [{ c: 2 }, { c: 3 }]);
+    assert.ok(counters.iterate >= 1, 'a row residual pulls through iterate()');
+
+    // a remainder raises on a zero divisor, so the engine reads the whole root first
     counters.iterate = 0;
     counters.all = 0;
-    const chain = client.entities.Row.select((r) => ({ c: r.n.add(1) }));
+    const chain = client.entities.Row.select((r) => ({ c: r.n.mod(2) }));
     const cursor = client.entities.Row.cursor(chain.toDocument());
     assert.strictEqual(cursor.streaming, 'buffered');
     assert.strictEqual(cursor.barrier?.construct, '$return');
@@ -214,7 +229,7 @@ describe('a barrier plan still materializes and records why', () => {
       seen.push(item);
       if (seen.length === 2) break;
     }
-    assert.deepStrictEqual(seen, [{ c: 2 }, { c: 3 }]);
+    assert.deepStrictEqual(seen, [{ c: 1 }, { c: 0 }]);
     assert.strictEqual(counters.iterate, 0, 'a barrier opens no row iterator');
     assert.ok(counters.all >= 1, 'the fetched root was materialised, as declared');
     await client.close();

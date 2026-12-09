@@ -19,8 +19,9 @@
  *   projection runs in the engine, per fetched row (streams, unless
  *   the projection can raise on a row: `rowRaises`).
  *   `rowReturn` is the COMPLETE one-row document to run, binding
- *   included — the collection binding is named by the document, so a
- *   wrapper built anywhere else would have to guess it.
+ *   included — the binding is named by the document, so a wrapper
+ *   built anywhere else would have to guess it. On an entity the row is
+ *   one binding's decoded entity document.
  * - `set`    — the pushed conjuncts narrow candidates; the WHOLE
  *   compiled document runs over the materialized candidates.
  * - `knn`    — the pushed conjuncts narrow, the vector column CUTS the
@@ -4661,6 +4662,47 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
 }
 
 /**
+ * The one-row document an entity return runs as per fetched row, or `null`
+ * where the engine must see the whole root. The statement then fetches the
+ * binding's rows as a bare binding return does, each decoded into the very
+ * document the set residual's fetch hands the engine, and the return runs
+ * over each in the statement's order — the engine's order. That holds for
+ * one binding whose return is a constructor of its members, literals and
+ * operators that cannot raise ({@link cannotRaise}), or with no window one
+ * such operator alone. A constructor is one item per row, so a window over
+ * its rows is a window over its items; an operator alone may yield none,
+ * so a window over it stays with the engine. A return that reads another
+ * root — a hop, a count of one — would find only the fetched row there, a
+ * join is several rows at once, and a FLWOR the planner rewrote (a nested
+ * source flattened, a counted `$let` inlined) no longer runs as written.
+ * @param {any} document - the document the analysis read
+ * @param {any} written - the FLWOR as analysed, before any rewrite
+ * @param {any} root - the FLWOR as planned
+ * @param {any[]} bindings
+ * @param {boolean} windowed - a window ranges over the return's items
+ * @param {{ tree: any, leaves: any[] } | null} total - the return's tree with
+ *   its operators proven total, where it is a constructor that has one
+ * @param {(arg: any) => { ref: any, schema: any } | null} memberOperand
+ * @returns {any}
+ */
+function entityRowReturn(document, written, root, bindings, windowed, total, memberOperand) {
+  if (bindings.length !== 1 || root !== written) return null;
+  const constructed = total !== null && total.leaves.every((leaf) => leaf.binding !== undefined);
+  const operator = !windowed && root.ret.kind === 'op' && cannotRaise(root.ret, memberOperand);
+  // the analysis locates every node it reads by a JSON Pointer into the document
+  if ((!constructed && !operator) || typeof root.ret.docPath !== 'string') return null;
+  return { $for: { [bindings[0].name]: '$[*]' }, $return: [pointedAt(document, root.ret.docPath)] };
+}
+
+/**
+ * The part of a document a JSON Pointer the analysis reported names (RFC 6901).
+ * @param {any} document @param {string} pointer
+ * @returns {any}
+ */
+const pointedAt = (document, pointer) => pointer.split('/').slice(1)
+  .reduce((node, token) => node[token.replaceAll('~1', '/').replaceAll('~0', '~')], document);
+
+/**
  * The grouping an entity `$distinct` is: one key for each leaf of its return, which is one mapped column or an
  * object constructor of them and literals, and the groups in the order the engine meets them. `null` for any
  * other phrase: one with an ordering or a grouping of its own, or a return with a leaf that is no mapped column
@@ -5117,6 +5159,9 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   }
   if (root.kind !== 'flwor')
     return residual(root.kind, ENTITY_REASONS.notFlwor);
+  // the FLWOR as the document writes it: a return evaluated per fetched row
+  // is the document's own text, which only a FLWOR nothing rewrote still names
+  const written = root;
   root = flattenEntityProjection(inlineCountedLets(root));
   if (root.fold !== null || root.letBindings.length > 0 || root.asChecks !== null
     || root.count !== null)
@@ -5320,15 +5365,21 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   const built = retBinding === undefined && group === null
     ? entityProjectionTree(root.ret, byName, entities, mapping) : null;
   const projection = built !== null && 'tree' in built ? built : null;
-  // a count fetches no projection: over a constructor of one item per row
-  // whose operators cannot raise, the rows are the count
-  const counted = built !== null && projection === null && aggregate === 'count'
-    && (root.ret.kind === 'object' || root.ret.kind === 'array')
-    && 'tree' in entityProjectionTree(root.ret, byName, entities, mapping, (op) => cannotRaise(op, (arg) => {
-      const binding = arg.kind === 'path' && arg.external !== true ? byName.get(arg.rootSlot) : undefined;
-      const found = binding === undefined ? null : entityPathRef(arg, arg.rootSlot, binding.shape);
-      return found === null ? null : { ref: found, schema: binding.shape.schema };
-    }));
+  /** The singular member path of a binding an operand is, with the schema that types it. @param {any} arg */
+  const memberOperand = (arg) => {
+    const binding = arg.kind === 'path' && arg.external !== true ? byName.get(arg.rootSlot) : undefined;
+    const found = binding === undefined ? null : entityPathRef(arg, arg.rootSlot, binding.shape);
+    return found === null ? null : { ref: found, schema: binding.shape.schema };
+  };
+  // an object or array constructor whose operators cannot raise yields one
+  // item per row and raises on none
+  const total = built !== null && projection === null && (root.ret.kind === 'object' || root.ret.kind === 'array')
+    ? entityProjectionTree(root.ret, byName, entities, mapping, (op) => cannotRaise(op, memberOperand)) : null;
+  const totalReturn = total !== null && 'tree' in total ? total : null;
+  // a count fetches no projection: over such a constructor the rows are the count
+  const counted = totalReturn !== null && aggregate === 'count';
+  const rowReturn = built !== null && projection === null && aggregate === null
+    ? entityRowReturn(document, written, root, bindings, windows.length > 0, totalReturn, memberOperand) : null;
   if (built !== null && projection === null && !counted) {
     reasons.push(refusal('$return', built.blocked));
   }
@@ -5415,7 +5466,7 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   }
 
   const fullyPushed = whereFullyPushed && orderPushed
-    && (retBinding !== undefined || projection !== null || group !== null || counted);
+    && (retBinding !== undefined || projection !== null || group !== null || counted || rowReturn !== null);
   if (!fullyPushed) {
     return { analysis, mode: 'set', plan: null, referenced, reasons,
       ...entityNarrowing(analysis.root, bindings, narrowing, prefilters) };
@@ -5438,11 +5489,15 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
     window = { offset, limit };
   }
 
+  // a row residual's statement is the binding's own selection: it fetches
+  // the rows the engine would decode, and the return runs over each
+  const fetched = retBinding ?? (rowReturn === null ? undefined : bindings[0]);
   return {
     analysis,
-    mode: 'native',
+    mode: rowReturn === null ? 'native' : 'row',
     referenced,
-    reasons: [],
+    reasons: rowReturn === null ? [] : reasons,
+    ...(rowReturn === null ? {} : { rowReturn }),
     plan: {
       planVersion: PLAN_VERSION,
       alg: bindings.length > 1 ? 'entity-join' : 'entity-select',
@@ -5480,7 +5535,7 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
       ...(quantifier === null ? {} : { quantifier }),
       ...(scalarAggregate === null ? {} : { scalarAggregate }),
       group,
-      ret: retBinding === undefined ? null : retBinding.name,
+      ret: fetched === undefined ? null : fetched.name,
       // the projected shape, when the return is one: leaves that name
       // the binding they read from, and the tree the decoder rebuilds
       project: projection === null ? null : {

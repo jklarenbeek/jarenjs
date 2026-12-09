@@ -497,7 +497,7 @@
    }
   },
   {
-   "name": "a window over an operator projection stays in the engine",
+   "name": "a window over an operator projection runs per fetched row",
    "query": {
     "$subsequence": [
      {
@@ -520,7 +520,7 @@
    }
   },
   {
-   "name": "an offset window over an operator projection stays in the engine",
+   "name": "an offset window over an operator projection runs per fetched row",
    "query": {
     "$subsequence": [
      {

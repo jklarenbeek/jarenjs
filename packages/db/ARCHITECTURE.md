@@ -534,9 +534,12 @@ The engine evaluates the return of every row, so only an evaluation that cannot
 raise may go unmade for the rows a window leaves out, or for every row of a
 count. Over such a constructor on a collection the window rides in the statement
 (`LIMIT`/`OFFSET`) while each fetched row runs the constructor in the engine
-(the row residual), and a `$count` is a `COUNT(*)` that reads no row; on an
-entity only the count lowers, because the entity planner has no row residual, so
-a window over an operator projection runs in the engine (`entity.projection`). A
+(the row residual), and a `$count` is a `COUNT(*)` that reads no row. An
+entity of one binding does the same: the statement fetches the binding's rows,
+each decoded into the entity document the set residual's fetch would hand the
+engine, and the engine runs the constructor over each (`row`, named
+`entity.projection`); over a join, or beside a hop, the return stays in the set
+residual, where the fetched row is not all the return reads. A
 collection's window also stays in the engine when a pushed conjunct runs as a
 registered function (`plan.registeredFunction`): the database stops evaluating
 one once the window is full, and the engine evaluates every row; so does a count

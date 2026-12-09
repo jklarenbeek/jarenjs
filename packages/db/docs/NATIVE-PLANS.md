@@ -214,10 +214,10 @@ literals and members typed exactly `number` or `integer` that read no NULL as a
 present `null`. The engine evaluates the return of every row, so any other
 operator (`$idiv` and `$mod` raise on a zero divisor), an operator over an
 operator, another union or an epoch column keeps the count in the engine, which raises
-where a row does; so
-does a window over an operator projection of an entity, which has no row
-residual (a collection's window over such a constructor is pushed: MODEL-FORMAT
-§10.6).
+where a row does. A window over such a constructor is pushed, and the engine
+runs the constructor over each fetched row: on a collection, and on an entity
+of one binding whose return reads no hop (MODEL-FORMAT §10.6), where each row is
+the entity document the set residual's fetch decodes.
 
 The engine evaluates a `$where`'s conjuncts in order, stopping at the first false
 one, so on a collection, from the first conjunct that can raise — one the planner leaves to the

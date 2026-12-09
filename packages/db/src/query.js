@@ -3360,9 +3360,10 @@ const uncarriedPredicate = (root) => `the profile's predicate for '${root}' comp
 /**
  * The store-level entity query engine: documents over the
  * multi-entity root (`$.<Entity>[*]` bindings), planned to guarded
- * selections and INNER equijoins, with the set residual running the
- * whole document over the fetched root — the same honesty contract as
- * phase A.
+ * selections and INNER equijoins, with the row residual running the
+ * return over each decoded row of one binding's statement, and the set
+ * residual running the whole document over the fetched root — the same
+ * honesty contract as phase A.
  * @param {{ connection: any, entities: Map<string, any>, mapping: any,
  *   state: any, tablePlans?: Map<string, any> }} context - `tablePlans`, each
  *   entity's DDL plan as the open verified it, which says the indexes it reads in order
@@ -3601,7 +3602,7 @@ export function createEntityQueryEngine(context) {
         if (!profile.externals.includes(external.name))
           throw profileEntityRefusal(`the profile does not declare the external '${external.name}'`, docPath);
       }
-      if (planned.mode !== 'native' && profile.refuseFullScan === true) {
+      if (planned.mode === 'set' && profile.refuseFullScan === true) {
         // the residual reads every row of every referenced root before
         // the engine decides — a full-table scan by shape, refused at
         // preflight rather than estimated
@@ -3617,6 +3618,7 @@ export function createEntityQueryEngine(context) {
       statement: null,
       setResidual: null,
       packedResidual: null,
+      rowResidual: null,
       fetchers: null,
       mandatory,
       // each mandatory predicate's comparisons of an external, the
@@ -3637,7 +3639,9 @@ export function createEntityQueryEngine(context) {
       admitted: null,
       runtimeReason: null,
     };
-    if (planned.mode === 'native') {
+    // a row residual's statement is a native one: it carries the same
+    // mandatory predicates, row bound and fallback
+    if (planned.mode !== 'set') {
       let plan = planned.plan;
       if (mandatory.size > 0) {
         // the document's own hops first: a join-table root's bound is a
@@ -3675,6 +3679,10 @@ export function createEntityQueryEngine(context) {
         }
       }
     }
+    // the return the engine runs over each fetched row, compiled as the set
+    // residual is: the profile's limits and the store's operators
+    if (entry.planned.mode === 'row')
+      entry.rowResidual = compileRowResidual(entry.planned.rowReturn, entry.residualLimits, operators, zoneProvider);
     return retainEntry(state, key, entry);
   };
 
@@ -3870,7 +3878,7 @@ export function createEntityQueryEngine(context) {
         throw new DbCompileError('JD0010',
           `strict mode refused a residual: '${forcing.construct}' — ${forcing.reason}`);
       }
-      return runResidual(entry, document, externals, guarded);
+      if (entry.planned.mode === 'set') return runResidual(entry, document, externals, guarded);
     }
     // bind-time diversion, exactly the collection engine's: every slot
     // binds through `slotValue` — a derived slot included — and a value
@@ -3945,8 +3953,10 @@ export function createEntityQueryEngine(context) {
         }
         const retEntity = entry.planned.plan.bindings
           .find((binding) => binding.name === entry.planned.plan.ret).entity;
-        return answerOf(entry, checkRows(entry, rows, retEntity).map((row) =>
-          checkBytes(entry, mergeEntityRow(mapping.entities[retEntity], row, '__doc'), retEntity)));
+        const docs = checkRows(entry, rows, retEntity).map((row) =>
+          checkBytes(entry, mergeEntityRow(mapping.entities[retEntity], row, '__doc'), retEntity));
+        return answerOf(entry, entry.rowResidual === null ? docs
+          : docs.flatMap((doc) => entry.rowResidual(doc, externals)));
       });
     }));
   };
@@ -4002,7 +4012,7 @@ export function createEntityQueryEngine(context) {
    */
   const cursorClass = (entry, externals) => {
     const buffered = (barrier) => ({ streaming: 'buffered', barrier });
-    if (entry.planned.mode === 'native' && externals !== null) {
+    if (entry.planned.mode !== 'set' && externals !== null) {
       const diverted = divertReason(entry, externals);
       if (diverted !== null) return buffered(diverted);
     }
@@ -4011,7 +4021,9 @@ export function createEntityQueryEngine(context) {
     }
     if (entry.planned.plan?.group)
       return buffered({ construct: '$groupby', reason: BIND_REASONS.entityGroupWhole });
-    if (entry.planned.mode !== 'native') {
+    // a row residual streams: its return cannot raise, so a row it never
+    // reaches is one the engine raises on no more than on the rest
+    if (entry.planned.mode === 'set') {
       const forcing = entry.planned.reasons[0]
         ?? { construct: 'residual', reason: BIND_REASONS.untranslated };
       return buffered({ construct: forcing.construct, reason: forcing.reason });
@@ -4033,7 +4045,8 @@ export function createEntityQueryEngine(context) {
    * `query()` over the second document kind, on the one cursor
    * mechanism (cursor.js): a native selection or join pulls one row
    * per `next()` from an open statement and merges it into its entity
-   * document; a count yields its one item; a set residual and a
+   * document, which a row residual's return then runs over; a count
+   * yields its one item; a set residual and a
    * diverting external materialise the fetched root first and say so.
    * `register`, when given, is the unit of work's registration: every
    * yielded entity document passes through it, which is why the
@@ -4131,7 +4144,8 @@ export function createEntityQueryEngine(context) {
         const project = entry.planned.plan.project;
         if (project != null) return projectedTreeItems(project, row, 'p')
           .map((item) => checkBytes(entry, item, entry.planned.referenced[0]));
-        return [each(checkBytes(entry, mergeEntityRow(mapping.entities[rowEntity], row, '__doc'), rowEntity))];
+        const doc = checkBytes(entry, mergeEntityRow(mapping.entities[rowEntity], row, '__doc'), rowEntity);
+        return entry.rowResidual === null ? [each(doc)] : entry.rowResidual(doc, externals);
       } });
   };
 
@@ -4146,7 +4160,7 @@ export function createEntityQueryEngine(context) {
     // and that is the mode reported, with the diversion named first; no
     // externals at all is the abstract plan, as it always was
     const classified = cursorClass(entry, options?.externals ?? null);
-    const diverted = entry.planned.mode === 'native' && classified.barrier !== null
+    const diverted = entry.planned.mode !== 'set' && classified.barrier !== null
       && classified.barrier.construct === 'external';
     // the last run's own finding — an aggregate that outgrew its exact
     // range — stands until a run clears it; whether an external diverts
@@ -4170,16 +4184,16 @@ export function createEntityQueryEngine(context) {
       reasons,
       // the same effective-order vocabulary the collection engine and
       // the graph loader report; `null` when no statement answers
-      order: mode === 'native' ? planOrder(entry.planned.plan) : null,
-      sql: mode === 'native' ? entry.sql : null,
+      order: mode === 'set' ? null : planOrder(entry.planned.plan),
+      sql: mode === 'set' ? null : entry.sql,
       residual: mode === 'native'
         ? null
-        : { mode: 'set', reasons },
+        : { mode, reasons },
       // the implied conjuncts that narrow a set residual's fetch of a root
-      prefilters: mode === 'native' ? [] : (entry.planned.prefilters ?? []).map((/** @type {any} */ prefilter) =>
+      prefilters: mode !== 'set' ? [] : (entry.planned.prefilters ?? []).map((/** @type {any} */ prefilter) =>
         ({ ...prefilter, columns: [...prefilter.columns] })),
     };
-    if (mode !== 'native') return base;
+    if (mode === 'set') return base;
     const params = entry.slots.map((slot) => ('literal' in slot ? slot.literal : null));
     // an external binds NULL here whatever the call gave, so only a plan
     // of literals is priced: the planner would price a different statement

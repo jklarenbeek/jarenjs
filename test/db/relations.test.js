@@ -205,14 +205,16 @@ describe('the linq-roots groups are what the chains emit', () => {
     }
   });
 
-  it('the group join and the any are native; an operator over a member stays in the engine', async () => {
+  it('the group join and the any are native; an operator over a member runs per fetched row', async () => {
     const group = JSON.parse(fs.readFileSync('test/db/oracle/relations/14-linq-roots.json', 'utf8'));
     const { store } = await storeForEntityGroup(group);
     for (const kase of group.cases) {
       const explained = await store.explain(kase.query);
       if (kase.name === 'a projection') {
-        assert.strictEqual(explained.mode, 'set', kase.name);
+        assert.strictEqual(explained.mode, 'row', kase.name);
         assert.deepStrictEqual(explained.reasons.map((r) => reasonId(r.reason)), ['entity.projection']);
+        assert.deepStrictEqual(await store.execute(kase.query),
+          await store.execute(kase.query, { pushdown: false }), kase.name);
         continue;
       }
       assert.strictEqual(explained.mode, 'native', `${kase.name}: ${JSON.stringify(explained.reasons)}`);

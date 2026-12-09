@@ -4600,6 +4600,27 @@ a forward link that installs the programs those releases planned — and such a
 release opens the store again. A store whose database rules lock no probe, and
 every SQLite store, is unaffected: their programs read as before.
 
+## 94. An entity operator projection runs per fetched row
+
+An entity query over one binding whose return is an object or array
+constructor of its members, literals and the operators that cannot raise
+([MODEL-FORMAT §10.6](MODEL-FORMAT.md#106-what-remains-residual)), or one such
+operator alone, ran in the engine over every row of the entity (`set`). It now
+runs as a statement, the binding's rows fetched as a bare binding return
+fetches them, and the engine runs the return over each decoded row (`row`):
+the answers are the engine's, as before.
+
+- `explain()` names `row` mode where it named `set`, with the statement in
+  `sql`, its `order`, and `residual: { mode: 'row', reasons }`; the reason is
+  `entity.projection`, as before. `strict: true` still refuses it `JD0010`.
+- A window over such a constructor rides the statement (`LIMIT`/`OFFSET`), so
+  it reads the rows it keeps; a window over one operator alone stays in the
+  engine. A cursor streams one row per pull where it read the entity whole
+  (`streaming: 'row'`), so `strictStreaming` no longer refuses it.
+- A profile that refuses a full scan judges the statement by the database's own
+  plan, as for a native read, where it refused every such document; a return
+  over a join, beside a hop, or of any other operator is refused as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

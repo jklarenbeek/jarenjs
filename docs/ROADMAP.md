@@ -394,14 +394,15 @@ delete it or fix it.
   over counted once and multiplied, the EXDATEs and RDATEs in the span
   subtracted and added, and a sub-daily zoned span counted around the zone's
   offset changes.
-- [ ] **An entity operator projection has no row residual.** A return built of
-  the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
-  proves (`$upper`, `$add`, `$string-length` over required typed members) runs
-  per fetched row on a collection (`row`), but on an entity every operator
-  projection, and every window over one, is the set residual
-  (`entity.projection`): the entity planner has no row residual. Wanted: the
-  constructor evaluated per fetched row over the entity's statement, so entity
-  operator projections and their windows stream as `row`. Every other shape of
+- [ ] **An entity operator projection over a join or beside a hop has no row
+  residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
+  proves runs per fetched row (`row`) over one entity binding, windows
+  included, but over a join, beside a hop or a related count, or over a source
+  the planner flattens it is the set residual (`entity.projection`): the
+  statement fetches one binding's decoded row, the return runs as the document
+  writes it, and a join is several rows, a hop another root. Wanted: every
+  binding's decoded row and each hop's value fetched beside the others, so those
+  operator projections and their windows stream as `row` too. Every other shape of
   the former umbrella (a distinct over an object, an array, an operator or the
   document — structural equality, not a missing plan —, a distinct with its
   own ordering, `entity.distinct`; hops chained, ordered inside, correlated

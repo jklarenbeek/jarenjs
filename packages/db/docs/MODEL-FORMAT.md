@@ -4100,8 +4100,9 @@ negative index) and whose column, if it has one, stores text and reads no NULL
 as a present `null`, `$count` and `$exists` over a member path, `$concat` over
 literals and members typed only as scalars or `null`, and `$add`, `$sub`, `$mul`
 and `$div` over number literals and members typed exactly `number` or `integer`
-that read no NULL as a present `null` (§10.6). On an entity a window over
-such a projection stays in the engine. Boolean
+that read no NULL as a present `null` (§10.6). On an entity of one binding a
+window over such a projection rides the statement, and the engine runs the
+constructor over each fetched row (§10.6). Boolean
 predicates may span bindings when each leaf uses one binding's proven total
 forms. The mandatory column equalities still establish the join graph;
 a disjunction is never treated as a mandatory join edge. Compatible path
@@ -4449,18 +4450,23 @@ a number appears only where `capabilities.rowEstimates` is filled):
   `$add`, `$sub`, `$mul` and `$div` over number literals and members typed
   exactly `number` or `integer` that read no NULL as a present `null`,
   whole entity binding references or non-singular paths; windows over those
-  projections, counts of them, and on an entity every window over an operator
-  projection (the entity planner has no row residual; `plan.countProjection`,
-  `flwor.projection`, `entity.projection`). The engine evaluates the return of
-  every row, so an operator that can raise keeps the document in the engine: a
-  window or a count that never evaluated the rows it skips would answer where
-  the engine raises. Over an object or array constructor of member paths,
-  literals and those operators (a collection's also of the document itself) a
-  collection's window is pushed (`LIMIT`/`OFFSET`, the constructor run per
-  fetched row), and a count of it, on a collection or an entity, is a
-  `COUNT(*)`; a collection's window or count stays in the engine where a pushed
-  conjunct runs as a registered function (`plan.registeredFunction`), which the
-  database may leave unevaluated on a row the engine evaluates and raises on;
+  projections and counts of them (`plan.countProjection`, `flwor.projection`,
+  `entity.projection`). The engine evaluates the return of every row, so an
+  operator that can raise keeps the document in the engine: a window or a count
+  that never evaluated the rows it skips would answer where the engine raises.
+  Over an object or array constructor of member paths, literals and those
+  operators (a collection's also of the document itself) a window is pushed
+  (`LIMIT`/`OFFSET`, the constructor run per fetched row), and a count of it,
+  on a collection or an entity, is a `COUNT(*)`; a collection's window or count
+  stays in the engine where a pushed conjunct runs as a registered function
+  (`plan.registeredFunction`), which the database may leave unevaluated on a
+  row the engine evaluates and raises on. On an entity the return runs per
+  fetched row (`row`, still named `entity.projection`) over one binding: such
+  a constructor, windowed or not, or one of those operators alone, unwindowed
+  (it may yield no item for a row), each row the entity document the set
+  residual's fetch decodes it to, a column's NULL absent or a present `null`
+  by its policy (§9.3). A join, a constructor beside a hop or a related
+  count, and a binding whose source the planner flattens stay in the engine;
 - a collection's conjunct after one that can raise — one the engine decides,
   or one that runs as a registered function — which runs as a registered function itself
   where the driver registers one, else in the engine (`predicate.afterRaising`):
