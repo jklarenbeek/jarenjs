@@ -973,6 +973,8 @@ const MUST_CREATE = new Error('the open must create a table');
  * the driver they prepare, shared by every collection: a driver reads it. */
 const READ_ONLY_STATEMENT = Object.freeze({ readOnly: true });
 const BUFFERED_STATEMENT = Object.freeze({ buffered: true });
+/** A read by the whole key: one row at most, so a driver runs it as one query. */
+const KEYED_READ_STATEMENT = Object.freeze({ readOnly: true, single: true });
 
 /**
  * Run an open's shape work, `verify(creates)`, holding no write lock where
@@ -1882,7 +1884,7 @@ function collectionCore(connection, collection, plan, validate, queryState, stor
           const row = rows.find((/** @type {any} */ r) => r.key === canonicalKeyText(key)) ?? rows[0];
           return row === undefined ? undefined : JSON.parse(row.doc);
         })
-        : chain(prepared('get', getSql, READ_ONLY_STATEMENT), (statement) =>
+        : chain(prepared('get', getSql, KEYED_READ_STATEMENT), (statement) =>
           chain(statement.get([whereKey(key)]),
             (row) => (row === undefined ? undefined : JSON.parse(row.doc))))),
       (error) => wrapDriverError(error, { docPath: collection.docPath, collection: collection.name, key }));

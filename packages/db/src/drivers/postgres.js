@@ -548,6 +548,11 @@ export function adaptPostgresClient(client, options = undefined) {
           .then((result) => ({ changes: result.rowCount ?? 0 })),
         get: async (params = []) => {
           if (closing !== undefined) throw new DbRuntimeError('JD2063', 'the PostgreSQL session is closing');
+          // a statement that answers one row at most (a read by its whole
+          // key) is one query: a cursor would add four statements around it
+          // and bound nothing more, and the row is read whatever its size,
+          // as a cursor reads a row past its window
+          if (metadata.single && !writes) return normalizeRows(await run(sql, params, true))[0];
           if (metadata.buffered || writes || options?.nativeCursor !== true || !cursorSql(sql))
             return boundedRows(await run(sql, params, true, writes))[0];
           const iterator = await cursors.open(sql, params.map(encodeParam), 1);

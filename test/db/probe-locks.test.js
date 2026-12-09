@@ -148,8 +148,8 @@ describe('the probe SQL each engine runs', () => {
         }
         finally { await pool.end(); }
         const probes = recorded.filter((sql) => sql.includes('"_jaren_row"'));
-        // the default reads through a cursor
-        assert.equal(probes.every((sql) => sql.startsWith('DECLARE ')), cursorMode === 'native', cursorMode);
+        // a probe answers one row: one statement in either mode, never a cursor
+        assert.equal(probes.some((sql) => sql.startsWith('DECLARE ')), false, cursorMode);
         const table = `"${schema}"."Parent"`;
         const [byKey, byCode, byGroup] = keyedBy('$1');
         assert.deepEqual(probes.map((sql) => sql.replace(/^DECLARE "\w+" NO SCROLL CURSOR FOR /, '')), [

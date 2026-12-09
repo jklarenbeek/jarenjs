@@ -169,6 +169,36 @@ describe('PostgreSQL native cursor and deadline execution', { skip: !url && 'JAR
     finally { await connection.close(); }
     assert.equal(pool.totalCount, pool.idleCount);
   });
+  it('a read by the whole key is one statement, whatever its row size', async () => {
+    /** @type {string[] | null} */ let sent = null;
+    // the pool, its clients telling every statement a read sends
+    const spied = { connect: async () => {
+      const client = await pool.connect();
+      const query = client.query.bind(client);
+      client.query = (/** @type {any[]} */ ...args) => {
+        const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
+        sent?.push(String(sql).split(/\s/)[0]);
+        return query(...args);
+      };
+      return client;
+    } };
+    const keyed = { $model: '0.1', collections: model.collections, entities: { Person: { schema: { type: 'object', required: ['id'],
+      properties: { id: { type: 'string', 'x-entity': { key: true } }, name: { type: 'string' } } } } } };
+    // a row past every bound a buffered read keeps
+    const store = await openStore(keyed, { driver: postgresDriver(spied, { schema, windowBytes: 1024, allMaxBytes: 4096 }) });
+    try {
+      await store.collection('notes').insert({ id: 'n1', body: 'x'.repeat(8192) });
+      await store.entity('Person').create({ id: 'p1', name: 'y'.repeat(8192) });
+      for (const read of [() => store.collection('notes').get('n1'), () => store.entity('Person').get('p1')]) {
+        sent = [];
+        const row = await read();
+        assert.equal((row.body ?? row.name).length, 8192);
+        assert.deepEqual(sent, ['SELECT']);
+        sent = null;
+      }
+    }
+    finally { await store.close(); }
+  });
   it('reads a fetch past the window and asks the next for fewer rows; refuses bounded all results, then reuses the settled session', async () => {
     /** @type {string[]} */ const fetches = [];
     // the pool, its clients telling which rows each fetch asked for

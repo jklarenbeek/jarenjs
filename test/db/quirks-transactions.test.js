@@ -181,13 +181,18 @@ describe('transaction quirks on PostgreSQL', { skip: !url && 'JAREN_PG_URL is no
   it('6c. a read whose reply was lost inside its cursor is JD2087, retryable, and the next call reads on a fresh session', async () => {
     // a window of one row: a walk fetches again at each step
     const { store, proxy, close } = await lossy({}, { windowRows: 1 });
+    const ids = { $for: { it: '$[*]' }, $where: { $and: [{ $ge: ['$it.id', 'c'] }, { $lt: ['$it.id', 'd'] }] }, $orderby: ['$it.id'], $return: '$it.id' };
     try {
       for (let i = 0; i < 3; i++) await store.collection('docs').put({ id: `c${i}`, tags: [i] });
-      for (const tag of ['DECLARE CURSOR', 'FETCH']) {
+      // a query reads through a cursor; a read by key is one statement
+      for (const [tag, read, answer] of /** @type {[string, () => any, any][]} */ ([
+        ['DECLARE CURSOR', () => store.collection('docs').execute(ids), ['c0', 'c1', 'c2']],
+        ['FETCH', () => store.collection('docs').execute(ids), ['c0', 'c1', 'c2']],
+        ['SELECT', () => store.collection('docs').get('c1').then((/** @type {any} */ doc) => doc?.tags), [1]]])) {
         proxy.arm(tag);
-        const error = await Promise.resolve().then(() => store.collection('docs').get('c1')).catch((/** @type {any} */ e) => e);
+        const error = await Promise.resolve().then(read).catch((/** @type {any} */ e) => e);
         assert.deepEqual([error.code, error.class, error.retryable], ['JD2087', 'connection', true], tag);
-        assert.deepEqual((await store.collection('docs').get('c1'))?.tags, [1], tag);
+        assert.deepEqual(await read(), answer, tag);
         await store.collection('docs').put({ id: `after-${tag}`, tags: [] });
       }
       // a walk the loss cut short goes on no further: a fresh session holds no cursor of the dead one's

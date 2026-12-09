@@ -397,7 +397,9 @@ export function entityCore(connection, entity, entityMapping, validate, runtime 
   const prepared = (name, sql) => {
     let statement = statements.get(name);
     if (statement === undefined) {
-      statement = connection.prepare(sql, { readOnly: name === 'get' || name.startsWith('probe:') });
+      // a read by the whole key and a probe each answer one row at most
+      const read = name === 'get' || name.startsWith('probe:');
+      statement = connection.prepare(sql, { readOnly: read, single: read });
       statements.set(name, statement);
     }
     return statement;
