@@ -4656,6 +4656,11 @@ as they were, and an added trigger fires on none of the rows already held.
   so it refuses this release's plan in a namespace (`JD0021`, `its rebuild
   differs`). Plan the step again with the release that runs it. Outside a
   namespace, a plan is applied as it was planned, by either release.
+- A plan made in a store namespace (`planTableMigration(…, { namespace })`)
+  that `applyTableMigration` is given without `{ namespace }` is refused
+  before it reads anything. It ran on the default namespace's table where that
+  table matched the plan's source, which on a shared file is another product's.
+  Pass the namespace the plan was made in, as `migrate()` does.
 
 ## Measured costs
 

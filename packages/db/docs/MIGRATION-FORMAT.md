@@ -1608,7 +1608,11 @@ the prefix; `planTableMigration(connection, target, { id, table,
 statements, dispositions, assertions, namespace })` records the target
 and its options, a run in any namespace plans it again over its own
 source, and `applyTableMigration(connection, plan, { namespace })` runs it
-directly.
+directly. Such a plan runs only in a namespace: applied without one it is
+refused before it reads anything, since the default namespace of a shared
+file may hold tables by the same logical names. A plan made outside a
+namespace and applied in one is refused where the namespace's source
+differs, the message naming the cause.
 
 ### 6.3 Moving a file into a namespace
 

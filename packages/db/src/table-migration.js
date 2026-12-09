@@ -341,6 +341,12 @@ export function applyTableMigration(connection, plan, options = undefined) {
   if (!native) sync(connection);
   const { checksum, ...body } = plan;
   if (body.version !== 1 || checksum !== fingerprint(body)) refuse('table migration checksum differs');
+  // a plan made in a namespace names its objects by their logical names, which
+  // the default namespace may hold too: it runs in a namespace, never there
+  const inNamespace = isJsonObject(plan.definition) && isJsonObject(plan.options);
+  if (inNamespace && namespace === undefined)
+    refuse('the plan was made in a store namespace (it records its definition and options), so it runs only there: '
+      + 'applyTableMigration(connection, plan, { namespace })');
   if (native) {
     if (!Array.isArray(plan.statements) || !Array.isArray(plan.finish) || !Array.isArray(plan.unchanged)
       || plan.backend !== connection.dialect.name || plan.physical?.dialect !== plan.backend || plan.rebuild
@@ -362,7 +368,11 @@ export function applyTableMigration(connection, plan, options = undefined) {
     const scope = native ? transaction : connection;
     return chain(lockMigration(scope), () => chain(read(scope), (actual) => {
     if (same(actual)) return { changed: 0 };
-    if (fingerprint(actual) !== fingerprint(plan.source)) refuse('source schema changed after planning');
+    if (fingerprint(actual) !== fingerprint(plan.source)) {
+      refuse(`source schema changed after planning${!inNamespace && namespace !== undefined && !native
+          ? `: the plan was made outside a namespace, so namespace '${namespace}' holds no source it was planned from: plan it with { namespace }`
+          : ''}`);
+    }
     const sequenceExists = native ? false : scope.prepare(sqliteTableMigration.sequenceExists()).get([]);
     const sequence = sequenceExists ? scope.prepare(sqliteTableMigration.sequence()).get([named(plan.table)]) : null;
     let allocations;

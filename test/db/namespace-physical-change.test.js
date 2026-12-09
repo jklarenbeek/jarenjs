@@ -201,6 +201,24 @@ describe('a guarded table step in a namespace', () => {
     assert.deepEqual((await migrationStatus(target, [baseline], { model: MODEL })).applied, ['0000-baseline']);
   }));
 
+  it('runs a plan made in a namespace only there, and names the namespace a plan made outside one lacks', () => onFile(async (path) => {
+    spell(path, 'shop');
+    // the default namespace holds the same table, by the same names, as the namespace does
+    spell(path, 'shop', { values: "(1, 'd1')", move: false });
+    const inShop = await widenIn(path, 'shop');
+    await assert.rejects(connected(path, async (connection) => applyTableMigration(connection, inShop)),
+      /the plan was made in a store namespace .*so it runs only there: applyTableMigration\(connection, plan, \{ namespace \}\)/);
+    // the default namespace's table holds an index the namespace's does not, so the two sources differ
+    const db = new DatabaseSync(path);
+    try { db.exec('CREATE INDEX item_by_id ON item ( id );'); }
+    finally { db.close(); }
+    const outside = await connected(path, (connection) => /** @type {any} */ (planTableMigration(connection, WIDER, { id: 'revision', allowRebuild: true })));
+    await assert.rejects(connected(path, async (connection) => applyTableMigration(connection, outside, { namespace: 'shop' })),
+      /source schema changed after planning: the plan was made outside a namespace, so namespace 'shop' holds no source it was planned from/);
+    assert.deepEqual(rows(path, 'SELECT id, name FROM "shop__item" ORDER BY id'), [{ id: 1, name: 'a' }, { id: 2, name: 'b' }]);
+    assert.deepEqual(rows(path, 'SELECT * FROM item'), [{ id: 1, name: 'd1' }]);
+  }));
+
   it('runs an index added to its table alone, and a pending plan that spelled the addition as a rebuild still', () => onFile(async (path) => {
     spell(path, 'shop');
     const baseline = await adopt(path, 'shop');
