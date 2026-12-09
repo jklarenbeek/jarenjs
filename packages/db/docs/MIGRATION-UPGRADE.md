@@ -4719,6 +4719,25 @@ runs unchanged in a namespace.
   `unique: true`, `table` (as the document named it) and `columns`, on
   every store; its code and class are unchanged (`JD2005`, `constraint`).
 
+## 99. On a file the Node driver opened, the store waits out a busy file itself
+
+Outside a transaction, a statement a busy file refuses is retried by the
+Node driver (in-thread, worker and process) after a random 0-2 ms until
+`busyTimeout` has passed since the first refusal, and the engine waits
+nothing there; inside a transaction the engine keeps the whole
+`busyTimeout`, as before (MODEL-FORMAT §4).
+Among several processes writing one file a write no longer loses the lock
+to the others for seconds, and the processes' shares of the writes even
+out.
+
+- `busyTimeout` keeps its meaning — the longest a call waits — and
+  `PRAGMA busy_timeout` on the store's connection reads it back. The
+  engine's own `busy_timeout` reads `0` between transactions: a test that
+  reads it from the database handle beneath a store sees that.
+- A script of several statements run outside a transaction is not retried:
+  the engine waits for it, as before. A handle a caller lends the driver,
+  and the Bun and WebAssembly drivers, keep the engine's own wait.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
