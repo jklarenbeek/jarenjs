@@ -215,9 +215,11 @@ present `null`. The engine evaluates the return of every row, so any other
 operator (`$idiv` and `$mod` raise on a zero divisor), an operator over an
 operator, another union or an epoch column keeps the count in the engine, which raises
 where a row does. A window over such a constructor is pushed, and the engine
-runs the constructor over each fetched row: on a collection, and on an entity
-of one binding whose return reads no hop (MODEL-FORMAT §10.6), where each row is
-the entity document the set residual's fetch decodes.
+runs the constructor over each fetched row: on a collection, and on an entity,
+one binding's or a join's (MODEL-FORMAT §10.6), where each statement row hands
+the engine every binding's entity document as the set residual's fetch decodes
+it, and the value of each hop's count or keyed member the constructor reads,
+fetched as a projection fetches it.
 
 The engine evaluates a `$where`'s conjuncts in order, stopping at the first false
 one, so on a collection, from the first conjunct that can raise — one the planner leaves to the

@@ -394,20 +394,25 @@ delete it or fix it.
   over counted once and multiplied, the EXDATEs and RDATEs in the span
   subtracted and added, and a sub-daily zoned span counted around the zone's
   offset changes.
-- [ ] **An entity operator projection over a join or beside a hop has no row
-  residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
-  proves runs per fetched row (`row`) over one entity binding, windows
-  included, but over a join, beside a hop or a related count, or over a source
-  the planner flattens it is the set residual (`entity.projection`): the
-  statement fetches one binding's decoded row, the return runs as the document
-  writes it, and a join is several rows, a hop another root. Wanted: every
-  binding's decoded row and each hop's value fetched beside the others, so those
-  operator projections and their windows stream as `row` too. Every other shape of
+- [ ] **An entity operator projection over a FLWOR the planner rewrites has no
+  row residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
+  proves runs per fetched row (`row`) over one entity binding or an INNER
+  equijoin of several, windows included, a hop's count or the member a keyed
+  hop reaches fetched beside the rows. Where the planner rewrites the FLWOR
+  before it plans it — a nested `$for` source it flattens into its bindings, a
+  group join's `$let` read only by its count, which it inlines into the
+  return — the return no longer
+  runs as the document writes it, and the document is the set residual
+  (`entity.projection`). Wanted: the return the document writes run over the
+  rows the rewritten FLWOR fetches, each name it binds read from the row or the
+  value that stands for it, so those operator projections and their windows
+  stream as `row` too. Every other shape of
   the former umbrella (a distinct over an object, an array, an operator or the
   document — structural equality, not a missing plan —, a distinct with its
   own ordering, `entity.distinct`; hops chained, ordered inside, correlated
-  across families or by inequalities alone, `entity.hopShape`; operators
-  outside the proven list) answers right in the engine and is the documented
+  across families or by inequalities alone, `entity.hopShape`; a hop that may
+  reach several rows read as a value; operators outside the proven list)
+  answers right in the engine and is the documented
   boundary (§10.6), where `explain()` names each reason.
 - [ ] **SQLite row estimates.** Wait on a per-statement estimate API in
   `node:sqlite` or `bun:sqlite`; neither exposes one, so `rowEstimates` stays

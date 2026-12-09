@@ -21,7 +21,8 @@
  *   `rowReturn` is the COMPLETE one-row document to run, binding
  *   included — the binding is named by the document, so a wrapper
  *   built anywhere else would have to guess it. On an entity the row is
- *   one binding's decoded entity document.
+ *   one binding's decoded entity document, or the tuple of every
+ *   binding's and the values of the related leaves (`plan.row`).
  * - `set`    — the pushed conjuncts narrow candidates; the WHOLE
  *   compiled document runs over the materialized candidates.
  * - `knn`    — the pushed conjuncts narrow, the vector column CUTS the
@@ -1637,8 +1638,9 @@ function termsOf(value, negated) {
   let terms = termsOf(value.filter ?? null, false);
   for (const entry of value.filters ?? []) terms += termsOf(entry.filter, false);
   // a value leaf reads its hop twice, once for the member and once for its
-  // type, so the statement carries the filter twice
-  for (const leaf of value.project?.leaves ?? [])
+  // type, so the statement carries the filter twice; a row residual's
+  // related leaves are read as a projection's
+  for (const leaf of [...value.project?.leaves ?? [], ...value.row?.leaves ?? []])
     terms += termsOf(leaf.count?.filter ?? null, false) + 2 * termsOf(leaf.hop?.filter ?? null, false);
   for (const term of value.order ?? []) terms += termsOf(term.hop?.filter ?? null, false);
   // a comparison between two bindings that is not an equality refines the
@@ -1650,9 +1652,10 @@ function termsOf(value, negated) {
 
 /**
  * An entity plan with every hop rewritten by `fn` — the correlated
- * subselects of its predicates, its count and value leaves and its order
- * keys. A caller that narrows every read of a related entity (a profile's
- * mandatory predicate) does it here, once, for every site that reads one.
+ * subselects of its predicates, its count and value leaves (a projection's
+ * and a row residual's) and its order keys. A caller that narrows every
+ * read of a related entity (a profile's mandatory predicate) does it here,
+ * once, for every site that reads one.
  * @param {any} plan - an `entity-select` or `entity-join` plan
  * @param {(hop: any) => any} fn
  * @returns {any}
@@ -1661,6 +1664,9 @@ export function mapHops(plan, fn) {
   // a hop's own filter can test a hop of its own (a join row's target row,
   // see `planHop`), which reads its entity as the outer one does
   const hop = (/** @type {any} */ read) => fn({ ...read, filter: predicate(read.filter) });
+  /** @param {any} entry @returns {any} */
+  const leaf = (entry) => (entry.count !== undefined ? { ...entry, count: hop(entry.count) }
+    : entry.hop !== undefined ? { ...entry, hop: hop(entry.hop) } : entry);
   /** @param {any} pred @returns {any} */
   const predicate = (pred) => {
     switch (pred?.p) {
@@ -1676,9 +1682,8 @@ export function mapHops(plan, fn) {
     filters: plan.filters.map((/** @type {any} */ entry) => ({ ...entry, filter: predicate(entry.filter) })),
     order: plan.order === null ? null : plan.order.map((/** @type {any} */ term) =>
       (term.hop === undefined ? term : { ...term, hop: hop(term.hop) })),
-    project: plan.project === null ? null : { ...plan.project, leaves: plan.project.leaves.map((/** @type {any} */ leaf) =>
-      (leaf.count !== undefined ? { ...leaf, count: hop(leaf.count) }
-        : leaf.hop !== undefined ? { ...leaf, hop: hop(leaf.hop) } : leaf)) },
+    project: plan.project === null ? null : { ...plan.project, leaves: plan.project.leaves.map(leaf) },
+    ...(plan.row === undefined ? {} : { row: { ...plan.row, leaves: plan.row.leaves.map(leaf) } }),
   };
 }
 
@@ -1693,7 +1698,8 @@ export function hopsOf(plan) {
   /** @type {any[]} */
   const found = [];
   mapHops(plan, (hop) => { found.push(hop); return hop; });
-  for (const leaf of plan.project?.leaves ?? []) if (leaf.hop !== undefined) found.push(leaf.hop);
+  for (const leaf of [...plan.project?.leaves ?? [], ...plan.row?.leaves ?? []])
+    if (leaf.hop !== undefined) found.push(leaf.hop);
   return found;
 }
 
@@ -4576,7 +4582,10 @@ function planHopCount(node, hopAt, hop) {
  * comes back when the shape is not one the plan can rebuild. A constant
  * tree fetches a row marker, preserving the selection's cardinality.
  * With `total`, an operator it accepts stands in the tree as an opaque
- * node, as in the collection's tree: a proof for a count, never a projection.
+ * node, as in the collection's tree: a proof for a count or a return run
+ * per fetched row, never a projection. Such a tree's related leaves carry
+ * the JSON Pointer of the node they read (`at`), where that return reads
+ * the fetched value instead.
  * @param {any} node - the `$return` AST node
  * @param {Map<number, any>} byName - binding slot → binding
  * @param {Map<string, any>} entities
@@ -4602,7 +4611,7 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
         return null;
       }
       const index = leaves.length;
-      leaves.push({ count: counted.hop });
+      leaves.push({ count: counted.hop, ...(total === undefined ? {} : { at: child.docPath }) });
       return { p: 'leaf', index };
     }
     if (child.kind === 'flwor') {
@@ -4619,7 +4628,7 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
         return null;
       }
       const index = leaves.length;
-      leaves.push({ hop: planned.hop, ref });
+      leaves.push({ hop: planned.hop, ref, ...(total === undefined ? {} : { at: child.docPath }) });
       return { p: 'leaf', index };
     }
     if (child.kind === 'path') {
@@ -4663,18 +4672,26 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
 
 /**
  * The one-row document an entity return runs as per fetched row, or `null`
- * where the engine must see the whole root. The statement then fetches the
- * binding's rows as a bare binding return does, each decoded into the very
- * document the set residual's fetch hands the engine, and the return runs
- * over each in the statement's order — the engine's order. That holds for
- * one binding whose return is a constructor of its members, literals and
- * operators that cannot raise ({@link cannotRaise}), or with no window one
- * such operator alone. A constructor is one item per row, so a window over
- * its rows is a window over its items; an operator alone may yield none,
- * so a window over it stays with the engine. A return that reads another
- * root — a hop, a count of one — would find only the fetched row there, a
- * join is several rows at once, and a FLWOR the planner rewrote (a nested
- * source flattened, a counted `$let` inlined) no longer runs as written.
+ * where the engine must see the whole root. The statement fetches each
+ * binding's row, decoded into the very document the set residual's fetch
+ * hands the engine, and the return runs over each statement row in the
+ * statement's order — the engine's nested-loop order, a join's included.
+ * That holds for a return that is a constructor of members of the bindings,
+ * literals and operators that cannot raise ({@link cannotRaise}), or with
+ * no window one such operator alone. A constructor is one item per row, so
+ * a window over its rows is a window over its items; an operator alone may
+ * yield none, so a window over it stays with the engine. A constructor may
+ * also read a related entity where a projection's statement reads one — the
+ * rows a hop counts, the member a keyed hop reaches, each a correlated
+ * subselect — and the return then reads the fetched value in the hop's
+ * place: what the hop answers over the whole root, no item or one. A FLWOR
+ * the planner rewrote (a nested source flattened, a group join's counted
+ * `$let` inlined) no longer runs as written, and stays with the engine.
+ *
+ * One binding and no related leaf is the binding's own selection, its
+ * decoded row the one item of `$`. Anything more fetches a TUPLE: each
+ * binding's decoded row in binding order, then each related leaf's items,
+ * bound by position (`$[0][i]`, a related leaf read as `$[0][i][*]`).
  * @param {any} document - the document the analysis read
  * @param {any} written - the FLWOR as analysed, before any rewrite
  * @param {any} root - the FLWOR as planned
@@ -4683,16 +4700,37 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
  * @param {{ tree: any, leaves: any[] } | null} total - the return's tree with
  *   its operators proven total, where it is a constructor that has one
  * @param {(arg: any) => { ref: any, schema: any } | null} memberOperand
- * @returns {any}
+ * @returns {{ rowReturn: any, leaves: any[] | null } | null} `leaves`: the
+ *   related leaves a tuple fetches beside the rows, `null` for the binding's
+ *   own selection
  */
 function entityRowReturn(document, written, root, bindings, windowed, total, memberOperand) {
-  if (bindings.length !== 1 || root !== written) return null;
-  const constructed = total !== null && total.leaves.every((leaf) => leaf.binding !== undefined);
-  const operator = !windowed && root.ret.kind === 'op' && cannotRaise(root.ret, memberOperand);
+  if (root !== written) return null;
+  const site = root.ret.docPath;
   // the analysis locates every node it reads by a JSON Pointer into the document
-  if ((!constructed && !operator) || typeof root.ret.docPath !== 'string') return null;
-  return { $for: { [bindings[0].name]: '$[*]' }, $return: [pointedAt(document, root.ret.docPath)] };
+  if (typeof site !== 'string') return null;
+  // a related leaf is replaced where the document writes it: a hop or a
+  // count is written as a node of its own (no text spells one), so its
+  // pointer names it inside the return
+  const related = total === null ? [] : total.leaves.filter((leaf) => leaf.binding === undefined);
+  const constructed = total !== null;
+  const operator = !windowed && root.ret.kind === 'op' && cannotRaise(root.ret, memberOperand);
+  if (!constructed && !operator) return null;
+  const text = pointedAt(document, site);
+  if (bindings.length === 1 && (!constructed || related.length === 0))
+    return { rowReturn: { $for: { [bindings[0].name]: '$[*]' }, $return: [text] }, leaves: null };
+  const tuple = constructed ? related : [];
+  const fetched = tuple.reduce((ret, leaf, k) =>
+    replacedAt(ret, leaf.at.slice(site.length), `$[0][${bindings.length + k}][*]`), text);
+  return {
+    rowReturn: { $for: Object.fromEntries(bindings.map((binding, i) => [binding.name, `$[0][${i}]`])),
+      $return: [fetched] },
+    leaves: tuple.map(({ at: _at, ...leaf }) => leaf),
+  };
 }
+
+/** One RFC 6901 reference token, unescaped. @param {string} token */
+const pointerToken = (token) => token.replaceAll('~1', '/').replaceAll('~0', '~');
 
 /**
  * The part of a document a JSON Pointer the analysis reported names (RFC 6901).
@@ -4700,7 +4738,24 @@ function entityRowReturn(document, written, root, bindings, windowed, total, mem
  * @returns {any}
  */
 const pointedAt = (document, pointer) => pointer.split('/').slice(1)
-  .reduce((node, token) => node[token.replaceAll('~1', '/').replaceAll('~0', '~')], document);
+  .reduce((node, token) => node[pointerToken(token)], document);
+
+/**
+ * A copy of `value` with the part a JSON Pointer names replaced: every
+ * container on the way copied, the rest shared, since the document is the
+ * caller's and the plan cache's key and is never written. The copy holds
+ * the member as its own, so one named `__proto__` is written as a member.
+ * @param {any} value @param {string} pointer @param {any} replacement
+ * @returns {any}
+ */
+function replacedAt(value, pointer, replacement) {
+  if (pointer === '') return replacement;
+  const [token, ...rest] = pointer.split('/').slice(1);
+  const name = pointerToken(token);
+  const copy = Array.isArray(value) ? [...value] : { ...value };
+  copy[name] = replacedAt(value[name], rest.map((part) => `/${part}`).join(''), replacement);
+  return copy;
+}
 
 /**
  * The grouping an entity `$distinct` is: one key for each leaf of its return, which is one mapped column or an
@@ -5378,7 +5433,7 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   const totalReturn = total !== null && 'tree' in total ? total : null;
   // a count fetches no projection: over such a constructor the rows are the count
   const counted = totalReturn !== null && aggregate === 'count';
-  const rowReturn = built !== null && projection === null && aggregate === null
+  const row = built !== null && projection === null && aggregate === null
     ? entityRowReturn(document, written, root, bindings, windows.length > 0, totalReturn, memberOperand) : null;
   if (built !== null && projection === null && !counted) {
     reasons.push(refusal('$return', built.blocked));
@@ -5466,7 +5521,7 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   }
 
   const fullyPushed = whereFullyPushed && orderPushed
-    && (retBinding !== undefined || projection !== null || group !== null || counted || rowReturn !== null);
+    && (retBinding !== undefined || projection !== null || group !== null || counted || row !== null);
   if (!fullyPushed) {
     return { analysis, mode: 'set', plan: null, referenced, reasons,
       ...entityNarrowing(analysis.root, bindings, narrowing, prefilters) };
@@ -5489,15 +5544,16 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
     window = { offset, limit };
   }
 
-  // a row residual's statement is the binding's own selection: it fetches
+  // a row residual's statement is the binding's own selection, or the
+  // tuple of every binding's row and the related leaves (`row`): it fetches
   // the rows the engine would decode, and the return runs over each
-  const fetched = retBinding ?? (rowReturn === null ? undefined : bindings[0]);
+  const fetched = retBinding ?? (row === null || row.leaves !== null ? undefined : bindings[0]);
   return {
     analysis,
-    mode: rowReturn === null ? 'native' : 'row',
+    mode: row === null ? 'native' : 'row',
     referenced,
-    reasons: rowReturn === null ? [] : reasons,
-    ...(rowReturn === null ? {} : { rowReturn }),
+    reasons: row === null ? [] : reasons,
+    ...(row === null ? {} : { rowReturn: row.rowReturn }),
     plan: {
       planVersion: PLAN_VERSION,
       alg: bindings.length > 1 ? 'entity-join' : 'entity-select',
@@ -5536,6 +5592,8 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
       ...(scalarAggregate === null ? {} : { scalarAggregate }),
       group,
       ret: fetched === undefined ? null : fetched.name,
+      // a tuple's related leaves, read as a projection's leaves are
+      ...(row === null || row.leaves === null ? {} : { row: { leaves: row.leaves } }),
       // the projected shape, when the return is one: leaves that name
       // the binding they read from, and the tree the decoder rebuilds
       project: projection === null ? null : {

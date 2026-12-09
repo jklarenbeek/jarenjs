@@ -102,6 +102,24 @@ it('queries decoded rows and saves tracked renamed columns with a no-op second s
   });
 });
 
+it('a join run per fetched row decodes each adopted row through its codecs, as a read of the whole row does', async () => {
+  await fixture(async (store) => {
+    for (const pair of [{ name: 'x', sequence: '9007199254740993', amount: '1.50', date: '2026-09-10T00:00:00.000Z' },
+      { name: 'y', sequence: '7', amount: '2', date: '2026-09-11T00:00:00.000Z' }]) await store.entity('Pair').create(pair);
+    // a self-join whose return reads text alone: each row is still decoded whole, its big integer,
+    // decimal and instant included, and the set residual's decoded rows answer the same
+    const document = { $for: { a: '$.Pair[*]', b: '$.Pair[*]' }, $where: { $eq: ['$a.name', '$b.name'] },
+      $orderby: ['$a.name'], $return: { n: { $upper: '$a.name' }, k: '$b.name' } };
+    assert.equal((await store.explain(document)).mode, 'row');
+    const answer = await store.execute(document);
+    assert.deepEqual(answer, [{ n: 'X', k: 'x' }, { n: 'Y', k: 'y' }]);
+    assert.deepEqual(answer, await store.execute(document, { pushdown: false }));
+    const items = [];
+    for await (const item of store.entity('Pair').cursor(document)) items.push(item);
+    assert.deepEqual(items, answer);
+  });
+});
+
 it('declared views refuse all direct and tracked writes before a statement', async () => {
   const db = await nodeDriver().open(':memory:');
   db.exec('CREATE TABLE source(id TEXT PRIMARY KEY, value TEXT); CREATE VIEW view_source AS SELECT * FROM source');

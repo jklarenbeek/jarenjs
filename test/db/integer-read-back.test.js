@@ -142,6 +142,31 @@ describe('a stored integer a JavaScript number would round', () => {
   }
 
   for (const engine of ENGINES) {
+    it(`on ${engine}, a join run per fetched row refuses a later binding's integer as the row read whole does`, { skip: skipFor(engine) }, async () => {
+      await withRawWriter(engine, async (store, raw) => {
+        await store.entity('T').create({ id: 't', v: 1, n: 1 });
+        await store.entity('C').create({ id: 'a', tid: 't', v: 1 });
+        await store.entity('C').create({ id: 'b', tid: 't', v: 2 });
+        // the return reads no integer at all: each binding's row is decoded whole
+        const document = { $for: { t: '$.T[*]', c: '$.C[*]' }, $where: { $eq: ['$c.tid', '$t.id'] }, $orderby: ['$c.id'],
+          $return: { id: '$c.id', w: { $add: ['$t.n', 1] } } };
+        assert.equal((await store.explain(document)).mode, 'row');
+        assert.deepEqual(await store.execute(document), [{ id: 'a', w: 2 }, { id: 'b', w: 2 }]);
+        await raw('UPDATE "C" SET "v" = 9007199254740993 WHERE "id" = \'b\'');
+        for (const run of [() => store.execute(document), () => store.execute(document, { pushdown: false }), async () => {
+          for await (const item of store.entity('C').cursor(document)) assert.ok(item);
+        }]) {
+          await assert.rejects(async () => run(), (error) => {
+            assert.deepEqual({ code: error.code, class: error.class, cause: error.cause?.code },
+              { code: 'JD2003', class: 'data', cause: 'ERR_OUT_OF_RANGE' });
+            return true;
+          });
+        }
+      });
+    });
+  }
+
+  for (const engine of ENGINES) {
     it(`on ${engine}, an integer past 2^53 the store wrote reads back as written`, { skip: skipFor(engine) }, async () => {
       await withStore(engine, model, async (store) => {
         const set = store.entity('T');

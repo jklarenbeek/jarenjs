@@ -1035,6 +1035,13 @@ describe('entities: an operator projection runs per fetched row', () => {
   const P = '$.Person[*]';
   const upper = { id: '$p.id', n: { $upper: '$p.name' } };
   const owned = { $eq: ['$q.ownerId', '$p.id'] };
+  const pets = { $count: { $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' } };
+  // the one owner a pet's key reaches, read where the owner is past fifty: a pet of a younger owner reaches none
+  const elder = (member) => ({ $for: { p: P }, $where: { $and: [owned, { $gt: ['$p.age', 50] }] }, $return: member });
+  /** The row documents whose statement fetches a tuple: every binding's row by position, then each hop's value */
+  const TUPLES = new Set(['a constructor over a join', 'an operator alone over a join', 'a window over an ordered join',
+    'a constructor over a self-join', 'a constructor beside a hop count', 'a constructor beside the members a keyed hop reaches',
+    'a window over a join beside a hop']);
   /** @type {[string, any, 'row' | 'set'][]} the document, and the mode it plans to */
   const CASES = [
     ['an operator alone', { $for: { p: P }, $orderby: ['$p.id'], $return: { $upper: '$p.name' } }, 'row'],
@@ -1047,17 +1054,38 @@ describe('entities: an operator projection runs per fetched row', () => {
       $return: ['$p.id', { $default: ['$p.nick', 'none'] }, { $exists: '$p.bio' }, { $count: '$p.tup' }] }, 'row'],
     ['a constructor over a member that may be absent or null', { $for: { p: P }, $orderby: ['$p.id'],
       $return: { id: '$p.id', v: { $concat: ['$p.nick', ':', '$p.age'] }, w: { $add: ['$p.age', 1] } } }, 'row'],
-    // a join is several rows at once, and a hop reads a root the fetched row is not
+    // a join fetches every binding's row beside the others, in the engine's nested-loop order
     ['a constructor over a join', { $for: { p: P, q: '$.Pet[*]' }, $where: owned,
-      $return: { n: { $upper: '$p.name' }, k: '$q.kind' } }, 'set'],
-    ['a constructor beside a hop count', { $for: { p: P }, $orderby: ['$p.id'], $return: { ...upper,
-      c: { $count: { $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' } } } }, 'set'],
+      $return: { n: { $upper: '$p.name' }, k: '$q.kind' } }, 'row'],
+    ['an operator alone over a join', { $for: { q: '$.Pet[*]', p: P }, $where: owned,
+      $return: { $default: ['$q.weight', '$p.age'] } }, 'row'],
+    ['a window over an operator alone over a join', { $subsequence: [{ $for: { q: '$.Pet[*]', p: P }, $where: owned,
+      $return: { $default: ['$q.weight', '$p.age'] } }, 1, 2] }, 'set'],
+    ['a window over an ordered join', { $subsequence: [{ $for: { p: P, q: '$.Pet[*]' }, $where: owned,
+      $orderby: [{ $key: '$q.pid', $dir: 'desc' }], $return: [{ $upper: '$q.kind' }, '$p.id', { $exists: '$q.weight' }] }, 1, 2] },
+    'row'],
+    // a self-join: every column name is the other binding's too
+    ['a constructor over a self-join', { $for: { p: P, o: P }, $where: { $eq: ['$p.id', '$o.id'] },
+      $return: { a: { $upper: '$p.name' }, b: '$o.age', c: { $concat: ['$o.nick', '/', '$p.id'] } } }, 'row'],
+    // a hop's count, or the member of the one row a keyed hop reaches, is fetched beside the row
+    ['a constructor beside a hop count', { $for: { p: P }, $orderby: ['$p.id'], $return: { ...upper, c: pets } }, 'row'],
+    ['a constructor beside the members a keyed hop reaches', { $for: { q: '$.Pet[*]' }, $return: [
+      { $lower: '$q.kind' }, elder('$p.name'), elder('$p.nick'), elder('$p.bio'), elder('$p.tup'), { o: elder('$p.age') }] }, 'row'],
+    ['a window over a join beside a hop', { $subsequence: [{ $for: { p: P, q: '$.Pet[*]' }, $where: owned,
+      $return: { k: { $upper: '$q.kind' }, c: pets, n: elder('$p.name') } }, 1] }, 'row'],
+    // a hop that may reach several rows is no value a statement row holds
+    ['a constructor beside a hop that may reach several rows', { $for: { p: P }, $return: { ...upper,
+      k: { $for: { q: '$.Pet[*]' }, $where: { $and: [owned, { $eq: ['$q.kind', 'cat'] }] }, $return: '$q.pid' } } }, 'set'],
     // a nested source the planner flattens no longer runs as the document writes it
     ['a constructor over a flattened source', { $for: { p: { $for: { x: P }, $return: '$x' } },
       $return: { n: { $upper: '$p.name' } } }, 'set'],
+    // and neither does a return whose counted group join the planner inlines
+    ['a constructor over a counted group join', { $for: { p: P },
+      $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' }] }, $orderby: ['$p.id'],
+      $return: { ...upper, c: { $count: '$g[*]' } } }, 'set'],
   ];
 
-  it('one binding streams the return over its rows, and anything else is the engine\'s', async () => {
+  it('one binding or a join streams the return over its rows, a hop\'s value fetched beside them, and a FLWOR the planner rewrites is the engine\'s', async () => {
     const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
     assert.ok(group);
     await onHosts(async (host, driverOf) => {
@@ -1070,6 +1098,8 @@ describe('entities: an operator projection runs per fetched row', () => {
           assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', label);
           assert.equal(explained.streaming, mode === 'row' ? 'row' : 'buffered', label);
           assert.equal(explained.sql === null, mode === 'set', label);
+          // one binding and no hop is the binding's own selection, its columns under their own names
+          if (mode === 'row') assert.equal(explained.sql.includes('"r0_0"'), TUPLES.has(name), label);
           assert.equal(explained.order === null, mode === 'set', label);
           assert.equal(typeof explained.scanNarrative, mode === 'set' ? 'undefined' : 'string', label);
           const kase = { name, query: document };
@@ -1125,6 +1155,55 @@ describe('entities: an operator projection runs per fetched row', () => {
       await assert.rejects(Promise.resolve().then(() => store.execute(scanned, { profile })), { code: 'JD0011' });
     }
     finally { await store.close(); }
+  });
+
+  it('a profile\'s predicate narrows every read of its entity a tuple makes, a hop\'s and a later binding\'s included', async () => {
+    const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
+    assert.ok(group);
+    // no dog, and no owner past sixty: the hop counts one pet of p1, and reaches no elder at all
+    const profile = { predicates: { Pet: { $ne: ['$it.kind', 'dog'] }, Person: { $lt: ['$it.age', 60] } } };
+    const DOCUMENTS = [
+      ['a hop count beside an operator', { $for: { p: P }, $orderby: ['$p.id'], $return: { ...upper, c: pets } }],
+      ['a join beside a hop', { $for: { q: '$.Pet[*]', p: P }, $where: owned,
+        $return: { k: { $upper: '$q.kind' }, c: pets, n: elder('$p.name') } }],
+    ];
+    await onHosts(async (host, driverOf) => {
+      const { store } = await storeForEntityGroup(group, await driverOf(), 'indexed');
+      try {
+        for (const [name, document] of DOCUMENTS) {
+          const label = `${host}: ${name}`;
+          assert.equal((await store.explain(document, { profile })).mode, 'row', label);
+          const answer = await store.execute(document, { profile });
+          assert.deepEqual(answer, await store.execute(document, { profile, pushdown: false }), label);
+          assert.notDeepEqual(answer, await store.execute(document), `${label}: the profile narrows the answer`);
+          const items = [];
+          for await (const item of store.entity('Person').cursor(document, { profile })) items.push(item);
+          assert.deepEqual(items, answer === undefined ? [] : Array.isArray(answer) ? answer : [answer], label);
+        }
+      }
+      finally { await store.close(); }
+    });
+  });
+
+  it('a join through a join-table root fetches the link row beside the rows it links', async () => {
+    const group = loadRelationGroups().find((entry) => entry.group === '36 entity group joins through a join table');
+    assert.ok(group);
+    const document = { $for: { p: P, m: '$.Person_Tag[*]', t: '$.Tag[*]' },
+      $where: { $and: [{ $eq: ['$m.Person_key', '$p.id'] }, { $eq: ['$m.Tag_key', '$t.name'] }] },
+      $return: { p: { $upper: '$p.name' }, k: '$m.Tag_key', w: { $default: ['$t.weight', 0] } } };
+    await onHosts(async (host, driverOf) => {
+      const { store } = await storeForEntityGroup(group, await driverOf(), 'indexed');
+      try {
+        assert.equal((await store.explain(document)).mode, 'row', host);
+        const answer = await store.execute(document);
+        assert.ok(Array.isArray(answer) && answer.length > 1, host);
+        assert.deepEqual(answer, await store.execute(document, { pushdown: false }), host);
+        const items = [];
+        for await (const item of store.entity('Person').cursor(document)) items.push(item);
+        assert.deepEqual(items, answer, host);
+      }
+      finally { await store.close(); }
+    });
   });
 });
 
@@ -1197,6 +1276,39 @@ describe('entities: a string operator takes the members the database and the eng
       assert.deepEqual(items, answer, host);
       assert.equal((await store.explain(dated)).mode, host === 'postgres' ? 'set' : 'row', host);
       assert.deepEqual(await store.execute(dated), await store.execute(dated, { pushdown: false }), host);
+    });
+  });
+
+  it('a keyed hop into an adopted table reads a NULL as its column\'s policy reads it, beside an operator', async () => {
+    const own = (/** @type {string} */ member) => ({ $for: { b: '$.Word[*]' }, $where: { $eq: ['$b.wid', '$a.wid'] }, $return: member });
+    const document = { $for: { a: '$.Word[*]' }, $orderby: ['$a.wid'],
+      $return: { w: '$a.wid', u: { $upper: '$a.plain' }, h: own('$b.hole'), g: own('$b.gap') } };
+    await onBothEnginesPhysical(wordsModel, WORDS_DDL, async (store, host) => {
+      assert.equal((await store.explain(document)).mode, 'row', host);
+      const answer = await store.execute(document);
+      assert.deepEqual(answer, await store.execute(document, { pushdown: false }), host);
+      // a NULL that is a present `null`, and a NULL that is no member
+      assert.deepEqual(answer[1], { w: 2, u: 'B', h: null }, host);
+      const items = [];
+      for await (const item of store.entity('Word').cursor(document)) items.push(item);
+      assert.deepEqual(items, answer, host);
+    });
+  });
+
+  it('an adopted table joined to itself reads each binding\'s columns as the engine reads its decoded row', async () => {
+    const document = { $for: { a: '$.Word[*]', b: '$.Word[*]' }, $where: { $eq: ['$a.wid', '$b.wid'] },
+      $orderby: [{ $key: '$a.wid', $dir: 'desc' }], $return: { a: '$a.wid', g: { $default: ['$b.gap', 'none'] },
+        h: { $default: ['$a.hole', 'none'] }, j: { $concat: ['$a.maybe', '-', '$b.gap', '-', '$b.plain'] },
+        t: { $add: ['$b.tally', 0.5] } } };
+    await onBothEnginesPhysical(wordsModel, WORDS_DDL, async (store, host) => {
+      assert.equal((await store.explain(document)).mode, 'row', host);
+      const answer = await store.execute(document);
+      assert.deepEqual(answer, await store.execute(document, { pushdown: false }), host);
+      assert.equal(answer.length, 3, host);
+      assert.deepEqual(answer[1], { a: 2, g: 'none', h: null, j: 'null--b', t: 6.5 }, host);
+      const items = [];
+      for await (const item of store.entity('Word').cursor(document)) items.push(item);
+      assert.deepEqual(items, answer, host);
     });
   });
 

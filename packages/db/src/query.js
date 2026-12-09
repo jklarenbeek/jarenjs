@@ -47,7 +47,7 @@ import { analyzeQuery, compileJsonQuery, JsonQueryRuntimeError, renderQueryMessa
 import { compileJSONPath, parseJSONPath } from '@jarenjs/json/path';
 import { parseJSONPointer } from '@jarenjs/json/pointer';
 
-import { DbCompileError, DbRuntimeError, wrapDriverError, refuseRoundedInteger } from './errors.js';
+import { DbCompileError, DbRuntimeError, wrapDriverError, refuseRoundedInteger, ROUNDED_INTEGERS } from './errors.js';
 import { chain, attempt, createStatementOwner, useStatementOnce } from './driver.js';
 import { readOptions, readControls, readYieldEvery, refuseYieldEvery, isPlainOptions, refuseUnknownMembers } from './options.js';
 import {
@@ -56,7 +56,7 @@ import {
   predicateTerms, boundPredicateTerms, mapHops, hopsOf, scalarFamilies, entityRoot, analyzeOptionsFor,
 } from './plan.js';
 import { emitPlan, emitEntityPlan, createEntityPredicateEmitters, UnrepresentablePath, UnrepresentableIdentity,
-  entityTableColumns, physicalComparable, bindsAsWritten, bindsUnheldText, UNHELD_TEXT_REFUSAL,
+  entityTableColumns, entityRowColumns, physicalComparable, bindsAsWritten, bindsUnheldText, UNHELD_TEXT_REFUSAL,
   entityOrderRead, bucketGuards, bucketAbsentGuard, numericEdge, listHolds, readsEmptyApart, orderedLeadsOf,
   emptyApartFrom, WIDE_FLAG, WIDE_ROW } from './emit.js';
 import { modelPath } from './model-path.js';
@@ -644,6 +644,20 @@ function leafItems(row, suffix, column = undefined, integer = false) {
 }
 
 /**
+ * The items one projected leaf of an entity statement answers for one row,
+ * by the suffix its value/type pair was named under: a member of a binding,
+ * the count of a hop, or the member of the one row a keyed hop reaches.
+ * @param {any} leaf @param {any} row @param {string} at
+ * @returns {any[]} the item, or nothing where the member is absent
+ */
+function projectedLeafItems(leaf, row, at) {
+  // a hop that reaches no row sends no type at all, and its member is
+  // absent whatever the column's policy says of a NULL it does read
+  if (leaf.hop !== undefined && (row[`t${at}`] ?? null) === null) return [];
+  return leafItems(row, at, leaf.ref?.codecColumn, leaf.ref?.flavor === 'entity-column' && leaf.ref.storage === 'integer');
+}
+
+/**
  * The one item a projection TREE answers for one row, rebuilt from the
  * leaves the statement fetched. The engine's own rules decide what an
  * absent leaf does: a member whose value is the empty sequence is
@@ -660,14 +674,7 @@ function leafItems(row, suffix, column = undefined, integer = false) {
 function projectedTreeItems(project, row, prefix = '') {
   const build = (node) => {
     if (node.p === 'lit') return [node.value];
-    if (node.p === 'leaf') {
-      const leaf = project.leaves[node.index];
-      const at = `${prefix}${node.index}`;
-      // a hop that reaches no row sends no type at all, and its member is
-      // absent whatever the column's policy says of a NULL it does read
-      if (leaf.hop !== undefined && (row[`t${at}`] ?? null) === null) return [];
-      return leafItems(row, at, leaf.ref?.codecColumn, leaf.ref?.flavor === 'entity-column' && leaf.ref.storage === 'integer');
-    }
+    if (node.p === 'leaf') return projectedLeafItems(project.leaves[node.index], row, `${prefix}${node.index}`);
     if (node.p === 'object') {
       /** @type {any} */
       const out = {};
@@ -3361,7 +3368,8 @@ const uncarriedPredicate = (root) => `the profile's predicate for '${root}' comp
  * The store-level entity query engine: documents over the
  * multi-entity root (`$.<Entity>[*]` bindings), planned to guarded
  * selections and INNER equijoins, with the row residual running the
- * return over each decoded row of one binding's statement, and the set
+ * return over each statement row — one binding's decoded row, or a join's
+ * rows beside each other and each hop's value — and the set
  * residual running the whole document over the fetched root — the same
  * honesty contract as phase A.
  * @param {{ connection: any, entities: Map<string, any>, mapping: any,
@@ -3404,6 +3412,8 @@ export function createEntityQueryEngine(context) {
     document: mapping.entities[name].document !== false,
     // the names a row identity must not share
     columns: entityTableColumns(mapping.entities[name]),
+    // the columns a row residual's tuple fetches of the row ({@link tupleOf})
+    get rowColumns() { return entityRowColumns(mapping.entities[name]); },
     // the columns an ordered index of the table leads, as the open read it ({@link orderedLeadsOf})
     get orderedLeads() { return entities.get(name)?.physical == null ? orderedLeadsOf(dialect, context.tablePlans?.get(name)) : new Map(); },
     ...(entities.get(name)?.physical == null ? {} : {
@@ -3715,6 +3725,37 @@ export function createEntityQueryEngine(context) {
     }
     return doc;
   };
+  /**
+   * The tuple one statement row of a row residual's join or related leaves
+   * (`plan.row`) is: each binding's row, its columns given back the names a
+   * fetch of the whole row reads them by — the driver's record of an
+   * integer it rounded included, which the merge refuses as it refuses it
+   * there — merged into its entity document and held to the byte bound as
+   * a fetched root's document is; then each related leaf's items.
+   * @param {any} entry @param {any} row
+   * @returns {any[]}
+   */
+  const tupleOf = (entry, row) => {
+    const plan = entry.planned.plan;
+    const rounded = row[ROUNDED_INTEGERS];
+    const docs = plan.bindings.map((/** @type {any} */ binding, /** @type {number} */ i) => {
+      const entityMapping = mapping.entities[binding.entity];
+      // no prototype: a column may be named as anything an object inherits
+      /** @type {any} */
+      const own = Object.create(null);
+      /** @type {any} */
+      const carried = {};
+      entityRowColumns(entityMapping).forEach((name, j) => {
+        own[name] = row[`r${i}_${j}`];
+        if (rounded?.[`r${i}_${j}`] !== undefined) carried[name] = rounded[`r${i}_${j}`];
+      });
+      if (Object.keys(carried).length > 0) Object.defineProperty(own, ROUNDED_INTEGERS, { value: carried });
+      if (entityMapping.document !== false) own.__doc = row[`r${i}_doc`];
+      return checkBytes(entry, mergeEntityRow(entityMapping, own, '__doc'), binding.entity);
+    });
+    return [...docs, ...plan.row.leaves.map((/** @type {any} */ leaf, /** @type {number} */ k) =>
+      projectedLeafItems(leaf, row, `h${k}`))];
+  };
   /** The plan-shape refusal on a native plan: a full-table SCAN of any
    * referenced root, verified against the database's own plan output. */
   const guardEntityScan = (entry) => {
@@ -3945,6 +3986,8 @@ export function createEntityQueryEngine(context) {
           return answerOf(entry, groupItems(group, rows)
             .map((row) => checkBytes(entry, row, entry.planned.referenced[0])));
         }
+        if (entry.planned.plan.row !== undefined)
+          return answerOf(entry, rows.flatMap((row) => entry.rowResidual(tupleOf(entry, row), externals)));
         const project = entry.planned.plan.project;
         if (project != null) {
           return answerOf(entry,
@@ -4141,6 +4184,7 @@ export function createEntityQueryEngine(context) {
             `the fetch crossed the profile's maxRows bound of ${entry.rowBound}`,
             { docPath: entities.get(rowEntity)?.docPath, collection: rowEntity });
         }
+        if (entry.planned.plan.row !== undefined) return entry.rowResidual(tupleOf(entry, row), externals);
         const project = entry.planned.plan.project;
         if (project != null) return projectedTreeItems(project, row, 'p')
           .map((item) => checkBytes(entry, item, entry.planned.referenced[0]));

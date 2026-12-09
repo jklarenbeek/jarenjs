@@ -4608,7 +4608,13 @@ constructor of its members, literals and the operators that cannot raise
 operator alone, ran in the engine over every row of the entity (`set`). It now
 runs as a statement, the binding's rows fetched as a bare binding return
 fetches them, and the engine runs the return over each decoded row (`row`):
-the answers are the engine's, as before.
+the answers are the engine's, as before. So does such a return over an INNER
+equijoin of entity bindings, and a constructor that also reads the count of a
+hop or the member a keyed hop reaches: the statement fetches every binding's
+row beside the others, and each hop's value as a projection fetches it, and
+the engine runs the return over each statement row in the order it ran the
+join. A return over a source the planner flattens, or beside a group join's
+`$let` read only by its count, still runs in the engine.
 
 - `explain()` names `row` mode where it named `set`, with the statement in
   `sql`, its `order`, and `residual: { mode: 'row', reasons }`; the reason is
@@ -4619,7 +4625,16 @@ the answers are the engine's, as before.
   (`streaming: 'row'`), so `strictStreaming` no longer refuses it.
 - A profile that refuses a full scan judges the statement by the database's own
   plan, as for a native read, where it refused every such document; a return
-  over a join, beside a hop, or of any other operator is refused as before.
+  of any other operator, or over a source the planner flattens, is refused as
+  before. A profile's predicate on an entity narrows every read of it the
+  statement makes, a later binding's and a hop's subselect included, and
+  counts toward the dialect's term bound (`predicate.termBound`) as a
+  projection's does.
+- A join is read as a native join is: `maxRows` bounds the statement's rows —
+  the pairs the join keeps — where the engine's fetch bounded each root's, and
+  only the rows the statement fetches are decoded, so a row the join never
+  keeps no longer raises `JD2003` or crosses `maxBytes` on its way to the
+  engine.
 
 ## Measured costs
 

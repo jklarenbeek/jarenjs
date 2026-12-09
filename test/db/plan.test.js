@@ -18,7 +18,7 @@ import {
   normalizeEntities, explainMapping, sqliteDialect, assertNoSqlText,
   PLANNER_REASONS, reasonId, PLAN_VERSION,
 } from '@jarenjs/db';
-import { predicateTerms, boundPredicateTerms } from '../../packages/db/src/plan.js';
+import { predicateTerms, boundPredicateTerms, mapHops, hopsOf } from '../../packages/db/src/plan.js';
 
 const MODEL = {
   $model: '0.1',
@@ -1196,6 +1196,47 @@ describe('the predicate term bound', () => {
     assert.strictEqual(predicateTerms(hop.plan), 3, 'one filter and two refinements');
     assert.strictEqual(boundPredicateTerms(hop, 2).mode, 'set');
     assert.strictEqual(boundPredicateTerms(hop, 3), hop);
+  });
+
+  it('a return run per fetched row over a join or beside a hop binds each binding and each hop by its position in the row', () => {
+    const MODEL = { $model: '0.1', entities: {
+      Person: { schema: { type: 'object', required: ['id'], properties: {
+        id: { type: 'string', 'x-entity': { key: true } }, age: { type: 'integer', 'x-entity': { index: true } } } } },
+      Pet: { schema: { type: 'object', required: ['pid'], properties: {
+        pid: { type: 'string', 'x-entity': { key: true } }, ownerId: { type: 'string', 'x-entity': { index: true } },
+        kind: { type: 'string', 'x-entity': { index: true } } } } } } };
+    const entities = normalizeEntities(MODEL);
+    const mapping = explainMapping(MODEL);
+    const pets = { $count: { $for: { b: '$.Pet[*]' }, $where: { $and: [{ $eq: ['$b.ownerId', '$a.id'] }, { $eq: ['$b.kind', 'cat'] }] },
+      $return: '$b' } };
+    // a join beside a hop: every binding at its position, the hop's value after them, read where the document writes it
+    const joined = { $for: { a: '$.Person[*]', b: '$.Pet[*]' }, $where: { $eq: ['$a.id', '$b.ownerId'] },
+      $return: { k: { $upper: '$b.kind' }, at: { n: pets } } };
+    const written = structuredClone(joined);
+    const planned = planEntityQuery(joined, entities, mapping);
+    assert.strictEqual(planned.mode, 'row');
+    assert.deepStrictEqual(planned.rowReturn, { $for: { a: '$[0][0]', b: '$[0][1]' },
+      $return: [{ k: { $upper: '$b.kind' }, at: { n: '$[0][2][*]' } }] });
+    assert.deepStrictEqual(joined, written, 'the document is the caller\'s, and is left as written');
+    assert.strictEqual(planned.plan.ret, null);
+    assert.strictEqual(planned.plan.project, null);
+    assert.deepStrictEqual(Object.keys(planned.plan.row.leaves[0]), ['count']);
+    // the hop is a read of its entity a profile's predicate narrows, and its filter is counted
+    assert.strictEqual(hopsOf(planned.plan).length, 1);
+    assert.strictEqual(predicateTerms(planned.plan), 1);
+    const narrowed = mapHops(planned.plan, (hop) => ({ ...hop, filter: null }));
+    assert.strictEqual(narrowed.row.leaves[0].count.filter, null);
+    // one binding and no hop is the binding's own selection, as before
+    const single = planEntityQuery({ $for: { a: '$.Person[*]' }, $return: { i: '$a.id', n: { $default: ['$a.age', 0] } } },
+      entities, mapping);
+    assert.strictEqual(single.mode, 'row');
+    assert.deepStrictEqual(single.rowReturn.$for, { a: '$[*]' });
+    assert.strictEqual(single.plan.ret, 'a');
+    assert.strictEqual(single.plan.row, undefined);
+    // a projection the statement rebuilds keeps its leaves as it planned them
+    const projected = planEntityQuery({ $for: { a: '$.Person[*]' }, $return: { i: '$a.id', n: pets } }, entities, mapping);
+    assert.strictEqual(projected.mode, 'native');
+    assert.deepStrictEqual(Object.keys(projected.plan.project.leaves[1]), ['count']);
   });
 
   it('counts the comparison that compiles slowest as four: an inequality or a negation against an external operand on a document member', () => {

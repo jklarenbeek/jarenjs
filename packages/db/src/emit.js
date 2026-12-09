@@ -19,7 +19,7 @@
 
 import { codePointPrefixSuccessor } from '@jarenjs/core/string';
 import { plainFamily, bindsText, ranksGroupsApart, inequalityKey } from './algebra.js';
-import { physicalSelection, integerParameter } from './physical.js';
+import { physicalSelection, physicalRead, integerParameter } from './physical.js';
 import { columnKindFor } from './scalar-types.js';
 import { isNumericType } from './types.js';
 import { decimalEdge, decimalIntervals, INTERVAL_EDGES } from './double-interval.js';
@@ -521,6 +521,21 @@ export function entityTableColumns(entityMapping) {
   return [...entityMapping.columns.map((column) => column.physical ?? column.name),
     ...(entityMapping.foreignKeys ?? []).map((key) => key.column),
     ...(entityMapping.document === false ? [] : ['doc'])];
+}
+
+/**
+ * The columns of an entity's row a row residual's tuple fetches, under the
+ * names a fetch of the whole row reads them by: every column of the table
+ * but its document, which rides as text beside them — on an adopted table
+ * its mapped columns, what {@link physicalSelection} selects, since a column
+ * layout declares no relation and so no foreign key of its own. The
+ * statement names each by its position and the decoder restores these
+ * names, so the merge reads the row the set residual's fetch reads.
+ * @param {{ columns: { name: string, physical?: string }[], foreignKeys?: { column: string }[] }} entityMapping
+ * @returns {string[]}
+ */
+export function entityRowColumns(entityMapping) {
+  return entityTableColumns({ ...entityMapping, document: false });
 }
 
 /**
@@ -2233,10 +2248,14 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
  * exactly the engine's nested-loop order — determinism the oracle
  * depends on. A navigation hop is a correlated subselect over the related
  * entity's table (`EXISTS`, `COUNT(*)`, or one scalar read), and a root
- * quantifier wraps the statement in `EXISTS`.
+ * quantifier wraps the statement in `EXISTS`. A row residual's tuple
+ * (`plan.row`) selects every binding's row beside the others.
  * @param {any} plan - from `planEntityQuery`
  * @param {any} dialect
- * @param {(entity: string) => { table: string, schema?: string }} physicalOf
+ * @param {(entity: string) => { table: string, schema?: string }} physicalOf - an entity's
+ *   table; the engine's also says whether it keeps a document (`document`), an
+ *   adopted table's mapping (`mapping`), and the columns a tuple fetches of its
+ *   row (`rowColumns`, {@link entityRowColumns})
  * @returns {{ sql: string, slots: ParamSlot[] }}
  */
 export function emitEntityPlan(plan, dialect, physicalOf) {
@@ -2355,6 +2374,28 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   };
 
   const ret = plan.ret;
+  /**
+   * A row residual's tuple (`plan.row`): every binding's row, each column
+   * named by its binding's and its own position (`r<i>_<j>`, the document
+   * text `r<i>_doc`) — two bindings share column names, a self-join every
+   * one, and a name of the row's own could meet one the statement adds —
+   * then each related leaf as a projection reads it (`vh<k>`, `th<k>`).
+   * @returns {string}
+   */
+  const tupleSelection = () => [
+    ...plan.bindings.flatMap((/** @type {any} */ binding, /** @type {number} */ i) => {
+      const physical = physicalOf(binding.entity);
+      const alias = aliasOf(binding.name);
+      // an adopted table's column is read through its codec, as its row read whole reads it
+      const columns = physical.rowColumns.map((/** @type {string} */ name, /** @type {number} */ j) => {
+        const mapped = physical.mapping?.columns.find((/** @type {any} */ column) => (column.physical ?? column.name) === name);
+        return `${mapped === undefined ? `${alias}.${q(name)}` : physicalRead(mapped, dialect, `${alias}.`)} AS ${q(`r${i}_${j}`)}`;
+      });
+      return physical.document === false ? columns
+        : [...columns, `${dialect.jsonText(docOf(binding.name))} AS ${q(`r${i}_doc`)}`];
+    }),
+    ...plan.row.leaves.map((/** @type {any} */ leaf, /** @type {number} */ k) => projectedPair(leaf, `h${k}`)),
+  ].join(', ');
   // every returned column plus the document rendered to text; the
   // caller merges them back into the entity shape — or, for a projected
   // shape, one value/type pair per DISTINCT leaf and no document at all
@@ -2425,6 +2466,8 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
       + `${numericGroup(plan.scalarAggregate) ? groupSafe(plan.scalarAggregate) : '1'} AS ${q('_safe')}`
     : plan.aggregate === 'count'
     ? (plan.quantifier === undefined ? `COUNT(*) AS ${q('value')}` : '1')
+    : plan.row !== undefined
+      ? tupleSelection()
     : plan.project != null
       // `p`-prefixed, because a bare `t0` would collide with this
       // plan's own binding aliases

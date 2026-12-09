@@ -74,6 +74,27 @@ describe('an entity named __proto__', () => {
     finally { await store.close(); }
   });
 
+  it('a member named __proto__ is a column a join run per fetched row reads into its document', async () => {
+    const model = { $model: '0.1', entities: own({ A: entity(own({ ['__proto__']: { type: 'string' } })) }) };
+    const store = await openStore(model, { driver: nodeDriver() });
+    try {
+      await store.entity('A').create(own({ id: 'a1', ['__proto__']: 'pp' }));
+      const document = { $for: { a: '$.A[*]', b: '$.A[*]' }, $where: { $eq: ['$a.id', '$b.id'] },
+        $return: { u: { $upper: '$a.id' }, p: { $concat: ['$b.__proto__', '!'] } } };
+      assert.strictEqual((await store.explain(document)).mode, 'row');
+      assert.deepStrictEqual(await store.execute(document), { u: 'A1', p: 'pp!' });
+      assert.deepStrictEqual(await store.execute(document), await store.execute(document, { pushdown: false }));
+      // a member named __proto__ of the return holding a hop's count reads the count fetched for it
+      const counted = { $for: { a: '$.A[*]' }, $return: own({ u: { $upper: '$a.id' },
+        ['__proto__']: { $count: { $for: { b: '$.A[*]' }, $where: { $eq: ['$b.id', '$a.id'] }, $return: '$b' } } }) };
+      assert.strictEqual((await store.explain(counted)).mode, 'row');
+      const answer = await store.execute(counted);
+      assert.deepStrictEqual(answer, own({ u: 'A1', ['__proto__']: 1 }));
+      assert.deepStrictEqual(answer, await store.execute(counted, { pushdown: false }));
+    }
+    finally { await store.close(); }
+  });
+
   it('is migrated: a member added, the entity dropped and created again', async () => {
     const withExtra = { $model: '0.1', entities: own({
       ['__proto__']: entity({ tags: many('Tag'), kids: many('Kid', { via: 'parentId', onDelete: 'cascade' }), extra: { type: 'string' } }),

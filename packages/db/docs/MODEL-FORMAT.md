@@ -4100,9 +4100,10 @@ negative index) and whose column, if it has one, stores text and reads no NULL
 as a present `null`, `$count` and `$exists` over a member path, `$concat` over
 literals and members typed only as scalars or `null`, and `$add`, `$sub`, `$mul`
 and `$div` over number literals and members typed exactly `number` or `integer`
-that read no NULL as a present `null` (§10.6). On an entity of one binding a
-window over such a projection rides the statement, and the engine runs the
-constructor over each fetched row (§10.6). Boolean
+that read no NULL as a present `null` (§10.6). A window over such a projection
+rides the statement, one binding's or a join's, and the engine runs the
+constructor over each fetched row, every binding's decoded row beside the
+others (§10.6). Boolean
 predicates may span bindings when each leaf uses one binding's proven total
 forms. The mandatory column equalities still establish the join graph;
 a disjunction is never treated as a mandatory join edge. Compatible path
@@ -4461,12 +4462,20 @@ a number appears only where `capabilities.rowEstimates` is filled):
   stays in the engine where a pushed conjunct runs as a registered function
   (`plan.registeredFunction`), which the database may leave unevaluated on a
   row the engine evaluates and raises on. On an entity the return runs per
-  fetched row (`row`, still named `entity.projection`) over one binding: such
-  a constructor, windowed or not, or one of those operators alone, unwindowed
-  (it may yield no item for a row), each row the entity document the set
-  residual's fetch decodes it to, a column's NULL absent or a present `null`
-  by its policy (§9.3). A join, a constructor beside a hop or a related
-  count, and a binding whose source the planner flattens stay in the engine;
+  fetched row (`row`, still named `entity.projection`) over one binding or an
+  INNER equijoin of several (§10.2): such a constructor, windowed or not, or
+  one of those operators alone, unwindowed (it may yield no item for a row).
+  Each statement row hands the engine every binding's row, each the entity
+  document the set residual's fetch decodes it to (a column's NULL absent or a
+  present `null` by its policy, §9.3), in the engine's nested-loop order. A
+  constructor may also hold the count of a hop or the member a keyed hop
+  reaches (§10.1), which the statement reads as a projection does, as a
+  correlated subselect beside the rows, and the return reads that value where
+  the document writes the hop: no item where the hop reaches no row or the row
+  does not carry the member, as the engine's hop answers. A hop that may reach
+  several rows read as a value and a FLWOR the planner
+  rewrites before it plans it — a source it flattens, a group join's `$let`
+  read only by its count, which it inlines — stay in the engine;
 - a collection's conjunct after one that can raise — one the engine decides,
   or one that runs as a registered function — which runs as a registered function itself
   where the driver registers one, else in the engine (`predicate.afterRaising`):

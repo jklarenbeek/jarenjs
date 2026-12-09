@@ -978,6 +978,23 @@ if (url) {
       assert.equal(reasonOf(above), 'predicate.termBound');
       assert.deepEqual(await store.execute(keyed(BOUND + 1)), await store.execute(keyed(BOUND + 1), { pushdown: false }));
     }));
+    it('a value leaf beside an operator, run per fetched row, counts its filter and a profile\'s predicate as a projection\'s does',
+      () => using(HOSTS[1], MODEL, DOCUMENTS, async (store) => {
+        /** @param {number} count */
+        const leaf = (count) => [{ $for: { it: '$.Post[*]' }, $return: { pid: '$it.pid', t: { $upper: '$it.title' }, by: {
+          $for: { r1: '$.User[*]' }, $where: inner(count), $return: '$r1.name' } } }];
+        const within = await store.explain(leaf(BOUND / 2));
+        assert.equal(within.mode, 'row', JSON.stringify(within.reasons));
+        const above = await store.explain(leaf(BOUND / 2 + 1));
+        assert.equal(above.mode, 'set');
+        assert.equal(reasonOf(above), 'predicate.termBound');
+        assert.deepEqual(await store.execute(leaf(BOUND / 2)), await store.execute(leaf(BOUND / 2), { pushdown: false }));
+        const profileOf = (/** @type {number} */ count) => ({ predicates: { User: { $and: Array.from({ length: count }, (_, i) => ({ $lt: ['$it.age', i + 1000] })) } } });
+        assert.equal((await store.explain(leaf(0), { profile: profileOf(BOUND / 2) })).mode, 'row');
+        const bounded = await store.explain(leaf(0), { profile: profileOf(BOUND / 2 + 1) });
+        assert.equal(bounded.mode, 'set');
+        assert.equal(reasonOf(bounded), 'predicate.termBound');
+      }));
     it('a profile predicate is read twice by a value leaf and counts twice', () => using(HOSTS[1], MODEL, DOCUMENTS, async (store) => {
       const profileOf = (/** @type {number} */ count) => ({ predicates: { User: { $and: Array.from({ length: count }, (_, i) => ({ $lt: ['$it.age', i + 1000] })) } } });
       const leaf = [{ $for: { it: '$.Post[*]' }, $return: { pid: '$it.pid', by: hop('$r1.name') } }];

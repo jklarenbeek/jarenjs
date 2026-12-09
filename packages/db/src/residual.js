@@ -102,9 +102,10 @@ export function compilePackedResidual(document, limits, operators, zoneProvider,
  * Compile the per-row projection for row-mode evaluation.
  * @param {any} rowDocument - The planner's complete one-row document
  *   (`{ $for: { <the document's own binding>: '$[*]' },
- *   $return: [ <its $return> ] }`). It arrives whole because the binding
- *   and the projection that references it must agree, and the planner is
- *   the only place that knows the name.
+ *   $return: [ <its $return> ] }`, or over an entity's tuple each binding
+ *   at its position, `$[0][<i>]`). It arrives whole because the bindings
+ *   and the projection that references them must agree, and the planner is
+ *   the only place that knows the names.
  * @param {any} [limits]
  * @param {{ functions?: any, extensions?: any, calendar?: any } | null} [operators]
  * @param {any} [zoneProvider] - the injected clock
@@ -114,7 +115,7 @@ export function compileRowResidual(rowDocument, limits, operators, zoneProvider)
   const compiled = compileJsonQuery(rowDocument, residualOptions(limits, operators, zoneProvider));
   return (row, externals) => {
     const packed = compiled([row], externals);
-    // one binding → exactly one packed array of that row's items
+    // one row, bound once → exactly one packed array of that row's items
     return /** @type {any[]} */ (packed);
   };
 }
