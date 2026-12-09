@@ -563,12 +563,23 @@ describe('PostgreSQL: a literal comparison reads the typed extraction alone', ()
     assert.ok(literal.sql.includes(`("gx_q" IS NOT NULL AND ${intervals('$1')})`), literal.sql);
     assert.deepStrictEqual(literal.slots, [{ literal: decimalIntervals([5, 2 ** 60]) }]);
     // an external list's slot binds its numbers' intervals, the column `= ANY` of them (an `OR` keeps a
-    // sublink from a join); its text branch, the list itself; each branch beside whether the list holds its kind
-    const external = emitted({ $eq: ['$it.q', '$xs[*]'] });
+    // sublink from a join); on a store that validates nothing, its text branch, the list itself; each
+    // branch beside whether the list holds its kind
+    const unvalidated = planQuery({ $for: { it: '$[*]' }, $where: { $eq: ['$it.q', '$xs[*]'] }, $return: '$it.id' },
+      { ...shape, unvalidated: true }).plan;
+    const external = emitPlan(unvalidated, pg, ITEMS_PHYSICAL);
     assert.ok(external.sql.includes(`"gx_q" = ANY(${found('$4')})`), external.sql);
     assert.deepStrictEqual(external.slots, [{ external: 'xs', json: true, list: true, holds: 'text' },
       { external: 'xs', json: true, list: true }, { external: 'xs', json: true, list: true, holds: 'number' },
       { external: 'xs', json: true, list: true, intervals: true }]);
+    // a store that validates its writes holds no string at the integer member: the number branch alone
+    const validated = emitted({ $eq: ['$it.q', '$xs[*]'] });
+    assert.ok(validated.slots.every((/** @type {any} */ slot) => slot.holds === undefined), JSON.stringify(validated.slots));
+    assert.ok(validated.slots.some((/** @type {any} */ slot) => slot.intervals === true), JSON.stringify(validated.slots));
+    const where = validated.sql.slice(validated.sql.indexOf(' WHERE '));
+    assert.match(where, /END\) IN \('number'\) AND "gx_q" = ANY\(/);
+    assert.doesNotMatch(where, /END\) = 'text'/);
+    assert.match(external.sql, /END\) = 'text'/);
     // a column that holds the member as JSON compares an external number with each edge as JSON, beside its type
     const json = emitPlan(planQuery({ $for: { it: '$[*]' }, $where: { $eq: ['$it.q', '$x'] }, $return: '$it.id' }, shape).plan,
       pg, { ...ITEMS_PHYSICAL, jsonColumns: new Set(['gx_q']) });

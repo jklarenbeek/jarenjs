@@ -600,17 +600,18 @@ delete it or fix it.
   so a pair and an ordering compare such a key exactly where another writer
   may have spelled it otherwise. Wanted: a scalar `after` that resumes exactly
   over such a key, and the order of a key past 2^53 read as the double.
-- [ ] **On PostgreSQL a list holding both kinds over a member of one type
-  reads every document without the member.** The branch of the other kind
-  reads the member from the document, since a store that validates nothing may
+- [ ] **On PostgreSQL, on a store that validates nothing, a list holding both
+  kinds over a member of one type reads every document without the member.**
+  The branch of the other kind reads the member from the document, since a store that validates nothing may
   hold that kind there, and stands beside the member's column read NULL, which
   is what the column holds for such a document, so the member's index finds
   those rows (one run: 20,000 documents, a number member, a mixed list 39 ms
   before, 2.2 ms now, where a list of numbers takes 2.0 ms). A document without
   the member, or with a `null` there, is such a row too, so the branch reads
-  each of them (half the documents without the member: 4.8 ms). Wanted: that
-  branch answered without reading those rows where the store's writes keep the
-  member's type, or an index that keys the member's other kind.
+  each of them (half the documents without the member: 4.8 ms). A store that
+  validates its writes has no such branch (the schema keeps the member's
+  kind). Wanted: an index that keys the member's other kind, so a store that
+  validates nothing seeks it without the documents that lack the member.
 - [ ] **Several processes sharing one store namespace have no fence and no
   measured contention.** A namespace several executables read and write
   together (people and sessions every product resolves) is opened without an

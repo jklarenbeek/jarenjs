@@ -762,6 +762,25 @@ function membershipOperand(node) {
 }
 
 /**
+ * The kinds of a list's items a member can equal, where a store's writes
+ * keep it to fewer than both: on a store that validates them, a member the
+ * schema types as scalars holds strings (`text`) or numbers (`number`) only
+ * where it declares them, so an item of a kind it does not declare equals no
+ * document. `null` where both are possible, where the store validates
+ * nothing, and where the schema holds neither (a boolean member, whose
+ * equality with a boolean an external list carries).
+ * @param {import('./algebra.js').PlanRef} ref @param {any} shape
+ * @returns {('text' | 'number')[] | null}
+ */
+function heldKinds(ref, shape) {
+  if (shape === undefined || shape.unvalidated === true || shape.schema === undefined) return null;
+  const families = scalarFamilies(shape.schema, ref.segments);
+  if (families === null) return null;
+  const kinds = /** @type {('text' | 'number')[]} */ (['text', 'number'].filter((kind) => families.includes(/** @type {any} */ (kind))));
+  return kinds.length === 1 ? kinds : null;
+}
+
+/**
  * The membership plan for one member and one list. String and number
  * items bind as the list; a `null` or a boolean in it is the type test
  * `$eq` against that literal already plans (a present null, a present
@@ -769,17 +788,23 @@ function membershipOperand(node) {
  * equality with it, composed by `or`. An empty list matches nothing.
  * @param {import('./algebra.js').PlanRef} ref
  * @param {{ list: any[] } | { ext: string }} operand
+ * @param {any} [shape] - the binding's shape: on a store that validates its
+ *   writes, an item of a kind the member never holds is dropped
+ *   ({@link heldKinds}), and an external's list carries the kinds it may match
  */
-function membershipPlan(ref, operand) {
-  if ('ext' in operand) return exactly({ p: 'in', ref, operand });
+function membershipPlan(ref, operand, shape) {
+  const kinds = heldKinds(ref, shape);
+  if ('ext' in operand) return exactly({ p: 'in', ref, operand, ...(kinds === null ? {} : { kinds }) });
   const infinite = (/** @type {unknown} */ value) => value === Infinity || value === -Infinity;
-  const scalars = [...new Set(operand.list.filter((value) => typeof value === 'string' || (typeof value === 'number' && !infinite(value))))];
+  const held = (/** @type {unknown} */ value) => kinds === null || kinds.includes(typeof value === 'string' ? 'text' : 'number');
+  const scalars = [...new Set(operand.list.filter((value) => (typeof value === 'string' || (typeof value === 'number' && !infinite(value)))
+    && held(value)))];
   const typeNames = [...new Set(operand.list.filter((value) => value === null || typeof value === 'boolean')
     .map((value) => (value === null ? 'null' : value ? 'true' : 'false')))];
   /** @type {any[]} */
   const items = [];
   if (scalars.length > 0) items.push({ p: 'in', ref, operand: { list: scalars } });
-  for (const lit of new Set(operand.list.filter(infinite))) items.push({ p: 'cmp', op: 'eq', ref, operand: { lit } });
+  for (const lit of new Set(operand.list.filter((value) => infinite(value) && held(value)))) items.push({ p: 'cmp', op: 'eq', ref, operand: { lit } });
   for (const typeName of typeNames) items.push({ p: 'typeIs', ref, types: [typeName], positive: true });
   if (items.length === 0) return exactly({ p: 'const', value: false });
   return exactly(items.length === 1 ? items[0] : { p: 'or', items });
@@ -794,7 +819,7 @@ function planMembership(args, itSlot, shape) {
   for (const [member, list] of [[left, right], [right, left]]) {
     const ref = pathRef(member, itSlot, shape);
     const operand = ref === null ? null : membershipOperand(list);
-    if (ref !== null && operand !== null) return membershipPlan(ref, operand);
+    if (ref !== null && operand !== null) return membershipPlan(ref, operand, shape);
   }
   return null;
 }
@@ -2094,6 +2119,9 @@ function planPredicate(node, itSlot, shape) {
           ? { p: 'typeIs', ref, types: [], positive: true }
           : { p: 'const', value: false });
       }
+      // a member a store's validated writes keep to the other kind equals no such literal
+      const kinds = op === 'eq' && (typeof lit === 'string' || typeof lit === 'number') ? heldKinds(ref, shape) : null;
+      if (kinds !== null && !kinds.includes(typeof lit === 'string' ? 'text' : 'number')) return exactly({ p: 'const', value: false });
     }
     return exactly({ p: 'cmp', op: /** @type {any} */ (op), ref, operand });
   }

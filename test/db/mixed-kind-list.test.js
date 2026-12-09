@@ -16,6 +16,9 @@
  * On PostgreSQL the branch of the other kind stands beside the member's
  * column read NULL, which is what a document of that kind is there, so the
  * member's index seeks both branches and no statement reads every document.
+ * A store that validates its writes holds no document of the other kind, so
+ * it has no such branch: a literal of that kind equals nothing, and an
+ * external's list is tested at the member's kind alone.
  * Every answer equals the residual's.
  */
 import { after, before, describe, it } from 'node:test';
@@ -137,6 +140,21 @@ const SEEKS = {
   sameTextAtInteger: [/SEARCH c USING INDEX c_by_i \(gx_i=\?\)/],
   otherTextAtBoolean: [/SEARCH c USING INDEX c_by_b \(gx_b=\?\)/],
 };
+/**
+ * The cases of {@link ACROSS} a store that validates its writes answers
+ * with no row read: the member holds its own kind alone there, so a literal
+ * of the other kind, or a list of such literals, equals no document.
+ */
+const EXCLUDED = new Set(['numberAtString', 'numberFirstAtString', 'numbersSeqAtString', 'textAtNumber', 'sameTextAtNumber',
+  'textsSeqAtNumber', 'longTextAtNumber', 'longTextsSeqAtInteger', 'textAtInteger', 'sameTextAtInteger']);
+/**
+ * What the SQLite plan of a case of {@link ACROSS} seeks on a store that
+ * validates its writes: an external list is tested at the member's own kind
+ * alone, so the other kind's seek is gone.
+ */
+const VALIDATED_SEEKS = { ...SEEKS, textsListAtString: [/c_by_s \(gx_s=\?\)/], textsListAtNumber: [/c_by_n \(gx_n=\?\)/],
+  longTextsListAtNumber: [/c_by_n \(gx_n=\?\)/] };
+
 /** Answered as the residual answers, whatever the store holds. */
 const DIFFERENCES = {
   numberApart: over({ $and: [{ $ne: ['$it.n', 5] }, { $ne: ['$it.n', 's1'] }, { $lt: ['$it.n', 9] }] }),
@@ -186,16 +204,22 @@ describe('SQLite: a member of one type compared with a list of both kinds', () =
       try {
         const c = store.collection('c');
         await answersAlike(c, validating ? new Set() : new Set(UNVALIDATED.map((doc) => doc.id)));
+        const seeks = /** @type {Record<string, RegExp[]>} */ (validating ? VALIDATED_SEEKS : SEEKS);
         for (const [name, [document, externals]] of Object.entries(ACROSS)) {
           const plan = await c.explain(document, { externals });
           assert.equal(plan.mode, 'native', name);
-          for (const seek of SEEKS[/** @type {keyof typeof SEEKS} */ (name)] ?? []) assert.match(plan.scanNarrative, seek, `${name}: ${plan.scanNarrative}`);
-          if (name in SEEKS) assert.doesNotMatch(plan.scanNarrative.replace(/LIST SUBQUERY \d+; SCAN c\b/, ''), /\bSCAN c\b/, `${name}: ${plan.scanNarrative}`);
+          // a store that validates its writes holds no document of the other kind: the statement's filter is false
+          assert.equal(/ WHERE 0 ORDER BY /.test(plan.sql), validating && EXCLUDED.has(name), `${name}: ${plan.sql}`);
+          if (validating && EXCLUDED.has(name)) continue;
+          for (const seek of seeks[name] ?? []) assert.match(plan.scanNarrative, seek, `${name}: ${plan.scanNarrative}`);
+          if (name in seeks) assert.doesNotMatch(plan.scanNarrative.replace(/LIST SUBQUERY \d+; SCAN c\b/, ''), /\bSCAN c\b/, `${name}: ${plan.scanNarrative}`);
         }
         // a list without a number reads no row of the number branch: whether
-        // it holds one is a constant of the call, ahead of the seek
+        // it holds one is a constant of the call, ahead of the seek; a store
+        // that validates its writes has no number branch at a string member
         const strings = await c.explain(ACROSS.textsListAtString[0], { externals: ACROSS.textsListAtString[1] });
-        assert.match(strings.sql, /\? = 'true' AND "gx_s" >= '-' AND "gx_s" < ':'/);
+        if (validating) assert.doesNotMatch(strings.sql, /"gx_s" >= '-'/);
+        else assert.match(strings.sql, /\? = 'true' AND "gx_s" >= '-' AND "gx_s" < ':'/);
         // an ordering of strings at a number member keeps to the rows holding a string
         const below = await c.explain(ACROSS.externalTextsBelowAtNumber[0], { externals: ACROSS.externalTextsBelowAtNumber[1] });
         assert.match(below.sql, /"rowid" IN \(SELECT "rowid" FROM "c" WHERE typeof\(\?\) = 'text' AND json_type\("doc", '\$\."n"'\) = 'text' AND /);
@@ -248,6 +272,13 @@ describe('PostgreSQL: a member of one type compared with a list of both kinds', 
           assert.equal(plan.mode, 'native', name);
           assert.match(plan.scanNarrative, /Bitmap Index Scan on c_by_[ns]\b|Index (Only )?Scan using c_by_[ns] on c\b/, `${name}: ${plan.scanNarrative}`);
           assert.doesNotMatch(plan.scanNarrative, /Seq Scan on c(?!\w| interval_row)/, `${name}: ${plan.scanNarrative}`);
+          // the other kind's branch stands beside the member's column read NULL, which every document
+          // without the member is too; a store that validates its writes holds no such kind, so has no such branch
+          if (validating) assert.doesNotMatch(plan.sql, /"gx_[ns]" IS NULL/, `${name}: ${plan.sql}`);
+        }
+        if (!validating) {
+          const numbers = await c.explain(CASES.numberMember[0], { externals: CASES.numberMember[1] });
+          assert.match(numbers.sql, /"gx_n" IS NULL/, numbers.sql);
         }
       }
       finally { await store.close(); }

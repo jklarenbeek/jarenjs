@@ -1426,6 +1426,8 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
     if ('ext' in pred.operand) {
       const list = { external: pred.operand.ext };
       const slot = () => param({ external: pred.operand.ext, json: true, list: true });
+      // a member a store's validated writes keep to one kind is tested at that kind alone
+      if (pred.kinds?.length === 1) return branch(pred.kinds[0], slot, list);
       if (dialect.decimalDigits !== true) return `(${branch('text', slot, list)} OR ${branch('number', slot, list)})`;
       // whether the list holds an item of a branch's kind is a constant of
       // the call, so a branch it holds none of folds away, and the other one

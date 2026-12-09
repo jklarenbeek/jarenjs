@@ -4662,6 +4662,26 @@ as they were, and an added trigger fires on none of the rows already held.
   table matched the plan's source, which on a shared file is another product's.
   Pass the namespace the plan was made in, as `migrate()` does.
 
+## 96. A store that validates its writes compares a member at its declared kind alone
+
+A member the schema types as strings alone, or as numbers alone, compared by
+`$eq` with a literal of the other kind, or with a list holding items of both,
+was tested at both kinds on every store, since a store that validates nothing
+may hold either there. On a store that validates its writes (`compileSchema`)
+a literal of the other kind now equals no document: one alone plans as false,
+and a list drops such items. An external's list (`$ids[*]`) is tested at the
+member's kind alone, so on PostgreSQL it no longer reads every document
+without the member beside its index.
+
+- The answers are the engine's for every document the schema admits. A
+  document a store wrote while it validated nothing, and that holds the other
+  kind at such a member, is no longer found by such a comparison once the
+  store validates; a member pair compared by `$eq` was already read at the
+  schema's kinds there. Re-write such documents, or open that store without
+  `compileSchema`, which tests both kinds as before.
+- `explain()` shows the narrower statement; a comparison that equals nothing
+  reads no row.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
