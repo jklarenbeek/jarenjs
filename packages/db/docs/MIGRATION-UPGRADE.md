@@ -4734,9 +4734,15 @@ out.
   `PRAGMA busy_timeout` on the store's connection reads it back. The
   engine's own `busy_timeout` reads `0` between transactions: a test that
   reads it from the database handle beneath a store sees that.
-- A script of several statements run outside a transaction is not retried:
-  the engine waits for it, as before. A handle a caller lends the driver,
-  and the Bun and WebAssembly drivers, keep the engine's own wait.
+- A statement's preparation and a cursor's first step are retried as a
+  statement is. A script of several statements run outside a transaction,
+  a checkpoint, and a cursor over SQL that may write (until it is done,
+  ended or fails) are not retried: the engine waits for them, as before.
+  A handle a caller lends the driver, and the Bun and WebAssembly drivers,
+  keep the engine's own wait.
+- The wait holds the thread, as the engine's own did: a process that must
+  keep answering while one of its writes waits opens the store with the
+  worker, pool or process driver.
 
 ## 100. On a store that validates nothing, two entity members compare as the engine does
 

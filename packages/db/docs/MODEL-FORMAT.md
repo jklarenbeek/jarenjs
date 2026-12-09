@@ -1082,13 +1082,21 @@ busy file refused did nothing, so the Node driver (in-thread, worker and
 process) retries it after a random 0-2 ms until `busyTimeout` has passed
 since the first refusal, and the engine waits nothing there; the same
 run then measured the longest write at 45-98 ms (p99 17-26 ms) and the
-shares within 1.2x. A transaction's start (`BEGIN`, a first savepoint) is retried the
-same way. Inside a transaction the engine keeps the whole `busyTimeout`,
-since a statement there cannot be retried alone, and so does a script
-of several statements outside one. `busyTimeout` keeps its meaning — the
-longest a call waits for the lock — and reads back as set. A database
-handle a caller lends the driver keeps the engine's own wait, and so do
-the Bun and WebAssembly drivers.
+shares within 1.2x. A transaction's start (`BEGIN`, a first savepoint), a
+statement's preparation and a cursor's first step are retried the same
+way; a write whose commit a reader refused was rolled back whole, so its
+retry writes once. Inside a transaction the engine keeps the whole
+`busyTimeout`, since a statement there cannot be retried alone, and so
+does, outside one, a script of several statements, a checkpoint (which
+answers `busy` in its row), and a cursor over SQL that may write, from
+its first step to its last, since it commits at its last step after its
+rows were handed out. `busyTimeout` keeps its meaning — the longest a
+call waits for the lock — and reads back as set. A database handle a
+caller lends the driver keeps the engine's own wait, and so do the Bun
+and WebAssembly drivers. The wait holds the thread, as the engine's own
+does: a process that must keep answering while one of its writes waits
+opens the store with the worker, pool or process driver, whose wait
+holds their worker instead.
 
 **A SQLite file's text encoding is checked at open.** Every native text
 comparison, order and page assumes SQLite's `BINARY` collation is code point

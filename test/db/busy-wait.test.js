@@ -28,6 +28,24 @@ process.stdout.write('held\\n');
 setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, Number(process.argv[3]));
 `;
 
+/** Holds every lock of a rollback-journal file, readers' included, for
+ * argv[3] ms, saying `held` once it has it. */
+const EXCLUDER = `import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(process.argv[2]);
+db.exec('BEGIN EXCLUSIVE');
+process.stdout.write('held\\n');
+setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, Number(process.argv[3]));
+`;
+
+/** Holds a read of argv[2] open for argv[3] ms, saying `held` once it has it. */
+const READER = `import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(process.argv[2]);
+db.exec('BEGIN');
+db.prepare('SELECT count(*) AS n FROM t').get();
+process.stdout.write('held\\n');
+setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, Number(process.argv[3]));
+`;
+
 /** Writes back to back through the binding until argv[3] (epoch ms), then
  * says how many writes it made. */
 const WRITER = `import { nodeDriver } from '@jarenjs/db/node';
@@ -126,6 +144,28 @@ it('the engine waits nothing outside a transaction and the whole wait inside one
     assert.equal(engine(owned), 900);
     connection.exec('RELEASE s');
     assert.equal(engine(owned), 0);
+    // a cursor that writes holds the engine's wait from its first step until
+    // it is done, ended or failing; a checkpoint holds it for its call; a
+    // cursor that only reads never does
+    const writing = connection.prepare('INSERT INTO t(who) VALUES (?), (?) RETURNING id').iterate(['a', 'b']);
+    writing.next();
+    assert.equal(engine(owned), 900);
+    writing.next();
+    assert.equal(writing.next().done, true);
+    assert.equal(engine(owned), 0);
+    const ended = connection.prepare('INSERT INTO t(who) VALUES (?) RETURNING id').iterate(['c']);
+    ended.next();
+    assert.equal(engine(owned), 900);
+    ended.return?.(undefined);
+    assert.equal(engine(owned), 0);
+    assert.throws(() => [...connection.prepare('INSERT INTO t(id) VALUES (?) RETURNING id').iterate([1])], /UNIQUE/);
+    assert.equal(engine(owned), 0);
+    connection.prepare('PRAGMA wal_checkpoint(PASSIVE)').all([]);
+    assert.equal(engine(owned), 0);
+    const reading = connection.prepare('SELECT who FROM t').iterate([]);
+    reading.next();
+    assert.equal(engine(owned), 0);
+    reading.return?.(undefined);
   }
   finally { connection.close(); }
   const lent = new DatabaseSync(file);
@@ -200,6 +240,109 @@ it('a prepared busy_timeout statement sets and reads the binding\'s wait through
     assert.deepEqual({ changes: reading.run([]).changes }, { changes: 0 });
     assert.deepEqual(reading.all([]).map((/** @type {any} */ row) => ({ ...row })), [{ timeout: 140 }]);
     assert.deepEqual([...reading.iterate([])].map((/** @type {any} */ row) => ({ ...row })), [{ timeout: 140 }]);
+  }
+  finally { connection.close(); }
+}));
+
+it('a fresh open reading the schema and a cursor\'s first step wait out a lock that shuts readers out', native, async () => {
+  const { dbPath: file, cleanup } = tempDbPath();
+  const setup = new DatabaseSync(file);
+  setup.exec("PRAGMA journal_mode = delete; CREATE TABLE t(id INTEGER PRIMARY KEY, who TEXT); INSERT INTO t(who) VALUES ('first')");
+  setup.close();
+  try {
+    // the open's first preparation reads the schema under the holder's lock
+    let holder = await child(EXCLUDER, [file, '300'], 'held');
+    let started = Date.now();
+    const connection = await nodeDriver().open(file, { timeout: 2000 });
+    try {
+      assert.ok(Date.now() - started >= 200, 'the open waited for the lock');
+      await holder.exited;
+      const select = connection.prepare('SELECT who FROM t');
+      holder = await child(EXCLUDER, [file, '300'], 'held');
+      started = Date.now();
+      assert.deepEqual([...select.iterate([])].map((/** @type {any} */ row) => row.who), ['first']);
+      assert.ok(Date.now() - started >= 200, 'the cursor\'s first step waited for the lock');
+      await holder.exited;
+      // a cursor over a column that can hold a large integer steps the same way
+      const ids = connection.prepare('SELECT id FROM t');
+      holder = await child(EXCLUDER, [file, '300'], 'held');
+      started = Date.now();
+      assert.deepEqual([...ids.iterate([])].map((/** @type {any} */ row) => row.id), [1]);
+      assert.ok(Date.now() - started >= 200, 'the decoding cursor\'s first step waited for the lock');
+      await holder.exited;
+      // a cursor left after its first row ends without another step
+      const cursor = select.iterate([]);
+      assert.equal(cursor.next().value.who, 'first');
+      assert.equal(cursor.return?.(undefined)?.done, true);
+      assert.equal(cursor.next().done, true);
+    }
+    finally { connection.close(); }
+  }
+  finally { cleanup(); }
+});
+
+it('a write whose commit a reader refuses is retried whole and lands once; a cursor that writes waits to its last step', native, async () => {
+  const { dbPath: file, cleanup } = tempDbPath();
+  const setup = new DatabaseSync(file);
+  setup.exec('PRAGMA journal_mode = delete; CREATE TABLE t(id INTEGER PRIMARY KEY, who TEXT)');
+  setup.close();
+  try {
+    const connection = await nodeDriver().open(file, { timeout: 2000 });
+    try {
+      // a rollback journal's commit needs every reader gone
+      let holder = await child(READER, [file, '300'], 'held');
+      let started = Date.now();
+      connection.prepare('INSERT INTO t(who) VALUES (?)').run(['statement']);
+      assert.ok(Date.now() - started >= 200, 'the write waited for the reader');
+      await holder.exited;
+      assert.equal(count(connection), 1, 'the refused commit left nothing, and the retry wrote once');
+      // a cursor that writes commits at its last step, after its rows
+      holder = await child(READER, [file, '300'], 'held');
+      started = Date.now();
+      const rows = [...connection.prepare('INSERT INTO t(who) VALUES (?) RETURNING who').iterate(['cursor'])];
+      assert.ok(Date.now() - started >= 200, 'the cursor waited for the reader at its commit');
+      assert.deepEqual(rows.map((/** @type {any} */ row) => row.who), ['cursor']);
+      await holder.exited;
+      assert.equal(count(connection), 2);
+      // and the binding waits for the next statement as before
+      holder = await child(HOLDER, [file, '300'], 'held');
+      started = Date.now();
+      connection.prepare('INSERT INTO t(who) VALUES (?)').run(['after']);
+      assert.ok(Date.now() - started >= 200, 'the next write waited for the lock');
+      await holder.exited;
+      // a writing cursor ended early, or failing, leaves the binding's wait as it was
+      const ended = connection.prepare('INSERT INTO t(who) VALUES (?) RETURNING id').iterate(['ended']);
+      assert.equal(typeof ended.next().value.id, 'number');
+      assert.equal(ended.return?.(undefined)?.done, true);
+      assert.throws(() => [...connection.prepare('INSERT INTO t(id) VALUES (?) RETURNING id').iterate([1])],
+        /UNIQUE/);
+      assert.deepEqual({ ...connection.prepare('PRAGMA busy_timeout').get([]) }, { timeout: 2000 });
+    }
+    finally { connection.close(); }
+  }
+  finally { cleanup(); }
+});
+
+it('a checkpoint that waits for readers waits under the engine, and answers busy only past the wait', native, () => withFile(async (file) => {
+  const connection = await nodeDriver().open(file, { timeout: 2000 });
+  try {
+    connection.prepare('INSERT INTO t(who) VALUES (?)').run(['logged']);
+    let holder = await child(READER, [file, '300'], 'held');
+    let started = Date.now();
+    const [row] = connection.prepare('PRAGMA wal_checkpoint(TRUNCATE)').all([]);
+    assert.ok(Date.now() - started >= 200, 'the checkpoint waited for the reader');
+    assert.equal(Number(row.busy), 0);
+    await holder.exited;
+    connection.prepare('INSERT INTO t(who) VALUES (?)').run(['logged again']);
+    connection.exec('PRAGMA busy_timeout = 200');
+    holder = await child(READER, [file, '3000'], 'held');
+    started = Date.now();
+    const cursor = connection.prepare('PRAGMA main.wal_checkpoint(TRUNCATE)').iterate([]);
+    assert.equal(Number(cursor.next().value.busy), 1, 'busy past the wait');
+    assert.ok(Date.now() - started >= 150, 'and only after the wait');
+    assert.equal(cursor.next().done, true);
+    holder.kill();
+    await holder.exited;
   }
   finally { connection.close(); }
 }));

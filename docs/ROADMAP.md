@@ -633,6 +633,22 @@ delete it or fix it.
   Wanted: a store that notices a migration of its namespace (refused,
   retryable, until it opens again) without a read per call where nothing
   migrates, and a live query that sees another process's commits.
+- [ ] **Two stores of one file on one thread wait for each other for the
+  whole busy timeout.** Two stores a process opens over the same file with
+  the in-thread Node driver (two namespaces, say) each hold a connection of
+  their own. While one runs a transaction across an `await`, a write of the
+  other waits for the file's lock on the same thread, synchronously, as
+  every in-thread wait does (MODEL-FORMAT §4): the transaction cannot go on
+  to commit, so the write waits out `busyTimeout` (5 s by default), the
+  process runs nothing meanwhile, and the write is refused (`JD2005`)
+  before the transaction commits. A read, a write outside any transaction,
+  and a second write on the store that holds the transaction (queued behind
+  it) are not affected; with the worker driver each store's wait holds a
+  worker and both writes land. Wanted: a write outside a transaction that
+  finds a transaction open on the same file in its own thread waits for
+  that transaction's end without holding the thread, as a store queues its
+  own writers; failing that, a refusal at once, naming the transaction it
+  would wait for.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
