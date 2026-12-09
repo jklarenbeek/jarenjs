@@ -6644,8 +6644,16 @@ export function planPhysicalMigration(connection, fromModel, toModel, options) {
     const source = scope === undefined ? whole : whole.filter((object) => scope.tables.includes(object.owner));
     const dispositions = options.dispositions ?? {};
     const keys = source.map(physicalObjectKey);
-    if (Object.keys(dispositions).some((key) => !keys.includes(key)) || keys.some((key) => !['preserve', 'replace', 'drop'].includes(dispositions[key])))
-      throw refuse('JD0021', 'every physical source object must have an explicit preserve, replace or drop disposition');
+    const unknown = Object.keys(dispositions).filter((key) => !keys.includes(key));
+    const missing = keys.filter((key) => !['preserve', 'replace', 'drop'].includes(dispositions[key]));
+    if (unknown.length > 0 || missing.length > 0) {
+      // name what is off, so a plan over hundreds of objects says which
+      const named = (/** @type {string[]} */ list, /** @type {string} */ what) => (list.length === 0 ? []
+        : [`${list.length} ${what} (${list.slice(0, 5).join(', ')}${list.length > 5 ? ', …' : ''})`]);
+      throw refuse('JD0021', 'every physical source object must have an explicit preserve, replace or drop disposition: '
+        + [...named(missing, 'source object(s) without one'), ...named(unknown, 'disposition(s) naming no source object')].join('; ')
+        + (scope === undefined ? '' : ' — a scope inventories its tables and their indexes and triggers'));
+    }
     const assertions = options.assertions ?? [];
     for (const assertion of assertions) {
       if (!assertion || typeof assertion.sql !== 'string' || !/^SELECT\b/i.test(assertion.sql.trim()) || !Array.isArray(assertion.expected))

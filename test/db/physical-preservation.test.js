@@ -71,3 +71,18 @@ it('saved preservation plans validate dispositions again before any migration wr
   }
   finally { rmSync(directory, { recursive: true, force: true }); }
 });
+
+it('a plan missing dispositions names the source objects without one, and dispositions naming none', async () => {
+  const db = await nodeDriver().open(':memory:');
+  try {
+    db.exec('CREATE TABLE rows(id INTEGER PRIMARY KEY,value TEXT); CREATE INDEX rows_value ON rows(value)');
+    await assert.rejects(async () => planPhysicalMigration(db, model, model, { id: 'short', steps: [],
+      dispositions: { 'table:rows': 'preserve', 'index:gone': 'preserve' } }), (error) => {
+      assert.equal(/** @type {any} */ (error).code, 'JD0021');
+      assert.match(String(/** @type {any} */ (error).message), /1 source object\(s\) without one \(index:rows_value\)/);
+      assert.match(String(/** @type {any} */ (error).message), /1 disposition\(s\) naming no source object \(index:gone\)/);
+      return true;
+    });
+  }
+  finally { db.close(); }
+});
