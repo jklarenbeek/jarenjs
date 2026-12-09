@@ -8,10 +8,10 @@
  * `ANY` column, an expression its vocabulary does not spell — is left out and
  * named, so a draft is never mistaken for a translation.
  */
-import { planTable } from './dialects/sqlite-schema.js';
-import { relationalEmitter, relationalIdentifier as q } from './relational.js';
-import { postgresDialect } from './dialects/postgres.js';
-import { DbCompileError } from './errors.js';
+import { planTable } from './sqlite-schema.js';
+import { relationalEmitter, relationalIdentifier as q } from '../relational.js';
+import { postgresDialect } from './postgres.js';
+import { DbCompileError } from '../errors.js';
 
 /** Each SQLite column type as a PostgreSQL column of the codec that type verifies as. */
 const TYPES = Object.freeze({ INTEGER: 'bigint', REAL: 'double precision', TEXT: 'text', BLOB: 'bytea', NUMERIC: 'numeric' });
