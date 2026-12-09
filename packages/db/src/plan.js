@@ -762,6 +762,16 @@ function membershipOperand(node) {
 }
 
 /**
+ * Whether a member may hold a value of any kind: on a store that validates
+ * nothing, a collection's member or an entity's document member, but not an
+ * entity's column, which holds the value its codec writes.
+ * @param {{ segments: any[] }} ref @param {any} shape
+ */
+function holdsAnyKind(ref, shape) {
+  return shape.unvalidated === true && shape.entityFlavors?.has(canonicalOf(ref.segments)) !== true;
+}
+
+/**
  * The kinds of a list's items a member can equal, where a store's writes
  * keep it to fewer than both: on a store that validates them, a member the
  * schema types as scalars holds strings (`text`) or numbers (`number`) only
@@ -773,9 +783,7 @@ function membershipOperand(node) {
  * @returns {('text' | 'number')[] | null}
  */
 function heldKinds(ref, shape) {
-  if (shape === undefined || shape.unvalidated === true || shape.schema === undefined) return null;
-  // an entity's members are held to their kinds only where the store validates its writes
-  if (shape.entityFlavors !== undefined && shape.validated !== true) return null;
+  if (shape === undefined || shape.schema === undefined || holdsAnyKind(ref, shape)) return null;
   const families = scalarFamilies(shape.schema, ref.segments);
   if (families === null) return null;
   const kinds = /** @type {('text' | 'number')[]} */ (['text', 'number'].filter((kind) => families.includes(/** @type {any} */ (kind))));
@@ -2095,9 +2103,13 @@ function planPredicate(node, itSlot, shape) {
         // a store that validates nothing may hold any value at either member,
         // so each side may hold every scalar family, each tested by its JSON
         // type, and an object or an array, compared as one beside another
-        if (shape.unvalidated === true)
+        const anyLeft = holdsAnyKind(ref, shape);
+        const anyRight = holdsAnyKind(other, shape);
+        if (anyLeft && anyRight)
           return exactly({ p: 'refCmp', op, left: { ...ref, families: FAMILY_ORDER },
             right: { ...other, families: FAMILY_ORDER }, structures: true });
+        // an entity's column beside a document member that may hold anything: the engine's
+        if (anyLeft || anyRight) return { refusal: refusal(node.name, PREDICATE_REASONS.joinTerritory) };
         return exactly({ p: 'refCmp', op, left: { ...ref, families: leftFamilies },
           right: { ...other, families: rightFamilies } });
       }
@@ -4378,8 +4390,10 @@ export function entityShape(entity, entityMapping, zoneStamp = null) {
     columnByCanonical: new Map(),
     entityFlavors: flavors,
     columnOnly: entityMapping.document === false,
-    // set by a store that validates its writes: its entities' members hold the kinds their schema declares
-    ...(entity.validated === true ? { validated: true } : {}),
+    // set by a store that validates its writes: its entities' members hold the
+    // kinds their schema declares; on one that validates nothing a member may
+    // hold any value, as a collection's may
+    ...(entity.validated === true ? { validated: true } : { unvalidated: true }),
     ...(temporals.length === 0 ? {} : { temporals, temporalPlanner: entity.temporalHooks.planner,
       // a zoned key only narrows the rows the engine decides: read beside
       // the store's stamp, a zoned comparison narrows a set residual's

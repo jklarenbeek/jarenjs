@@ -313,3 +313,26 @@ describe('SQLite: an entity member compared with a literal or a list of the othe
     });
   }
 });
+
+describe('SQLite: two entity members compared on a store that validates nothing', () => {
+  it('answers as the engine does over values of every kind at a document member, beside another or a column', async () => {
+    const MODEL_AB = { $model: '0.1', entities: { Item: { schema: { type: 'object', properties: {
+      id: { type: 'string', 'x-entity': { key: true } },
+      c: { type: 'string' }, p: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } } } } } } };
+    const store = await openStore(MODEL_AB, { driver: nodeDriver() });
+    try {
+      const values = ['x', '1', 1, 5, true, null, 'y', 0.5];
+      let at = 0;
+      // the column c holds the text its codec writes; the document members hold any value
+      for (const a of values) for (const b of values) await store.entity('Item').create({ id: `r${String(at++).padStart(2, '0')}`, c: ['1', 'x', 'y'][at % 3], p: { a, b } });
+      for (const op of ['$eq', '$ne', '$lt', '$le', '$gt', '$ge']) {
+        for (const where of [{ [op]: ['$it.p.a', '$it.p.b'] }, { $not: { [op]: ['$it.p.a', '$it.p.b'] } },
+          { [op]: ['$it.c', '$it.p.b'] }, { $not: { [op]: ['$it.c', '$it.p.b'] } }]) {
+          const query = { $for: { it: '$.Item[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' };
+          assert.deepEqual(await store.execute(query), await store.execute(query, { pushdown: false }), JSON.stringify(where));
+        }
+      }
+    }
+    finally { await store.close(); }
+  });
+});

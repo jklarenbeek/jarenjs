@@ -4738,6 +4738,18 @@ out.
   the engine waits for it, as before. A handle a caller lends the driver,
   and the Bun and WebAssembly drivers, keep the engine's own wait.
 
+## 100. On a store that validates nothing, two entity members compare as the engine does
+
+On a store opened without `compileSchema`, an entity's document member may
+hold a value of any kind, as a collection's member may. A comparison of two
+such members (`$eq`, `$ne`, `$lt`, `$le`, `$gt`, `$ge`, plain or negated) now
+tests each value by its JSON type, as the engine compares it, where it compared
+them as the kinds their schema declares: `1` beside `true` read as equal and two
+`null`s as different. A document member compared with an entity's column is
+answered by the engine. A column holds the value its codec writes, so two
+columns still compare natively as their declared kinds. A store that validates
+its writes plans as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
