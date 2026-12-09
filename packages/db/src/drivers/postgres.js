@@ -513,7 +513,10 @@ export function adaptPostgresClient(client, options = undefined) {
     serverTimeouts: options?.serverTimeouts === true,
     preparedMode: options?.prepared ?? 'named',
     cursorCancel: typeof options?.cancel === 'function',
-    limits, queueCapacity: limits.maxPending,
+    // a store's admission holds every waiting call, each bounded by its
+    // queueTimeout, as on every host; `maxPending` bounds this session's own
+    // request queue, which a store's admission feeds one call at a time
+    limits,
     metrics: () => Object.freeze({ ...requests.metrics(), ...cursors.metrics(), statements: names.size, transaction: fate }),
     transactionState: () => fate,
     // a session the server or the network dropped: every later call

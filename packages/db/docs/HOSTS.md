@@ -61,8 +61,11 @@ MVCC snapshot and may delay database maintenance.
 its positive integer values; malformed bounds, including explicit `null`,
 refuse `JD0003` before acquisition. Omit a bound to keep its default.
 Each driver admits eight sessions and queues up to
-64 opens; each session queues up to 64 requests and holds at most 64 cursors and
-256 statement identities. Native fetches take up to 64 rows; `get()` fetches one.
+64 opens; each session queues up to 64 requests of its own and holds at most 64
+cursors and 256 statement identities. A store's admission sits above that queue
+and feeds it one call at a time: it holds every waiting call, each for at most
+`queueTimeout` (`JD2091` past it), as a store on SQLite does, so a burst of calls
+on one store is queued on both engines alike. Native fetches take up to 64 rows; `get()` fetches one.
 `windowBytes` (1 MiB) sizes the next fetch: a fetch whose rows passed it is
 read, since it has already arrived whole, and the cursor's next fetch asks for as
 many rows of that size as fit, down to one, so a row past the window is read on
@@ -857,8 +860,9 @@ A file pool opens exactly one writer and `readers` read-only workers, verifies W
 and routes explicitly classified reads to readers. Unclassified work goes to the
 writer. `:memory:` uses the writer alone. A pool opened with `readOnly: true` has
 only read-only workers and requires an already-WAL file. Default reader count is
-two (allowed range zero through 32); the queue admits at most `queueCapacity`
-waiting requests (default 64, zero allowed), first in, first out within each lane:
+two (allowed range zero through 32); the queue holds every waiting request, each
+for at most the connection's `queueTimeout`, or at most `queueCapacity` of them
+when that is set (zero allowed: nothing waits), first in, first out within each lane:
 a write waiting for the writer never waits behind reads waiting for a reader, and a
 read never jumps an earlier read. A classified call that is over when it answers
 (`run`, `get`, `all` — never a cursor) may borrow the free writer while every

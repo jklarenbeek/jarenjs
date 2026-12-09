@@ -4807,6 +4807,22 @@ and a grant takes the lane's head: the same burst takes about 110 ms, as one
 worker does. The order is unchanged: a write waiting for the writer goes before
 a read that would borrow it, and reads keep their arrival order.
 
+## 104. A burst of calls on one store is queued on every host
+
+A store on the Node driver held any number of waiting calls, each for at most
+`queueTimeout`; on PostgreSQL the store's admission held `maxPending` (64) and
+refused the next `JD2091`, and a pool with `reads: 'parallel'` refused past its
+`queueCapacity` (64). So 100 gets at once on one store answered on SQLite and
+were refused on PostgreSQL (HOSTS.md).
+
+- A store's admission now holds every waiting call on every host, each for at
+  most `queueTimeout` (`JD2091` past it).
+- `maxPending` still bounds a PostgreSQL session's own request queue, which a
+  store's admission feeds one call at a time.
+- A pool holds every waiting lease unless `queueCapacity` is set; a pool that
+  sets it refuses past it as before. To keep the old bound, pass
+  `queueCapacity: 64`.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

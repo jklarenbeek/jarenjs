@@ -25,9 +25,12 @@ import { nativeDatabaseIdentity } from './file-identity.js';
  */
 export function workerPoolDriver(configuration, driverFactory) {
   const readers = configuration.readers ?? 2;
-  const capacity = configuration.queueCapacity ?? 64;
+  // the waiting leases the queue holds: every one, each bounded by its
+  // queueTimeout, unless the host sets a depth
+  const capacity = configuration.queueCapacity ?? Infinity;
   if (!Number.isSafeInteger(readers) || readers < 0 || readers > 32) throw new TypeError('readers must be an integer from 0 through 32');
-  if (!Number.isSafeInteger(capacity) || capacity < 0) throw new TypeError('queueCapacity must be a nonnegative safe integer');
+  if (configuration.queueCapacity !== undefined && (!Number.isSafeInteger(capacity) || capacity < 0))
+    throw new TypeError('queueCapacity must be a nonnegative safe integer');
   const graceMs = positiveOption('graceMs', configuration.graceMs, 5000);
   return Object.freeze({
     name: 'node-worker-pool-sqlite', dialect: sqliteDialect,
