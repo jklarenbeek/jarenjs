@@ -661,14 +661,15 @@ delete it or fix it.
   it runs on a timer every third of the lease, so a host that holds its
   lease in a store of its own while a migration's step stores on the same
   thread hold a transaction can freeze the same way (read, not measured).
-- [ ] **A pool's parallel reads queue past the pool's capacity and slow down
-  faster than the burst grows.** With `reads: 'parallel'` a burst of reads
-  beyond `queueCapacity` (64 by default) is refused `JD2091`, and with the
-  capacity raised the time grows faster than the burst (measured on 0.270.0:
-  100 gets at once 12 ms, 500 138 ms, 1000 950 ms, 2000 past the 5 s queue
-  wait; one worker answers 1000 in 94 ms, a pool without parallel reads in
-  57 ms). Wanted: parallel reads whose time grows with the burst, and a
-  pool that answers a burst no slower than one worker.
+- [ ] **A burst of concurrent calls on one store is refused on some hosts and
+  queued on others.** On the Node driver (and the worker driver) a store's
+  admission queue holds any number of waiting calls, each bounded by
+  `queueTimeout`: 2,000 gets at once answer in about 100 ms. On PostgreSQL the
+  connection's admission queue holds `maxPending` (64) and refuses the next
+  `JD2091`, so 100 gets at once on one store are refused; a pool with
+  `reads: 'parallel'` refuses past its `queueCapacity` (64) the same way.
+  Wanted: one admission bound for every host, so a program moved between
+  SQLite and PostgreSQL meets the same burst the same way.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

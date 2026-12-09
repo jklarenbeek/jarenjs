@@ -4797,6 +4797,16 @@ not be listed (HOSTS.md).
 - `all()` keeps its own bound (100,000 rows / 16 MiB) and refuses `JD2092`
   past it: read a larger result with a cursor.
 
+## 103. A burst of waiting leases is served in time that grows with it
+
+The lease queue behind the worker pool and the PostgreSQL driver searched its
+waiters on every grant, and for each read that may borrow the writer searched
+them again, so a burst's time grew with its cube: 2,000 gets at once on a pool
+with `reads: 'parallel'` took 8.5 s. Each lane now keeps its own arrival order
+and a grant takes the lane's head: the same burst takes about 110 ms, as one
+worker does. The order is unchanged: a write waiting for the writer goes before
+a read that would borrow it, and reads keep their arrival order.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

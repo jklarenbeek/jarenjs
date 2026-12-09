@@ -14,7 +14,19 @@ import { queueFailure } from './worker-protocol.js';
 
 /** @param {any[]} slots @param {number} capacity @param {() => number} now */
 export function workerQueue(slots, capacity, now) {
-  const waiting = [];
+  // each lane's waiters in arrival order: a grant takes a lane's head, so a
+  // burst is served in time that grows with it
+  /** @type {any[]} */ const writes = [];
+  /** @type {any[]} */ const reads = [];
+  const lane = (/** @type {boolean} */ readOnly) => (readOnly ? reads : writes);
+  // the waiting reads that may borrow the writer
+  let borrowers = 0;
+  /** Take `entry` out of its lane. @param {any} entry @param {number} index */
+  const take = (entry, index) => {
+    lane(entry.readOnly).splice(index, 1);
+    if (entry.borrow) borrowers--;
+    return entry;
+  };
   const waits = [];
   const observers = new Set();
   let stopped = null;
@@ -36,17 +48,20 @@ export function workerQueue(slots, capacity, now) {
       idle();
     } });
   };
-  /** Whether a waiter of this lane is already queued (it goes first). @param {boolean} readOnly */
-  const laneWaiting = (readOnly) => waiting.some((entry) => entry.readOnly === readOnly);
-  /** A free writer a read may borrow: none while a write waits for one. */
-  const borrowable = () => (laneWaiting(false) ? undefined : choose(false));
+  /** A free writer a read may borrow. The write lane is served first, so
+   * no write waits while a writer is free. */
+  const borrowable = () => choose(false);
   const pump = () => {
-    // the first waiter of each lane gets that lane's free slot
-    for (let i = 0; i < waiting.length;) {
-      const entry = waiting[i];
-      const slot = choose(entry.readOnly) ?? (entry.borrow ? borrowable() : undefined);
-      if (slot === undefined) { i++; continue; }
-      grant(slot, waiting.splice(i, 1)[0]);
+    // the head of each lane gets that lane's free slot
+    for (let slot = writes.length > 0 ? choose(false) : undefined; slot !== undefined;
+      slot = writes.length > 0 ? choose(false) : undefined) grant(slot, take(writes[0], 0));
+    for (let slot = reads.length > 0 ? choose(true) : undefined; slot !== undefined;
+      slot = reads.length > 0 ? choose(true) : undefined) grant(slot, take(reads[0], 0));
+    // then a free writer no write waits for goes to the first read that may borrow it
+    for (let slot = borrowers > 0 ? borrowable() : undefined; slot !== undefined;
+      slot = borrowers > 0 ? borrowable() : undefined) {
+      const index = reads.findIndex((entry) => entry.borrow);
+      grant(slot, take(reads[index], index));
     }
   };
   return {
@@ -63,26 +78,31 @@ export function workerQueue(slots, capacity, now) {
         options.signal?.removeEventListener('abort', abort);
       } };
       const abandon = (error) => {
-        const index = waiting.indexOf(entry);
+        const index = lane(readOnly).indexOf(entry);
         if (index < 0) return;
-        waiting.splice(index, 1);
+        take(entry, index);
         entry.cleanup();
         reject(error);
         pump();
       };
       const abort = () => abandon(new DbRuntimeError('JD2064',
         'the queued lease was aborted before acquisition', { cause: options.signal?.reason }));
-      const slot = (laneWaiting(readOnly) ? undefined : choose(readOnly)) ?? (borrow ? borrowable() : undefined);
+      const slot = (lane(readOnly).length > 0 ? undefined : choose(readOnly)) ?? (borrow ? borrowable() : undefined);
       if (slot !== undefined) { grant(slot, entry); return; }
-      if (waiting.length >= capacity) { reject(queueFailure(`lease queue capacity ${capacity} exceeded`, waiting.length)); return; }
-      waiting.push(entry);
+      if (writes.length + reads.length >= capacity) {
+        reject(queueFailure(`lease queue capacity ${capacity} exceeded`, writes.length + reads.length));
+        return;
+      }
+      lane(readOnly).push(entry);
+      if (borrow) borrowers++;
       options.signal?.addEventListener('abort', abort, { once: true });
       if (options.timeoutMs !== undefined) timer = setTimeout(() =>
-        abandon(queueFailure(`lease acquisition exceeded ${options.timeoutMs}ms`, waiting.length)), options.timeoutMs);
+        abandon(queueFailure(`lease acquisition exceeded ${options.timeoutMs}ms`, writes.length + reads.length)), options.timeoutMs);
     }),
     stop(error = new DbRuntimeError('JD2063', 'the worker pool closed before the queued work ran')) {
       stopped = error;
-      for (const entry of waiting.splice(0)) { entry.cleanup?.(); entry.reject(error); }
+      borrowers = 0;
+      for (const entry of [...writes.splice(0), ...reads.splice(0)]) { entry.cleanup?.(); entry.reject(error); }
     },
     drain: () => slots.every((slot) => !slot.active) ? Promise.resolve()
       : new Promise((resolve) => { const done = () => { observers.delete(done); resolve(undefined); }; observers.add(done); }),
@@ -90,7 +110,7 @@ export function workerQueue(slots, capacity, now) {
     metrics: () => {
       const values = [...waits].sort((a, b) => a - b);
       return Object.freeze({ active: slots.filter((s) => s.active).length,
-        idle: slots.filter((s) => !s.active && s.healthy).length, queued: waiting.length,
+        idle: slots.filter((s) => !s.active && s.healthy).length, queued: writes.length + reads.length,
         waitMs: Object.freeze({ p50: values[Math.floor(values.length * 0.5)] ?? 0,
           p95: values[Math.min(values.length - 1, Math.floor(values.length * 0.95))] ?? 0 }) });
     },

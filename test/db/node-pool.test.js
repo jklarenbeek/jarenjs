@@ -50,6 +50,31 @@ describe('worker pool FIFO scheduler', () => {
   });
 });
 
+describe('worker pool lanes under a burst', () => {
+  it('serves thousands of reads that may borrow the writer in arrival order, a write first, in time that grows with them', async () => {
+    const slots = [{ readOnly: false, healthy: true }, { readOnly: true, healthy: true }, { readOnly: true, healthy: true }];
+    const queue = workerQueue(slots, 10000, () => 0);
+    const held = [await queue.acquire(false), await queue.acquire(true), await queue.acquire(true)];
+    const burst = 3000;
+    /** @type {(number | string)[]} */ const order = [];
+    const reads = Array.from({ length: burst }, (_, i) => queue.acquire(true, { borrow: true })
+      .then((/** @type {any} */ lease) => { order.push(i); lease.release(); }));
+    // a write that arrives behind them takes the writer before any of them borrows it
+    const write = queue.acquire(false).then((/** @type {any} */ lease) => { order.push('write'); lease.release(); });
+    assert.equal(queue.metrics().queued, burst + 1);
+    const started = performance.now();
+    for (const lease of held) lease.release();
+    await Promise.all([...reads, write]);
+    const elapsed = performance.now() - started;
+    assert.equal(order[0], 'write');
+    assert.deepEqual(order.slice(1), Array.from({ length: burst }, (_, i) => i));
+    assert.equal(queue.metrics().queued, 0);
+    // each grant takes a lane's head: a scan of the waiters per grant took
+    // seconds for a burst this size
+    assert.ok(elapsed < 1000, `a burst of ${burst} took ${elapsed.toFixed(0)} ms`);
+  });
+});
+
 describe('WAL worker pool', () => {
   it('uses one writer, holds reader cursor affinity, and refuses writes on readers', async () => {
     const { connection, close } = await fixture({ readers: 2, queueCapacity: 1 });
