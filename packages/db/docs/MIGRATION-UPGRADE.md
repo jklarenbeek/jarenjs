@@ -4779,7 +4779,7 @@ with the code that produced them.
 
 | Native runtime / SQLite | Apply all links ms | Status loop ms | No-op apply loop ms | Observation loop ms | Measured at |
 |---|---:|---:|---:|---:|---|
-| node 24.22.1 / 3.53.4 | 8.924 | 172.711 | 168.105 | 80.927 | 2026-12-09T13:05:04.247Z |
+| node 24.22.1 / 3.53.4 | 7.500 | 157.225 | 153.671 | 74.593 | 2026-12-09T14:07:57.215Z |
 | bun 1.4.5 / 3.54.1 | 10.376 | 144.160 | 155.389 | 67.276 | 2026-12-09T10:49:08.387Z |
 
 | Native runtime | Current document JSON bytes | Legacy-shaped JSON projection bytes | Side rows / key+value UTF-8 bytes | SQLite page growth bytes |

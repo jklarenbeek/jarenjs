@@ -254,7 +254,7 @@ included.
 | `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.8 |
 | `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.3 |
-| `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
+| `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.7 |
 | `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./postgres` | 123 | core 63, db 37, json 23 | 5.6 |
