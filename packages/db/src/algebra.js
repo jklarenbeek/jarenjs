@@ -65,7 +65,7 @@ export const PLAN_VERSION = 2;
  *   { p: 'cmp', op: 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge',
  *     ref: PlanRef, operand: PlanOperand } |
  *   { p: 'refCmp', op: 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge',
- *     left: PlanRef, right: PlanRef } |
+ *     left: PlanRef, right: PlanRef, structures?: true } |
  *   { p: 'typeIs', ref: PlanRef, types: string[], positive: boolean } |
  *   { p: 'in', ref: PlanRef, operand: { list: (string | number)[] } | { ext: string } } |
  *   { p: 'strop', kind: 'starts' | 'ends' | 'contains',

@@ -1439,7 +1439,11 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
    * all), and one it holds alone needs no test — except on an engine whose
    * typed read is NULL for every other family, where each side is tested,
    * so that a term is never NULL. Every family's term is true or false,
-   * so the negation composes.
+   * so the negation composes. On a store that validates nothing either side
+   * may hold any family (`structures`), and two objects or two arrays are
+   * equal where their JSON is: PostgreSQL's `jsonb` equality is the
+   * engine's, SQLite compares the JSON text, so there an object's members in
+   * another order differ.
    * @param {any} pred
    * @returns {string}
    */
@@ -1479,6 +1483,11 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         : terms.length === 1 ? terms[0] : `(${terms.join(' AND ')})`;
     };
     const terms = sharing.map(within);
+    if (pred.structures === true && !ordering) {
+      const container = (/** @type {any} */ side) => `${typeOf(side)} IN (${sl('object')}, ${sl('array')})`;
+      const json = (/** @type {any} */ side) => dialect.jsonExtract(docOf(side), pathText(side), 'json');
+      terms.push(`(${container(left)} AND ${container(right)} AND ${json(left)} = ${json(right)})`);
+    }
     // a difference holds wherever both are present and no family's term does,
     // an equality or an ordering where one does
     const decided = pred.op === 'ne'

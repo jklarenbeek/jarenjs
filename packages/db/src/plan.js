@@ -2058,6 +2058,12 @@ function planPredicate(node, itSlot, shape) {
         // their values; any other operand is deep-equality territory
         if (leftFamilies === null || rightFamilies === null)
           return { refusal: refusal(node.name, PREDICATE_REASONS.joinTerritory) };
+        // a store that validates nothing may hold any value at either member,
+        // so each side may hold every scalar family, each tested by its JSON
+        // type, and an object or an array, compared as one beside another
+        if (shape.unvalidated === true)
+          return exactly({ p: 'refCmp', op, left: { ...ref, families: FAMILY_ORDER },
+            right: { ...other, families: FAMILY_ORDER }, structures: true });
         return exactly({ p: 'refCmp', op, left: { ...ref, families: leftFamilies },
           right: { ...other, families: rightFamilies } });
       }

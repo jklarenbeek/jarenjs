@@ -882,7 +882,15 @@ a number never orders against a string; an absent member answers `false` for
 every operator, `$ne` included. Each family's term is true or false, never
 `NULL` (on PostgreSQL the test of a side is the typed value's own `IS NOT
 NULL`), so a negation composes. Two members of one family that hold nothing
-else (`integer` against `number`) keep the plain `vL op vR`. An entity query
+else (`integer` against `number`) keep the plain `vL op vR`. A store that
+validates nothing (no `compileSchema`) may hold any value at either member,
+whatever the schema types there — a SQLite column holds a value of another
+kind converted to its own type (`7` as `'7'`, `'07'` as `7`), a PostgreSQL
+column of one kind holds another as NULL — so there each side may hold every
+family, each tested by its JSON type, and two objects or two arrays are equal
+where their JSON is: `jsonb` equality on PostgreSQL, which is the engine's,
+and the JSON text on SQLite, where an object's members in another order
+differ. An entity query
 keeps that plain form alone: its path comparisons over mapped columns
 compare one family, and every other pair stays with the engine. Two numbers
 compare as the doubles the engine holds, each read as an ordering reads it

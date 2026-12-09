@@ -1908,9 +1908,10 @@ function limitsOf(profile) {
 /**
  * The query engine for one collection.
  * @param {{ connection: any, state: any, collection: any,
- *   physicalPlan: any, profile?: any }} context - `collection` is the
+ *   physicalPlan: any, profile?: any, validated?: boolean }} context - `collection` is the
  *   normalized collection; `physicalPlan` is the DDL plan
- *   (columns, indexes); `profile` is the store-level normalized
+ *   (columns, indexes); `validated` is false where the store validates
+ *   no write; `profile` is the store-level normalized
  *   profile, if one was opened with
  * @returns {{ execute: Function, query: Function, explain: Function }}
  */
@@ -1936,6 +1937,9 @@ export function createQueryEngine(context) {
   const shape = {
     collection: collection.name,
     schema: collection.schema,
+    // a store that validates nothing may hold at a member what its schema
+    // does not type there, which a comparison of two members reads
+    unvalidated: context.validated === false,
     columnByCanonical: physicalPlan.columnByCanonical,
     anyKindColumns: physicalPlan.anyKindColumns,
     guardedColumns: physicalPlan.guardedColumns,

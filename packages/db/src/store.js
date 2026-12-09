@@ -1594,7 +1594,7 @@ function collectionCore(connection, collection, plan, validate, queryState, stor
   const stats = { patchTranslated: 0, patchFallback: 0 };
   const engine = createQueryEngine({
     connection, state: queryState, collection, physicalPlan: plan,
-    profile: storeProfileRef.profile, roots: storeProfileRef.roots,
+    profile: storeProfileRef.profile, roots: storeProfileRef.roots, validated: validate !== null,
   });
 
   const checkValid = (doc) => {
