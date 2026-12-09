@@ -5051,7 +5051,9 @@ export function openStore(model, options) {
               held.use((statement) => statement[method](params));
             return { run: use('run'), get: use('get'), all: use('all') };
           };
-          const relationalBase = { dialect, connection: opened, prepare: prepareRelational };
+          // a namespace's tables are stored behind its prefix: a document names them by their own names
+          const relationalBase = { dialect, connection: opened, prepare: prepareRelational,
+            ...(bookkeeping.namespace === undefined ? {} : { tableName: (/** @type {string} */ table) => physicalName(bookkeeping.namespace, table) }) };
           // the root: reads under the gate, prepared read-only so a pool
           // reader can serve them; a cursor admitted per pull; a write in a
           // top-level transaction of its own that takes the writer lock

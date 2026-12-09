@@ -90,9 +90,14 @@ export const sql = Object.freeze({
 
 /** Compile expressions once, sharing parameter ordering with nested statements.
  * Inline mode is for schema expressions, where SQLite disallows placeholders.
- * @param {{externals?:Record<string,any>, inline?:boolean, dialect?:any, parameterOffset?:number}} [options] */
+ * `tableName` gives the name a document's table is stored under (a store
+ * namespace's prefix): such a table is written under that name with its own
+ * as the alias, so a column the document qualifies by the table still names it.
+ * @param {{externals?:Record<string,any>, inline?:boolean, dialect?:any, parameterOffset?:number,
+ *   tableName?: (table: string) => string}} [options] */
 export function relationalEmitter(options = {}) {
   const dialect = options.dialect ?? sqliteDialect;
+  const stored = options.tableName ?? ((/** @type {string} */ table) => table);
   const strategy = dialect.relational;
   if (dialect.name !== 'sqlite' && !strategy) fail('this dialect has no qualified relational strategy');
   const q = (name) => { relationalIdentifier(name); return dialect.quoteIdentifier(name); };
@@ -195,12 +200,17 @@ export function relationalEmitter(options = {}) {
     return expr(term.by, depth) + (term.direction ? ` ${term.direction.toUpperCase()}` : '')
       + (term.nulls ? ` NULLS ${term.nulls.toUpperCase()}` : '');
   };
+  /** A table under the name it is stored by, aliased by `as` or else by its own name where they differ. @param {string} table @param {string} [as] */
+  const tableRef = (table, as = undefined) => {
+    q(table);
+    const name = stored(table);
+    return q(name) + (as !== undefined ? ` AS ${q(as)}` : name !== table ? ` AS ${q(table)}` : '');
+  };
   const source = (s, depth) => {
-    if (typeof s === 'string') return q(s);
+    if (typeof s === 'string') return tableRef(s);
     check(s, ['table', 'query', 'as'], 'source');
     if (own(s, 'table') === own(s, 'query')) return fail('a source names one table or subquery');
-    return (own(s, 'table') ? q(s.table) : `(${select(s.query, depth + 1)})`)
-      + (s.as === undefined ? '' : ` AS ${q(s.as)}`);
+    return own(s, 'table') ? tableRef(s.table, s.as) : `(${select(s.query, depth + 1)})` + (s.as === undefined ? '' : ` AS ${q(s.as)}`);
   };
   const projection = (columns, depth) => {
     if (columns === undefined || columns === '*') return '*';
@@ -254,7 +264,7 @@ export function relationalEmitter(options = {}) {
   };
   const mutation = (spec) => {
     check(spec, ['op', 'table', 'set', 'where', 'values', 'source', 'columns', 'conflict', 'ignore', 'returning', 'reporting'], 'mutation');
-    const table = q(spec.table);
+    const table = tableRef(spec.table);
     let out;
     if (spec.op === 'update' || spec.op === 'delete') {
       if (!own(spec, 'where')) fail('update/delete require an explicit where (use 1 for all rows)');
@@ -331,7 +341,12 @@ export function relationalEmitter(options = {}) {
 export function planRelational(document, options) {
   readOptions(options, ['externals', 'dialect', 'signal'], 'planRelational()');
   readControls(options, 'planRelational()');
-  const emitter = relationalEmitter(options);
+  return planDocument(document, options);
+}
+
+/** @param {any} document @param {{ externals?: any, dialect?: any, tableName?: (table: string) => string }} [options] */
+function planDocument(document, options) {
+  const emitter = relationalEmitter({ externals: options?.externals, dialect: options?.dialect, tableName: options?.tableName });
   const writing = isJsonObject(document) && own(document, 'op');
   return { sql: writing ? emitter.mutation(document) : emitter.select(document),
     params: emitter.params, access: writing ? 'write' : 'read' };
@@ -353,6 +368,8 @@ export function planRelational(document, options) {
  *   spec's `open(scope)` prepares on the scope it is given
  * @property {(run: (scope: any) => any, signal?: AbortSignal) => any} write -
  *   runs a write inside a transaction (its own, or a savepoint of the one open)
+ * @property {(table: string) => string} [tableName] - the name a document's
+ *   table is stored under (a store namespace's prefix); its own by default
  * @property {(table: string) => void} [beforeWrite] - the write rules,
  *   checked inside the write's transaction before its statement
  * @property {(table: string) => void} [afterWrite] - bookkeeping once the
@@ -370,6 +387,31 @@ export function planRelational(document, options) {
 /** A driver failure met by a relational operation, classified — never raw. */
 const classified = (error) => wrapDriverError(error, { docPath: '/relational' });
 
+/**
+ * A write refused by a unique or primary-key constraint, with `unique:
+ * true`, the table the document named as `table` and the constraint's
+ * columns as `columns`, read from the driver's report: SQLite's `UNIQUE
+ * constraint failed: t.a, t.b` (result codes 2067, 1555), PostgreSQL's
+ * `Key (a, b)=(…)` (`23505`). A table stored under another name (a store
+ * namespace's) is still named as the document named it, so a caller matches
+ * these members, never the engine's text. Its code and class are the
+ * classifier's (`JD2005`, `constraint`).
+ * @param {any} error @param {string} table @param {string} stored
+ */
+function namedUnique(error, table, stored) {
+  const cause = error?.cause;
+  const extended = typeof cause?.errcode === 'number' ? cause.errcode : null;
+  const sqlite = extended === 2067 || extended === 1555 ? /constraint failed: (.+)$/.exec(String(cause.message ?? '')) : null;
+  const postgres = cause?.code === '23505' ? /^Key \((.+?)\)=/.exec(String(cause.detail ?? '')) : null;
+  if ((sqlite === null && postgres === null) || typeof table !== 'string') return error;
+  error.unique = true;
+  error.table = table;
+  error.columns = sqlite !== null
+    ? sqlite[1].split(', ').map((member) => member.startsWith(`${stored}.`) ? member.slice(stored.length + 1) : member)
+    : /** @type {RegExpExecArray} */ (postgres)[1].split(', ').map((name) => name.replace(/^"(.*)"$/, '$1'));
+  return error;
+}
+
 /** What a relational call reads from its options: a closed set (`JD0013`). */
 const CALL_OPTIONS = Object.freeze(['externals', 'signal']);
 /** What `iterate` reads: a call's, and the `yieldEvery` the Store's root
@@ -386,7 +428,7 @@ export function relationalEngine(policy) {
   const planFor = (document, options, members = CALL_OPTIONS) => {
     readOptions(options, members, 'relational');
     readControls(options, 'relational');
-    return planRelational(document, { externals: options?.externals, dialect });
+    return planDocument(document, { externals: options?.externals, dialect, tableName: policy.tableName });
   };
   const readPlan = (document, options, members = CALL_OPTIONS) => {
     policy.available();
@@ -447,9 +489,9 @@ export function relationalEngine(policy) {
             policy.afterWrite?.(table);
             const affected = Number(result.changes);
             if (!insertion || affected === 0 || result.lastInsertRowid === undefined) return { affected };
-            return chain(keepsRowids(scope, table), (rowid) => (rowid ? { affected, lastInsertRowid: result.lastInsertRowid } : { affected }));
+            return chain(keepsRowids(scope, policy.tableName?.(table) ?? table), (rowid) => (rowid ? { affected, lastInsertRowid: result.lastInsertRowid } : { affected }));
           })));
-      }, classified), options?.signal);
+      }, (error) => namedUnique(classified(error), table, policy.tableName?.(table) ?? table)), options?.signal);
     }),
   });
 }

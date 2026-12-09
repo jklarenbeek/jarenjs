@@ -4703,6 +4703,22 @@ declares them, without a link that creates them again.
   `NOT (x IS NULL)`; declare the first with
   `sql.binary('IS NOT', sql.column('x'), sql.value(null))`.
 
+## 98. A store namespace's relational documents name its own tables
+
+`store.relational` (and `store.sync.relational`, `tx.relational`) on a
+store opened with `namespace` wrote every table a document names as the
+document spelled it, so it read and wrote the default namespace's table of
+that name, or refused that no such table exists. Every table a document
+names is now the namespace's: a document written for the default namespace
+runs unchanged in a namespace.
+
+- A document that spelled a namespace's prefix itself (`shop__products`)
+  now names a table behind the prefix again (`shop__shop__products`), which
+  does not exist; name the table by its own name.
+- A write a unique or primary-key constraint refuses now carries
+  `unique: true`, `table` (as the document named it) and `columns`, on
+  every store; its code and class are unchanged (`JD2005`, `constraint`).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

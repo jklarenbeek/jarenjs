@@ -2042,6 +2042,22 @@ every other store operation is admitted:
   may have updated; `returning` names the row), an insert into a
   `WITHOUT ROWID` table, or on PostgreSQL. SQLite's last rowid belongs
   to the connection, so each of those would report another row's.
+- **In a store namespace a document names its tables by their own
+  names.** Every table a document of a store opened with `namespace`
+  names — a `from`, a join, a subquery's, an insert, update or delete
+  target — is the namespace's, written behind its prefix with its own
+  name as the alias (`"shop__products" AS "products"`), so a column the
+  document qualifies by the table still names it, and the default
+  namespace's table of that name is neither read nor written. `tx.sql`
+  and a table-valued function's argument (`pragma_table_info('x')`) are
+  text the store does not read, and name what they spell;
+  `readSchema(connection, { tables }, namespace)` reads a namespace's
+  tables, columns and keys under their own names.
+- **A write a unique or primary-key constraint refuses names it.** Beside
+  its code and class (`JD2005`, `constraint`) the error carries
+  `unique: true`, `table` — the table as the document named it, so in a
+  namespace without the prefix — and `columns`, the constraint's columns
+  in its order, on both engines; match these, not the engine's text.
 - **Admission is the store's.** A root call on a strict store refuses
   at once while another caller holds the connection, and the synchronous
   surface always does (`JD0012`); the asynchronous root queues under
