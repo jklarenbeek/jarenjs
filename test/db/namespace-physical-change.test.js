@@ -277,6 +277,35 @@ describe('a physical plan of steps in a namespace', () => {
     assert.deepEqual([status.drift, status.upToDate], [null, true]);
     assert.deepEqual(await readBack(path, 'shop'), [{ id: 1, name: 'a', revision: 1 }, { id: 2, name: 'b', revision: 1 }]);
   }));
+
+  it('builds a namespace\'s first tables from a model that declares nothing, each table step planned after the one before', () => onFile(async (path) => {
+    const NOTHING = { $model: '0.1' };
+    const TAG = { name: 'tag', primaryKey: ['id'], columns: [{ name: 'id', type: 'INTEGER' }, { name: 'label', type: 'TEXT' }] };
+    const TAGGED = { $model: '0.1', entities: { ...REVISED.entities, Tag: {
+      schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, label: { type: 'string' } } },
+      physical: { table: 'tag', columns: { id: { name: 'id', codec: 'integer', null: 'reject' }, label: { name: 'label', codec: 'text', null: 'null' } } } } } };
+    // each plan pins the namespace as the steps before it leave it: planned in order on a reference file, applied there as it goes
+    const steps = await onReference((reference) => connected(reference, (connection) => [WIDER, TAG].map((definition) => {
+      const plan = planTableMigration(connection, definition, { id: '0001-part', namespace: 'shop' });
+      applyTableMigration(connection, plan, { namespace: 'shop' });
+      return { kind: 'table', plan };
+    })));
+    // the namespace holds nothing yet, so no object needs a disposition
+    const part = await onReference((empty) => connected(empty, (connection) =>
+      planPhysicalMigration(connection, NOTHING, TAGGED, { id: '0001-part', steps, dispositions: {}, namespace: 'shop' })));
+    const target = { driver: nodeDriver(), path, namespace: 'shop' };
+    assert.deepEqual((await migrate(target, [part], { baseline: NOTHING, model: TAGGED, shadow: false })).applied, ['0001-part']);
+    const status = /** @type {any} */ (await migrationStatus(target, [part], { model: TAGGED }));
+    assert.deepEqual([status.drift, status.upToDate], [null, true]);
+    assert.deepEqual(storedObjects(path).filter((object) => object.type === 'table' && !/_jaren_/.test(object.name)).map((object) => object.name),
+      ['shop__item', 'shop__tag']);
+    const store = await openStore(TAGGED, { driver: nodeDriver(), path, namespace: 'shop' });
+    try {
+      await store.entity('Tag').create({ id: 1, label: 'new' });
+      assert.deepEqual(await store.entity('Tag').get(1), { id: 1, label: 'new' });
+    }
+    finally { await store.close(); }
+  }));
 });
 
 /** Run `body` over a second fresh file, removed after it. @template T @param {(path: string) => Promise<T>} body */

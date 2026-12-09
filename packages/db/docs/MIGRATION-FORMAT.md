@@ -1488,7 +1488,14 @@ under its checksum, so two namespaces holding the same table plan the same
 step. A pending document's table step is admitted when it records them,
 names only logical names and plans a table the document's endpoints map;
 otherwise it is refused before anything runs (`step 0 (table) was not
-planned in the namespace: …`). Before the step runs, on the primary, it is
+planned in the namespace: …`). A namespace's first link may start from a
+model that declares nothing (`{ $model: '0.1' }`), which maps no table, and
+create every table its target maps by table steps: each plan's `source` is
+the namespace as the steps before it leave it, so the steps are planned in
+order on a file whose namespace starts as the target's does, each applied
+there (`applyTableMigration(connection, plan, { namespace })`) before the
+next is planned, and the link is `planPhysicalMigration` over an empty
+namespace with those steps and no disposition. Before the step runs, on the primary, it is
 planned again from what it records over the source the namespace holds,
 and runs only when that is the step exactly: a statement added, left out
 or changed, even under a checksum sealed again, is refused (`JD0021`,

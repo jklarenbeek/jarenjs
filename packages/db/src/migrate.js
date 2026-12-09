@@ -764,6 +764,11 @@ function stepCursor(cursor, synchronous, closed, cursors) {
   return Object.freeze(stepped);
 }
 
+/** Whether a model declares no collection and no entity (`{ $model }` alone).
+ * @param {any} model */
+const declaresNothing = (model) => isJsonObject(model)
+  && ['collections', 'entities'].every((key) => model[key] === undefined || (isJsonObject(model[key]) && Object.keys(model[key]).length === 0));
+
 /**
  * The tables a physical plan owns: every table its two models map — an
  * entity's (physical or managed), a join table, a collection — and every
@@ -773,6 +778,8 @@ function stepCursor(cursor, synchronous, closed, cursors) {
 function ownedTables(fromModel, toModel, steps) {
   const owned = new Set();
   for (const model of [fromModel, toModel]) {
+    // a chain's first link may start from a model that declares nothing: it owns no table
+    if (declaresNothing(model)) continue;
     const mapping = model === fromModel ? asHistory(() => explainMapping(model)) : explainMapping(model);
     for (const entity of Object.values(mapping.entities ?? {})) owned.add(/** @type {any} */ (entity).table);
     for (const table of Object.keys(mapping.joinTables ?? {})) owned.add(table);
