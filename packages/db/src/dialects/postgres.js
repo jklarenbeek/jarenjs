@@ -921,6 +921,9 @@ export function postgresDialect(options = undefined) {
     // (`to_jsonb` of a numeric keeps its scale, of a text is the JSON string)
     jsonValue: (columnSql) => `to_jsonb(${columnSql})`,
     jsonText: (columnSql) => `(${columnSql})::text`,
+    // two objects or two arrays read as `jsonb` (`jsonExtract`'s `json`
+    // kind): its equality is the engine's, members in any order, numbers by value
+    containersEqual: (leftSql, rightSql) => `${leftSql} = ${rightSql}`,
     jsonEmbed: (columnSql) => `(${columnSql})`,
     // an integer past 2^53 crosses as its digits (with the scale a retype
     // left), both branches jsonb

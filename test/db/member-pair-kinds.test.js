@@ -6,14 +6,17 @@
  * a null, an object or an array. Each side's JSON type is tested there, since
  * a SQLite column holds a value of the other kind converted (`7` as `'7'`,
  * `'07'` as `7`) and a PostgreSQL column of one kind holds another as NULL;
- * two objects or two arrays are equal where their JSON is. On a store that
- * validates its writes each member holds its schema's type, so the members'
- * values are compared bare, as before. PostgreSQL's `jsonb` equality is the
- * engine's; SQLite compares the JSON text, so there an object's members in
- * another order differ, where the engine finds them equal.
+ * two objects or two arrays are equal as the engine finds them: an object's
+ * members in any order, numbers by the double, an array's items in order. On a
+ * store that validates its writes each member holds its schema's type, so the
+ * members' values are compared bare, as before.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { JarenValidator } from '@jarenjs/validate';
 import { openStore } from '@jarenjs/db';
@@ -38,13 +41,17 @@ const SCALARS = [{ id: 'f', s: 7, t: '7' }, { id: 'g', s: 7, n: 7 }, { id: 'k', 
   { id: 'b1', s: true, t: true }, { id: 'b2', n: true, m: 1 }];
 /** And of objects and arrays, which a SQLite column of a scalar type refuses. */
 const STRUCTURES = [{ id: 'o1', s: { a: 1, b: 2 }, t: { b: 2, a: 1 } }, { id: 'o2', s: { a: 1 }, t: { a: 1 } },
-  { id: 'a1', s: [7], t: [7] }, { id: 'a2', s: [7, 8], t: 7 }];
+  { id: 'a1', s: [7], t: [7] }, { id: 'a2', s: [7, 8], t: 7 }, { id: 'o3', s: { a: 1, b: 2 }, t: { a: 1 } },
+  { id: 'o4', s: { a: [1, { x: 'y', z: [null] }] }, t: { a: [1, { z: [null], x: 'y' }] } }, { id: 'o5', s: { a: 1 }, t: { a: 1.5 } },
+  { id: 'o6', s: { 'a.b': 1 }, t: { a: { b: 1 } } },
+  { id: 'a3', s: [1, 2], t: [2, 1] }, { id: 'a4', s: [[]], t: [{}] }, { id: 'a5', s: [null], t: [] }, { id: 'a6', s: { a: '1' }, t: { a: 1 } },
+  { id: 'o8', s: { a: 1 }, t: { a: 1, b: 2 } }];
 /** @param {any} where */
 const over = (where) => ({ $for: { it: '$[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' });
 /** Each comparison, and the ids the engine answers of everything both stores could hold. */
 const CASES = {
-  strings: [over({ $eq: ['$it.s', '$it.t'] }), ['a1', 'b1', 'h', 'n1', 'o1', 'o2']],
-  stringsApart: [over({ $ne: ['$it.s', '$it.t'] }), ['a2', 'f', 'p']],
+  strings: [over({ $eq: ['$it.s', '$it.t'] }), ['a1', 'b1', 'h', 'n1', 'o1', 'o2', 'o4']],
+  stringsApart: [over({ $ne: ['$it.s', '$it.t'] }), ['a2', 'a3', 'a4', 'a5', 'a6', 'f', 'o3', 'o5', 'o6', 'o8', 'p']],
   stringsOrdered: [over({ $lt: ['$it.s', '$it.t'] }), ['p']],
   stringsOrderedOrEqual: [over({ $ge: ['$it.s', '$it.t'] }), ['h']],
   stringAtNumber: [over({ $eq: ['$it.s', '$it.n'] }), ['g']],
@@ -52,7 +59,7 @@ const CASES = {
   numbersApart: [over({ $ne: ['$it.n', '$it.m'] }), ['b2', 'k', 'p']],
   numbersOrdered: [over({ $le: ['$it.n', '$it.m'] }), ['l', 'p']],
   stringBelowNumber: [over({ $lt: ['$it.s', '$it.n'] }), []],
-  negated: [over({ $not: { $eq: ['$it.s', '$it.t'] } }), ['a2', 'b2', 'f', 'g', 'k', 'l', 'p']],
+  negated: [over({ $not: { $eq: ['$it.s', '$it.t'] } }), ['a2', 'a3', 'a4', 'a5', 'a6', 'b2', 'f', 'g', 'k', 'l', 'o3', 'o5', 'o6', 'o8', 'p']],
 };
 
 /**
@@ -80,18 +87,14 @@ async function filled(driver, validating, structures) {
 /**
  * Every case's answer on one collection: the engine's, and the residual's.
  * @param {any} c @param {Set<string>} held - the ids the collection holds
- * @param {Set<string>} [differs] - the ids whose native answer is the other one, in every case of two strings
  */
-async function answersAlike(c, held, differs = new Set()) {
+async function answersAlike(c, held) {
   for (const [name, [document, ids]] of Object.entries(CASES)) {
     const expected = ids.filter((id) => held.has(id));
     const residual = await c.execute(document, { pushdown: false });
     assert.deepEqual([residual].flat().filter((id) => id !== undefined), expected, `${name}: the residual`);
     const native = await c.execute(document);
-    const strings = /^(strings|negated)/.test(name) && !/Ordered/.test(name);
-    const flipped = [...differs].filter((id) => strings && held.has(id));
-    const answered = [...expected.filter((id) => !flipped.includes(id)), ...flipped.filter((id) => !expected.includes(id))].sort();
-    assert.deepEqual([native].flat().filter((id) => id !== undefined), answered, name);
+    assert.deepEqual([native].flat().filter((id) => id !== undefined), expected, name);
     assert.equal((await c.explain(document)).mode, 'native', name);
   }
 }
@@ -116,12 +119,37 @@ describe('SQLite: two members compared with each other', () => {
     const store = await filled(nodeDriver(), false, false);
     try {
       await answersAlike(store.collection('c'), ids([...CONFORMING, ...SCALARS]));
-      // two objects of the same members in another order are two JSON texts
-      await answersAlike(store.collection('u'), ids([...CONFORMING, ...SCALARS, ...STRUCTURES]), new Set(['o1']));
+      await answersAlike(store.collection('u'), ids([...CONFORMING, ...SCALARS, ...STRUCTURES]));
       const plan = await store.collection('c').explain(CASES.strings[0]);
       assert.match(where(plan), /json_type\("doc", '\$\."s"'\) = 'text'/, plan.sql);
     }
     finally { await store.close(); }
+  });
+});
+
+describe('SQLite: two containers another writer spelled', () => {
+  it('are equal where the engine reads one value: a number by its double, whatever its digits', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jaren-member-pair-'));
+    try {
+      const path = join(dir, 'store.sqlite');
+      const store = await openStore(MODEL, { driver: nodeDriver(), path });
+      try {
+        const u = store.collection('u');
+        for (const id of ['w1', 'w2', 'w3']) await u.insert({ id });
+        const db = new DatabaseSync(path);
+        try {
+          for (const [id, s, t] of [['w1', '{"a":2}', '{"a":2.0}'], ['w2', '[9007199254740993]', '[9007199254740992]'], ['w3', '{"a":2}', '{"a":2.5}']])
+            db.exec(`UPDATE "u" SET "doc" = jsonb('{"id":"${id}","s":${s},"t":${t}}') WHERE json_extract("doc", '$.id') = '${id}'`);
+        }
+        finally { db.close(); }
+        for (const [document, expected] of [[CASES.strings[0], ['w1', 'w2']], [CASES.stringsApart[0], 'w3']]) {
+          assert.deepEqual(await u.execute(document, { pushdown: false }), expected, 'the residual');
+          assert.deepEqual(await u.execute(document), expected);
+        }
+      }
+      finally { await store.close(); }
+    }
+    finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
 

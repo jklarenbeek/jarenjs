@@ -605,16 +605,6 @@ delete it or fix it.
   each of them (half the documents without the member: 4.8 ms). Wanted: that
   branch answered without reading those rows where the store's writes keep the
   member's type, or an index that keys the member's other kind.
-- [ ] **On SQLite two objects or two arrays at a pair of members compare by
-  their JSON text.** On a store that validates nothing, two members compared
-  with each other test each side's JSON type, so every scalar a document holds
-  there answers as the engine does, and two objects or two arrays are equal
-  where their JSON is. PostgreSQL's `jsonb` equality is the engine's; SQLite
-  compares the JSON text, which keeps an object's members in the order a writer
-  wrote them: `{ "a": 1, "b": 2 }` against `{ "b": 2, "a": 1 }` is unequal
-  natively, where the engine finds them equal, and `$ne` answers the other way.
-  Wanted: a SQLite equality of two containers that ignores member order,
-  without a function registered per connection.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

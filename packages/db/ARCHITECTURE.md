@@ -888,9 +888,11 @@ whatever the schema types there — a SQLite column holds a value of another
 kind converted to its own type (`7` as `'7'`, `'07'` as `7`), a PostgreSQL
 column of one kind holds another as NULL — so there each side may hold every
 family, each tested by its JSON type, and two objects or two arrays are equal
-where their JSON is: `jsonb` equality on PostgreSQL, which is the engine's,
-and the JSON text on SQLite, where an object's members in another order
-differ. An entity query
+as the engine finds them (`containersEqual`): `jsonb` equality on
+PostgreSQL; on SQLite every node `json_tree` walks in one, by its full key,
+has a node of one type and value in the other (an integer and a real as the
+double), and the two hold as many nodes, so an object's members in any order
+are equal and an array's items in order. An entity query
 keeps that plain form alone: its path comparisons over mapped columns
 compare one family, and every other pair stays with the engine. Two numbers
 compare as the doubles the engine holds, each read as an ordering reads it

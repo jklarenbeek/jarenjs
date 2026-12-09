@@ -579,6 +579,19 @@ export const sqliteDialect = createDialect({
     `jsonb_insert(${exprSql}, ${stringLiteral(`${arrayPathText}[#]`)}, ${valueSql})`,
   jsonEncode: (paramSql) => `jsonb(${paramSql})`,
   jsonText: (columnSql) => `json(${columnSql})`,
+  // two objects or two arrays read as JSON text (`jsonExtract`'s `json`
+  // kind), equal as the engine finds them: every node `json_tree` walks in
+  // one, by its full key, which names an object's member by its name and an
+  // array's item by its place, has a node of one type and value in the
+  // other (an integer and a real as numbers, by the double), and the two
+  // hold as many nodes, so an object's members in another order are equal
+  containersEqual: (leftSql, rightSql) => {
+    const atom = (alias) => `(CASE WHEN ${alias}.type IN ('integer', 'real') THEN CAST(${alias}.atom AS REAL) ELSE ${alias}.atom END)`;
+    const kind = (alias) => `(CASE WHEN ${alias}.type IN ('integer', 'real') THEN 'number' ELSE ${alias}.type END)`;
+    return `((SELECT count(*) FROM json_tree(${leftSql})) = (SELECT count(*) FROM json_tree(${rightSql})) `
+      + `AND NOT EXISTS (SELECT 1 FROM json_tree(${leftSql}) AS "l" WHERE NOT EXISTS (SELECT 1 FROM json_tree(${rightSql}) AS "r" `
+      + `WHERE "r".fullkey = "l".fullkey AND ${kind('"r"')} = ${kind('"l"')} AND ${atom('"r"')} IS ${atom('"l"')})))`;
+  },
   jsonAgg: (exprSql) => `json_group_array(${exprSql})`,
   jsonTypeOf: jsonTypeName,
   // the same call names a member's JSON type in a declared interval's CHECK

@@ -223,6 +223,7 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   jsonEncode: (paramSql: string) => string,
  *   jsonValue?: (columnSql: string) => string,
  *   jsonText: (columnSql: string) => string,
+ *   containersEqual: (leftSql: string, rightSql: string) => string,
  *   jsonAgg: (exprSql: string) => string,
  *   jsonTypeOf: (columnSql: string, pathText: string) => string,
  *   numericTypeNames: readonly string[],
@@ -946,6 +947,7 @@ export function createDialect(spec) {
       ? spec.jsonEncode(`CASE WHEN ${columnSql} = 1 THEN 'true' ELSE 'false' END`)
       : spec.jsonValue === undefined ? columnSql : spec.jsonValue(columnSql)),
     jsonText: spec.jsonText,
+    containersEqual: spec.containersEqual,
     jsonAgg: spec.jsonAgg,
     jsonTypeOf: spec.jsonTypeOf,
     /** A member's JSON type by the engine's own name (SQL NULL for an absent member). */
