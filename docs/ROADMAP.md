@@ -612,19 +612,28 @@ delete it or fix it.
   validates its writes has no such branch (the schema keeps the member's
   kind). Wanted: an index that keys the member's other kind, so a store that
   validates nothing seeks it without the documents that lack the member.
-- [ ] **Several processes sharing one store namespace have no fence and no
-  measured contention.** A namespace several executables read and write
+- [ ] **Several processes sharing one store namespace have no fence, and
+  their writers no fair order.** A namespace several executables read and write
   together (people and sessions every product resolves) is opened without an
   owner in each process: every read goes to the file and every write is one
-  `BEGIN IMMEDIATE` transaction, and a store caches no document, only what its
+  statement (a plain `put`) or one `BEGIN IMMEDIATE` transaction (a write
+  with a precondition, an entity's), and a store caches no document, only what its
   model derives and what its open read of the tables. A migration of that
   namespace (`owner: { id, scope: 'namespace' }`) takes the namespace's lease,
   which `liveLeases` shows, but an owner-less store in another process is not
-  refused by it and keeps the tables its open read. Wanted: an owner-less
-  store that notices a migration of its namespace (refused, retryable, until
-  it opens again) without a read per call where nothing migrates, and a
-  measurement of three processes interleaving writes on one namespace, with
-  the busy waits' tail and whether a live query in one sees another's commits.
+  refused by it and keeps the tables its open read. Three processes each
+  writing back to back on one namespace (8 s, three runs per driver, on a
+  loaded host) lose nothing and see no busy error, and a write takes 0.58 ms
+  at the median (0.63 ms on the worker driver); but SQLite's busy handler
+  retries on a timer and keeps no queue, so a process waits up to 3.4-4.8 s
+  for one write (0.9-1.8 s on the worker driver), the processes' shares of
+  the writes differ 4-20x, and the in-thread driver blocks its event loop for
+  the whole wait. A live query in one process sees no commit of another
+  (none within 2 s), though `dataVersion()` changes and a read after it
+  finds the row. Wanted: an owner-less store that notices a migration of its
+  namespace (refused, retryable, until it opens again) without a read per
+  call where nothing migrates; a writer order across processes that bounds a
+  write's wait; and a live query that sees another process's commits.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
