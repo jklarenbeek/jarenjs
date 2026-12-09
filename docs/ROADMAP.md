@@ -612,27 +612,20 @@ delete it or fix it.
   validates its writes has no such branch (the schema keeps the member's
   kind). Wanted: an index that keys the member's other kind, so a store that
   validates nothing seeks it without the documents that lack the member.
-- [ ] **Several processes sharing one store namespace have no fence.** A
-  namespace several executables read and write together (people and sessions
-  every product resolves) is opened without an owner in each process: every
-  read goes to the file and every write is one statement (a plain `put`) or
-  one `BEGIN IMMEDIATE` transaction (a write with a precondition, an
-  entity's), and a store caches no document, only what its model derives and
-  what its open read of the tables. A migration of that namespace
-  (`owner: { id, scope: 'namespace' }`) takes the namespace's lease, which
-  `liveLeases` shows, but an owner-less store in another process is not
-  refused by it and keeps the tables its open read. A host-held store with
-  `check: 'lease'` reads the lease before each call, but admits while a lease
-  of its own id holds, so a migration run under that id does not stop it
-  either, and afterwards it too keeps the model it opened with. Three processes each
+- [ ] **Several processes sharing one store namespace: the notice's reach and
+  live queries.** A migration that gives notice (`migrate(..., { notice })`)
+  fences every store opened with `notice` once it raised the epoch, without a
+  read per call where nothing migrates (MODEL-FORMAT §5.4). Three processes each
   writing back to back on one namespace (8 s, three runs per driver) lose
   nothing, see no busy error and, with the Node driver's own busy wait
   (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
-  1.2x. A live query in one process sees no commit of another (none within
-  2 s), though `dataVersion()` changes and a read after it finds the row.
-  Wanted: a store that notices a migration of its namespace (refused,
-  retryable, until it opens again) without a read per call where nothing
-  migrates, and a live query that sees another process's commits.
+  1.2x. Two gaps remain. Where the busy wait runs out of the store's reach —
+  Bun's and the WASM driver, and the Node worker, pool and process drivers —
+  a call outside a transaction that waits busy longer than a period can run
+  after a link committed. And a live query in one process sees no commit of
+  another (none within 2 s), though `dataVersion()` changes and a read after
+  it finds the row. Wanted: the notice's check at every driver's busy retry,
+  and a live query that sees another process's commits.
 - [ ] **A held store's deferred write transaction can be refused by its own
   lease's renewal.** A held store with `check: 'lease'` reads the lease row at
   a transaction's begin. A deferred transaction (the default) takes SQLite's
@@ -640,29 +633,30 @@ delete it or fix it.
   so a commit of another connection in between, the lease holder's renewal
   included, refuses that write busy (`JD2005`, retryable, SQLite's
   `SQLITE_BUSY_SNAPSHOT`) where nothing conflicts with it. Measured: 3 of 48
-  runs of a child's transaction that inserts at once, with eight such runs
-  on two CPUs and a 1 s lease. `mode: 'immediate'` avoids it, and the
-  transaction's `retry` runs a refused attempt again (HOSTS.md). Wanted: a deferred transaction of a checked
-  store that reads the lease with its first statement — after a first write,
-  under the lock it took — so the store's own read starts no snapshot of its
-  own, without making a reading transaction take the write lock.
-- [ ] **Two stores of one file on one thread wait for each other for the
-  whole busy timeout.** Two stores a process opens over the same file with
-  an in-thread driver, Node's or Bun's (two namespaces, say), each hold a
-  connection of their own. While one runs a transaction across an `await`, a write of the
-  other waits for the file's lock on the same thread, synchronously, as
-  every in-thread wait does (MODEL-FORMAT §4): the transaction cannot go on
-  to commit, so the write waits out `busyTimeout` (5 s by default), the
-  process runs nothing meanwhile, and the write is refused (`JD2005`)
-  before the transaction commits (measured on both drivers with a 1 s
-  wait: refused at 1016-1020 ms, the loop turning twice). A read, a write outside any transaction,
-  and a second write on the store that holds the transaction (queued behind
-  it) are not affected; with the worker driver each store's wait holds a
-  worker and both writes land. Wanted: a write outside a transaction that
-  finds a transaction open on the same file in its own thread waits for
-  that transaction's end without holding the thread, as a store queues its
-  own writers; failing that, a refusal at once, naming the transaction it
-  would wait for.
+  runs of a child's transaction that inserts at once, with eight such runs on
+  two CPUs and a 1 s lease. `mode: 'immediate'` avoids it, and the
+  transaction's `retry` runs a refused attempt again (HOSTS.md). Wanted: a
+  deferred transaction of a checked store that reads the lease with its first
+  statement — after a first write, under the lock it took — so the store's own
+  read starts no snapshot of its own, without making a reading transaction
+  take the write lock.
+- [ ] **Two stores of one file on one thread wait for each other for the whole
+  busy timeout.** Two stores a process opens over the same file with an
+  in-thread driver, Node's or Bun's (two namespaces, say), each hold a
+  connection of their own. While one runs a transaction across an `await`, a
+  write of the other waits for the file's lock on the same thread,
+  synchronously, as every in-thread wait does (MODEL-FORMAT §4): the
+  transaction cannot go on to commit, so the write waits out `busyTimeout` (5
+  s by default), the process runs nothing meanwhile, and the write is refused
+  (`JD2005`) before the transaction commits (measured on both drivers with a 1
+  s wait: refused at 1016-1020 ms, the loop turning twice). A read, a write
+  outside any transaction, and a second write on the store that holds the
+  transaction (queued behind it) are not affected; with the worker driver each
+  store's wait holds a worker and both writes land. Wanted: a write outside a
+  transaction that finds a transaction open on the same file in its own thread
+  waits for that transaction's end without holding the thread, as a store
+  queues its own writers; failing that, a refusal at once, naming the
+  transaction it would wait for.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

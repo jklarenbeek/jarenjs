@@ -1207,6 +1207,15 @@ The run options include:
   runs. PostgreSQL has no such setting to change, and an atomic run holds
   its rebuilds like any other step. The shadow replays link by link either
   way; its last link makes the same final check.
+- `notice: { everyMs }` gives notice to every store opened with `notice`
+  (MODEL-FORMAT §5.4): before its first link the run raises the epoch in
+  the namespace's fence table and records until when it migrates, waits
+  `2 × everyMs`, runs its links — each, on PostgreSQL, holding the fence
+  lock exclusive — and clears the time once it ended, failed or not. A
+  store that heeds it refuses `JD2107` from then on until it is opened
+  again. `everyMs` is a whole number of milliseconds from 10 to 60,000, at
+  least every heeding store's (`JD0013` otherwise); the shadow's replay
+  gives no notice, and a run with nothing pending gives none either.
 - `owner: { id, leaseMs? }` takes the database's owner lease for the run
   (MODEL-FORMAT §5.1), as `openStore(model, { owner })` takes it. Without
   it a run does not ask: the lease is cooperative, so a run goes ahead,

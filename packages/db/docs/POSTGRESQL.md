@@ -801,12 +801,17 @@ such schemas wait for each other there — a wait, never a wrong answer:
 | `1246907985` | owner | the store's session | by `openStore(model, { owner })`, until `close()` or the session ends; shared by each namespace's own owner beside its own lock |
 | `1246907986` | namespaceOwner | the store's session | by `openStore(model, { namespace, owner: { scope: 'namespace' } })`, until `close()` or the session ends |
 | `1246907990` | jobs | the transaction | by the job queue's catalog initialization, and by the first schedule's table creation ([JOBS-FORMAT §11](JOBS-FORMAT.md#11-recurring-schedules)) |
+| `1246907991` | fence | the transaction | shared by each transaction of a store opened with `notice`, as it reads the migration notice; exclusive by each link of a run that gives notice, after the migration lock ([MODEL-FORMAT §5.4](MODEL-FORMAT.md#54-the-migration-notice)) |
 
 Two classes never contend, and two schemas never contend for the writer or
 the owner lock. An immediate
 transaction on a capturing Store takes the writer lock first and the
 capture lock right after it, as its capture scope opens; nothing takes
-them the other way round, so the two cannot deadlock. The owner lock is session-scoped: it is
+them the other way round, so the two cannot deadlock. The fence lock is keyed by the hash
+of the schema's OID and the fence table's name, so each store namespace has
+its own. A store's transaction takes it shared after the writer lock (when it
+takes that), and a link exclusive after the writer and migration locks: the
+writer lock comes first on both sides. The owner lock is session-scoped: it is
 taken with `pg_try_advisory_lock` at open (a held lock refuses `JD2061`),
 and released explicitly at `close()` — before the driver restores the
 session's search path and returns it to its pool, which a session lock

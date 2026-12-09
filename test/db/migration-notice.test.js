@@ -8,12 +8,13 @@
  * without `notice` is not fenced. The Node binding asks a hook before each busy retry, which
  * is where such a store reads the notice again once its last read is old.
  */
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { openStore, migrate, planMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver, adaptNodeDatabase } from '@jarenjs/db/node';
+import { postgresDriver, postgresDialect } from '@jarenjs/db/postgres';
 import { tempDbPath } from './helpers.js';
 
 const native = { skip: !!process.versions.bun };
@@ -67,7 +68,7 @@ describe('the migration notice', native, () => {
         const later = await openStore(M0, { driver: nodeDriver(), path, notice: { everyMs: 20 } }).then(() => null, (error) => error);
         assert.deepEqual(later && { code: later.code, retryable: later.retryable, class: later.class },
           { code: 'JD2107', retryable: true, class: 'busy' }, 'an open while the run migrates waits for it');
-        assert.deepEqual(await refusal(() => heeds.transaction(async () => heeds.collection('docs').get('d0'))),
+        assert.deepEqual(await refusal(() => heeds.transaction(async (/** @type {any} */ tx) => tx.collection('docs').get('d0'))),
           { code: 'JD2107', retryable: false, class: 'error' });
         // a store that did not ask for the notice is not fenced
         assert.deepEqual(await plain.collection('docs').get('d0'), { id: 'd0' });
@@ -82,6 +83,11 @@ describe('the migration notice', native, () => {
       await plain.close();
       const again = await openStore(M1, { driver: nodeDriver(), path, notice: { everyMs: 20 } });
       assert.deepEqual(await again.collection('docs').get('d0'), { id: 'd0' });
+      // a run with nothing pending gives no notice
+      assert.deepEqual((await migrate({ driver: nodeDriver(), path }, [link()], { baseline: M0, model: M1, shadow: false,
+        notice: { everyMs: 500 } })).applied, []);
+      await delay(30);
+      assert.deepEqual(await again.transaction(async (/** @type {any} */ tx) => tx.collection('docs').get('d0')), { id: 'd0' });
       await again.close();
     }
     finally { cleanup(); }
@@ -129,5 +135,66 @@ describe('the Node binding asks before each busy retry', native, () => {
       connection.close();
     }
     finally { holder.close(); cleanup(); }
+  });
+});
+
+const url = process.env.JAREN_PG_URL;
+describe('PostgreSQL: a link of a run that gives notice waits for the transactions that heed it', { skip: !url && 'JAREN_PG_URL is not set' }, () => {
+  /** @type {any} */ let pg;
+  /** @type {any} */ let admin;
+  const schema = `jaren_notice_${process.pid}`;
+  /** @type {any[]} */ const pools = [];
+  before(async () => {
+    pg = (await import('pg')).default;
+    admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query(`CREATE SCHEMA "${schema}"`);
+  });
+  after(async () => {
+    for (const pool of pools.splice(0)) await pool.end().catch(() => {});
+    if (admin) {
+      try { await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
+      finally { await admin.end(); }
+    }
+  });
+  const target = () => {
+    const pool = new pg.Pool({ connectionString: url, max: 2 });
+    pools.push(pool);
+    return { driver: postgresDriver(pool, { schema }) };
+  };
+
+  it('holds the link until the open transaction ends, and the store is fenced after it', async () => {
+    const pgLink = planMigration(M0, M1, { dialect: postgresDialect(), id: '0001-add-events' }).migration;
+    const heeds = await openStore(M0, { ...target(), notice: { everyMs: 10 } });
+    try {
+      await heeds.collection('docs').insert({ id: 'd0' });
+      /** @type {() => void} */ let release = () => {};
+      const held = new Promise((resolve) => { release = () => resolve(undefined); });
+      /** @type {() => void} */ let begun = () => {};
+      const open = new Promise((resolve) => { begun = () => resolve(undefined); });
+      const transaction = heeds.transaction(async (/** @type {any} */ tx) => {
+        const row = await tx.collection('docs').get('d0');
+        begun();
+        await held;
+        return row;
+      });
+      await open;
+      let ran = false;
+      const run = migrate(target(), [pgLink], { baseline: M0, model: M1, shadow: false, notice: { everyMs: 10 } })
+        .then((result) => { ran = true; return result; });
+      try {
+        await delay(400);
+        const { rows } = await admin.query(`SELECT count(*)::int AS n FROM pg_catalog.pg_tables WHERE schemaname = $1 AND tablename = 'events'`, [schema]);
+        assert.equal(ran, false, 'the link waits for the transaction that holds the notice lock shared');
+        assert.equal(rows[0].n, 0, 'no link ran while the transaction was open');
+      }
+      // a failed check still ends the transaction, so the file does not wait on it
+      finally { release(); }
+      assert.deepEqual(await transaction, { id: 'd0' });
+      assert.deepEqual((await run).applied, ['0001-add-events']);
+      assert.deepEqual(await refusal(() => heeds.collection('docs').get('d0')), { code: 'JD2107', retryable: false, class: 'error' });
+    }
+    // a failed check still closes the store, so its pool can end
+    finally { await heeds.close().catch(() => {}); }
   });
 });

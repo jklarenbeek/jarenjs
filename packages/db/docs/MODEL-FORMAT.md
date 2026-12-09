@@ -2111,6 +2111,63 @@ every other store operation is admitted:
   transaction's engine and on the synchronous surfaces — thrown where the
   surface answers values.
 
+### 5.4 The migration notice
+
+A store learns its model at open: a migration another process runs later
+changes the tables under it, and a held owner's lease cannot say so, since
+the host holds that lease for its whole life. `notice` closes that gap
+where every party asks for it: `migrate(target, migrations, { notice: {
+everyMs } })` gives notice, and `openStore(model, { notice: { everyMs } })`
+heeds it.
+
+- **The run announces, waits, migrates, clears.** Before its first link the
+  run raises the epoch in the namespace's fence table
+  (`_jaren_fence`, one row, created by the first run that gives notice) and
+  records until when it migrates; it then waits two of its periods
+  (`2 × everyMs`) before the first link, and clears the time once the last
+  link committed or the run failed. The run's `everyMs` must be at least
+  every heeding store's: a store whose period is longer can miss the
+  announcement.
+- **A store reads the epoch at open and refuses once it moved.** The open
+  reads the epoch before it reads any table; an open while a run migrates
+  refuses `JD2107` (busy class, retryable). A store refuses every call
+  `JD2107` for good once a read finds the epoch raised — its model, and
+  what its open read of the tables, may no longer be the database's — even
+  while the run still migrates or after it failed: open it again, which
+  waits for a run still under way. A store without `notice` reads nothing
+  and is not fenced.
+- **What it costs.** A call outside a transaction reads the row only when
+  the last read that found no run is a period old, on the connection the
+  call was admitted on; a transaction reads it as it begins, which pins the
+  transaction to a state before any link: on SQLite it takes the
+  transaction's snapshot (WAL) or shared lock, so a write after a link
+  committed fails busy and its retry reads the raised epoch; on PostgreSQL
+  the same statement takes the fence lock shared
+  ([POSTGRESQL.md](POSTGRESQL.md)), which each link takes exclusive, so a
+  link waits for every heeding transaction already open and a transaction
+  that begins while a link runs waits for it, under the session's
+  `lock_timeout` (55P03, busy and retryable).
+- **Why a call outside a transaction is safe.** Any read after the
+  announcement finds the epoch raised, so the last read that found no run
+  came before it, and a call admitted within a period of that read starts
+  before the first link, which waits two periods. A call that meets a busy
+  file and retries is asked again: `nodeDriver()`, whose binding runs on
+  the store's thread, runs the store's check before each retry, and the
+  check reads the row once the last read is a period old. Where the busy
+  wait runs out of the store's reach — Bun's driver and the WASM driver,
+  whose engine waits itself, and the Node worker, pool and process drivers,
+  whose binding retries in another thread — a call outside a transaction
+  that waits longer than a period can run after a link committed: give such
+  a store's writes a transaction. On PostgreSQL a statement waits for its
+  locks in the order it asked for them, and a call admitted within a period
+  asked before the first link did.
+- **Clocks.** The run's wait and a store's period are each measured on
+  their own clock; only the time a run migrates until is compared across
+  them, to say retryable at open.
+- `notice` is `{ everyMs }`, a whole number of milliseconds from 10 to
+  60,000: `JD0009` at `openStore`, `JD0013` at `migrate`. The synchronous
+  surface cannot wait for a read: where one is due it refuses `JD2107`.
+
 ## 6. Identity
 
 Key allocation is declared, never guessed (three strategies, platform
