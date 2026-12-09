@@ -1757,7 +1757,8 @@ source is never written, and the copy is one transaction. A move:
    trigger's and a foreign key's by its place in the statement, a
    relation a string cast to `regclass` names, and, in a function's body,
    a word naming one of the source's relations (not after a `.`). The
-   history, its identity and the owner lease are not carried;
+   history, its identity, the owner lease and the migration notice are not
+   carried;
 4. before the commit compares the namespace's catalog, read under its
    logical names, with the source's, and each table's rows with its
    source's; any difference rolls the transaction back (`JD0023`, the
@@ -1966,8 +1967,8 @@ stands in):
   it is listed in the report as not carried with its row count. A host whose
   readers must not miss a change reads that count before it switches over;
   the target's live queries start from their own snapshot. The change log's
-  state, the history, its identity and the owner lease are left behind and
-  listed in the report as not carried as well;
+  state, the history, its identity, the owner lease and the migration notice
+  are left behind and listed in the report as not carried as well;
 - every table the target's store owns, the job tables among them, holds no
   rows, and the target holds each job table whose rows the source has;
 - no value is one the target cannot hold as read (below).

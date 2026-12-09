@@ -43,7 +43,7 @@ import { readOptions } from './options.js';
 import { temporaryPathFor, checkSqliteTargetPath } from './backup.js';
 import {
   checkNamespace, engineNames, ownsName, namespaceOfName, physicalName,
-  ENGINE_TABLES, HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE,
+  ENGINE_TABLES, FENCE_TABLE, HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE,
 } from './engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
 import { unspelledName } from './namespace-sql.js';
@@ -59,9 +59,9 @@ const MOVE_OPTIONS = Object.freeze(['namespace', 'migration', 'baseline', 'model
   'physicalTarget', 'expressions', 'registerFunctions', 'compileSchema', 'backupPath', 'runtime']);
 
 /** The engine tables a move drops: the history and its identity, which the
- * baseline document replaces, and the owner lease, which the target's
- * owner holds in the target. */
-const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE]);
+ * baseline document replaces, and the owner lease and the migration notice,
+ * which the target's owner and runs hold in the target. */
+const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE, FENCE_TABLE]);
 
 /** The virtual table modules whose rows a move copies through the table itself. */
 const VIRTUAL_MODULES = Object.freeze(['rtree', 'fts5']);

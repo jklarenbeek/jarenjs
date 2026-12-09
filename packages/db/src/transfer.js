@@ -113,6 +113,7 @@ const ENGINE_NOT_CARRIED = Object.freeze([
   { member: 'owner', kind: 'owner', refused: false },
   { member: 'changes', kind: 'change-log', refused: false },
   { member: 'changesState', kind: 'change-log-state', refused: false },
+  { member: 'fence', kind: 'migration-notice', refused: false },
 ]);
 
 /** @param {string} reason */

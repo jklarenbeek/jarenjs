@@ -135,6 +135,10 @@ const filesIn = (dir) => fs.readdirSync(dir).filter((name) => !(/-(?:wal|shm)$/.
 describe('moveIntoNamespace', () => {
   it('moves a planner-rendered product into a namespace with its rows, its queued jobs and its change sequence', () => onFiles(async ({ dir, source, target }) => {
     const sequence = await seedProduct(source);
+    // a run that gave notice left the source its fence table, which the target's runs keep there
+    const fenced = new DatabaseSync(source);
+    try { fenced.exec('CREATE TABLE "_jaren_fence" (slot INTEGER PRIMARY KEY, epoch INTEGER, migrating_until INTEGER); INSERT INTO "_jaren_fence" VALUES (1, 3, 0)'); }
+    finally { fenced.close(); }
     await seedShared(target);
     const before = hashOf(source);
     const held = rows(source, "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((row) => String(row.name));
@@ -147,7 +151,8 @@ describe('moveIntoNamespace', () => {
     assert.deepEqual(rows(report.backupPath, 'SELECT count(*) AS n FROM "_jaren_jobs"'), [{ n: 1 }]);
     for (const table of report.tables) assert.equal(table.targetRows, table.sourceRows, table.name);
     assert.deepEqual(report.tables.find((/** @type {any} */ t) => t.name === 'items'), { name: 'items', table: 'a__items', sourceRows: 2, targetRows: 2 });
-    assert.deepEqual([...report.engine.dropped].sort(), held.filter((name) => ['_jaren_migration_identity', '_jaren_migrations', '_jaren_owner'].includes(name)));
+    assert.deepEqual([...report.engine.dropped].sort(), held.filter((name) => ['_jaren_fence', '_jaren_migration_identity', '_jaren_migrations', '_jaren_owner'].includes(name)));
+    assert.ok(held.includes('_jaren_fence') && !report.engine.carried.includes('a___jaren_fence'), 'the notice is dropped, not carried');
     assert.ok(report.engine.carried.includes('a___jaren_jobs') && report.engine.carried.includes('a___jaren_changes'), report.engine.carried);
     assert.deepEqual(report.engine.recorded, ['a___jaren_migrations', 'a___jaren_migration_identity']);
     assert.ok(report.renamed.some((/** @type {any} */ r) => r.type === 'index' && r.from === 'items_byN' && r.to === 'a__items_byN'));

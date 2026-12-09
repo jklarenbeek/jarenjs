@@ -472,10 +472,16 @@ describe('work on the file while a namespace lease is live', () => {
     const third = { driver: nodeDriver(), path: path.join(dir, 'third.db') };
     await ready(third, 'b');
     const host = await openStore(MODEL, { ...outside, owner: { id: 'host', leaseMs: 30_000 } });
+    // a run in 'b' that gave notice left its fence table, which a transfer leaves behind
+    const fenced = new DatabaseSync(outside.path);
+    try { fenced.exec('CREATE TABLE "b___jaren_fence" (slot INTEGER PRIMARY KEY, epoch INTEGER, migrating_until INTEGER); INSERT INTO "b___jaren_fence" VALUES (1, 2, 0)'); }
+    finally { fenced.close(); }
     try {
       const report = await transferStore(outside, third, { model: MODEL, namespace: 'b' });
       assert.deepStrictEqual(report.notCarried.filter((/** @type {any} */ entry) => entry.kind === 'owner'),
         [{ table: '_jaren_owner', kind: 'owner', rows: 1 }, { table: 'b___jaren_owner', kind: 'owner', rows: 0 }]);
+      assert.deepStrictEqual(report.notCarried.filter((/** @type {any} */ entry) => entry.kind === 'migration-notice'),
+        [{ table: '_jaren_fence', kind: 'migration-notice', rows: 1 }]);
       assert.strictEqual(rowsIn(third.path, 'b__docs'), 1);
     }
     finally { await host.close(); }

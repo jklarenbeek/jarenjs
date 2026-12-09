@@ -19,9 +19,10 @@
  * their place in the statement, a relation a string cast to `regclass`
  * names, and, in a function's body, a word that names one of the source's
  * relations — a word that names a relation and a column both is refused,
- * since nothing tells the two apart. The migration history, its identity
- * and the owner lease are not carried (the baseline replaces the history;
- * the target's owner holds the target's lock). A session holding the
+ * since nothing tells the two apart. The migration history, its identity,
+ * the owner lease and the migration notice are not carried (the baseline
+ * replaces the history; the target's owner holds the target's lock, and its
+ * runs give notice there). A session holding the
  * namespace's own owner lock (`scope: 'namespace'`) refuses the move
  * (`JD2061`). Before the commit the namespace's catalog,
  * read under its logical names, is compared with the source's, and each
@@ -34,7 +35,7 @@ import { useStatementOnce } from './driver.js';
 import { DbCompileError, wrapDriverError } from './errors.js';
 import {
   engineNames, isEngineTable, namespaceOfName, ownsName, physicalName,
-  HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE,
+  FENCE_TABLE, HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE,
 } from './engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
 import { postgresCatalog } from './dialects/postgres-catalog.js';
@@ -49,7 +50,7 @@ import { dropPostgresNamespace } from './postgres-namespace-drop.js';
 
 /** The engine tables a move leaves behind: the history and its identity, which the
  * baseline document replaces, and the owner lease, which is one per schema. */
-const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE]);
+const DROPPED = Object.freeze([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE, FENCE_TABLE]);
 
 /** PostgreSQL's identifier limit, in bytes. */
 const IDENTIFIER_BYTES = 63;
