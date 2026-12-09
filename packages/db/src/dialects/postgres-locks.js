@@ -34,6 +34,8 @@ export const POSTGRES_LOCK_CLASSES = Object.freeze({
   namespaceOwner: 1246907986,
   /** The job queue's catalog initialization (held for its transaction). */
   jobs: 1246907990,
+  /** `notice` — a store's transaction holds it shared; a migration run that gives notice, exclusive while it migrates. */
+  fence: 1246907991,
 });
 
 /** The schema by the hash of its name: the key of the classes a store of
@@ -159,3 +161,22 @@ export const OWNER_LOCK = Object.freeze({
       + `AND l.classid = ${POSTGRES_LOCK_CLASSES.owner}::oid AND l.objid = ((${SCHEMA_OID_KEY})::int8 & 4294967295)::oid${named}`;
   },
 });
+
+/**
+ * The migration notice's lock (MODEL-FORMAT §5.4), keyed by the schema's
+ * OID and the fence table's name: a transaction of a store opened with
+ * `notice` takes it shared as it reads the notice, so a run that gives
+ * notice, which takes it exclusive in each link's transaction, waits for
+ * every such transaction already open, and those that begin while a link
+ * runs wait for it — and then read the notice the run gave. NULL — no lock taken — without a current schema.
+ * @param {string} table - the fence table's physical name
+ */
+export function fenceLock(table) {
+  const key = `${POSTGRES_LOCK_CLASSES.fence}, pg_catalog.hashtext(${SCHEMA_OID_TEXT} || ':' || '${table.replaceAll("'", "''")}')`;
+  return Object.freeze({
+    /** the shared take, as an expression of the notice's read */
+    shared: `pg_catalog.pg_advisory_xact_lock_shared(${key})`,
+    /** a link's exclusive take, for its transaction, waited for under the session's `lock_timeout` */
+    exclusive: `SELECT pg_catalog.pg_advisory_xact_lock(${key})`,
+  });
+}

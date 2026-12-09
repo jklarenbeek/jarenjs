@@ -212,6 +212,7 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *     | { kind: 'session', acquire: string, release: string, locate?: string,
  *       holder?: (objid: string) => string, namespace?: string, relations?: string,
  *       held?: (namespaces: string[]) => string, inNamespace?: (namespace: string) => any },
+ *   fenceLock?: (table: string) => { shared: string, exclusive: string },
  *   foreignKeySuffix?: string,
  *   foreignKeyActions?: Record<string, string>,
  *   comparableForeignKeyAction?: (action: string) => string,
@@ -906,6 +907,8 @@ export function createDialect(spec) {
     rowShareLockSuffix: spec.rowShareLockSuffix ?? '',
     // how a store becomes the single owner of its database, or absent
     owner: spec.owner,
+    // the migration notice's lock (MODEL-FORMAT §5.4) by the fence table's name, or absent where the time window alone holds
+    fenceLock: spec.fenceLock,
     comparableForeignKeyAction: spec.comparableForeignKeyAction ?? ((action) => action),
     /**
      * A foreign-key action in this engine's SQL spelling: the model's

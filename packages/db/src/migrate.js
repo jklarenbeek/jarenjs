@@ -34,6 +34,7 @@ import { storedKeyMatches } from './key-text.js';
 import { chain, inOrder, attempt, useStatementOnce } from './driver.js';
 import { isThenable } from '@jarenjs/core/function';
 import { migrationLease, OWNER_LEASE_DEFAULT_MS, OWNER_LEASE_MIN_MS, threadLeaseOf } from './owner.js';
+import { fenceStatements, readNotice } from './fence.js';
 import { relationalEngine } from './relational.js';
 import { createCursor, createSyncCursor } from './cursor.js';
 import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredChecksOf } from './store.js';
@@ -6252,22 +6253,49 @@ function holdingLease(lease, body) {
   });
 }
 
+/** How long an announcement holds when its run never clears it (a crash): stores then read the run as over. */
+const NOTICE_HOLD_MS = 10 * 60_000;
+
+/**
+ * Run `apply` after giving notice of it (MODEL-FORMAT §5.4): the fence row's
+ * epoch raised and the run's end announced, committed on their own, then two
+ * of the stores' read periods waited so every store that reads on time has
+ * seen it before the first link; the announcement is cleared however the run
+ * ends.
+ * @param {any} connection @param {any} names @param {number} everyMs
+ * @param {() => number} now @param {() => any} apply
+ */
+function givingNotice(connection, names, everyMs, now, apply) {
+  const statements = fenceStatements(connection.dialect, names);
+  const announce = () => connection.transaction((/** @type {any} */ scope) =>
+    chain(useStatementOnce(scope, statements.create, (create) => create.run([])), () =>
+      useStatementOnce(scope, statements.announce, (statement) => statement.run([now() + 2 * everyMs + NOTICE_HOLD_MS]))),
+  undefined, 'immediate');
+  const clear = () => connection.transaction((/** @type {any} */ scope) =>
+    useStatementOnce(scope, statements.clear, (statement) => statement.run([])), undefined, 'immediate');
+  return chain(announce(), () => new Promise((resolve) => { setTimeout(resolve, 2 * everyMs); }))
+    .then(() => apply())
+    .then((result) => chain(clear(), () => result),
+      (error) => chain(attempt(clear, () => undefined), () => { throw error; }));
+}
+
 /** The replay authority is created only after primary exact receipt verification.
  * `shadowReplay` marks the shadow's own run, so its refusals say the database ran nothing. */
 function runMigration(target, migrations, options, replay = undefined, shadowReplay = false) {
   checkMigrationTarget(target);
   const names = engineNames(target.namespace);
   // admission: every refusal before acquisition answers through the target's boundary
-  let batchSize, runtime, check, hosts, atomic, runOptions, owner;
+  let batchSize, runtime, check, hosts, atomic, runOptions, owner, notice;
   try {
     readOptions(options, ['baseline', 'model', 'compileSchema', 'dryRun', 'batchSize', 'onProgress',
       'shadow', 'shadowPath', 'shadowDriver', 'shadowFixture', 'shadowCache', 'physicalTarget', 'registerFunctions',
-      'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic', 'owner'], 'migrate()');
+      'expressions', 'assertionBounds', 'onAssertionPlan', 'signal', 'deadline', 'runtime', 'hosts', 'atomic', 'owner', 'notice'], 'migrate()');
     readMigrationControls(options, 'migrate()');
     if (!Array.isArray(migrations)) throw new TypeError('migrate needs the full ordered migration list');
     if (!options || typeof options !== 'object' || options.baseline === undefined)
       throw new TypeError('migrate needs { baseline }: the model the store was first created with');
     owner = readMigrationOwner(options.owner, target);
+    notice = readNotice(options.notice, 'migrate()');
     batchSize = options.batchSize ?? 500;
     if (!Number.isSafeInteger(batchSize) || batchSize < 1) throw new TypeError('batchSize must be a positive safe integer');
     [migrations, options] = snapshotMigrationInputs(migrations, options);
@@ -6566,6 +6594,12 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               () => record(scope, migration));
             });
           };
+          // a link's locks: the migration's, and where the run gives notice on an
+          // engine with the notice's lock, that lock exclusive — it waits for the
+          // transactions of stores that heed the notice and began before it
+          const fenceLock = notice === undefined || shadowReplay ? undefined : connection.dialect.fenceLock?.(names.fence);
+          const lockLink = (/** @type {any} */ scope) => chain(lockMigration(scope, check), () => (fenceLock === undefined ? undefined
+            : useStatementOnce(scope, fenceLock.exclusive, (statement) => statement.get([]))));
           // link by link: each commits on its own, and the last makes the final checks
           const applyNext = (/** @type {number} */ i) => {
             check();
@@ -6576,7 +6610,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               // a body using receipts read before that process committed.
               // the lease is extended as the link's first write and again as its
               // last, so it holds for leaseMs from the link's commit
-              return chain(lockMigration(scope, check), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length + applied.length), () =>
+              return chain(lockLink(scope), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length + applied.length), () =>
                 chain(linkWork(scope, migration, last), (done) => chain(lease?.renew(scope), () => done)))));
             };
             // a held run pauses its lease store's own renewal while the link holds the write lock
@@ -6593,7 +6627,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
             check();
             const body = (scope) => {
               check();
-              return chain(lockMigration(scope, check), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length), () => {
+              return chain(lockLink(scope), () => chain(lease?.renew(scope), () => chain(verifyHistory(scope, appliedRows.length), () => {
                 const next = (/** @type {number} */ i) => {
                   check();
                   const migration = pending[i];
@@ -6612,7 +6646,8 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           // every link this run applies is stamped by this clock: one it
           // cannot store refuses here, before the first link's steps
           receiptStamp(runtime, 'migrate()', 'no step ran');
-          return chain(atomic ? applyAtomically() : inOrder(pending.length, applyNext),
+          const apply = () => (atomic ? applyAtomically() : inOrder(pending.length, applyNext));
+          return chain(notice === undefined || shadowReplay ? apply() : givingNotice(connection, names, notice, runtime.now, apply),
             () => ({ applied, skipped: appliedRows.map((row) => row.id), shape: expectedFrom,
               held: applied.filter((id) => heldLinks.has(id)), ...reported }));
         });

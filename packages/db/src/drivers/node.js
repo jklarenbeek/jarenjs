@@ -38,16 +38,22 @@ const BEGINS = /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSA
  * wait, since a statement there cannot be retried alone; so does a script,
  * a checkpoint, and a cursor that may write, from its first step to its
  * last, since the commit at its last step comes after rows were handed out.
+ * `beforeRetry` runs before each retry and may refuse it by throwing — a
+ * store that heeds a migration's notice reads the notice there once its
+ * last read is old; a statement it runs meets no hook of its own.
  * @param {any} db - a `DatabaseSync` whose `isTransaction` is a boolean
  * @param {number} initial - the wait the handle was opened with (ms)
+ * @param {(() => void) | undefined} beforeRetry
  */
-function busyWaiter(db, initial) {
+function busyWaiter(db, initial, beforeRetry) {
   let wait = initial;
   /** @type {number | null} what the engine was last told */
   let engine = null;
   /** how many calls and cursors run under the engine's wait right now */
   let held = 0;
   const pause = new Int32Array(new SharedArrayBuffer(4));
+  /** Whether the hook is running: its own statements retry without it. */
+  let hooked = false;
   const settle = () => {
     const want = db.isTransaction || held > 0 ? wait : 0;
     if (engine !== want) { db.exec(sqliteDialect.pragma.set('busy_timeout', want)); engine = want; }
@@ -73,6 +79,11 @@ function busyWaiter(db, initial) {
         if (deadline < 0) deadline = now + wait;
         if (now >= deadline) throw error;
         Atomics.wait(pause, 0, 0, Math.random() * 2);
+        if (beforeRetry !== undefined && !hooked) {
+          hooked = true;
+          try { beforeRetry(); }
+          finally { hooked = false; }
+        }
       }
     }
   };
@@ -158,19 +169,20 @@ function busyWaiter(db, initial) {
  * object with its shape) into a probed connection. Exported so the
  * adapter is exercisable without the builtin.
  * @param {any} db - A `DatabaseSync`-shaped database
- * @param {{ queueTimeout?: number, busyWait?: number,
+ * @param {{ queueTimeout?: number, busyWait?: number, beforeBusyRetry?: () => void,
  *   backup?: { copy: Function, rename: Function, remove: Function } }} [options]
  *   - `backup` is the online-backup primitive triple (the module-level
  *   `backup()` over this database, plus a rename and a removal); the
  *   connection declares the capability exactly when it is given.
  *   `busyWait` (ms) hands the busy wait to the binding (see
  *   {@link busyWaiter}): given only for a handle the binding opened, never
- *   for one a caller lends, whose engine wait stays the caller's
+ *   for one a caller lends, whose engine wait stays the caller's;
+ *   `beforeBusyRetry` runs before each of its retries
  * @returns {any} a Connection, or a promise of one
  */
 export function adaptNodeDatabase(db, options) {
   const waiter = typeof options?.busyWait === 'number' && typeof db.isTransaction === 'boolean'
-    ? busyWaiter(db, options.busyWait) : null;
+    ? busyWaiter(db, options.busyWait, options.beforeBusyRetry) : null;
   /** @type {<T>(fn: () => T) => T} */
   const guarded = waiter === null ? (fn) => fn() : waiter.run;
   /** @type {(iterator: Iterator<any>, sql: string) => Iterator<any>} */
@@ -252,7 +264,7 @@ export function adaptNodeDatabase(db, options) {
  * @param {any} mod - The `node:sqlite` module (or a substitute)
  * @param {string} path
  * @param {{ timeout?: number, readOnly?: boolean,
- *   queueTimeout?: number }} [options]
+ *   queueTimeout?: number, beforeBusyRetry?: () => void }} [options]
  * @returns {any}
  */
 export function fromNodeModule(mod, path, options) {

@@ -51,7 +51,7 @@ import { postgresMigration } from './postgres-migration.js';
 import { postgresCapture } from './postgres-capture.js';
 import { postgresJobs } from './postgres-jobs.js';
 import { postgresReplication } from './postgres-replication.js';
-import { POSTGRES_LOCK_CLASSES, OWNER_LOCK, transactionLock } from './postgres-locks.js';
+import { POSTGRES_LOCK_CLASSES, OWNER_LOCK, fenceLock, transactionLock } from './postgres-locks.js';
 import { readExpression } from './expression-read.js';
 import { postgresChecks, POSTGRES_PREDICATE, POSTGRES_PREDICATE_ESCAPED } from './check-read.js';
 import { functionNameKey, postgresReadBack } from './postgres-read-back.js';
@@ -761,6 +761,8 @@ export function postgresDialect(options = undefined) {
     // the owner lock (MODEL-FORMAT §5.1): no table — a session lock of its
     // own class, held for the store's session and released at close
     owner: Object.freeze({ kind: 'session', ...OWNER_LOCK }),
+    // the migration notice's lock: a store's transaction holds it shared, a run that gives notice exclusive
+    fenceLock,
     // a read-modify-write locks the ROW it reads, never the store
     rowLockSuffix: ' FOR UPDATE',
     // a row only a non-key column of which changes, as SET NULL locks it

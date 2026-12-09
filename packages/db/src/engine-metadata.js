@@ -21,9 +21,11 @@ export const JOB_CHECKPOINTS_TABLE = '_jaren_job_checkpoints';
 export const JOB_SCHEDULES_TABLE = '_jaren_job_schedules';
 /** The owner lease: one row naming the store that owns the file (the database lease). */
 export const OWNER_TABLE = '_jaren_owner';
+/** The migration notice: one row a migration run that gives notice writes before its first link. */
+export const FENCE_TABLE = '_jaren_fence';
 /** Tables excluded from model adoption and schema drift comparisons: the default namespace's. */
 export const ENGINE_TABLES = new Set([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, CHANGES_TABLE, CHANGES_STATE_TABLE,
-  JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE, OWNER_TABLE, ...Object.values(REPLICATION_TABLES)]);
+  JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE, OWNER_TABLE, FENCE_TABLE, ...Object.values(REPLICATION_TABLES)]);
 
 /** The grammar of a store namespace: lower-case ASCII words joined by single underscores. */
 export const NAMESPACE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
@@ -35,7 +37,7 @@ export const NAMESPACE_DIALECTS = new Set(['sqlite', 'postgres']);
  * @typedef {{
  *   namespace: string | undefined,
  *   history: string, identity: string, changes: string, changesState: string,
- *   jobs: string, jobCheckpoints: string, jobSchedules: string, owner: string,
+ *   jobs: string, jobCheckpoints: string, jobSchedules: string, owner: string, fence: string,
  *   replication: Readonly<Record<keyof typeof REPLICATION_TABLES, string>>,
  *   engine: ReadonlySet<string>,
  * }} EngineNames
@@ -77,11 +79,11 @@ export function engineNames(namespace = undefined) {
     history: physical(HISTORY_TABLE), identity: physical(MIGRATION_IDENTITY_TABLE),
     changes: physical(CHANGES_TABLE), changesState: physical(CHANGES_STATE_TABLE),
     jobs: physical(JOBS_TABLE), jobCheckpoints: physical(JOB_CHECKPOINTS_TABLE),
-    jobSchedules: physical(JOB_SCHEDULES_TABLE), owner: physical(OWNER_TABLE), replication,
+    jobSchedules: physical(JOB_SCHEDULES_TABLE), owner: physical(OWNER_TABLE), fence: physical(FENCE_TABLE), replication,
   };
   names = Object.freeze({ ...record, engine: Object.freeze(new Set([record.history, record.identity,
     record.changes, record.changesState, record.jobs, record.jobCheckpoints, record.jobSchedules,
-    record.owner, ...Object.values(replication)])) });
+    record.owner, record.fence, ...Object.values(replication)])) });
   NAMES.set(namespace, names);
   return names;
 }

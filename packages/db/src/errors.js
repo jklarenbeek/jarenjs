@@ -68,6 +68,7 @@ export const DB_CODES = Object.freeze({
   JD2104: 'a logical row disagrees with its replication history',
   JD2105: 'replication requires an explicit snapshot reset',
   JD2106: 'replication exceeded its operation bound',
+  JD2107: 'a migration that gave notice is under way, or ran since the store opened',
   JD0020: 'migration endpoint mismatch',
   JD0021: 'migration precondition failed',
   JD0022: 'an applied migration disagrees with the history record',

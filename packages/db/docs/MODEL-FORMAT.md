@@ -2341,6 +2341,7 @@ undefined`, as on every coded error.*
 | `JD2104` | a logical row or snapshot disagrees with its causal history |
 | `JD2105` | an explicit snapshot reset is required, or reset would discard acknowledged history |
 | `JD2106` | a replication operation or snapshot exceeds its configured bound |
+| `JD2107` | a store opened with `notice` met a migration run that gave notice: under way (busy class, retryable), or run since the store opened (open the store again) |
 
 The table above is proven in sync with the runtime `DB_CODES` table by
 a test.

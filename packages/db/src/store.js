@@ -64,6 +64,7 @@ import { normalizeEventTime } from './live-time.js';
 import { createJobEngine, JOB_DEFAULTS, checkStopOptions } from './jobs.js';
 import { isJobSchedules } from './job-schedules.js';
 import { createOwnerLease, OWNER_LEASE_DEFAULT_MS, OWNER_LEASE_MIN_MS } from './owner.js';
+import { createNoticeWatch, isNotice } from './fence.js';
 import { introspectDeclared, namespaceSchema } from './introspect.js';
 import { catalogCovers, catalogRows, withNamespaceCatalog } from './namespace-catalog.js';
 import { collectEntityRoots, entityRoot, intervalBounds, keyHoldingColumns } from './plan.js';
@@ -2180,7 +2181,7 @@ const OPEN_OPTIONS = new Set([
   'capture', 'replication', 'jobs', 'live', 'adopt', 'transactions',
   'expressions', 'operators', 'functions', 'extensions',
   'profile', 'statementCacheBound', 'zoneProvider', 'runtime', 'holdTimeoutMs',
-  'isolation', 'owner', 'reads', 'sessions', 'temporals', 'namespace',
+  'isolation', 'owner', 'reads', 'sessions', 'temporals', 'namespace', 'notice',
 ]);
 
 /**
@@ -2288,6 +2289,8 @@ function refuseMalformedOpenOptions(options) {
     throw refuse('holdTimeoutMs', 'is a whole number of milliseconds from 1 to 2147483647');
   if (options.isolation !== undefined && !ISOLATION_LEVELS.includes(options.isolation))
     throw refuse('isolation', "is 'read committed', 'repeatable read' or 'serializable'");
+  if (options.notice !== undefined && !isNotice(options.notice))
+    throw refuse('notice', 'is { everyMs }, a whole number of milliseconds from 10 to 60000');
   readOwnerOption(options);
 }
 
@@ -2862,11 +2865,17 @@ export function openStore(model, options) {
     return wrapped;
   };
 
+  /** Set once the store heeds a migration's notice: a busy retry outside a
+   * transaction reads the notice first when its last read is old.
+   * @type {(() => void) | null} */
+  let noticeRetry = null;
   // a session lost under a store without an owner may be taken again on
   // the next call outside a transaction (a driver that can, PostgreSQL's);
   // an owner's lock ends with its session, so that store stays refused
   const openOne = () => attempt(() => options.driver.open(path,
-    { timeout: busyTimeout, readOnly, queueTimeout: options.queueTimeout, ...(ownerOption === undefined ? { reconnect: true } : {}) }),
+    { timeout: busyTimeout, readOnly, queueTimeout: options.queueTimeout, ...(ownerOption === undefined ? { reconnect: true } : {}),
+      // a driver that retries a busy statement itself asks before each retry
+      ...(options.notice === undefined ? {} : { beforeBusyRetry: () => noticeRetry?.() }) }),
   (failure) => (isDriverError(failure) ? openFailure(failure) : failure));
   /**
    * A store on several sessions: the driver's own connections, opened one
@@ -2903,14 +2912,31 @@ export function openStore(model, options) {
       const ownerGuard = (synchronous) => (ownerLease === null ? undefined : ownerLease.guard(synchronous));
       /** The lease checked again once the gate admitted the call: it may
        * have waited past the lease's expiry. */
-      const ownerAdmitted = (/** @type {any} */ scope) => (ownerLease === null ? undefined : ownerLease.admitted(scope));
+      /**
+       * The migration notice (MODEL-FORMAT §5.4) a store opened with
+       * `notice` heeds, or `null`: read at open, and again as a call is
+       * admitted — a call outside a transaction once its last read is
+       * `everyMs` old, a transaction as it begins.
+       * @type {ReturnType<typeof createNoticeWatch> | null}
+       */
+      const noticeWatch = options.notice === undefined ? null
+        : createNoticeWatch({ dialect: opened.dialect, names: bookkeeping, everyMs: options.notice.everyMs, now: runtime.now });
+      if (noticeWatch !== null) {
+        const watch = noticeWatch;
+        noticeRetry = () => { if (watch.stale()) watch.check(opened); };
+      }
+      const ownerAdmitted = (/** @type {any} */ scope, inTransaction = false) => {
+        const leased = ownerLease === null ? undefined : ownerLease.admitted(scope);
+        return noticeWatch === null ? leased : chain(leased, () => noticeWatch.admitted(scope, inTransaction));
+      };
       /** The synchronous surface's admission: a check that would wait refuses, as a renewal that would. */
       const ownerAdmittedSync = (/** @type {any} */ scope) => {
         const out = ownerAdmitted(scope);
         if (isThenable(out)) {
           out.then(undefined, () => undefined);
-          throw new DbRuntimeError('JD2061', 'the synchronous surface answers values, so it cannot wait for the lease '
-            + 'check this store\'s owner asks before each call — use the asynchronous surface');
+          throw new DbRuntimeError(ownerLease === null ? 'JD2107' : 'JD2061', 'the synchronous surface answers values, so it '
+            + `cannot wait for the ${ownerLease === null ? 'migration notice\'s read' : 'lease check this store\'s owner asks'} `
+            + 'before each call — use the asynchronous surface');
         }
       };
       /**
@@ -3317,7 +3343,7 @@ export function openStore(model, options) {
         attempt(() => {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
-            chain(ownerAdmitted(scope), () => inner(scope)), signal, mode, begin));
+            chain(ownerAdmitted(scope, true), () => inner(scope)), signal, mode, begin));
         }, (error) => wrapDriverError(error, { docPath: '/transaction' }));
       /** Gives the capture engine up for an expired transaction; set once
        * capture exists (a store without capture has nothing to give up). */
@@ -3854,7 +3880,8 @@ export function openStore(model, options) {
         });
       const openSequence = () => chain(pragmas(), () =>
         chain(requireUtf8Text(), () =>
-        chain(acquireOwner(), () =>
+        // the owner first, then the epoch the store opens at, read before its tables are
+        chain(chain(acquireOwner(), () => (noticeWatch === null ? null : noticeWatch.open(connection))), () =>
         chain(registerExpressionFunctions(connection, expressionNames,
           expressions ?? {}), () =>
         chain(needsDeriveFunctions ? registerDeriveFunctions(connection) : null, () =>
