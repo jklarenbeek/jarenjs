@@ -4682,6 +4682,27 @@ without the member beside its index.
 - `explain()` shows the narrower statement; a comparison that equals nothing
   reads no row.
 
+## 97. An index condition grouped or spelled otherwise verifies on SQLite
+
+A SQLite open over a layout that declares `physical.indexes` compares a
+partial index's condition, and an expression key, by the CREATE text the
+file keeps. It refused an index whose condition grouped an `AND` or `OR`
+chain otherwise than the planner writes it, spelled `x IS NOT NULL` where the
+model declares `NOT (x IS NULL)`, or keyed a collated column without the
+parentheses the planner writes around it (`name COLLATE NOCASE`), though
+SQLite reads each as the same index. Such an index now verifies, so a file
+whose indexes an application created by hand opens over a model that
+declares them, without a link that creates them again.
+
+- Term order, operators, literals, columns, lists and collations are still
+  compared: another of any is `JD0002`, as is a grouping that changes the
+  condition (`(a OR b) AND c` against `a OR (b AND c)`).
+- No stored text changes: the planner writes the condition the model
+  declares. SQLite uses a partial index for `x = ?` when its condition reads
+  `x IS NOT NULL`, which `x = ?` implies, and not when it reads
+  `NOT (x IS NULL)`; declare the first with
+  `sql.binary('IS NOT', sql.column('x'), sql.value(null))`.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

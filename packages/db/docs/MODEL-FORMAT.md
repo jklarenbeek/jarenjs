@@ -5167,8 +5167,12 @@ names; PostgreSQL names it after the constraint). What that shape cannot
 see — a condition's text, an expression term — SQLite compares as the
 CREATE text it keeps, token by token: identifier quoting and ASCII case,
 keyword case, whitespace and the parentheses around the whole condition
-do not count, so an index the application created in its own spelling
-verifies, while another operator, literal, column or list is `JD0002`
+do not count, nor how an `AND` or `OR` chain is grouped, `NOT (x IS NULL)`
+against `x IS NOT NULL`, or parentheses around a collated column key
+(`(name COLLATE NOCASE)`, which the engine reads as the column and its
+collation), so an index the application created in its own spelling
+verifies, while another operator, literal, column, list, collation, term
+order or a grouping that changes the condition is `JD0002`
 (the message shows both texts); the statement the store plans,
 `explainMapping(model).entities.<E>.declaredIndexes[i].sql` (§9.2), is
 one spelling that always verifies. PostgreSQL, which keeps no CREATE

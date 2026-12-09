@@ -260,7 +260,6 @@ function indexTokens(sql) {
     }
     out.push(kind === 'word' || kind === 'identifier' ? `i:${foldIdentifier(value)}` : kind === 'symbol' ? value : `${kind[0]}:${value}`);
   }
-  // the planner parenthesizes the whole condition after the column list; an application need not
   const closing = (/** @type {number} */ open) => {
     for (let i = open, depth = 0; i < out.length; i++) {
       if (out[i] === '(') depth++;
@@ -269,12 +268,111 @@ function indexTokens(sql) {
     return -1;
   };
   const columns = out.indexOf('(');
+  const listEnd = columns < 0 ? -1 : closing(columns);
+  // a collated column key reads the same to the engine with parentheses of its own or without
+  for (let i = columns + 1; columns >= 0 && i + 4 < listEnd; i++) {
+    if (out[i] === '(' && (out[i - 1] === '(' || out[i - 1] === ',') && out[i + 1].startsWith('i:')
+      && out[i + 2] === 'i:collate' && out[i + 3].startsWith('i:') && out[i + 4] === ')'
+      && [',', ')', 'i:asc', 'i:desc'].includes(out[i + 5])) {
+      out.splice(i + 4, 1);
+      out.splice(i, 1);
+    }
+  }
   const where = columns < 0 ? -1 : closing(columns) + 1;
-  while (where > 0 && out[where] === 'i:where' && out[where + 1] === '(' && closing(where + 1) === out.length - 1) {
+  if (where <= 0 || out[where] !== 'i:where') return out;
+  // the condition as the engine reads it: grouping inside an AND or OR chain,
+  // the parentheses around the whole condition (the planner writes them, an
+  // application need not) and `NOT (x IS NULL)` against `x IS NOT NULL` are
+  // spelling; the terms and their order are not. A condition this reading
+  // does not parse is compared token by token.
+  const condition = canonicalCondition(out.slice(where + 1));
+  if (condition !== null) return [...out.slice(0, where + 1), ...condition];
+  // token by token, but for the parentheses around the whole condition
+  while (out[where + 1] === '(' && closing(where + 1) === out.length - 1) {
     out.splice(where + 1, 1);
     out.pop();
   }
   return out;
+}
+
+/**
+ * The tokens of an index condition in one spelling: AND and OR chains
+ * flattened (each is associative), a group parenthesized only where an OR
+ * sits in an AND or a NOT applies, and `NOT (x IS NULL)` written `x IS NOT
+ * NULL`. Terms keep their order. Null where the tokens do not parse as a
+ * condition of AND, OR and NOT over terms.
+ * @param {string[]} tokens - as {@link indexTokens} writes them
+ * @returns {string[] | null}
+ */
+function canonicalCondition(tokens) {
+  let i = 0;
+  /** @typedef {{ op: 'and' | 'or', items: Node[] } | { op: 'not', item: Node } | { op: 'term', tokens: string[] }} Node */
+  const ends = (/** @type {string | undefined} */ token) => token === undefined || token === ')' || token === 'i:and' || token === 'i:or';
+  /** @returns {Node} */
+  const term = () => {
+    const start = i;
+    let depth = 0, between = false;
+    for (; i < tokens.length; i++) {
+      const token = tokens[i];
+      if (token === '(') depth++;
+      else if (token === ')') { if (depth === 0) break; depth--; }
+      else if (depth === 0 && token === 'i:between') between = true;
+      else if (depth === 0 && token === 'i:and' && between) between = false;
+      else if (depth === 0 && (token === 'i:and' || token === 'i:or')) break;
+    }
+    if (i === start || depth !== 0) throw new SyntaxError('no term');
+    return { op: 'term', tokens: tokens.slice(start, i) };
+  };
+  /** @returns {Node} */
+  const primary = () => {
+    if (tokens[i] === '(') {
+      const start = i;
+      i++;
+      const inner = either();
+      if (tokens[i] === ')' && ends(tokens[i + 1])) { i++; return inner; }
+      i = start; // a parenthesized operand of a comparison, not a group
+    }
+    return term();
+  };
+  /** @returns {Node} */
+  const negation = () => {
+    if (tokens[i] !== 'i:not') return primary();
+    i++;
+    const item = negation();
+    if (item.op === 'term' && item.tokens.length >= 3 && item.tokens.at(-2) === 'i:is' && item.tokens.at(-1) === 'i:null'
+      && item.tokens.at(-3) !== 'i:not')
+      return { op: 'term', tokens: [...item.tokens.slice(0, -1), 'i:not', 'i:null'] };
+    return { op: 'not', item };
+  };
+  /** @param {'and' | 'or'} op @param {() => Node} next @returns {Node} */
+  const chained = (op, next) => {
+    /** @type {Node[]} */
+    const items = [];
+    const add = (/** @type {Node} */ item) => { if (item.op === op) items.push(...item.items); else items.push(item); };
+    add(next());
+    while (tokens[i] === `i:${op}`) { i++; add(next()); }
+    return items.length === 1 ? items[0] : { op, items };
+  };
+  const both = () => chained('and', negation);
+  const either = () => chained('or', both);
+  /** @param {Node} node @returns {string[]} */
+  const render = (node) => {
+    if (node.op === 'term') return node.tokens;
+    if (node.op === 'not') return ['i:not', '(', ...render(node.item), ')'];
+    const { op, items } = node;
+    return items.flatMap((item, j) => {
+      const inner = item.op === 'or' && op === 'and' ? ['(', ...render(item), ')'] : render(item);
+      return j === 0 ? inner : [`i:${op}`, ...inner];
+    });
+  };
+  try {
+    const tree = either();
+    return i === tokens.length ? render(tree) : null;
+  }
+  catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
 }
 
 /** Compile one codec once, with a JSON-safe public value and a bound SQL value.

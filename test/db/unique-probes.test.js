@@ -8,6 +8,13 @@ import { column, sqliteEngine, postgresEngine, openRefusal, createVerdicts } fro
 const url = process.env.JAREN_PG_URL;
 /** @param {string} name */
 const col = (name) => ({ $sql: 'column', name });
+const binary = (op, left, right) => ({ $sql: 'binary', op, left, right });
+const AND = (left, right) => binary('AND', left, right);
+const OR = (left, right) => binary('OR', left, right);
+const NOT = (value) => ({ $sql: 'not', value });
+const EQ = (name, value) => binary('=', col(name), { $sql: 'value', value });
+const GT = (name, value) => binary('>', col(name), { $sql: 'value', value });
+const IS_NULL = (name) => binary('IS', col(name), { $sql: 'value', value: null });
 const DIALECTS = /** @type {const} */ ([['sqlite', sqliteDialect], ['postgres', postgresDialect({ searchPath: 'tenant' })]]);
 const ENGINES = /** @type {const} */ ([['sqlite', sqliteEngine, false], ['postgres', postgresEngine, !url && 'JAREN_PG_URL is not set']]);
 
@@ -241,6 +248,22 @@ describe('a physical layout verifies its declared indexes at open', () => {
       ['a condition over another column', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE code IN ('open')", { ...PLAIN_ORDERS, where: OPEN }, /is declared as/],
       ['a condition over another literal case', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE status IN ('Open')", { ...PLAIN_ORDERS, where: OPEN }, /is declared as/],
       ['a unique table constraint, whose index the engine names', null, PLAIN_ORDERS, /is missing/],
+      ['a condition grouped otherwise, its not-null test spelled IS NOT NULL', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE status = 'open' AND code IS NOT NULL AND id > 0",
+        { ...PLAIN_ORDERS, where: AND(EQ('status', 'open'), AND(NOT(IS_NULL('code')), GT('id', 0))) }, null],
+      ['the planner\'s grouping and not-null test under a hand-written condition', 'CREATE UNIQUE INDEX "orders_code" ON "orders" ("code") WHERE ((("status" = \'open\') AND (NOT ("code" IS NULL))) AND ("id" > 0))',
+        { ...PLAIN_ORDERS, where: AND(EQ('status', 'open'), AND(NOT(IS_NULL('code')), GT('id', 0))) }, null],
+      ['the same terms in another order', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE code IS NOT NULL AND status = 'open'",
+        { ...PLAIN_ORDERS, where: AND(EQ('status', 'open'), NOT(IS_NULL('code'))) }, /is declared as/],
+      ['OR where the model declares AND', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE status = 'open' OR code IS NOT NULL",
+        { ...PLAIN_ORDERS, where: AND(EQ('status', 'open'), NOT(IS_NULL('code'))) }, /is declared as/],
+      ['a grouping that changes the condition', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE (status = 'open' OR code IS NOT NULL) AND id > 0",
+        { ...PLAIN_ORDERS, where: OR(EQ('status', 'open'), AND(NOT(IS_NULL('code')), GT('id', 0))) }, /is declared as/],
+      ['a test that the column IS NULL where the model declares it is not', "CREATE UNIQUE INDEX orders_code ON orders(code) WHERE code IS NULL",
+        { ...PLAIN_ORDERS, where: NOT(IS_NULL('code')) }, /is declared as/],
+      ['a collated key without parentheses of its own', 'CREATE INDEX orders_code ON orders(status, code COLLATE NOCASE)',
+        { name: 'orders_code', terms: [{ by: col('status') }, { by: { $sql: 'collate', value: col('code'), collation: 'NOCASE' } }] }, null],
+      ['a key collated otherwise', 'CREATE INDEX orders_code ON orders(status, code COLLATE RTRIM)',
+        { name: 'orders_code', terms: [{ by: col('status') }, { by: { $sql: 'collate', value: col('code'), collation: 'NOCASE' } }] }, /is declared as/],
     ],
     postgres: [
       ['plain', 'CREATE UNIQUE INDEX orders_code ON orders(code)', PLAIN_ORDERS, null],
