@@ -606,6 +606,19 @@ delete it or fix it.
   each of them (half the documents without the member: 4.8 ms). Wanted: that
   branch answered without reading those rows where the store's writes keep the
   member's type, or an index that keys the member's other kind.
+- [ ] **Several processes sharing one store namespace have no fence and no
+  measured contention.** A namespace several executables read and write
+  together (people and sessions every product resolves) is opened without an
+  owner in each process: every read goes to the file and every write is one
+  `BEGIN IMMEDIATE` transaction, and a store caches no document, only what its
+  model derives and what its open read of the tables. A migration of that
+  namespace (`owner: { id, scope: 'namespace' }`) takes the namespace's lease,
+  which `liveLeases` shows, but an owner-less store in another process is not
+  refused by it and keeps the tables its open read. Wanted: an owner-less
+  store that notices a migration of its namespace (refused, retryable, until
+  it opens again) without a read per call where nothing migrates, and a
+  measurement of three processes interleaving writes on one namespace, with
+  the busy waits' tail and whether a live query in one sees another's commits.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
