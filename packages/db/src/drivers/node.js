@@ -123,7 +123,6 @@ function busyWaiter(db, initial) {
         },
         /** @param {any} [value] */
         return: (value) => { finish(); return iterator.return?.(value) ?? { done: true, value }; },
-        [Symbol.iterator]: () => cursor,
       };
       return cursor;
     },
