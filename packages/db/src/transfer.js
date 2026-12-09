@@ -401,14 +401,12 @@ async function engineTables(connection, namespace) {
  * @param {any} scope @param {string[]} tables @returns {Promise<{ name: string, table: string }[]>}
  */
 async function triggersOn(scope, tables) {
-  if (tables.length === 0) return [];
-  const postgres = scope.dialect.name === 'postgres';
-  const sql = postgres
-    ? 'SELECT t.tgname AS name, c.relname AS tbl FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal '
-      + `AND t.tgrelid IN (${tables.map((_, index) => `to_regclass($${index + 1}::text)`).join(', ')})`
-    : `SELECT name, tbl_name AS tbl FROM sqlite_schema WHERE type = 'trigger' AND tbl_name IN (${tables.map(() => '?').join(', ')})`;
-  const rows = await rowsOf(scope, sql, postgres ? tables.map((table) => scope.dialect.quoteIdentifier(table)) : tables);
-  return rows.map((row) => ({ name: String(row.name), table: String(row.tbl) }))
+  // the dialect's catalog of objects names each trigger and the table it is on;
+  // a dialect that reads none names none
+  if (tables.length === 0 || scope.dialect.introspect?.objects === undefined) return [];
+  const rows = await rowsOf(scope, scope.dialect.introspect.objects());
+  return rows.filter((row) => row.type === 'trigger' && tables.includes(String(row.owner)))
+    .map((row) => ({ name: String(row.name), table: String(row.owner) }))
     .sort((a, b) => (a.table < b.table ? -1 : a.table > b.table ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
