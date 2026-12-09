@@ -180,3 +180,26 @@ it('a writer that writes now and then beside two at full rate gets every write t
   }
   finally { connection.close(); }
 }));
+
+it('a prepared busy_timeout statement sets and reads the binding\'s wait through every method a statement has', native, () => withFile(async (file) => {
+  const connection = await nodeDriver().open(file, { timeout: 2000 });
+  try {
+    const read = () => ({ ...connection.prepare('PRAGMA busy_timeout').get([]) });
+    // each method of the setting sets the wait once, and answers nothing
+    const set = (/** @type {number} */ ms) => connection.prepare(`PRAGMA busy_timeout = ${ms}`);
+    set(110).run([]);
+    assert.deepEqual(read(), { timeout: 110 });
+    assert.equal(set(120).get([]), undefined);
+    assert.deepEqual(read(), { timeout: 120 });
+    assert.deepEqual(set(130).all([]), []);
+    assert.deepEqual(read(), { timeout: 130 });
+    assert.deepEqual([...set(140).iterate([])], []);
+    assert.deepEqual(read(), { timeout: 140 });
+    // the read answers the wait through every method, and runs as a no-op
+    const reading = connection.prepare('PRAGMA busy_timeout');
+    assert.deepEqual({ changes: reading.run([]).changes }, { changes: 0 });
+    assert.deepEqual(reading.all([]).map((/** @type {any} */ row) => ({ ...row })), [{ timeout: 140 }]);
+    assert.deepEqual([...reading.iterate([])].map((/** @type {any} */ row) => ({ ...row })), [{ timeout: 140 }]);
+  }
+  finally { connection.close(); }
+}));

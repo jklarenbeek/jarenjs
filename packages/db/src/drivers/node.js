@@ -88,12 +88,12 @@ function busyWaiter(db, initial) {
       if (set !== null) {
         const apply = () => { wait = Number(set[1]); settle(); return { changes: 0, lastInsertRowid: 0 }; };
         return { run: apply, get: () => { apply(); return undefined; }, all: () => { apply(); return []; },
-          iterate: () => { apply(); return [][Symbol.iterator](); }, columns: () => [] };
+          iterate: () => { apply(); return [][Symbol.iterator](); } };
       }
       if (!BUSY_READ.test(sql)) return null;
       const row = () => ({ timeout: wait });
       return { run: () => ({ changes: 0, lastInsertRowid: 0 }), get: row, all: () => [row()],
-        iterate: () => [row()][Symbol.iterator](), columns: () => [{ name: 'timeout' }] };
+        iterate: () => [row()][Symbol.iterator]() };
     },
   };
 }
