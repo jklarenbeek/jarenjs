@@ -1561,6 +1561,13 @@ export interface OpenStoreOptions {
    * physical layout's table, its declared indexes and its rule programs
    * are named so too. */
   namespace?: string;
+  /** Heed a migration's notice (MODEL-FORMAT §5.4): the open reads the
+   * namespace's fence table, a transaction reads it as it begins, and a call
+   * outside one once the last read is `everyMs` old; once a run that gave
+   * notice raised the epoch the store opened at, every call refuses
+   * `JD2107` for good, and an open while a run migrates refuses it
+   * retryable. */
+  notice?: MigrationNotice;
   /** A `createJsltRegistry()` registry (Ring 2/3): the operators a
    * query may use, and the pushable subset. */
   operators?: unknown;
@@ -1872,6 +1879,12 @@ export interface AssertionPlan {
 
 /** PostgreSQL migration writes require effective READ COMMITTED (JD0021);
  * the runner never changes the caller's isolation level. */
+/** A migration's notice period: a whole number of milliseconds from 10 to
+ * 60,000 (MODEL-FORMAT §5.4). */
+export interface MigrationNotice {
+  everyMs: number;
+}
+
 export interface MigrateOptions {
   baseline: unknown;
   model?: unknown;
@@ -1936,6 +1949,10 @@ export interface MigrateOptions {
    * not at all; a cancellation rolls the whole chain back. A link that
    * rebuilds a table cannot be held (`JD0026`). */
   atomic?: boolean;
+  /** Give notice (MODEL-FORMAT §5.4): raise the namespace's epoch before the
+   * first link, wait `2 × everyMs`, migrate, then clear the run's time.
+   * `everyMs` is at least every heeding store's. */
+  notice?: MigrationNotice;
   /** Take the database's owner lease for the run (MODEL-FORMAT §5.1), as
    * `openStore(model, { owner })` takes it: the run refuses (`JD2061`) and
    * runs nothing while another owner holds it, an owner that asks while the

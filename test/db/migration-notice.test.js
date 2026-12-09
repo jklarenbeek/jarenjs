@@ -12,6 +12,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
+import { spawn } from 'node:child_process';
 import { openStore, migrate, planMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver, adaptNodeDatabase } from '@jarenjs/db/node';
 import { postgresDriver, postgresDialect } from '@jarenjs/db/postgres';
@@ -93,6 +94,37 @@ describe('the migration notice', native, () => {
     finally { cleanup(); }
   });
 
+  it('clears its notice when the run fails after giving it, and the epoch stays raised', async () => {
+    const { dbPath: path, cleanup } = tempDbPath();
+    try {
+      const store = await openStore(M0, { driver: nodeDriver(), path });
+      await store.collection('docs').insert({ id: 'd0' });
+      await store.close();
+      const cancel = new AbortController();
+      const run = migrate({ driver: nodeDriver(), path }, [link()], { baseline: M0, model: M1, shadow: false,
+        notice: { everyMs: 100 }, signal: cancel.signal }).then(() => null, (error) => error);
+      const raw = new DatabaseSync(path);
+      try {
+        let row;
+        for (let i = 0; i < 200 && row === undefined; i++) {
+          const table = raw.prepare("SELECT name FROM sqlite_schema WHERE name = '_jaren_fence'").get();
+          row = table === undefined ? undefined : raw.prepare('SELECT epoch, migrating_until FROM _jaren_fence').get();
+          if (row === undefined) await delay(5);
+        }
+        assert.equal(row?.epoch, 1, 'the run announced epoch 1');
+        // cancelled while it waits out the notice: its first link refuses
+        cancel.abort();
+        const error = await run;
+        assert.equal(error?.code, 'JD2080', 'the run refuses its next step once cancelled');
+        assert.deepEqual({ ...raw.prepare('SELECT epoch, migrating_until FROM _jaren_fence').get() }, { epoch: 1, migrating_until: 0 },
+          'the failed run cleared its notice and left the epoch raised');
+        assert.equal(raw.prepare("SELECT name FROM sqlite_schema WHERE name = 'events'").get(), undefined, 'no link ran');
+      }
+      finally { raw.close(); }
+    }
+    finally { cleanup(); }
+  });
+
   it('admits a call within a period of its last read without reading again', async () => {
     const { dbPath: path, cleanup } = tempDbPath();
     try {
@@ -108,6 +140,54 @@ describe('the migration notice', native, () => {
       await store.close();
     }
     finally { cleanup(); }
+  });
+});
+
+describe('a store that heeds the notice reads it again while a busy wait outlasts its period', native, () => {
+  it('refuses JD2107 once the epoch rose during the wait, before the holder lets go, and writes nothing', async () => {
+    const { dbPath: path, cleanup } = tempDbPath();
+    const setup = new DatabaseSync(path);
+    setup.exec('CREATE TABLE _jaren_fence (slot INTEGER PRIMARY KEY, epoch INTEGER, migrating_until INTEGER)');
+    setup.exec('INSERT INTO _jaren_fence VALUES (1, 0, 0)');
+    setup.close();
+    // on a word, announces a run (the epoch raised) and then holds the write lock for a second
+    const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', '--input-type=module', '-e', `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.argv[1]);
+      process.stdout.write('ready\\n');
+      process.stdin.once('data', () => {
+        db.exec('UPDATE _jaren_fence SET epoch = epoch + 1, migrating_until = ' + (Date.now() + 60000));
+        db.exec('BEGIN IMMEDIATE');
+        process.stdout.write('held\\n');
+        setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, 1000);
+      });`, path], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let said = '';
+    child.stdout.on('data', (chunk) => { said += chunk; });
+    const exited = new Promise((resolve) => child.on('close', resolve));
+    const heard = async (/** @type {string} */ word) => { while (!said.includes(word)) await delay(2); };
+    try {
+      await heard('ready');
+      const store = await openStore(M0, { driver: nodeDriver(), path, busyTimeout: 5000, notice: { everyMs: 200 } });
+      try {
+        child.stdin.write('go\n');
+        await heard('held');
+        const started = Date.now();
+        // admitted on the open's read, a period not yet old: it meets the held lock and retries
+        assert.deepEqual(await refusal(() => store.collection('docs').insert({ id: 'late' })),
+          { code: 'JD2107', retryable: false, class: 'error' });
+        const waited = Date.now() - started;
+        assert.ok(waited < 900, `refused after ${waited} ms, before the holder let go`);
+      }
+      finally { await store.close(); }
+      await exited;
+      const raw = new DatabaseSync(path);
+      try { assert.equal(/** @type {any} */ (raw.prepare('SELECT count(*) AS n FROM docs').get()).n, 0, 'nothing was written'); }
+      finally { raw.close(); }
+    }
+    finally {
+      if (child.exitCode === null) child.kill();
+      cleanup();
+    }
   });
 });
 
@@ -193,6 +273,10 @@ describe('PostgreSQL: a link of a run that gives notice waits for the transactio
       assert.deepEqual(await transaction, { id: 'd0' });
       assert.deepEqual((await run).applied, ['0001-add-events']);
       assert.deepEqual(await refusal(() => heeds.collection('docs').get('d0')), { code: 'JD2107', retryable: false, class: 'error' });
+      // a store opened after the run reads the notice, now in its table, as its transactions begin
+      const again = await openStore(M1, { ...target(), notice: { everyMs: 10 } });
+      try { assert.deepEqual(await again.transaction(async (/** @type {any} */ tx) => tx.collection('docs').get('d0')), { id: 'd0' }); }
+      finally { await again.close(); }
     }
     // a failed check still closes the store, so its pool can end
     finally { await heeds.close().catch(() => {}); }
