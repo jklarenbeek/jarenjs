@@ -930,7 +930,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,251,000 (measured 1250346): a member compared at the kind its schema declares on a store that validates, entity operator projections run per fetched row, a table that only gains indexes or triggers planned without a rebuild, namespace table plans refused outside their namespace, a namespace's first link from a model that declares nothing, and a failed transfer naming the target's triggers.
 // Raised to 1,253,500 (measured 1252854): a store namespace's relational documents naming its own tables and a unique refusal naming the logical table and columns (relational, store), index conditions compared as SQLite reads them (physical), a refused disposition naming the objects (migrate), and an entity's document member pair compared by each value's kind on a store that validates nothing (plan).
 // Raised to 1,255,000 (measured 1254453): an entity's column and document member, or two document members, compared in SQL by each value's family on a store that validates nothing (plan, emit).
-if (clientBytes > 1255000)
+// Raised to 1,258,500 (measured 1257884): a store opened with a migration notice reading the fence row at its open, at a transaction's begin and before a busy retry, and refusing once a run raised its epoch (fence 2490, store 465, errors 82; minifier renames elsewhere net +195).
+if (clientBytes > 1258500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
