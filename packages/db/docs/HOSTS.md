@@ -29,6 +29,16 @@ The adapter preserves the exact original `search_path` and restores it before
 release, including a refused open. This is tenant selection, not authorization;
 the host owns role grants and row-level policies.
 
+The driver sets no connection options of its own: TLS, credentials and the
+server's address are the source's, as the host configures its pool or client.
+A pool that verifies the server's certificate (`sslmode=verify-full`, or `ssl`
+with `rejectUnauthorized`) and connects to a host written as an IP address
+names the certificate's server itself: node-postgres (8.23) sends a server
+name only for a host written as a name, so for a numeric host the check runs
+against a name the certificate does not hold. Its `ssl` options reach the TLS
+connection as given, so `ssl: { servername: '<name on the certificate>' }`
+(or `host`) settles it.
+
 Close drains owned prepared statements and rolls back an outstanding owned
 transaction. Failed rollback, deallocation or setting restoration makes the
 session unfit for reuse: pg-compatible `release(error)` discards it. A different
