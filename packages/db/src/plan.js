@@ -774,6 +774,8 @@ function membershipOperand(node) {
  */
 function heldKinds(ref, shape) {
   if (shape === undefined || shape.unvalidated === true || shape.schema === undefined) return null;
+  // an entity's members are held to their kinds only where the store validates its writes
+  if (shape.entityFlavors !== undefined && shape.validated !== true) return null;
   const families = scalarFamilies(shape.schema, ref.segments);
   if (families === null) return null;
   const kinds = /** @type {('text' | 'number')[]} */ (['text', 'number'].filter((kind) => families.includes(/** @type {any} */ (kind))));
@@ -4376,6 +4378,8 @@ export function entityShape(entity, entityMapping, zoneStamp = null) {
     columnByCanonical: new Map(),
     entityFlavors: flavors,
     columnOnly: entityMapping.document === false,
+    // set by a store that validates its writes: its entities' members hold the kinds their schema declares
+    ...(entity.validated === true ? { validated: true } : {}),
     ...(temporals.length === 0 ? {} : { temporals, temporalPlanner: entity.temporalHooks.planner,
       // a zoned key only narrows the rows the engine decides: read beside
       // the store's stamp, a zoned comparison narrows a set residual's

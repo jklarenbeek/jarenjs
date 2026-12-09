@@ -2773,6 +2773,8 @@ export function openStore(model, options) {
     const compiled = compileEntityModel(modelDocument, { ...(options.temporals === undefined ? {} : { temporals: options.temporals }),
       ...(bookkeeping.namespace === undefined ? {} : { namespace: bookkeeping.namespace }) });
     entities = compiled.entities;
+    // a store that validates its writes holds each entity's members to their declared kinds
+    if (options.compileSchema !== undefined) for (const entity of entities.values()) entity.validated = true;
     mapping = entities.size > 0 ? compiled.mapping : null;
     // no logical name of any namespace's model takes a namespace's physical form
     refuseNamespacedNames([

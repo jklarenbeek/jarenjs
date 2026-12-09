@@ -285,3 +285,31 @@ describe('PostgreSQL: a member of one type compared with a list of both kinds', 
     });
   }
 });
+
+describe('SQLite: an entity member compared with a literal or a list of the other kind', () => {
+  const ENTITY_MODEL = { $model: '0.1', entities: { Item: { schema: { type: 'object', properties: {
+    id: { type: 'string', 'x-entity': { key: true } }, p: { type: 'object', properties: { t: { type: 'string' } } } } } } } };
+  const over = (/** @type {any} */ where) => ({ $for: { it: '$.Item[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' });
+  for (const validating of [true, false]) {
+    it(validating ? 'equals nothing of the other kind on a store that validates its writes'
+      : 'finds the member of the other kind a store that validates nothing holds', async () => {
+      const validator = new JarenValidator();
+      const store = await openStore(ENTITY_MODEL, { driver: nodeDriver(),
+        ...(validating ? { compileSchema: (/** @type {any} */ schema) => validator.compile(schema) } : {}) });
+      try {
+        await store.entity('Item').create({ id: 'a', p: { t: 'x' } });
+        if (!validating) await store.entity('Item').create({ id: 'n', p: { t: 1 } });
+        for (const where of [{ $eq: ['$it.p.t', 1] }, { $eq: ['$it.p.t', { $seq: [1, 'y'] }] }, { $not: { $ne: ['$it.p.t', 1] } }]) {
+          const answer = [await store.execute(over(where))].flat().filter((/** @type {any} */ id) => id !== undefined);
+          assert.deepEqual(answer, validating ? [] : ['n'], JSON.stringify(where));
+          assert.deepEqual(await store.execute(over(where)), await store.execute(over(where), { pushdown: false }), `${JSON.stringify(where)}: as the residual`);
+        }
+        // a store that validates its writes reads no row for a literal of the kind the member never holds
+        const plan = await store.explain(over({ $eq: ['$it.p.t', 1] }));
+        assert.equal(plan.mode, 'native');
+        assert.equal(/ WHERE 0 ORDER BY /.test(plan.sql), validating, plan.sql);
+      }
+      finally { await store.close(); }
+    });
+  }
+});
