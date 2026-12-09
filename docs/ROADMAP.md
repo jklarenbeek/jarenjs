@@ -620,7 +620,8 @@ delete it or fix it.
   nothing, see no busy error and, with the Node driver's own busy wait
   (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
   1.2x. Two gaps remain. Where the busy wait runs out of the store's reach —
-  Bun's and the WASM driver, and the Node worker, pool and process drivers —
+  Bun's and the WASM driver, the Node worker, pool and process drivers, and
+  on the Node driver a script, a checkpoint or a cursor that may write —
   a call outside a transaction that waits busy longer than a period can run
   after a link committed. And a live query in one process sees no commit of
   another (none within 2 s), though `dataVersion()` changes and a read after
@@ -656,7 +657,25 @@ delete it or fix it.
   transaction that finds a transaction open on the same file in its own thread
   waits for that transaction's end without holding the thread, as a store
   queues its own writers; failing that, a refusal at once, naming the
-  transaction it would wait for.
+  transaction it would wait for. The owner lease's renewal is such a write:
+  it runs on a timer every third of the lease, so a host that holds its
+  lease in a store of its own while a migration's step stores on the same
+  thread hold a transaction can freeze the same way (read, not measured).
+- [ ] **The worker driver writes a row it cannot read back.** A document
+  larger than the worker's `windowBytes` (1 MiB by default) is written, and
+  then every read of it — `get`, `all()`, a query — refuses `JD2092` (one
+  run: a 2 MiB document put, its get refused, a small document beside it
+  read as usual). Wanted: a store that reads every row it wrote — a frame
+  that carries one row past the window alone, or a refusal at the write —
+  without an unbounded frame for ordinary rows.
+- [ ] **A pool's parallel reads queue past the pool's capacity and slow down
+  faster than the burst grows.** With `reads: 'parallel'` a burst of reads
+  beyond `queueCapacity` (64 by default) is refused `JD2091`, and with the
+  capacity raised the time grows faster than the burst (measured on 0.270.0:
+  100 gets at once 12 ms, 500 138 ms, 1000 950 ms, 2000 past the 5 s queue
+  wait; one worker answers 1000 in 94 ms, a pool without parallel reads in
+  57 ms). Wanted: parallel reads whose time grows with the burst, and a
+  pool that answers a burst no slower than one worker.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

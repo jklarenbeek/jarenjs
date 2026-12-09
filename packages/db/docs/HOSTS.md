@@ -553,6 +553,10 @@ A failed transaction is never migrated or replayed. Queue overflow is `JD2091`,
 with `retryable: true` and the observed queue `depth`. `JD2093` identifies malformed
 requests; malformed responses invalidate the generation.
 
+A store open on a worker or pool driver keeps its process alive, as any running
+thread does: a program whose work is done but whose store is still open does not
+exit until it closes the store (an in-thread store's process exits without it).
+
 Close stops admission and awaits cleanup, then requests worker termination at the
 deadline and rejects with `JD2090`. Node cannot preempt a synchronous native SQLite
 call with V8 worker termination. The expired generation is fenced immediately,

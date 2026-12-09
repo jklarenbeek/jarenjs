@@ -2155,8 +2155,10 @@ heeds it.
   the store's thread, runs the store's check before each retry, and the
   check reads the row once the last read is a period old. Where the busy
   wait runs out of the store's reach — Bun's driver and the WASM driver,
-  whose engine waits itself, and the Node worker, pool and process drivers,
-  whose binding retries in another thread — a call outside a transaction
+  whose engine waits itself, the Node worker, pool and process drivers,
+  whose binding retries in another thread, and on `nodeDriver()` a script of
+  several statements, a checkpoint and a cursor over SQL that may write,
+  which wait in the engine (§4) — a call outside a transaction
   that waits longer than a period can run after a link committed: give such
   a store's writes a transaction. On PostgreSQL a statement waits for its
   locks in the order it asked for them, and a call admitted within a period

@@ -4758,6 +4758,29 @@ natively as their declared kinds. Two document members that may each hold an
 object or an array are equal where the engine finds them equal. A store that
 validates its writes plans as before.
 
+## 101. A migration can give notice, and a store opened with notice stops once one ran
+
+A store reads its tables at open; a migration another process ran later left
+it running on that read. `migrate(target, migrations, { notice: { everyMs } })`
+now announces a run in the namespace's fence table and waits two periods
+before its first link, and `openStore(model, { notice: { everyMs } })` reads
+that table: at open (a run under way refuses `JD2107`, retryable), at every
+transaction's begin, and outside a transaction once its last read is a period
+old (MODEL-FORMAT §5.4). Once a run raised the epoch the store opened at, every
+call refuses `JD2107` for good: open the store again.
+
+- Nothing changes for a store or a run without `notice`: the fence table is
+  created by the first run that gives notice, and only a store that asks reads
+  it.
+- On PostgreSQL each link takes the fence lock exclusive and a heeding
+  transaction takes it shared as it begins, so a link waits for the
+  transactions already open, and one that begins during a link waits for it.
+- Where the busy wait is out of the store's reach — Bun's and the WASM driver,
+  the Node worker, pool and process drivers, and on the Node driver a script,
+  a checkpoint or a cursor over SQL that may write — a call outside a
+  transaction that waits longer than a period can run after a link committed:
+  give such writes a transaction.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
