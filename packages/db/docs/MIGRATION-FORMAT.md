@@ -1495,8 +1495,12 @@ the namespace as the steps before it leave it, so the steps are planned in
 order on a file whose namespace starts as the target's does, each applied
 there (`applyTableMigration(connection, plan, { namespace })`) before the
 next is planned, and the link is `planPhysicalMigration` over an empty
-namespace with those steps and no disposition. Before the step runs, on the primary, it is
-planned again from what it records over the source the namespace holds,
+namespace with those steps and no disposition. A later link's
+`planPhysicalMigration` inventories what the namespace then holds, so it
+names a disposition for every object there (`preserve` for each it leaves
+as it is), or `scope: { tables }` limits the inventory to the tables its
+steps touch and their indexes and triggers. Before the step runs, on the
+primary, it is planned again from what it records over the source the namespace holds,
 and runs only when that is the step exactly: a statement added, left out
 or changed, even under a checksum sealed again, is refused (`JD0021`,
 `step 0 (table) is not what planTableMigration renders for its definition
