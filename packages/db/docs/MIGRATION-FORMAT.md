@@ -1977,7 +1977,11 @@ in memory:
 The transfer's own refusals are `JD0029`; a failure the target's engine
 raises while the rows go in (a rule's `JD2096`, below; a driver's) keeps its
 own code. Either way the target transaction rolls back and the target is as
-it was. On PostgreSQL every statement runs under the driver's
+it was. The target's own triggers on the tables the copy fills run for every
+copied row: one that writes another table the copy fills writes rows the
+source's copy then brings again, and fails it. A failed copy into a target
+that holds such triggers names each of them in its `JD0029`, so create a
+trigger of that kind after the transfer. On PostgreSQL every statement runs under the driver's
 `statementTimeoutMs` (30 s by default) — the first window of a table sorts
 it by `rid` — and a window's rows under its `allMaxBytes` (16 MiB): for a
 large store, raise the first and choose a `batchSize` whose window of

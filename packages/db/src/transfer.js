@@ -395,6 +395,23 @@ async function engineTables(connection, namespace) {
   return tables;
 }
 
+/**
+ * The triggers a database holds on `tables`, by their names as the catalog
+ * holds them; the internal ones PostgreSQL keeps for a constraint are none.
+ * @param {any} scope @param {string[]} tables @returns {Promise<{ name: string, table: string }[]>}
+ */
+async function triggersOn(scope, tables) {
+  if (tables.length === 0) return [];
+  const postgres = scope.dialect.name === 'postgres';
+  const sql = postgres
+    ? 'SELECT t.tgname AS name, c.relname AS tbl FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal '
+      + `AND t.tgrelid IN (${tables.map((_, index) => `to_regclass($${index + 1}::text)`).join(', ')})`
+    : `SELECT name, tbl_name AS tbl FROM sqlite_schema WHERE type = 'trigger' AND tbl_name IN (${tables.map(() => '?').join(', ')})`;
+  const rows = await rowsOf(scope, sql, postgres ? tables.map((table) => scope.dialect.quoteIdentifier(table)) : tables);
+  return rows.map((row) => ({ name: String(row.name), table: String(row.tbl) }))
+    .sort((a, b) => (a.table < b.table ? -1 : a.table > b.table ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 /** Whether a table holds a row. @param {any} scope @param {string} table */
 const holdsRows = async (scope, table) =>
   (await rowsOf(scope, `SELECT 1 AS ${scope.dialect.quoteIdentifier('one')} FROM ${scope.dialect.quoteIdentifier(table)} LIMIT 1`)).length > 0;
@@ -862,10 +879,27 @@ async function copyInto(scope, to, scans, size, leases) {
               : 'open the target store once with jobs, so its tables exist, then transfer'));
       copies.push({ store, sums, sequences, pairs });
     }
+    // a trigger of the target's runs for every row the copy writes: read now, as a
+    // failed PostgreSQL transaction answers nothing, so a failed copy names them
+    const fired = [];
+    for (const { store, pairs } of copies) {
+      const tables = pairs.flatMap((/** @type {any} */ pair) => (pair.to === undefined ? [] : [pair.to.table]));
+      for (const trigger of await triggersOn(write, tables))
+        fired.push(`'${logicalName(store.target.namespace, trigger.name)}' on '${logicalName(store.target.namespace, trigger.table)}'`
+          + store.target.where);
+    }
     // foreign keys are checked once every table is copied: a cycle has no order of its own
     await write.exec(postgres ? 'SET CONSTRAINTS ALL DEFERRED' : dialect.tx.deferForeignKeys);
-    for (const { pairs } of copies)
-      for (const pair of pairs) if (pair.to !== undefined) await copyTable(scope, write, pair, size);
+    try {
+      for (const { pairs } of copies)
+        for (const pair of pairs) if (pair.to !== undefined) await copyTable(scope, write, pair, size);
+    }
+    catch (error) {
+      if (fired.length === 0 || error instanceof DbCompileError) throw error;
+      throw wrapDriverError(error, { code: 'JD0029', always: true, reason: 'the transfer failed while copying into the target; the target '
+        + `is as it was. Its trigger(s) ${fired.join(', ')} ran for every copied row, and one that writes a table the copy also fills `
+        + 'fails it: create such a trigger after the transfer' });
+    }
     if (postgres) {
       // a foreign key the copy left unmet refuses here, inside the transaction, rather than at its commit
       await write.exec('SET CONSTRAINTS ALL IMMEDIATE');
