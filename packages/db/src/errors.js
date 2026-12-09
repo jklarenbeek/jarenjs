@@ -1033,6 +1033,33 @@ function classifySqlState(state, error, unique) {
  *   the promise for every uncoded error it meets
  * @returns {Error}
  */
+/**
+ * Whether a SQLite statement was refused because the file was busy
+ * (`SQLITE_BUSY`, any extended code): the one result code a driver's own
+ * busy wait reads.
+ * @param {any} error @returns {boolean}
+ */
+export function isSqliteBusy(error) {
+  return typeof error?.errcode === 'number' && (error.errcode & 0xff) === 5;
+}
+
+/**
+ * The columns a duplicate key names, as the engine's text spells them, or
+ * `null` for any other failure: SQLite's `UNIQUE constraint failed:` (or a
+ * primary key's) lists `table.column` members, PostgreSQL's `23505` detail
+ * `Key (a, b)=(...)` lists the columns, each unquoted.
+ * @param {any} cause - the driver's error
+ * @returns {{ engine: 'sqlite' | 'postgres', columns: string[] } | null}
+ */
+export function uniqueViolationOf(cause) {
+  const extended = typeof cause?.errcode === 'number' ? cause.errcode : null;
+  const sqlite = extended === 2067 || extended === 1555 ? /constraint failed: (.+)$/.exec(String(cause.message ?? '')) : null;
+  if (sqlite !== null) return { engine: 'sqlite', columns: sqlite[1].split(', ') };
+  const postgres = cause?.code === '23505' ? /^Key \((.+?)\)=/.exec(String(cause.detail ?? '')) : null;
+  if (postgres !== null) return { engine: 'postgres', columns: postgres[1].split(', ').map((name) => name.replace(/^"(.*)"$/, '$1')) };
+  return null;
+}
+
 export function wrapDriverError(error, details = {}) {
   if (error instanceof TransactionFailure) {
     let first = error;

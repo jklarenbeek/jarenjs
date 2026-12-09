@@ -7,6 +7,7 @@
  */
 
 import { chain, lazyOpen, openConnection } from '../driver.js';
+import { isSqliteBusy } from '../errors.js';
 import { sqliteDialect } from '../dialects/sqlite.js';
 import { PRAGMA_NAMES } from '../pragmas.js';
 import { nativeDatabaseIdentity, pinDatabaseIdentity } from './file-identity.js';
@@ -57,7 +58,7 @@ function busyWaiter(db, initial) {
       }
       catch (error) {
         // a statement refused busy outside a transaction left nothing behind
-        if ((/** @type {any} */ (error)?.errcode & 0xff) !== 5 || db.isTransaction) throw error;
+        if (!isSqliteBusy(error) || db.isTransaction) throw error;
         const now = Date.now();
         if (deadline < 0) deadline = now + wait;
         if (now >= deadline) throw error;

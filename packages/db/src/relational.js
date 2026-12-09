@@ -1,7 +1,7 @@
 //@ts-check
 /** Structural native SQL over an existing connection. One emitter owns the
  * expression grammar; the dialect declares its operators, types and functions. */
-import { DbCompileError, DbRuntimeError, wrapDriverError } from './errors.js';
+import { DbCompileError, DbRuntimeError, uniqueViolationOf, wrapDriverError } from './errors.js';
 import { sqliteDialect } from './dialects/sqlite.js';
 import { sqliteRelationalVocabulary } from './dialects/sqlite-relational.js';
 import { chain, attempt, abortReason } from './driver.js';
@@ -399,16 +399,14 @@ const classified = (error) => wrapDriverError(error, { docPath: '/relational' })
  * @param {any} error @param {string} table @param {string} stored
  */
 function namedUnique(error, table, stored) {
-  const cause = error?.cause;
-  const extended = typeof cause?.errcode === 'number' ? cause.errcode : null;
-  const sqlite = extended === 2067 || extended === 1555 ? /constraint failed: (.+)$/.exec(String(cause.message ?? '')) : null;
-  const postgres = cause?.code === '23505' ? /^Key \((.+?)\)=/.exec(String(cause.detail ?? '')) : null;
-  if ((sqlite === null && postgres === null) || typeof table !== 'string') return error;
+  const violation = uniqueViolationOf(error?.cause);
+  if (violation === null || typeof table !== 'string') return error;
   error.unique = true;
   error.table = table;
-  error.columns = sqlite !== null
-    ? sqlite[1].split(', ').map((member) => member.startsWith(`${stored}.`) ? member.slice(stored.length + 1) : member)
-    : /** @type {RegExpExecArray} */ (postgres)[1].split(', ').map((name) => name.replace(/^"(.*)"$/, '$1'));
+  // SQLite names each member by the table it stores, which a namespace prefixes
+  error.columns = violation.engine === 'sqlite'
+    ? violation.columns.map((member) => member.startsWith(`${stored}.`) ? member.slice(stored.length + 1) : member)
+    : violation.columns;
   return error;
 }
 
