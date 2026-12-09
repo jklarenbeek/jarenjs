@@ -1081,8 +1081,8 @@ shares of the writes 4-20x apart. Outside a transaction a statement a
 busy file refused did nothing, so the Node driver (in-thread, worker and
 process) retries it after a random 0-2 ms until `busyTimeout` has passed
 since the first refusal, and the engine waits nothing there; the same
-run then measured the longest write at 38-227 ms and the shares within
-7%. A transaction's start (`BEGIN`, a first savepoint) is retried the
+run then measured the longest write at 45-98 ms (p99 17-26 ms) and the
+shares within 1.2x. A transaction's start (`BEGIN`, a first savepoint) is retried the
 same way. Inside a transaction the engine keeps the whole `busyTimeout`,
 since a statement there cannot be retried alone, and so does a script
 of several statements outside one. `busyTimeout` keeps its meaning — the
