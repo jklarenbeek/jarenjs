@@ -621,15 +621,18 @@ delete it or fix it.
   what its open read of the tables. A migration of that namespace
   (`owner: { id, scope: 'namespace' }`) takes the namespace's lease, which
   `liveLeases` shows, but an owner-less store in another process is not
-  refused by it and keeps the tables its open read. Three processes each
+  refused by it and keeps the tables its open read. A host-held store with
+  `check: 'lease'` reads the lease before each call, but admits while a lease
+  of its own id holds, so a migration run under that id does not stop it
+  either, and afterwards it too keeps the model it opened with. Three processes each
   writing back to back on one namespace (8 s, three runs per driver) lose
   nothing, see no busy error and, with the Node driver's own busy wait
   (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
   1.2x. A live query in one process sees no commit of another (none within
   2 s), though `dataVersion()` changes and a read after it finds the row.
-  Wanted: an owner-less store that notices a migration of its namespace
-  (refused, retryable, until it opens again) without a read per call where
-  nothing migrates, and a live query that sees another process's commits.
+  Wanted: a store that notices a migration of its namespace (refused,
+  retryable, until it opens again) without a read per call where nothing
+  migrates, and a live query that sees another process's commits.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
