@@ -29,9 +29,9 @@
       "api": "@jarenjs/db/node",
       "role": "prepared SQL and transaction coexistence",
       "matches": [
-        "115:export function adaptNodeDatabase(db, options) {",
-        "198:export function fromNodeModule(mod, path, options) {",
-        "228:export function nodeDriver() {"
+        "116:export function adaptNodeDatabase(db, options) {",
+        "199:export function fromNodeModule(mod, path, options) {",
+        "229:export function nodeDriver() {"
       ],
       "disposition": "retained"
     },
