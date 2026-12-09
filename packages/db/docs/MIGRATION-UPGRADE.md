@@ -4882,6 +4882,22 @@ first was unmapped in any spelling.
 - Introspection may now declare rules where it reported `unmapped-object` rows
   before. Read the model it returns again before you plan from it.
 
+## 109. A SQLite table is drafted for PostgreSQL, and a render names every twin it needs
+
+A chain with column layouts rendered for PostgreSQL stopped at its first link
+that needed a twin. Its message said the link could not be planned "on
+sqlite", where the planner plans no changed column layout on any engine. No
+code wrote PostgreSQL DDL for a SQLite table definition, so every table of a
+physical model was written by hand.
+
+- `renderMigrationChain` (and `jaren-db render`) refuses once, `JD0021`,
+  naming every link that needs a twin. One link alone is refused as before,
+  its message saying it is "not planned from its two models". A refused
+  render returns nothing either way.
+- `draftPostgresTable(definition, { codecs })`, from `@jarenjs/db/postgres`,
+  drafts a table definition's PostgreSQL DDL for review. What it cannot draft
+  it names (POSTGRESQL.md).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

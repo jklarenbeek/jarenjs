@@ -48,6 +48,7 @@ import { sqlTokens } from '../dialects/check-read.js';
 export { POSTGRES_DEFAULTS };
 
 export { postgresDialect, IDENTIFIER_BYTES } from '../dialects/postgres.js';
+export { draftPostgresTable } from '../postgres-draft.js';
 
 /** The minimum PostgreSQL this store accepts, as the server's own
  * `server_version_num` spells it: 16.0. */

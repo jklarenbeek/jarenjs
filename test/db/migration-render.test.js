@@ -35,6 +35,31 @@ describe('a chain planned for SQLite, rendered for PostgreSQL', () => {
     }
   });
 
+  it('names every link that needs a twin in one refusal', () => {
+    // a column layout changed between two models: the host plans it, never the planner
+    const layout = (/** @type {string} */ type) => ({ $model: '0.1', entities: { T: {
+      schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, v: { type } } },
+      physical: { table: 't', columns: { id: { name: 'id', codec: 'integer', null: 'reject' }, v: { name: 'v', codec: type === 'string' ? 'text' : 'integer', null: 'reject' } } } } } });
+    const link = (/** @type {string} */ id, /** @type {any} */ from, /** @type {any} */ to) =>
+      ({ version: 1, id, from: 'x', to: 'y', identity: { from: JSON.stringify(from), to: JSON.stringify(to) }, steps: [] });
+    const chain = [link('0001-text', layout('integer'), layout('string')), link('0002-back', layout('string'), layout('integer')),
+      { version: 1, id: '0003-bare', steps: [] }];
+    assert.throws(() => renderMigrationChain(chain, { source: sqliteDialect, target: postgres }), (/** @type {any} */ error) => {
+      assert.equal(error.code, 'JD0021');
+      assert.match(error.message, /^JD0021: 3 links need a twin on postgres:\n {2}- migration '0001-text' is not planned from its two models \(.*planTableMigration.*\): supply its twin\n {2}- migration '0002-back' .*\n {2}- migration '0003-bare' carries no identity/s);
+      return true;
+    });
+    // one is refused as it was alone
+    assert.throws(() => renderMigrationChain([chain[0]], { source: sqliteDialect, target: postgres }), coded('JD0021', /^JD0021: migration '0001-text' is not planned from its two models/));
+    // a malformed link is no missing twin: it fails as it is
+    const items = { $model: '0.1', collections: { items: { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } }, key: '/id' } } };
+    const grown = { $model: '0.1', collections: { ...items.collections, more: items.collections.items } };
+    const plain = planModelMigration(items, grown, { dialect: sqliteDialect, id: '0004-plain' }).migration;
+    assert.throws(() => renderMigrationChain([chain[0], { ...plain, steps: null }], { source: sqliteDialect, target: postgres }), TypeError);
+    // a supplied twin settles its link, and the rest are still named
+    assert.throws(() => renderMigrationChain(chain, { source: sqliteDialect, target: postgres, supplied: [chain[0]] }), coded('JD0021', /^JD0021: 2 links need a twin/));
+  });
+
   it('keeps the transform an author wrote in place of the planner\'s draft', () => {
     const col = (/** @type {any} */ n) => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, n } }, key: '/id' });
     const from = { $model: '0.1', collections: { items: col({ type: 'number' }) } };

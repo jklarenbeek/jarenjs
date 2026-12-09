@@ -1,5 +1,6 @@
 /** Hand-authored declarations for @jarenjs/db/postgres (strategy 1). */
 import type { Dialect, Driver } from '@jarenjs/db';
+import type { TableDefinition } from '@jarenjs/db/relational';
 
 /** The byte length PostgreSQL truncates an identifier at; the dialect
  * refuses a longer one rather than letting two names silently become
@@ -89,6 +90,37 @@ export interface PostgresConnection extends PostgresScope {
   metrics(): Readonly<Record<string, unknown>>;
   close(): Promise<void>;
 }
+
+/** What a PostgreSQL draft of a table definition left out or wants reviewed. */
+export interface PostgresDraftReview {
+  /** The column, constraint, index or trigger, as `column code` or `index by_name`. */
+  readonly at: string;
+  /** `omitted`: not in the draft; `note`: drafted, and differing from SQLite. */
+  readonly kind: 'omitted' | 'note';
+  readonly reason: string;
+}
+/** A table definition's PostgreSQL DDL, for review. */
+export interface PostgresTableDraft {
+  readonly table: string;
+  /** `CREATE TABLE`, then each `CREATE INDEX`. */
+  readonly statements: readonly string[];
+  /** Each foreign key as `ALTER TABLE … ADD CONSTRAINT`, to run once every table it references exists. */
+  readonly foreignKeys: readonly string[];
+  readonly review: readonly PostgresDraftReview[];
+  /** Whether nothing was left out. */
+  readonly complete: boolean;
+}
+/**
+ * Draft the PostgreSQL DDL of a table definition `planTable` writes for
+ * SQLite: each column's type the one its SQLite type's codec verifies against,
+ * or the type of the codec `codecs` names for it (`json` as `jsonb`); text
+ * under `COLLATE "C"`, which orders as SQLite's BINARY; keys, checks, defaults,
+ * foreign keys and indexes through PostgreSQL's relational rendering. A
+ * trigger, a `NOCASE` or `RTRIM` collation, an `ANY` column and an expression
+ * PostgreSQL's vocabulary does not spell are left out and named in `review`.
+ */
+export declare function draftPostgresTable(definition: TableDefinition,
+  options?: { readonly codecs?: Readonly<Record<string, string>> }): PostgresTableDraft;
 
 /**
  * The PostgreSQL 16+ dialect. Pure text: it imports no client, so this

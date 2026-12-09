@@ -691,14 +691,6 @@ delete it or fix it.
   all-or-nothing commit stay, the proof on a copy does not. Wanted: the replay
   in a disposable namespace of the store's own schema, dropped when it ends,
   so one schema's grants are enough for the proof.
-- [ ] **A physical SQLite table has no PostgreSQL form until one is written
-  by hand.** A link with a physical layout always needs a supplied twin, and
-  no code turns a SQLite table definition into PostgreSQL DDL; a model of
-  many physical tables means writing each one. `renderMigrationChain` also
-  stops at the first link that needs a twin. Wanted: a draft PostgreSQL
-  `CREATE TABLE` derived from a table definition for review (types by codec,
-  keys, defaults, checks, indexes; refusing a trigger or a `NOCASE` key it
-  cannot spell), and a render that lists every link needing a twin at once.
 
 ## Lexical search (cross-package)
 

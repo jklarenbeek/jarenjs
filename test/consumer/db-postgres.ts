@@ -1,5 +1,6 @@
 import { openStore, planInvariants, type InvariantProgram, type Driver, type PostgresPhysicalMigrationTarget, type IsolationLevel, type OwnerError } from '@jarenjs/db';
-import { postgresDialect, postgresDriver, postgresNotifications, POSTGRES_DEFAULTS, type PostgresClient, type PostgresOptions } from '@jarenjs/db/postgres';
+import { draftPostgresTable, postgresDialect, postgresDriver, postgresNotifications, POSTGRES_DEFAULTS, type PostgresClient, type PostgresOptions } from '@jarenjs/db/postgres';
+import { defineTable } from '@jarenjs/db/relational';
 import { relational, sql, planSchemaChange, applySchemaChange, planTableMigration, applyTableMigration, type AsyncRelationalEngine } from '@jarenjs/db/relational';
 import { asyncLive, type AsyncLiveOptions } from '@jarenjs/db/async-live';
 import { createDbSearch, type DbSearchOptions } from '@jarenjs/db/search';
@@ -124,3 +125,10 @@ const receipts: number = bootstrap.receipts.length;
 // @ts-expect-error snapshot byte credits are numeric
 void replicationStore.replication!.snapshot({ maxBytes: 'unbounded' });
 await replicationStore.close(); void receipts;
+
+// a SQLite table definition drafted as PostgreSQL DDL for review
+const draft = draftPostgresTable(defineTable({ name: 'items', primaryKey: ['id'], columns: [{ name: 'id', type: 'INTEGER' }, { name: 'body', type: 'TEXT' }] }),
+  { codecs: { body: 'json' } });
+const drafted: readonly string[] = [...draft.statements, ...draft.foreignKeys];
+const left: boolean = draft.complete || draft.review.some((entry) => entry.kind === 'omitted');
+void drafted; void left;

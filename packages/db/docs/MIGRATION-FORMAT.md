@@ -1860,6 +1860,15 @@ deleted its draft deletes it on `target` too. `supplied` holds whole twins
 instead, matched by `id` and refused unless they name the same `from`, `to`
 and `identity`.
 
+A link the planner plans no form of from its two models needs a twin: a
+changed column layout (a host plans it with `planTableMigration` or
+`planPhysicalMigration`, on either engine), a link with no `identity`, a
+draft settled by a statement. The render reads every link first and refuses
+once (`JD0021`), naming each link that needs a twin, so one run lists every
+twin to supply. For a SQLite table definition, `draftPostgresTable` (from
+`@jarenjs/db/postgres`) drafts the PostgreSQL DDL a twin's reviewed steps
+start from (POSTGRESQL.md).
+
 The source document's other steps are never re-derived to be accepted: a
 document an earlier release planned, spelled otherwise (another step order,
 another column order), renders its twin as any other. `differs` names, per

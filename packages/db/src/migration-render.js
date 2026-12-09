@@ -66,7 +66,7 @@ export function compareMigrationChains(a, b) {
 function endpointsOf(document) {
   const identity = document?.identity;
   if (identity === null || typeof identity !== 'object' || typeof identity.from !== 'string' || typeof identity.to !== 'string')
-    throw refuse(`migration '${document?.id}' carries no identity with its two models, so its twin cannot be planned from them; supply it`);
+    throw Object.assign(refuse(`migration '${document?.id}' carries no identity with its two models, so its twin cannot be planned from them; supply it`), { twin: true });
   return { from: JSON.parse(identity.from), to: JSON.parse(identity.to) };
 }
 
@@ -81,7 +81,10 @@ function plan(document, dialect, transform, options) {
   }
   catch (error) {
     if (!(error instanceof TypeError || error instanceof DbCompileError)) throw error;
-    throw refuse(`migration '${document.id}' cannot be planned on ${dialect.name} from its two models (${error.message}): supply its twin`);
+    // the planner plans no form of the link from its two models, on the
+    // source as on the target (a changed column layout is planned by the
+    // host, never from two models)
+    throw Object.assign(refuse(`migration '${document.id}' is not planned from its two models (${error.message}): supply its twin`), { twin: true });
   }
 }
 
@@ -157,6 +160,8 @@ export function renderMigrationChain(documents, options) {
   const rendered = [], used = [];
   /** @type {{ id: string, steps: number[] }[]} */
   const differs = [];
+  /** @type {string[]} */
+  const twins = [];
   const out = documents.map((document) => {
     const own = byId.get(document?.id);
     if (own !== undefined) {
@@ -166,6 +171,21 @@ export function renderMigrationChain(documents, options) {
       used.push(document.id);
       return own;
     }
+    // every link the planner renders no form of on the target is named
+    // before any is refused, so one run lists every twin to supply
+    try { return renderLink(document); }
+    catch (error) {
+      if (/** @type {any} */ (error)?.twin !== true) throw error;
+      twins.push(/** @type {any} */ (error).reason);
+      return document;
+    }
+  });
+  if (twins.length === 1) throw refuse(twins[0]);
+  if (twins.length > 1) throw refuse(`${twins.length} links need a twin on ${target.name}:\n${twins.map((line) => `  - ${line}`).join('\n')}`);
+  return { documents: out, rendered, supplied: used, differs };
+
+  /** One link the planner renders on the target. @param {any} document */
+  function renderLink(document) {
     const carried = carriedTransform(document);
     // the source as today's planner renders it with what the document carries
     const again = plan(document, source, carried, rest).steps.filter((/** @type {any} */ step) => !isDraft(step));
@@ -180,16 +200,15 @@ export function renderMigrationChain(documents, options) {
       // step settles nothing)
       const settling = extra.filter((index) => document.steps[index]?.kind === 'sql');
       if (named && transforms[document.id] !== null || !named && settling.length > 0) {
-        throw refuse(`migration '${document.id}' settles a draft on ${source.name} by step(s) ${settling.join(', ')}, `
+        throw Object.assign(refuse(`migration '${document.id}' settles a draft on ${source.name} by step(s) ${settling.join(', ')}, `
           + `which the planner does not render: name what settles it on ${target.name} in transforms['${document.id}'] `
-          + '(null where every stored document already validates), or supply its twin');
+          + '(null where every stored document already validates), or supply its twin'), { twin: true });
       }
       twin = { ...twin, steps: twin.steps.filter((/** @type {any} */ step) => !isDraft(step)) };
     }
     const moved = ENDPOINTS.find((name) => !same(twin[name] ?? null, document[name] ?? null));
-    if (moved !== undefined) throw refuse(`migration '${document.id}' plans another '${moved}' on ${target.name}: supply its twin`);
+    if (moved !== undefined) throw Object.assign(refuse(`migration '${document.id}' plans another '${moved}' on ${target.name}: supply its twin`), { twin: true });
     rendered.push(document.id);
     return { ...document, steps: twin.steps };
-  });
-  return { documents: out, rendered, supplied: used, differs };
+  }
 }
