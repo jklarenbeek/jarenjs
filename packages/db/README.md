@@ -1068,31 +1068,31 @@ alone; writing accepted evidence requires both engines. The committed
 
 <!--fact:postgres.portability-->
 
-Measured 2026-12-09T10:49:33.509Z: 500 documents, Node 24.22.1, SQLite 3.53.4, PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2), pg 8.23.0. Durability settings: fsync=on, synchronous_commit=on, full_page_writes=on.
+Measured 2026-12-09T20:46:54.101Z: 500 documents, Node 24.22.1, SQLite 3.53.4, PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2), pg 8.23.0. Durability settings: fsync=on, synchronous_commit=on, full_page_writes=on.
 
 | Operation | SQLite ms | PostgreSQL ms | PG / SQLite | Client query calls per PG operation | Iterations |
 |---|---:|---:|---:|---:|---:|
-| open | 32.986 | 32.575 | 1.0× | 22 | 1 |
-| insert | 0.031 | 0.710 | 22.7× | 1 | 500 |
-| get | 0.021 | 0.911 | 42.7× | 5 | 50 |
-| indexed | 0.760 | 4.598 | 6.1× | 13 | 20 |
-| scanned | 0.575 | 4.885 | 8.5× | 13 | 20 |
-| range | 0.632 | 4.017 | 6.4× | 13 | 20 |
-| transaction | 0.188 | 1.233 | 6.6× | 3 | 20 |
-| migration (one index) | 28.773 | 210.851 | 7.3× | not separately counted | 1 |
+| open | 30.467 | 27.397 | 0.9× | 22 | 1 |
+| insert | 0.034 | 0.605 | 17.8× | 1 | 500 |
+| get | 0.020 | 0.861 | 42.6× | 5 | 50 |
+| indexed | 0.574 | 3.781 | 6.6× | 13 | 20 |
+| scanned | 0.581 | 3.636 | 6.3× | 13 | 20 |
+| range | 0.610 | 3.337 | 5.5× | 13 | 20 |
+| transaction | 0.161 | 1.180 | 7.3× | 3 | 20 |
+| migration (one index) | 27.598 | 206.437 | 7.5× | not separately counted | 1 |
 
-Sequential insert throughput: SQLite 32004, PostgreSQL 1408 documents/second.
+Sequential insert throughput: SQLite 29360, PostgreSQL 1652 documents/second.
 
 | First-row probe | SQLite | PostgreSQL |
 |---|---:|---:|
-| First row ms | 1.358 | 1.844 |
-| First row plus cleanup ms | 1.504 | 2.313 |
+| First row ms | 1.329 | 1.157 |
+| First row plus cleanup ms | 1.465 | 1.582 |
 | Returned rows | 1 | 1 |
 | Fetched native rows / normalized bytes | not instrumented | 64 / 5661 |
 | Session peak native frame rows / bytes | not instrumented | 64 / 5813 |
 | Client query calls including cleanup | no network | 5 |
-| Sampled RSS before / after MiB | 105.44 / 112.89 | 114.52 / 139.77 |
-| Sampled heap before / after MiB | 37.47 / 36.60 | 28.65 / 48.74 |
+| Sampled RSS before / after MiB | 115.59 / 122.86 | 124.11 / 148.48 |
+| Sampled heap before / after MiB | 37.53 / 36.76 | 28.82 / 48.86 |
 
 After close: driver active=0, queued=0; native cursors=0, prepared statements=0; host pool total=1, idle=1, waiting=0.
 
