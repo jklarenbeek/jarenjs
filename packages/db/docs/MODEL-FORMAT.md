@@ -1072,6 +1072,24 @@ the report says what the engine answers (`'memory'`, `null`).
 `store.capabilities.busyTimeoutMs` and `store.capabilities.journalMode`
 are the same two read-back values under their long-published names.
 
+**On a file the Node driver opened, the store waits out a busy file
+itself.** SQLite's own busy handler sleeps on a lengthening timer (up to
+100 ms a sleep) and keeps no queue, so among several processes writing
+one file a writer can lose the lock to the others for seconds: three
+processes writing back to back measured a write waiting up to 4.8 s and
+shares of the writes 4-20x apart. Outside a transaction a statement a
+busy file refused did nothing, so the Node driver (in-thread, worker and
+process) retries it after a random 0-2 ms until `busyTimeout` has passed
+since the first refusal, and the engine waits nothing there; the same
+run then measured the longest write at 38-227 ms and the shares within
+7%. A transaction's start (`BEGIN`, a first savepoint) is retried the
+same way. Inside a transaction the engine keeps the whole `busyTimeout`,
+since a statement there cannot be retried alone, and so does a script
+of several statements outside one. `busyTimeout` keeps its meaning — the
+longest a call waits for the lock — and reads back as set. A database
+handle a caller lends the driver keeps the engine's own wait, and so do
+the Bun and WebAssembly drivers.
+
 **A SQLite file's text encoding is checked at open.** Every native text
 comparison, order and page assumes SQLite's `BINARY` collation is code point
 order, which only a UTF-8 file makes true: a UTF-16 file compares the bytes of

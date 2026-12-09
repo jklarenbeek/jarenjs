@@ -13,25 +13,118 @@ import { nativeDatabaseIdentity, pinDatabaseIdentity } from './file-identity.js'
 import { mainFileOf, publishSqliteFile, removeSqliteFile } from './snapshot.js';
 import { integerColumns, decodeIntegers, decodeRunResult, decodingIterator } from './sqlite-integers.js';
 
+/** `PRAGMA busy_timeout = N` and its read, exactly as one statement each:
+ * on a handle this binding opened they set and answer the wait it owns. */
+const BUSY_SET = /^\s*PRAGMA\s+busy_timeout\s*=\s*(\d+)\s*;?\s*$/i;
+const BUSY_READ = /^\s*PRAGMA\s+busy_timeout\s*;?\s*$/i;
+/** A transaction's start: `BEGIN [DEFERRED|IMMEDIATE|EXCLUSIVE]` or a first `SAVEPOINT`, alone. */
+const BEGINS = /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSACTION)?|SAVEPOINT\s+"?[A-Za-z_][A-Za-z0-9_]*"?)\s*;?\s*$/i;
+
+/**
+ * The busy wait of a handle this binding opened. SQLite's own busy
+ * handler sleeps on a lengthening timer (up to 100 ms a sleep) and keeps
+ * no queue, so a writer among several processes on one file can lose the
+ * lock to the others for seconds. Outside a transaction a statement that
+ * met a busy file did nothing, so the binding retries it itself after a
+ * random 0-2 ms, until `busy_timeout` has passed since the first refusal,
+ * and the engine waits nothing there. Inside a transaction the engine
+ * keeps the whole wait, since a statement there cannot be retried alone.
+ * @param {any} db - a `DatabaseSync` whose `isTransaction` is a boolean
+ * @param {number} initial - the wait the handle was opened with (ms)
+ */
+function busyWaiter(db, initial) {
+  let wait = initial;
+  /** @type {number | null} what the engine was last told */
+  let engine = null;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  const settle = () => {
+    const want = db.isTransaction ? wait : 0;
+    if (engine !== want) { db.exec(sqliteDialect.pragma.set('busy_timeout', want)); engine = want; }
+  };
+  settle();
+  /** @template T @param {() => T} fn @returns {T} */
+  const run = (fn) => {
+    if (db.isTransaction) {
+      try { return fn(); }
+      finally { settle(); }
+    }
+    let deadline = -1;
+    for (;;) {
+      try {
+        const out = fn();
+        settle();
+        return out;
+      }
+      catch (error) {
+        // a statement refused busy outside a transaction left nothing behind
+        if ((/** @type {any} */ (error)?.errcode & 0xff) !== 5 || db.isTransaction) throw error;
+        const now = Date.now();
+        if (deadline < 0) deadline = now + wait;
+        if (now >= deadline) throw error;
+        Atomics.wait(pause, 0, 0, Math.random() * 2);
+      }
+    }
+  };
+  return {
+    run,
+    /** @param {string} sql */
+    exec: (sql) => {
+      const set = BUSY_SET.exec(sql);
+      if (set !== null) { wait = Number(set[1]); settle(); return undefined; }
+      // a transaction's start is one statement and safe to retry; any
+      // other script may have committed a statement before the one refused,
+      // so outside a transaction the engine waits for it, as it always did
+      if (db.isTransaction || BEGINS.test(sql)) return run(() => db.exec(sql));
+      db.exec(sqliteDialect.pragma.set('busy_timeout', wait));
+      engine = wait;
+      try { return db.exec(sql); }
+      finally { settle(); }
+    },
+    /** A statement over the wait itself, or null for any other SQL.
+     * @param {string} sql */
+    pragma: (sql) => {
+      const set = BUSY_SET.exec(sql);
+      if (set !== null) {
+        const apply = () => { wait = Number(set[1]); settle(); return { changes: 0, lastInsertRowid: 0 }; };
+        return { run: apply, get: () => { apply(); return undefined; }, all: () => { apply(); return []; },
+          iterate: () => { apply(); return [][Symbol.iterator](); }, columns: () => [] };
+      }
+      if (!BUSY_READ.test(sql)) return null;
+      const row = () => ({ timeout: wait });
+      return { run: () => ({ changes: 0, lastInsertRowid: 0 }), get: row, all: () => [row()],
+        iterate: () => [row()][Symbol.iterator](), columns: () => [{ name: 'timeout' }] };
+    },
+  };
+}
+
 /**
  * Adapt an already-constructed `node:sqlite` `DatabaseSync` (or any
  * object with its shape) into a probed connection. Exported so the
  * adapter is exercisable without the builtin.
  * @param {any} db - A `DatabaseSync`-shaped database
- * @param {{ queueTimeout?: number,
+ * @param {{ queueTimeout?: number, busyWait?: number,
  *   backup?: { copy: Function, rename: Function, remove: Function } }} [options]
  *   - `backup` is the online-backup primitive triple (the module-level
  *   `backup()` over this database, plus a rename and a removal); the
- *   connection declares the capability exactly when it is given
+ *   connection declares the capability exactly when it is given.
+ *   `busyWait` (ms) hands the busy wait to the binding (see
+ *   {@link busyWaiter}): given only for a handle the binding opened, never
+ *   for one a caller lends, whose engine wait stays the caller's
  * @returns {any} a Connection, or a promise of one
  */
 export function adaptNodeDatabase(db, options) {
+  const waiter = typeof options?.busyWait === 'number' && typeof db.isTransaction === 'boolean'
+    ? busyWaiter(db, options.busyWait) : null;
+  /** @type {<T>(fn: () => T) => T} */
+  const guarded = waiter === null ? (fn) => fn() : waiter.run;
   const raw = {
     ...(options?.backup !== undefined ? { backup: options.backup } : undefined),
     /** @param {string} sql */
-    exec: (sql) => db.exec(sql),
+    exec: waiter === null ? (sql) => db.exec(sql) : waiter.exec,
     /** @param {string} sql */
     prepare: (sql) => {
+      const own = waiter?.pragma(sql) ?? null;
+      if (own !== null) return own;
       const statement = db.prepare(sql);
       // node:sqlite refuses every integer past ±(2^53 - 1), even one a
       // double holds exactly: a statement with a column that can hand one
@@ -39,20 +132,21 @@ export function adaptNodeDatabase(db, options) {
       // the numbers they are (or refuses as node:sqlite does); a statement
       // whose columns cannot reads as it always did, at no cost
       const names = typeof statement.columns === 'function' ? integerColumns(statement.columns()) : [];
+      // a cursor is not retried: its first step may come long after the call
       if (names.length === 0) {
         return {
-          run: (params = []) => statement.run(...params),
-          get: (params = []) => statement.get(...params),
-          all: (params = []) => statement.all(...params),
+          run: (params = []) => guarded(() => statement.run(...params)),
+          get: (params = []) => guarded(() => statement.get(...params)),
+          all: (params = []) => guarded(() => statement.all(...params)),
           iterate: (params = []) => statement.iterate(...params),
         };
       }
       statement.setReadBigInts(true);
       return {
-        run: (params = []) => decodeRunResult(statement.run(...params)),
-        get: (params = []) => decodeIntegers(statement.get(...params), names),
+        run: (params = []) => decodeRunResult(guarded(() => statement.run(...params))),
+        get: (params = []) => decodeIntegers(guarded(() => statement.get(...params)), names),
         all: (params = []) => {
-          const rows = statement.all(...params);
+          const rows = guarded(() => statement.all(...params));
           for (let i = 0; i < rows.length; i++) decodeIntegers(rows[i], names);
           return rows;
         },
@@ -121,7 +215,10 @@ export function fromNodeModule(mod, path, options) {
       remove: removeSqliteFile,
     }
     : undefined;
-  return adaptNodeDatabase(db, backup === undefined ? options : { ...options, backup });
+  // the handle is this binding's own: it owns the busy wait too
+  const busyWait = options?.readOnly === true ? undefined : options?.timeout ?? 0;
+  return adaptNodeDatabase(db, { ...options, ...(backup === undefined ? {} : { backup }),
+    ...(busyWait === undefined ? {} : { busyWait }) });
 }
 
 /**
