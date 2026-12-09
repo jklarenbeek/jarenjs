@@ -5002,11 +5002,13 @@ export function planEntityPredicate(node, slot, shape, narrows = false) {
         const column = (/** @type {any} */ side) => shape.entityFlavors.get(canonicalOf(side.segments));
         const dispatches = (/** @type {any} */ side) => {
           const flavored = column(side);
-          if (flavored === undefined) return true;
+          // an epoch column's member is read off the document, as a document member is
+          if (flavored === undefined || flavored.flavor === 'entity-epoch') return true;
           return flavored.flavor === 'entity-column' && flavored.unsafe !== true && side.families.length === 1
             && (side.families[0] === 'number' || side.families[0] === 'text');
         };
-        if ((column(pred.left) === undefined || column(pred.right) === undefined) && dispatches(pred.left) && dispatches(pred.right))
+        const document = (/** @type {any} */ side) => column(side) === undefined || column(side).flavor === 'entity-epoch';
+        if ((document(pred.left) || document(pred.right)) && dispatches(pred.left) && dispatches(pred.right))
           return { ...pred, left: flavor(pred.left), right: flavor(pred.right), dispatch: true };
         blocked = refusal(`$${pred.op}`, PREDICATE_REASONS.joinTerritory);
         return pred;

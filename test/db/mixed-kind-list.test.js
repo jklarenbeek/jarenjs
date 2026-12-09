@@ -321,7 +321,7 @@ describe('SQLite: two entity members compared on a store that validates nothing'
       c: { type: 'string' }, p: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } } } } } } };
     const store = await openStore(MODEL_AB, { driver: nodeDriver() });
     try {
-      const values = ['x', '1', 1, 5, true, null, 'y', 0.5];
+      const values = ['x', '1', 1, 5, true, null, 'y', 0.5, { k: 1 }, [1, 2]];
       let at = 0;
       // the column c holds the text its codec writes; the document members hold any value
       for (const a of values) for (const b of values) await store.entity('Item').create({ id: `r${String(at++).padStart(2, '0')}`, c: ['1', 'x', 'y'][at % 3], p: { a, b } });
@@ -329,6 +329,30 @@ describe('SQLite: two entity members compared on a store that validates nothing'
         for (const where of [{ [op]: ['$it.p.a', '$it.p.b'] }, { $not: { [op]: ['$it.p.a', '$it.p.b'] } },
           { [op]: ['$it.c', '$it.p.b'] }, { $not: { [op]: ['$it.c', '$it.p.b'] } }]) {
           const query = { $for: { it: '$.Item[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' };
+          // each member tested by the family of its value, in SQL
+          assert.equal((await store.explain(query)).mode, 'native', JSON.stringify(where));
+          assert.deepEqual(await store.execute(query), await store.execute(query, { pushdown: false }), JSON.stringify(where));
+        }
+      }
+    }
+    finally { await store.close(); }
+  });
+
+  it('reads a calendar member beside a document member off the document, in SQL, as the engine does', async () => {
+    const MODEL_AT = { $model: '0.1', entities: { E: { schema: { type: 'object', required: ['id'], properties: {
+      id: { type: 'string', 'x-entity': { key: true } },
+      at: { type: 'string', format: 'date-time', 'x-entity': { column: 'integer' } },
+      meta: { type: 'object', properties: { s: { type: 'string' } } } } } } } };
+    const store = await openStore(MODEL_AT, { driver: nodeDriver() });
+    try {
+      const stamps = ['2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'];
+      const values = [...stamps, 'x', 5, true, null, { k: 1 }];
+      let at = 0;
+      for (const stamp of stamps) for (const s of values) await store.entity('E').create({ id: `r${String(at++).padStart(2, '0')}`, at: stamp, meta: { s } });
+      for (const op of ['$eq', '$ne', '$lt', '$le', '$gt', '$ge']) {
+        for (const where of [{ [op]: ['$it.at', '$it.meta.s'] }, { [op]: ['$it.meta.s', '$it.at'] }, { $not: { [op]: ['$it.at', '$it.meta.s'] } }]) {
+          const query = { $for: { it: '$.E[*]' }, $where: where, $orderby: ['$it.id'], $return: '$it.id' };
+          assert.equal((await store.explain(query)).mode, 'native', JSON.stringify(where));
           assert.deepEqual(await store.execute(query), await store.execute(query, { pushdown: false }), JSON.stringify(where));
         }
       }
