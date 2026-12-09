@@ -2103,15 +2103,12 @@ function planPredicate(node, itSlot, shape) {
         // a store that validates nothing may hold any value at either member,
         // so each side may hold every scalar family, each tested by its JSON
         // type, and an object or an array, compared as one beside another
+        // (an entity's column holds its codec's families beside such a member)
         const anyLeft = holdsAnyKind(ref, shape);
         const anyRight = holdsAnyKind(other, shape);
-        if (anyLeft && anyRight)
-          return exactly({ p: 'refCmp', op, left: { ...ref, families: FAMILY_ORDER },
-            right: { ...other, families: FAMILY_ORDER }, structures: true });
-        // an entity's column beside a document member that may hold anything: the engine's
-        if (anyLeft || anyRight) return { refusal: refusal(node.name, PREDICATE_REASONS.joinTerritory) };
-        return exactly({ p: 'refCmp', op, left: { ...ref, families: leftFamilies },
-          right: { ...other, families: rightFamilies } });
+        return exactly({ p: 'refCmp', op, left: { ...ref, families: anyLeft ? FAMILY_ORDER : leftFamilies },
+          right: { ...other, families: anyRight ? FAMILY_ORDER : rightFamilies },
+          ...(anyLeft && anyRight ? { structures: true } : {}) });
       }
       return { refusal: refusal(node.name, PREDICATE_REASONS.operands) };
     }
@@ -4997,11 +4994,23 @@ export function planEntityPredicate(node, slot, shape, narrows = false) {
           ? { ...side, families: [...side.families, 'null'] } : side;
       };
       pred = { ...pred, left: withNull(pred.left), right: withNull(pred.right) };
+      const flavor = (ref) => reflavor({ p: 'typeIs', ref, types: [], positive: true }).ref;
       if (plainFamily(pred) === null) {
+        // a document member that may hold several families beside a column of
+        // one number or string family, or beside another such member: each
+        // member is tested per family, as a collection's are (`dispatch`)
+        const column = (/** @type {any} */ side) => shape.entityFlavors.get(canonicalOf(side.segments));
+        const dispatches = (/** @type {any} */ side) => {
+          const flavored = column(side);
+          if (flavored === undefined) return true;
+          return flavored.flavor === 'entity-column' && flavored.unsafe !== true && side.families.length === 1
+            && (side.families[0] === 'number' || side.families[0] === 'text');
+        };
+        if ((column(pred.left) === undefined || column(pred.right) === undefined) && dispatches(pred.left) && dispatches(pred.right))
+          return { ...pred, left: flavor(pred.left), right: flavor(pred.right), dispatch: true };
         blocked = refusal(`$${pred.op}`, PREDICATE_REASONS.joinTerritory);
         return pred;
       }
-      const flavor = (ref) => reflavor({ p: 'typeIs', ref, types: [], positive: true }).ref;
       return { ...pred, left: flavor(pred.left), right: flavor(pred.right) };
     }
     if (!('ref' in pred) || pred.ref === null) return pred;

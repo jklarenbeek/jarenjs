@@ -4746,16 +4746,18 @@ such members (`$eq`, `$ne`, `$lt`, `$le`, `$gt`, `$ge`, plain or negated) now
 tests each value by its JSON type, as the engine compares it, where it compared
 them as the kinds their schema declares: `1` beside `true` read as equal and two
 `null`s as different. A document member compared with an entity's column is
-answered by the engine. A column holds the value its codec writes, so two
-columns still compare natively as their declared kinds. A store that validates
-its writes plans as before.
+tested the same way and still runs in SQL: the column holds the value its codec
+writes, so only the member's kind is tested, and two columns still compare
+natively as their declared kinds. Two document members that may each hold an
+object or an array are equal where the engine finds them equal. A store that
+validates its writes plans as before.
 
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
 storage and comparison costs grow with their size. A short fingerprint remains
 useful for display; it does not replace this evidence. The migration pen adds <!--fact:bundle.migration-->36,945<!--/fact--> bytes to an otherwise empty
-consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,250,495<!--/fact--> bytes. These are complete measured
+consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,252,854<!--/fact--> bytes. These are complete measured
 fixture sizes, not the incremental price of identity alone.
 
 The following native SQLite workload measures current receipts and repeat
@@ -4777,8 +4779,8 @@ with the code that produced them.
 
 | Native runtime / SQLite | Apply all links ms | Status loop ms | No-op apply loop ms | Observation loop ms | Measured at |
 |---|---:|---:|---:|---:|---|
-| node 24.22.1 / 3.53.4 | 7.911 | 161.477 | 164.268 | 78.251 | 2026-12-09T07:36:19.236Z |
-| bun 1.4.5 / 3.54.1 | 7.730 | 119.541 | 137.104 | 59.903 | 2026-12-09T07:36:16.809Z |
+| node 24.22.1 / 3.53.4 | 11.638 | 196.732 | 192.699 | 99.326 | 2026-12-09T10:49:11.294Z |
+| bun 1.4.5 / 3.54.1 | 10.376 | 144.160 | 155.389 | 67.276 | 2026-12-09T10:49:08.387Z |
 
 | Native runtime | Current document JSON bytes | Legacy-shaped JSON projection bytes | Side rows / key+value UTF-8 bytes | SQLite page growth bytes |
 |---|---:|---:|---:|---:|

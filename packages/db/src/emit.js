@@ -1954,6 +1954,60 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
   const memberAt = (docSql, ref, kind) =>
     dialect.jsonExtract(documentOf(docSql, ref), pathText(ref), kind);
 
+  /**
+   * Two members of which a document member may hold several families
+   * (`dispatch`): of two present values an equality holds where both are of
+   * one family and equal there, a difference is its negation, and an
+   * ordering holds only between two numbers or two strings: the engine's
+   * answer. A column holds its one family and is read as it is; a document
+   * member is tested per family (on an engine whose typed read is NULL for
+   * every other family, by that read), and two such members that may hold
+   * an object or an array are equal as the engine finds them (`structures`).
+   * @param {string} aliasSql @param {string} docSql @param {any} pred
+   */
+  const dispatchRefs = (aliasSql, docSql, pred) => {
+    const typed = dialect.typedExtract === true;
+    /** @param {any} ref @returns {{ present: string, is: (family: string) => string | null,
+     *   value: (family: string) => string, json?: () => string, container?: () => string }} */
+    const sideOf = (ref) => {
+      if (ref.flavor === 'entity-column') {
+        const value = physicalComparable(ref, `${aliasSql}.${q(ref.column)}`, dialect);
+        return { present: `${value} IS NOT NULL`, is: () => null,
+          value: (family) => (family === 'number' ? numberColumnRead(dialect, ref, value) : value) };
+      }
+      const doc = documentOf(docSql, ref), path = pathText(ref);
+      const jt = dialect.jsonTypeOf(doc, path);
+      return {
+        present: `${jt} IS NOT NULL`,
+        is: (family) => (family === 'null' ? `${dialect.jsonTypeName(doc, path)} = ${sl('null')}`
+          : typed ? `${memberAt(docSql, ref, family)} IS NOT NULL`
+            : family === 'number' ? `${jt} IN ${NUMERIC()}`
+              : family === 'text' ? `${jt} = ${sl('text')}` : `${jt} IN (${sl('true')}, ${sl('false')})`),
+        value: (family) => (family === 'number'
+          ? dialect.doubleRead(memberAt(docSql, ref, 'number')) : memberAt(docSql, ref, family)),
+        json: () => dialect.jsonExtract(doc, path, 'json'),
+        container: () => `${jt} IN (${sl('object')}, ${sl('array')})`,
+      };
+    };
+    const left = sideOf(pred.left), right = sideOf(pred.right);
+    const symbol = SYMBOLS[pred.op === 'ne' ? 'eq' : pred.op];
+    const ordering = pred.op !== 'eq' && pred.op !== 'ne';
+    const sharing = pred.left.families.filter((/** @type {string} */ family) => pred.right.families.includes(family)
+      && (!ordering || family === 'number' || family === 'text'));
+    const terms = sharing.map((/** @type {string} */ family) => {
+      const parts = [left.is(family), right.is(family)].filter((part) => part !== null);
+      if (family !== 'null') parts.push(`${left.value(family)} ${symbol} ${right.value(family)}`);
+      return parts.length === 1 ? parts[0] : `(${parts.join(' AND ')})`;
+    });
+    if (pred.structures === true && !ordering && left.json !== undefined && right.json !== undefined
+      && left.container !== undefined && right.container !== undefined)
+      terms.push(`(${left.container()} AND ${right.container()} AND ${dialect.containersEqual(left.json(), right.json())})`);
+    const decided = pred.op === 'ne'
+      ? (terms.length === 0 ? [] : [`NOT (${terms.join(' OR ')})`])
+      : [terms.length === 0 ? dialect.booleanLiteral(false) : terms.length === 1 ? terms[0] : `(${terms.join(' OR ')})`];
+    return `(${[left.present, right.present, ...decided].join(' AND ')})`;
+  };
+
   const emitDocPred = (docSql, pred) => {
     const jt = dialect.jsonTypeOf(documentOf(docSql, pred.ref), pathText(pred.ref));
     const typed = dialect.typedExtract === true;
@@ -2192,6 +2246,7 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
       const symbol = SYMBOLS[pred.op];
       return `((SELECT COUNT(*) ${sql}) ${symbol} ${param({ literal: pred.lit })})`;
     }
+    if (pred.p === 'refCmp' && pred.dispatch === true) return dispatchRefs(aliasSql, docSql, pred);
     if (pred.p === 'refCmp') {
       // two numbers compare as the doubles the engine holds, but two key
       // columns (a key and a reference to one) exactly, as a join does —
