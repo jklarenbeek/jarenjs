@@ -144,6 +144,23 @@ function declaredIndex(index, columns, sql) {
     ...(names.includes(null) ? { expressions: index.terms.map((term, i) => (names[i] === null ? term.by : null)) } : {}) };
 }
 
+/** The calls that already fold what a collation the engine lacks would fold. */
+const FOLDED_UNDER = Object.freeze({ NOCASE: ['lower', 'upper'], RTRIM: ['rtrim', 'trim'] });
+/**
+ * Whether a declared index term sits under a collation the engine has none
+ * of (SQLite's `NOCASE` or `RTRIM` on PostgreSQL), over a value that is not
+ * already folded: the server deparses a key without its collation, so such
+ * a unique index would verify against one that tells apart the keys the
+ * model declares equal. `lower(s)` under `NOCASE` is folded already.
+ * @param {any} dialect @param {any} by
+ */
+function foldsUnspelled(dialect, by) {
+  if (by?.$sql !== 'collate' || dialect.relational?.collations.has(by.collation) !== false) return false;
+  const value = by.value;
+  return !(value?.$sql === 'foldCase' && by.collation === 'NOCASE')
+    && !(value?.$sql === 'call' && /** @type {Record<string, string[]>} */ (FOLDED_UNDER)[by.collation]?.includes(value.name));
+}
+
 /**
  * A declared condition or expression term as the dialect's relational
  * rendering writes it, or `undefined` where the dialect cannot render it (a
@@ -196,6 +213,11 @@ function verifyDeclaredIndexes(connection, declared, existing, columns, fail) {
     if (have === undefined) fail(`index '${index.name}' is missing; apply an explicit migration`);
     if (have.unique !== index.unique) fail(`index '${index.name}' is ${have.unique ? '' : 'not '}unique, the model declares it ${index.unique ? '' : 'not '}unique`);
     if (have.partial !== index.partial) fail(`index '${index.name}' ${have.partial ? 'has a condition the model does not declare' : 'has no condition, the model declares one'}`);
+    const unspelled = index.unique ? (index.expressions ?? []).findIndex((by) => foldsUnspelled(dialect, by)) : -1;
+    if (unspelled >= 0) {
+      fail(`unique index '${index.name}' keys its term ${unspelled + 1} under ${index.expressions[unspelled].collation}, which `
+        + `${dialect.name} has no collation of: its index would tell apart the keys the model declares equal; key the term by sql.foldCase(...)`);
+    }
     // the columns the index keys: an engine that carries other columns beside them reports the keys apart,
     // each with its key as the server deparses it
     const keyed = dialect.introspect.indexKeyColumns === undefined ? { columns: have.columns, terms: undefined }

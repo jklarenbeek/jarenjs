@@ -39,7 +39,7 @@ const query = {
   from: { table: 'staging', as: 's' },
   columns: {
     id: c('id', 's'), raw: c('body', 's'),
-    price: sql.cast(sql.call('json_extract', [c('body', 's'), '$.price']), 'REAL'),
+    price: sql.json(c('body', 's'), '$.price', 'number'),
   },
   where: sql.binary('IS', c('supplier', 's'), sql.param('supplier')),
   orderBy: [{ by: sql.collate(c('sku', 's'), 'NOCASE'), nulls: 'first' }],
@@ -68,6 +68,24 @@ malformed JSON raises SQLite's error. It composes with CASE and synchronous
 cursors without decoding or rewriting the original column. See
 [SQLite JSON type inspection](https://www.sqlite.org/json1.html#the_json_type_function).
 
+`sql.json(document, path, as)` reads a member the same way on SQLite and on
+PostgreSQL, where `json_extract` and `json_type` are SQLite's own. `path` is
+`'$.a."b c"[0]'` text or a list of steps (`['a', 'b c', 0]`). `as` is one of:
+
+- `'text'`: a string.
+- `'number'`: a double.
+- `'boolean'`: 1 or 0.
+- `'json'` (the default): the member as JSON text. Parse it before you
+  compare it, because each engine spaces it its own way.
+- `'type'`: one of `'string'`, `'number'`, `'boolean'`, `'null'`, `'object'`
+  or `'array'`.
+
+An absent member reads as NULL, and so does a member of another type than `as`.
+An index step reads an array's element and a name step an object's member, on
+PostgreSQL too, where `#>` spells the two alike. A member name that holds a
+double quote has no spelling in SQLite's path and is refused there (`JD0038`).
+On PostgreSQL the document column may be `jsonb`, `json` or `text`.
+
 `sql.binary(op, left, right)` takes two operands. `AND` and `OR`, being
 associative, take any number: `sql.binary('AND', a, b, c)` is
 `((a AND b) AND c)`, nested from the left as SQL reads `a AND b AND c`. Each
@@ -92,6 +110,16 @@ same on both engines. An empty needle matches every non-null value.
 `caseInsensitive` lowers both sides where `lower` folds ASCII letters only:
 SQLite's `lower` always does, and on PostgreSQL both sides take
 `COLLATE "C"`, whatever collation the column or the database declares.
+
+`sql.foldCase(value)` is that fold on its own: ASCII letters lowered, every
+other character kept, on both engines. PostgreSQL has no `NOCASE`
+collation, so compare, order or group folded values instead:
+
+- `sql.binary('=', sql.foldCase(c('sku')), sql.foldCase(sql.param('sku')))`
+  is what `sku = ? COLLATE NOCASE` does on SQLite.
+- `orderBy: [{ by: sql.foldCase(c('sku')) }]` orders as `NOCASE` does.
+
+A folded value orders by code point on both engines, and so does `NOCASE`.
 
 `sql.like` writes `LIKE … ESCAPE` (`NOT LIKE` with `negate: true`). The escape
 is one character other than NUL, and it makes `%`, `_` and itself literal. A

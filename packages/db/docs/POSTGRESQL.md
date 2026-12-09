@@ -24,7 +24,7 @@ spatial/vector execution capability to this release.
 | A failure to connect | A store, a migration or a notification listener that cannot take a connection answers as before — a refused or lost socket `connection` and retryable, a full pool `JD2091` — and its message, `reason` and fields name no host, port, database or role: [connect-failure tests](../../../test/db/postgres-connect-failure.test.js) | The kept message is the bare code (`connect ECONNREFUSED`, `SQLSTATE 28P01`) or node-postgres's own sentence; the server's words for a refused login are not kept |
 | Several sessions per Store | `sessions: N` runs independent transactions and reads at once, each on a session of its own; conflicts settle in the database; capture, jobs and live queries stay exact: [session tests](../../../test/db/postgres-sessions.test.js) | The store's own unit of work runs on the first session, one call at a time; captured writes stay ordered by the capture lock; replication runs on one session |
 | Writer lock, isolation, owner | `mode: 'immediate'` loses no update between two Stores, the three isolation levels run and are reported, a lock wait past `lock_timeout` is busy and retryable, one owner per schema and store namespace: [isolation](../../../test/db/postgres-isolation.test.js) and [owner](../../../test/db/postgres-owner.test.js) and [namespace owner](../../../test/db/postgres-namespace-leases.test.js) tests | The writer lock orders immediate transactions only; plain writes lock rows. The owner lock is cooperative and names no holder |
-| Relational statements through the Store | `store.relational` and `tx.relational` over the native cursors, the write rules shared with trusted SQL, a failed write inside a transaction contained by its savepoint: [store-bound tests](../../../test/db/relational-store.test.js) | A root native cursor holds the session until released, so other root calls wait for it; `lastInsertRowid` is never reported |
+| Relational statements through the Store | `store.relational` and `tx.relational` over the native cursors, the write rules shared with trusted SQL, a failed write inside a transaction contained by its savepoint: [store-bound tests](../../../test/db/relational-store.test.js); a member of a `jsonb`, `json` or `text` column read by `sql.json` as SQLite reads it: [JSON read tests](../../../test/db/relational-json.test.js) | A root native cursor holds the session until released, so other root calls wait for it; `lastInsertRowid` is never reported |
 | Physical tables and catalog | Explicit codecs, exact bigint/decimal strings, date/time distinctions, declared layout and rich loss/disposition inventory: [physical tests](../../../test/db/postgres-physical.test.js); a declared index's condition, and the key under each expression term, read back from the catalog and compared as one condition or expression across the server's spellings: [condition tests](../../../test/db/postgres-layout-condition.test.js), [expression term tests](../../../test/db/postgres-layout-expression.test.js) | Arbitrary catalog objects are inventoried, not automatically translated into model intent; a condition or key either side does not read back (a timestamp literal, a date a session under another `DateStyle` writes) is verified by the index's shape alone, and `introspect()` reports the index (`unmapped-index`) |
 | Native migrations | Reviewed native catalog artifacts, dependency/sequence preservation, receipts, transaction rollback and separate shadow replay: [migration tests](../../../test/db/postgres-migration.test.js) | Concurrent index creation and unreviewed destructive dependencies refuse; opening never silently changes an existing schema |
 | Entity migrations | A scalar moves between its column and the document, a rebuild retypes a member, and a key gains or drops `default: "auto"` (its referencing columns, sequence and rule functions converted by planned steps) with the values SQLite keeps, on 16, 17 and 18: [entity migration tests](../../../test/db/postgres-entity-migration.test.js) | A rebuild of an entity another object depends on refuses at the drop (`JD0023`); a conversion rewrites its table under an exclusive lock, and a session connected before it keeps what it prepared against the old column type |
@@ -49,6 +49,12 @@ separate `rid`. A query, include or graph load without a total order — rows th
 tie on every ordering term, or a plain `$.Entity[*]` — answers in that order on
 each engine, so order by the key where both must answer alike. A collection, and
 a managed entity with any other key, is in insertion order on both.
+
+A collection's document is stored as `jsonb`, which keeps one member per name
+and orders the members its own way (shorter names first). A document read back
+on PostgreSQL holds the same members and values as on SQLite, but may list them
+in another order. Compare parsed values, never the serialized text. On SQLite a
+document reads back in the order it was written.
 
 A literal comparison, a bound membership list and a string operator over a
 collection member or an entity's document member read the member's typed
@@ -766,6 +772,15 @@ the other, and a read-then-write body cannot lose an update to the other:
 - at `repeatable read` and `serializable` the snapshot is taken by the lock
   statement itself, before the wait, so the waiter reads the old value and
   its write fails 40001 — busy and retryable, which `retry` absorbs.
+
+A deferred transaction takes no writer lock, and at `read committed` a body
+that reads a document and then writes it back can overwrite a commit that
+landed between its read and its write. Both transactions commit, and no error
+is raised. On SQLite the second writer is refused `JD2005` instead, busy and
+retryable. A collection's `patch`, and a `put` with `expect`, read their row
+`FOR UPDATE` and lose nothing. A body of your own that reads and then
+writes runs with `mode: 'immediate'`, or asks `isolation: 'repeatable read'`
+with `retry`; SQLite accepts both.
 
 The lock is advisory: it orders immediate transactions among themselves
 only. A plain collection write, a keyed write's convergence, a relational

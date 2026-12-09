@@ -682,6 +682,23 @@ delete it or fix it.
   another such condition or key opens as the declared one, where SQLite
   compares the CREATE text (MODEL-FORMAT §12); `introspect()` reports such an
   index (`unmapped-index`). Wanted: read those forms into the condition form.
+- [ ] **A migration on PostgreSQL proves its chain only in a second schema.**
+  With work pending, `migrate` replays the whole chain from its baseline on a
+  shadow first. On PostgreSQL that shadow is another schema, emptied by the
+  host before each run, or, for a chain with a PostgreSQL physical link,
+  another database (MIGRATION-FORMAT §4). A host that grants one schema runs
+  `{ shadow: false, atomic: true }`: every check before a write and the
+  all-or-nothing commit stay, the proof on a copy does not. Wanted: the replay
+  in a disposable namespace of the store's own schema, dropped when it ends,
+  so one schema's grants are enough for the proof.
+- [ ] **A physical SQLite table has no PostgreSQL form until one is written
+  by hand.** A link with a physical layout always needs a supplied twin, and
+  no code turns a SQLite table definition into PostgreSQL DDL; a model of
+  many physical tables means writing each one. `renderMigrationChain` also
+  stops at the first link that needs a twin. Wanted: a draft PostgreSQL
+  `CREATE TABLE` derived from a table definition for review (types by codec,
+  keys, defaults, checks, indexes; refusing a trigger or a `NOCASE` key it
+  cannot spell), and a render that lists every link needing a twin at once.
 
 ## Lexical search (cross-package)
 

@@ -874,6 +874,18 @@ disposable database, matching roles, extensions and database locale settings.
 This identity check assumes the host's injected sources identify their actual
 servers; it does not establish isolation across arbitrary proxy aliases.
 
+The runner never empties a PostgreSQL shadow. It refuses one that holds
+migration history (`JD0022`), and a replay that succeeds leaves the chain's
+tables and history in it, so the host drops the shadow's objects before the
+next run with pending work. A shadow schema needs `USAGE` and `CREATE` for the
+role. A store namespace in the primary's own schema is not a shadow: the replay
+runs under the primary's namespace, and the check compares schemas. A host that
+grants a tenant one schema runs `migrate(…, { shadow: false, atomic: true })`.
+Every check before a write still runs, and the whole chain commits or none of
+it does. What it gives up is the proof on a copy before the store is touched.
+`migrationStatus` on PostgreSQL opens no shadow: it compares the catalog with
+the model, so the store's own driver is enough.
+
 Fixture initialization is a callback outside the saved migration artifact.
 Use synthetic or appropriately isolated fixtures; do not put application
 row snapshots into a shared plan. Empty default replay proves structure;

@@ -5279,6 +5279,12 @@ the rendering, and so is an expression term over another function,
 operator, literal or column, or the plain column (`upper(code)` or `code`
 where the layout declares `lower(code)`); an expression term's direction,
 operator class and collation are not compared, as a plain term's are not.
+PostgreSQL has no `NOCASE` or `RTRIM` collation, so a UNIQUE index whose
+term sits under one, over a value that is not already folded (`lower`,
+`upper` or `sql.foldCase` under `NOCASE`, `trim` or `rtrim` under `RTRIM`),
+is `JD0002`. It would verify against an index that tells apart the keys the
+model declares equal. Key such a term by `sql.foldCase(column)`, and create
+the index over `lower(column COLLATE "C")`.
 A date literal the server writes in ISO form and a uuid in either case
 read as their literal, `TRIM([BOTH | LEADING | TRAILING] … FROM …)` as
 `trim`, `ltrim` or `rtrim` (and `btrim` as `trim`), `IS [NOT] TRUE` and

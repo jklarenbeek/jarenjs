@@ -86,7 +86,53 @@ export const sql = Object.freeze({
   scalar: (query) => node('scalar', { query }),
   /** @param {any} query */
   exists: (query) => node('exists', { query }),
+  /**
+   * A member of a JSON document, read alike on every engine: `path` is
+   * `'$.a.b[0]'` text or a list of member names and array positions, and
+   * `as` what it reads — `'text'`, `'number'` (a double), `'boolean'` (1 or
+   * 0), `'json'` (the member as JSON text) or `'type'` (its JSON type:
+   * `'string'`, `'number'`, `'boolean'`, `'null'`, `'object'` or `'array'`).
+   * A member that is absent, or of another type than `as` reads, is NULL.
+   * @param {any} value @param {string | (string | number)[]} path
+   * @param {'text' | 'number' | 'boolean' | 'json' | 'type'} [as]
+   */
+  json: (value, path, as = 'json') => node('json', { value, path, as }),
+  /**
+   * `value` with its ASCII letters lowered and no others, alike on every
+   * engine: SQLite's `lower`, and PostgreSQL's under the `C` collation.
+   * Compare, order or group two folded values for what SQLite's `NOCASE`
+   * does, which PostgreSQL has no collation of.
+   * @param {any} value
+   */
+  foldCase: (value) => node('foldCase', { value }),
 });
+
+const JSON_READS = Object.freeze(['text', 'number', 'boolean', 'json', 'type']);
+/** A JSON read's path as segments: `$` then `.name`, `."name"` or `[n]`, or a
+ * list of names and nonnegative positions. @param {unknown} path */
+function jsonPathSegments(path) {
+  /** @type {({ name: string } | { index: number })[]} */
+  const segments = [];
+  if (Array.isArray(path)) {
+    for (const step of path) {
+      if (typeof step === 'string' && step !== '') segments.push({ name: step });
+      else if (Number.isSafeInteger(step) && step >= 0) segments.push({ index: step });
+      else fail('a JSON path lists member names and nonnegative array positions');
+    }
+    return segments;
+  }
+  if (typeof path !== 'string' || path[0] !== '$') return fail("a JSON path is '$' text or a list of steps");
+  const step = /\.([A-Za-z_][A-Za-z0-9_]*)|\."((?:[^"\\]|\\.)*)"|\[(\d+)\]/y;
+  for (let at = 1; at < path.length;) {
+    step.lastIndex = at;
+    const match = step.exec(path);
+    if (match === null) return fail(`a JSON path step at ${at} of '${path}' is not .name, ."name" or [n]`);
+    if (match[3] !== undefined) segments.push({ index: Number(match[3]) });
+    else segments.push({ name: match[1] ?? match[2].replace(/\\(.)/g, '$1') });
+    at = step.lastIndex;
+  }
+  return segments;
+}
 
 /** Compile expressions once, sharing parameter ordering with nested statements.
  * Inline mode is for schema expressions, where SQLite disallows placeholders.
@@ -150,10 +196,12 @@ export function relationalEmitter(options = {}) {
         // the dialect's own substring test, the one query predicates use;
         // folded, each side is lowered under the collation in which `lower`
         // folds ASCII letters only, which SQLite's always does
-        const side = (term) => next(value.caseInsensitive
-          ? sql.call('lower', [strategy?.asciiCase ? sql.collate(term, strategy.asciiCase) : term]) : term);
+        const side = (term) => next(value.caseInsensitive ? sql.foldCase(term) : term);
         return `(${dialect.strContains(side(value.value), side(value.text))})`;
       }
+      case 'foldCase':
+        check(value, ['$sql', 'value'], 'case fold');
+        return next(sql.call('lower', [strategy?.asciiCase ? sql.collate(value.value, strategy.asciiCase) : value.value]));
       case 'not': check(value, ['$sql', 'value'], 'not'); return `(NOT ${next(value.value)})`;
       case 'in': {
         check(value, ['$sql', 'value', 'values', 'negate'], 'in');
@@ -187,6 +235,16 @@ export function relationalEmitter(options = {}) {
           check(b, ['when', 'then'], 'case branch');
           return `WHEN ${next(b.when)} THEN ${next(b.then)}`;
         }).join(' ')} ELSE ${next(value.otherwise ?? null)} END)`;
+      case 'json': {
+        check(value, ['$sql', 'value', 'path', 'as'], 'JSON read');
+        const as = value.as ?? 'json';
+        if (!JSON_READS.includes(as)) return fail(`a JSON read reads as ${JSON_READS.join(', ')}`);
+        const segments = jsonPathSegments(value.path);
+        const pathText = dialect.jsonPathText(segments);
+        if (pathText === null) return fail(`the JSON path cannot be spelled on ${dialect.name}`);
+        return (strategy ?? sqliteRelationalVocabulary).jsonRead(next(value.value), dialect.stringLiteral(pathText), as,
+          (/** @type {string} */ documentSql) => dialect.queryGuard(documentSql, segments));
+      }
       case 'scalar': case 'exists':
         check(value, ['$sql', 'query'], 'subquery');
         return `${value.$sql === 'exists' ? 'EXISTS ' : ''}(${select(value.query, depth + 1)})`;

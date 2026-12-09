@@ -6,4 +6,17 @@ export const sqliteRelationalVocabulary = Object.freeze({
     'date', 'time', 'datetime', 'julianday', 'unixepoch', 'strftime']),
   types: new Set(['INTEGER', 'REAL', 'TEXT', 'BLOB', 'NUMERIC']),
   collations: new Set(['BINARY', 'NOCASE', 'RTRIM']),
+  /** A JSON document's member as `sql.json` reads it, the same on every engine.
+   * @param {string} doc @param {string} path - its SQL literal @param {string} as */
+  jsonRead: (doc, path, as) => {
+    const type = `json_type(${doc}, ${path})`;
+    switch (as) {
+      case 'text': return `(CASE WHEN ${type} = 'text' THEN json_extract(${doc}, ${path}) END)`;
+      case 'number': return `(CASE WHEN ${type} IN ('integer', 'real') THEN CAST(json_extract(${doc}, ${path}) AS REAL) END)`;
+      case 'boolean': return `(CASE ${type} WHEN 'true' THEN 1 WHEN 'false' THEN 0 END)`;
+      case 'type': return `(CASE ${type} WHEN 'text' THEN 'string' WHEN 'integer' THEN 'number' WHEN 'real' THEN 'number' `
+        + `WHEN 'true' THEN 'boolean' WHEN 'false' THEN 'boolean' ELSE ${type} END)`;
+      default: return `(${doc} -> ${path})`;
+    }
+  },
 });

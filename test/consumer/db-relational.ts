@@ -14,7 +14,15 @@ const premises: SqlSelect = { from: 'images', where: sql.binary('AND', sql.binar
 sql.binary('=', sql.column('id'), 1, 2);
 const literal: SqlSelect = { from: 'images', where: sql.like(sql.column('name'), '%100!%%', { escape: '!', negate: false }),
   columns: { at: sql.call('instr', [sql.column('name'), '100%']), pg: sql.call('strpos', [sql.column('name'), '100%']) } };
-void premises; void literal;
+// a JSON member read alike on every engine: '$' text or a list of steps
+const members: SqlSelect = { from: 'images', columns: { price: sql.json(sql.column('data'), '$.price', 'number'),
+  first: sql.json(sql.column('data'), ['tags', 0]), kind: sql.json(sql.column('data'), '$', 'type') } };
+// @ts-expect-error a JSON read reads as text, number, boolean, json or type
+sql.json(sql.column('data'), '$.at', 'date');
+// an ASCII case fold, alike on every engine, where SQLite would collate NOCASE
+const folded: SqlSelect = { from: 'images', where: sql.binary('=', sql.foldCase(sql.column('name')), sql.foldCase('ABC')),
+  orderBy: [{ by: sql.foldCase(sql.column('name')) }] };
+void premises; void literal; void members; void folded;
 async function example() {
   const db = await relationalNodeDriver().open(':memory:');
   const engine = relational(db);

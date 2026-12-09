@@ -16,4 +16,25 @@ export const postgresRelational = Object.freeze({
   // COALESCE, NULLIF and TRIM are parser expressions, not catalog functions.
   functionName: (name) => ['coalesce', 'nullif', 'trim'].includes(name)
     ? name.toUpperCase() : `pg_catalog.${name}`,
+  /** A JSON document's member as `sql.json` reads it, the same on every engine:
+   * the document as `jsonb`, whether the column holds jsonb, json or text.
+   * `#>` spells the element `0` of an array and the key `0` of an object
+   * alike, so a step reads only where its parent is the container it means
+   * (`guard`, the dialect's condition on the document, or `null`).
+   * @param {string} doc @param {string} path - its SQL literal @param {string} as
+   * @param {(documentSql: string) => string | null} guard */
+  jsonRead: (doc, path, as, guard) => {
+    const json = `(${doc})::jsonb`;
+    const condition = guard(json);
+    const document = condition === null ? json : `(CASE WHEN ${condition} THEN ${json} END)`;
+    const at = `(${document} #> ${path})`;
+    const type = `pg_catalog.jsonb_typeof(${at})`;
+    switch (as) {
+      case 'text': return `(CASE WHEN ${type} = 'string' THEN ${document} #>> ${path} END)`;
+      case 'number': return `(CASE WHEN ${type} = 'number' THEN (${at})::float8 END)`;
+      case 'boolean': return `(CASE WHEN ${type} = 'boolean' THEN (CASE WHEN (${at})::boolean THEN 1 ELSE 0 END) END)`;
+      case 'type': return type;
+      default: return `(${at})::text`;
+    }
+  },
 });

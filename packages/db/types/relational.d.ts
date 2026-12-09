@@ -24,7 +24,14 @@ export type SqlExpression =
   | { readonly $sql: 'cast'; readonly value: SqlInput; readonly type: SqlType }
   | { readonly $sql: 'collate'; readonly value: SqlInput; readonly collation: SqlCollation }
   | { readonly $sql: 'case'; readonly branches: readonly { when: SqlInput; then: SqlInput }[]; readonly otherwise?: SqlInput }
-  | { readonly $sql: 'scalar' | 'exists'; readonly query: SqlSelect };
+  | { readonly $sql: 'scalar' | 'exists'; readonly query: SqlSelect }
+  | { readonly $sql: 'json'; readonly value: SqlInput; readonly path: SqlJsonPath; readonly as?: SqlJsonRead }
+  | { readonly $sql: 'foldCase'; readonly value: SqlInput };
+/** A JSON path: `'$'` then `.name`, `."name"` or `[n]` steps, or a list of
+ * member names and nonnegative array positions. */
+export type SqlJsonPath = string | readonly (string | number)[];
+/** What `sql.json` reads a member as. */
+export type SqlJsonRead = 'text' | 'number' | 'boolean' | 'json' | 'type';
 export interface SqlOrder { readonly by: SqlInput; readonly direction?: 'asc' | 'desc'; readonly nulls?: 'first' | 'last' }
 export type SqlProjection = '*' | Readonly<Record<string, SqlInput>>;
 export type SqlSource = string | { readonly table: string; readonly as?: string } | { readonly query: SqlSelect; readonly as?: string };
@@ -132,6 +139,16 @@ export declare const sql: {
   case(branches: readonly { when: SqlInput; then: SqlInput }[], otherwise?: SqlInput): SqlExpression;
   scalar(query: SqlSelect): SqlExpression;
   exists(query: SqlSelect): SqlExpression;
+  /** A member of a JSON document, read alike on SQLite and PostgreSQL:
+   * `'text'`, `'number'` (a double), `'boolean'` (1 or 0), `'json'` (the
+   * member as JSON text, the default) or `'type'` (`'string'`, `'number'`,
+   * `'boolean'`, `'null'`, `'object'` or `'array'`). An absent member, or one
+   * of another type than the read, is NULL. */
+  json(value: SqlInput, path: SqlJsonPath, as?: SqlJsonRead): SqlExpression;
+  /** `value` with its ASCII letters lowered and no others, alike on SQLite and
+   * PostgreSQL: compare, order or group folded values for what SQLite's
+   * `NOCASE` does, which PostgreSQL has no collation of. */
+  foldCase(value: SqlInput): SqlExpression;
 };
 export declare function planRelational(document: SqlSelect | SqlMutation, options?: RelationalOptions & { dialect?: Dialect }): RelationalPlan;
 /** PostgreSQL returns asynchronous operations and native bounded cursors. */

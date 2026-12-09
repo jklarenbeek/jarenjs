@@ -4823,6 +4823,51 @@ were refused on PostgreSQL (HOSTS.md).
   sets it refuses past it as before. To keep the old bound, pass
   `queueCapacity: 64`.
 
+## 105. A member of a JSON column is read alike on SQLite and PostgreSQL
+
+A relational query read a JSON member through `sql.call('json_extract', …)`
+and `sql.call('json_type', …)`. Those are SQLite's functions, and PostgreSQL
+refuses them. So a query that read a member did not run on PostgreSQL
+(SQLITE-RELATIONAL.md).
+
+- `sql.json(document, path, as)` reads a member on both engines, as a text, a
+  number, a boolean (1 or 0), JSON text or its JSON type. An absent member, or
+  one of another type, is NULL.
+- `sql.call('json_extract', …)` and `sql.call('json_type', …)` stay SQLite's,
+  with SQLite's own type names. A query that should also run on PostgreSQL
+  moves to `sql.json`. `sql.cast(sql.call('json_extract', [doc, path]), 'REAL')`
+  becomes `sql.json(doc, path, 'number')`. The one difference: `sql.json` reads
+  a string member as NULL, where the cast would convert it.
+
+## 106. A read by key on PostgreSQL is one statement
+
+A collection's `get` and an entity's `get` on PostgreSQL, in the native cursor
+mode, ran five statements outside a transaction: `BEGIN`, `DECLARE`,
+`FETCH FORWARD 1`, `CLOSE` and `COMMIT`. In `cursorMode: 'buffered'`, a
+document larger than `allMaxBytes` was refused `JD2092`.
+
+- Each now runs one `SELECT`, in either mode. A read by the whole key answers
+  one row at most, so a cursor bounded nothing more.
+- A document of any size is read, as a cursor already read a row past its window.
+- Nothing to change: a statement log or a test that counted the five statements
+  now sees one.
+
+## 107. A case-insensitive comparison runs on PostgreSQL too, and a unique NOCASE index is checked there
+
+PostgreSQL has no `NOCASE` collation. A relational query that compared or
+ordered under `sql.collate(…, 'NOCASE')` was refused there (`JD0038`). A
+layout's unique index whose term was a column under `NOCASE` verified on
+PostgreSQL against an index over the plain column, which tells `Ab` and `aB`
+apart.
+
+- `sql.foldCase(value)` lowers ASCII letters alike on both engines. Compare,
+  order or group folded values where SQLite used `NOCASE`.
+- On PostgreSQL, a layout's UNIQUE index with a term under `NOCASE` or `RTRIM`
+  over a value that is not already folded is `JD0002` at open. To keep it, key
+  the term by `sql.foldCase(column)` and create the index over
+  `lower(column COLLATE "C")` (MODEL-FORMAT §12). An index that is not unique,
+  and every index on SQLite, opens as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
