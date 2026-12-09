@@ -27,6 +27,9 @@ export function postgresCursors(host, limits) {
         throw new DbRuntimeError('JD2091', 'the PostgreSQL cursor capacity is exhausted');
       const name = `jaren_c${++sequence}`;
       let rows = [], offset = 0, done = false, declared = false, closing, timer, expired, tail = Promise.resolve();
+      // the rows the next fetch asks for: the window's rows, fewer once rows
+      // as large as the last fetch's would pass its bytes, down to one
+      let count = windowRows;
       /** The transaction the cursor was declared in. @type {number | undefined} */
       let born;
       // that transaction settled — the server closed the cursor with it, and
@@ -60,14 +63,17 @@ export function postgresCursors(host, limits) {
             try {
               if (offset >= rows.length) {
                 if (outlived()) throw settledUnder();
-                const result = await host.query(`FETCH FORWARD ${windowRows} FROM "${name}"`, undefined, name);
+                const result = await host.query(`FETCH FORWARD ${count} FROM "${name}"`, undefined, name);
                 if (expired) throw expired;
                 const batch = host.normalize(result);
                 fetchedRows += batch.length;
                 const bytes = batch.reduce((n, row) => n + rowBytes(row), 0);
                 fetchedBytes += bytes;
-                if (batch.length > windowRows || bytes > limits.windowBytes)
-                  throw new DbRuntimeError('JD2092', 'the PostgreSQL fetch exceeds its row or byte credits');
+                if (batch.length > count)
+                  throw new DbRuntimeError('JD2092', 'the PostgreSQL fetch exceeds its row credit');
+                // a fetch past the window has arrived whole, so it is read, not
+                // refused: the store reads every row it wrote
+                if (bytes > 0) count = Math.min(windowRows, Math.max(1, Math.floor(limits.windowBytes * batch.length / bytes)));
                 peakRows = Math.max(peakRows, batch.length);
                 peakBytes = Math.max(peakBytes, bytes);
                 rows = batch;

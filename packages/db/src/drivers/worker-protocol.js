@@ -83,7 +83,7 @@ export function validResult(op, value, limits) {
   return value !== null && typeof value === 'object' && Array.isArray(value.rows)
     && value.rows.length <= limits.rows && typeof value.done === 'boolean'
     && (value.rows.length > 0 || value.done) && Number.isSafeInteger(value.bytes)
-    && value.bytes >= 0 && value.bytes <= limits.bytes
+    && value.bytes >= 0 && (value.bytes <= limits.bytes || value.rows.length === 1)
     && value.rows.reduce((sum, row) => sum + rowBytes(row), 0) === value.bytes;
 }
 

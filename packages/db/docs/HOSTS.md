@@ -63,12 +63,13 @@ refuse `JD0003` before acquisition. Omit a bound to keep its default.
 Each driver admits eight sessions and queues up to
 64 opens; each session queues up to 64 requests and holds at most 64 cursors and
 256 statement identities. Native fetches take up to 64 rows; `get()` fetches one.
-`windowBytes` limits a retained normalized frame to 1 MiB, and `all()` retains at
-most 100,000 rows / 16 MiB. Bounds refuse JD2092; queue or identity capacity
-refuses JD2091. An oversized received frame is rejected before delivery, but its
-wire allocation has already happened in the injected client. This is a retained
-frame bound, not a wire-message or process-RSS limit. Bound indivisible row sizes
-at ingestion and in the host client when those are untrusted.
+`windowBytes` (1 MiB) sizes the next fetch: a fetch whose rows passed it is
+read, since it has already arrived whole, and the cursor's next fetch asks for as
+many rows of that size as fit, down to one, so a row past the window is read on
+its own. `all()` retains at most 100,000 rows / 16 MiB. Bounds refuse JD2092;
+queue or identity capacity refuses JD2091. This is a retained frame bound, not a
+wire-message or process-RSS limit. Bound indivisible row sizes at ingestion and
+in the host client when those are untrusted.
 
 Explicit `cursorMode: 'buffered'` retains the compatibility client query path:
 the client receives all rows before the same all-result limits are checked, and
@@ -501,7 +502,8 @@ Each worker owns one `DatabaseSync`. Requests use structured clone, versioned
 frames, opaque statement/cursor IDs and a connection generation. A cursor receives
 at most its row and byte credits per frame; the endpoint may retain one lookahead
 row. Credits measure JSON keys/scalars plus raw blob bytes, excluding fixed frame
-metadata. One oversized row is `JD2092`. Abort takes effect at a row boundary;
+metadata. A row past the byte credit travels in a frame of its own, and `get()`
+returns its one row whatever its size: the store reads every row it wrote. Abort takes effect at a row boundary;
 `return()` awaits remote cleanup. Neither serializes a function or replays a write.
 
 | Worker option | Default | Meaning |

@@ -4781,6 +4781,22 @@ call refuses `JD2107` for good: open the store again.
   transaction that waits longer than a period can run after a link committed:
   give such writes a transaction.
 
+## 102. A row past the byte window is read, on the worker driver and on PostgreSQL
+
+A document larger than `windowBytes` (1 MiB by default) was written, and then
+every read of it refused `JD2092`. On PostgreSQL a fetch of 64 rows whose
+bytes passed the window refused as well, so 70 documents of 20 KB each could
+not be listed (HOSTS.md).
+
+- The worker, pool and process drivers send a row past the window in a frame
+  of its own, and `get()` returns its one row whatever its size; every other
+  frame stays within the window.
+- A PostgreSQL cursor reads a fetch whose rows passed the window — it has
+  arrived whole — and asks its next fetch for as many rows of that size as fit,
+  down to one.
+- `all()` keeps its own bound (100,000 rows / 16 MiB) and refuses `JD2092`
+  past it: read a larger result with a cursor.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

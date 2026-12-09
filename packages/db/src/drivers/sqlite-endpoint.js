@@ -38,11 +38,8 @@ export async function serveSqliteEndpoint(parentPort, configuration) {
         statements.set(id, { statement: connection.prepare(request.sql), ephemeral: request.ephemeral === true });
         return id;
       }
-      case 'get': {
-        const row = statementOf(request.statement).statement.get(request.params);
-        if (rowBytes(row) > limits.bytes) throw bound(`one worker row exceeds ${limits.bytes} bytes`);
-        return row;
-      }
+      // one row, whatever its size: the store reads every row it wrote
+      case 'get': return statementOf(request.statement).statement.get(request.params);
       case 'run': return statementOf(request.statement).statement.run(request.params);
       case 'iterate': {
         try {
@@ -76,8 +73,9 @@ export async function serveSqliteEndpoint(parentPort, configuration) {
             cursor.buffered = null;
             if (step.done) { release(request.cursor); return { rows, bytes, done: true }; }
             const size = rowBytes(step.value);
-            if (size > request.bytes) throw bound(`one worker row of ${size} bytes exceeds the ${request.bytes} byte window`);
-            if (bytes + size > request.bytes) { cursor.buffered = step; break; }
+            // a row past the window travels in a frame of its own; every
+            // other frame stays within it
+            if (bytes + size > request.bytes && rows.length > 0) { cursor.buffered = step; break; }
             rows.push(step.value);
             bytes += size;
           }

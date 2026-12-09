@@ -169,10 +169,30 @@ describe('PostgreSQL native cursor and deadline execution', { skip: !url && 'JAR
     finally { await connection.close(); }
     assert.equal(pool.totalCount, pool.idleCount);
   });
-  it('refuses oversized frames and bounded all results, then reuses the settled session', async () => {
-    const connection = await postgresDriver(pool, { schema, windowRows: 2, windowBytes: 128,
+  it('reads a fetch past the window and asks the next for fewer rows; refuses bounded all results, then reuses the settled session', async () => {
+    /** @type {string[]} */ const fetches = [];
+    // the pool, its clients telling which rows each fetch asked for
+    const spied = { connect: async () => {
+      const client = await pool.connect();
+      const query = client.query.bind(client);
+      client.query = (/** @type {any[]} */ ...args) => {
+        const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
+        if (/^FETCH FORWARD/.test(sql ?? '')) fetches.push(sql.replace(/ FROM .*/, ''));
+        return query(...args);
+      };
+      return client;
+    } };
+    const connection = await postgresDriver(spied, { schema, windowRows: 2, windowBytes: 128,
       allMaxRows: 3, allMaxBytes: 128 }).open();
     try {
+      // a row past the window is read: the store reads every row it wrote
+      assert.equal((await (await connection.prepare("SELECT repeat('x',1024) AS body")).get()).body.length, 1024);
+      const read = [];
+      for await (const row of await (await connection.prepare("SELECT n::int, repeat('x', 100) AS body FROM generate_series(1,5) n")).iterate())
+        read.push(row.n);
+      assert.deepEqual(read, [1, 2, 3, 4, 5]);
+      // its first fetch of two rows passed the window: each fetch after it takes one
+      assert.deepEqual(fetches.slice(-5), ['FETCH FORWARD 2', 'FETCH FORWARD 1', 'FETCH FORWARD 1', 'FETCH FORWARD 1', 'FETCH FORWARD 1']);
       await assert.rejects((await connection.prepare("SELECT repeat('x',1024) AS body")).all(), code('JD2092'));
       await assert.rejects((await connection.prepare('SELECT n::int FROM generate_series(1,5) n')).all(), code('JD2092'));
       assert.equal(connection.metrics().cursors, 0);

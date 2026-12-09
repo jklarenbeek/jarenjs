@@ -76,11 +76,19 @@ describe('Node worker protocol and lifecycle', () => {
       assert.ok(metrics.maxFrameRows <= 3);
       assert.ok(metrics.maxFrameBytes <= 100);
       await assert.rejects(statement.all(), { code: 'JD2092' });
+      // a row past the window is read, in a frame of its own: the store
+      // reads every row it wrote
       const large = await connection.prepare("SELECT printf('%200s', 'a') AS text");
-      await assert.rejects(large.get(), { code: 'JD2092' });
-      const tooLarge = await large.iterate();
-      await assert.rejects(tooLarge.next(), { code: 'JD2092' });
-      await tooLarge.return();
+      assert.equal((await large.get()).text.length, 200);
+      const mixed = await connection.prepare("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<9) "
+        + "SELECT x, CASE WHEN x = 5 THEN printf('%200s', 'a') ELSE '' END AS text FROM n");
+      const before = connection.metrics().frames;
+      const read = [];
+      for await (const row of await mixed.iterate()) read.push([row.x, row.text.length]);
+      assert.deepEqual(read, [[1, 0], [2, 0], [3, 0], [4, 0], [5, 200], [6, 0], [7, 0], [8, 0], [9, 0]]);
+      // rows 1-3, 4 (row 5 would pass the window beside it), 5 alone, 6-8, 9
+      assert.equal(connection.metrics().frames - before, 5);
+      assert.ok(connection.metrics().maxFrameRows <= 3);
     }
     finally { await connection.close(); }
   });
