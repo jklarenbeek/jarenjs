@@ -169,7 +169,7 @@ the table and stale in the paragraph that cites it:
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1250<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1255<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -205,7 +205,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->40 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->20 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.22.1 on linux x64<!--/fact--> — while a module count is
@@ -247,14 +247,14 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 227 | db 98, core 88, json 35, validate 6 | 13.7 |
+| `.` | 227 | db 98, core 88, json 35, validate 6 | 13.8 |
 | `./app` | 1 | db 1 | 0.1 |
 | `./async-live` | 143 | core 64, db 50, json 23, validate 6 | 8.3 |
-| `./bun` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
+| `./bun` | 135 | core 63, db 43, json 23, validate 6 | 6.9 |
 | `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.8 |
 | `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
 | `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.3 |
-| `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.7 |
+| `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
 | `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
 | `./postgres` | 123 | core 63, db 37, json 23 | 5.6 |

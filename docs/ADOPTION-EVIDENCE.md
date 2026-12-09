@@ -112,10 +112,10 @@ npm run docs:derive
 
 | Host | Consumer | Rows | Journey ms | Search startup ms | Heap MiB | Peak RSS MiB | Second writes |
 |---|---|---:|---:|---:|---:|---:|---:|
-| node | catalog | 10000 | 916.97 | 374.32 | 71.20 | 278.02 | 0 |
-| node | archive-stock | 75000 | 4678.96 | 2971.03 | 550.56 | 803.89 | 0 |
-| bun | catalog | 10000 | 787.09 | 327.19 | 80.13 | 285.90 | 0 |
-| bun | archive-stock | 75000 | 3450.58 | 2084.21 | 321.44 | 859.98 | 0 |
+| node | catalog | 10000 | 977.13 | 395.28 | 71.83 | 279.46 | 0 |
+| node | archive-stock | 75000 | 4974.55 | 3169.93 | 550.53 | 802.38 | 0 |
+| bun | catalog | 10000 | 833.30 | 374.12 | 80.26 | 275.34 | 0 |
+| bun | archive-stock | 75000 | 3794.96 | 2289.04 | 321.45 | 873.48 | 0 |
 
 Retained reference adapters: 105 lines; adopted application policy: 196 lines. Third-party search/virtualization mechanisms in the application: 2 → 0.
 
@@ -208,8 +208,8 @@ at least one, never which resource remains.
 
 | Host | Consumer | Rows | Boundaries | Peak live MiB | Peak after | Live after teardown MiB | Listed after teardown, less baseline | Loop drained | Remaining handles |
 |---|---|---:|---:|---:|---|---:|---|---|---:|
-| node v24.22.1 | catalog | 10000 | 35 | 62.68 | runner.run | 34.50 | none | yes | 0 |
-| node v24.22.1 | archive-stock | 75000 | 26 | 269.87 | query | 53.76 | none | yes | 0 |
+| node v24.22.1 | catalog | 10000 | 35 | 62.74 | runner.run | 34.56 | none | yes | 0 |
+| node v24.22.1 | archive-stock | 75000 | 26 | 269.93 | query | 53.82 | none | yes | 0 |
 | bun 1.4.5 | catalog | 10000 | 35 | 51.98 | runner.run | 17.05 | none | yes | 0 |
 | bun 1.4.5 | archive-stock | 75000 | 26 | 290.28 | query | 36.53 | none | yes | 0 |
 
@@ -334,7 +334,7 @@ matching combined measurements.
 | catalog | relational.statements | 9 | 9 (pass) | relational: 9 (pass) | pending | pending |
 | catalog | relational.queryMs | 100 | 0.09 (pass) | relational: 0.49 (pass) | pending | pending |
 | catalog | relational.recoveryMs | 5000 | 34.73 (pass) | relational: 43.50 (pass) | pending | pending |
-| catalog | search.startupMs | 15000 | 372.60 (pass) | lexical: 376.14 (pass) | 374.32 (pass) | 327.19 (pass) |
+| catalog | search.startupMs | 15000 | 372.60 (pass) | lexical: 376.14 (pass) | 395.28 (pass) | 374.12 (pass) |
 | catalog | search.coldIndexMs | 15000 | 169.51 (pass) | lexical: 182.26 (pass) | pending | pending |
 | catalog | search.warmIndexMs | 15000 | 65.05 (pass) | lexical: 161.18 (pass) | pending | pending |
 | catalog | search.queryMs | 100 | 14.11 (pass) | lexical: 7.27 (pass) | pending | pending |
@@ -354,15 +354,15 @@ matching combined measurements.
 | catalog | providers.bytes | 262144 | 269 (pass) | providers: 66426 (pass) | pending | pending |
 | catalog | providers.attempts | 3 | pending | providers: pending | pending | pending |
 | catalog | providers.unresolvedResends | 0 | pending | providers: pending | 0 (pass) | 0 (pass) |
-| catalog | resources.sampledHeapBytes | 268435456 | 154179328 (pass) | —: pending | 74661336 (pass) | 84023794 (pass) |
-| catalog | resources.peakRssBytes | 536870912 | 315109376 (pass) | —: pending | 291524608 (pass) | 299786240 (pass) |
-| catalog | resources.peakHeapBytes | 268435456 | pending | —: pending | 65721656 (pass) | 54500839 (pass) |
-| catalog | resources.teardownMs | 1000 | 0.07 (pass) | —: pending | 0.27 (pass) | 0.26 (pass) |
+| catalog | resources.sampledHeapBytes | 268435456 | 154179328 (pass) | —: pending | 75320856 (pass) | 84160386 (pass) |
+| catalog | resources.peakRssBytes | 536870912 | 315109376 (pass) | —: pending | 293040128 (pass) | 288718848 (pass) |
+| catalog | resources.peakHeapBytes | 268435456 | pending | —: pending | 65784848 (pass) | 54500001 (pass) |
+| catalog | resources.teardownMs | 1000 | 0.07 (pass) | —: pending | 0.27 (pass) | 0.22 (pass) |
 | catalog | resources.remainingHandles | 0 | pending | —: pending | 0 (pass) | 0 (pass) |
 | archive-stock | relational.statements | 9 | 9 (pass) | relational: 9 (pass) | pending | pending |
 | archive-stock | relational.queryMs | 250 | 0.16 (pass) | relational: 0.60 (pass) | pending | pending |
 | archive-stock | relational.recoveryMs | 5000 | 49.20 (pass) | relational: 76.04 (pass) | pending | pending |
-| archive-stock | search.startupMs | 45000 | 2096.09 (pass) | lexical: 2924.88 (pass) | 2971.03 (pass) | 2084.21 (pass) |
+| archive-stock | search.startupMs | 45000 | 2096.09 (pass) | lexical: 2924.88 (pass) | 3169.93 (pass) | 2289.04 (pass) |
 | archive-stock | search.coldIndexMs | 45000 | 970.36 (pass) | lexical: 1209.73 (pass) | pending | pending |
 | archive-stock | search.warmIndexMs | 45000 | 479.46 (pass) | lexical: 1470.84 (pass) | pending | pending |
 | archive-stock | search.queryMs | 250 | 88.96 (pass) | lexical: 75.30 (pass) | pending | pending |
@@ -382,10 +382,10 @@ matching combined measurements.
 | archive-stock | providers.bytes | 524288 | 269 (pass) | providers: 135886 (pass) | pending | pending |
 | archive-stock | providers.attempts | 3 | pending | providers: pending | pending | pending |
 | archive-stock | providers.unresolvedResends | 0 | pending | providers: pending | 0 (pass) | 0 (pass) |
-| archive-stock | resources.sampledHeapBytes | 805306368 | 1020055816 (fail) | —: pending | 577299632 (pass) | 337059437 (pass) |
-| archive-stock | resources.peakRssBytes | 1073741824 | 1209151488 (fail) | —: pending | 842944512 (pass) | 901758976 (pass) |
-| archive-stock | resources.peakHeapBytes | 805306368 | pending | —: pending | 282980128 (pass) | 304376129 (pass) |
-| archive-stock | resources.teardownMs | 2000 | 0.10 (pass) | —: pending | 0.31 (pass) | 0.26 (pass) |
+| archive-stock | resources.sampledHeapBytes | 805306368 | 1020055816 (fail) | —: pending | 577267672 (pass) | 337061497 (pass) |
+| archive-stock | resources.peakRssBytes | 1073741824 | 1209151488 (fail) | —: pending | 841359360 (pass) | 915910656 (pass) |
+| archive-stock | resources.peakHeapBytes | 805306368 | pending | —: pending | 283042824 (pass) | 304375966 (pass) |
+| archive-stock | resources.teardownMs | 2000 | 0.10 (pass) | —: pending | 0.33 (pass) | 0.47 (pass) |
 | archive-stock | resources.remainingHandles | 0 | pending | —: pending | 0 (pass) | 0 (pass) |
 
 <!--/fact-->
