@@ -633,6 +633,19 @@ delete it or fix it.
   Wanted: a store that notices a migration of its namespace (refused,
   retryable, until it opens again) without a read per call where nothing
   migrates, and a live query that sees another process's commits.
+- [ ] **A held store's deferred write transaction can be refused by its own
+  lease's renewal.** A held store with `check: 'lease'` reads the lease row at
+  a transaction's begin. A deferred transaction (the default) takes SQLite's
+  write lock only at its first write, and its snapshot is the one that read,
+  so a commit of another connection in between, the lease holder's renewal
+  included, refuses that write busy (`JD2005`, retryable, SQLite's
+  `SQLITE_BUSY_SNAPSHOT`) where nothing conflicts with it. Measured: 3 of 48
+  runs of a child's transaction that inserts at once, with eight such runs
+  on two CPUs and a 1 s lease. `mode: 'immediate'` avoids it, and the
+  transaction's `retry` runs a refused attempt again (HOSTS.md). Wanted: a deferred transaction of a checked
+  store that reads the lease with its first statement — after a first write,
+  under the lock it took — so the store's own read starts no snapshot of its
+  own, without making a reading transaction take the write lock.
 - [ ] **Two stores of one file on one thread wait for each other for the
   whole busy timeout.** Two stores a process opens over the same file with
   the in-thread Node driver (two namespaces, say) each hold a connection of
