@@ -648,13 +648,14 @@ delete it or fix it.
   own, without making a reading transaction take the write lock.
 - [ ] **Two stores of one file on one thread wait for each other for the
   whole busy timeout.** Two stores a process opens over the same file with
-  the in-thread Node driver (two namespaces, say) each hold a connection of
-  their own. While one runs a transaction across an `await`, a write of the
+  an in-thread driver, Node's or Bun's (two namespaces, say), each hold a
+  connection of their own. While one runs a transaction across an `await`, a write of the
   other waits for the file's lock on the same thread, synchronously, as
   every in-thread wait does (MODEL-FORMAT §4): the transaction cannot go on
   to commit, so the write waits out `busyTimeout` (5 s by default), the
   process runs nothing meanwhile, and the write is refused (`JD2005`)
-  before the transaction commits. A read, a write outside any transaction,
+  before the transaction commits (measured on both drivers with a 1 s
+  wait: refused at 1016-1020 ms, the loop turning twice). A read, a write outside any transaction,
   and a second write on the store that holds the transaction (queued behind
   it) are not affected; with the worker driver each store's wait holds a
   worker and both writes land. Wanted: a write outside a transaction that
