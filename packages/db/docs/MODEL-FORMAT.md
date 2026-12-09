@@ -6108,6 +6108,11 @@ unmapped. An update guard judges every assignment, as the trigger does, so it
 is read back `when: "assigned"`, or with `columns` for an `UPDATE OF`. A
 bump updates the row it fired on, by its whole key, when the writer left the
 revision alone; the column is a non-key `NOT NULL INTEGER` (§13.5).
+`NEW` and `OLD` may be quoted (`"NEW"."status"`), a subquery's column may carry
+an alias (`SELECT "status" AS "status"`), a key equality may name the row's
+value first (`NEW.id = id`), and any equality or group of them may sit in
+parentheses. That is how `planTableMigration` writes a `TableTrigger`, so every
+trigger of these families a table definition declares reads back as its rule.
 
 **Three-valued logic.** A trigger fires where its condition is true, and SQL
 NULL makes a comparison neither true nor false. The reader reads each

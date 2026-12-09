@@ -4868,6 +4868,20 @@ apart.
   `lower(column COLLATE "C")` (MODEL-FORMAT §12). An index that is not unique,
   and every index on SQLite, opens as before.
 
+## 108. The trigger reader reads the triggers the library writes
+
+`sqliteTriggers` left a `TableTrigger` that `planTableMigration` had written
+unmapped. The reader did not take a quoted `"NEW"` or `"OLD"`, a subquery
+column's alias, or the parentheses the writer puts around each condition, a
+bump's sum and its key equality. A bump whose key equality named `NEW.id`
+first was unmapped in any spelling.
+
+- Each of those now reads back as the rule its plain spelling reads as. A model
+  that declares its triggers as table definitions gets them back as database
+  rules, which plan for PostgreSQL through `planInvariants`.
+- Introspection may now declare rules where it reported `unmapped-object` rows
+  before. Read the model it returns again before you plan from it.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

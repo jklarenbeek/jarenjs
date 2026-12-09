@@ -66,8 +66,11 @@ function cursorOver(tokens) {
   const isWord = (token, word) => token !== undefined && token.kind === 'word' && token.value.toUpperCase() === word;
   /** @param {any} token @param {string} symbol */
   const isSymbol = (token, symbol) => token !== undefined && token.kind === 'symbol' && token.value === symbol;
+  /** `NEW` or `OLD`, bare or quoted as the library's trigger writer spells them @param {any} token */
+  const isRecord = (token) => token !== undefined && (token.kind === 'word' || token.kind === 'identifier')
+    && ['NEW', 'OLD'].includes(token.value.toUpperCase());
   return {
-    peek, isWord, isSymbol,
+    peek, isWord, isSymbol, isRecord,
     get at() { return at; },
     set at(value) { at = value; },
     next: () => tokens[at++],
@@ -192,30 +195,44 @@ function parseStatement(tokens) {
     const column = c.name('an unreadable UPDATE');
     if (c.symbol(',')) unmapped('an UPDATE that sets more than one column');
     c.expect('=', 'an unreadable UPDATE');
+    // the library's writer parenthesizes the sum
+    const grouped = c.symbol('(');
     const record = c.next();
     const dot = c.next();
     const read = c.next();
     const plus = c.next();
     const one = c.next();
-    if (!(c.isWord(record, 'OLD') || c.isWord(record, 'NEW')) || !c.isSymbol(dot, '.') || read === undefined
-      || (read.kind !== 'word' && read.kind !== 'identifier') || !c.isSymbol(plus, '+') || one?.kind !== 'number' || one.value !== '1')
+    if (!c.isRecord(record) || !c.isSymbol(dot, '.') || read === undefined
+      || (read.kind !== 'word' && read.kind !== 'identifier') || !c.isSymbol(plus, '+') || one?.kind !== 'number' || one.value !== '1'
+      || (grouped && !c.symbol(')')))
       unmapped('an UPDATE that does not set a column to its old value plus one');
     const from = { kind: 'ref', record: record.value.toLowerCase(), column: read.value };
     if (c.symbol(',')) unmapped('an UPDATE that sets more than one column');
     if (!c.word('WHERE')) unmapped('an UPDATE of every row of a table');
     /** @type {{ column: string, ref: any }[]} */
     const where = [];
-    do {
-      const left = c.peek();
-      const reversed = c.isWord(left, 'NEW') || c.isWord(left, 'OLD');
-      const ref = reversed ? operand(c) : null;
-      const name = c.name('an UPDATE of rows other than the new row by its key');
-      if (c.symbol('.')) unmapped('an UPDATE of rows other than the new row by its key');
-      if (!c.symbol('=') && !c.symbol('==')) unmapped('an UPDATE of rows other than the new row by its key');
-      if (reversed) { where.push({ column: name, ref }); continue; }
-      const value = c.isWord(c.peek(), 'NEW') || c.isWord(c.peek(), 'OLD') ? operand(c) : unmapped('an UPDATE of rows other than the new row by its key');
+    const other = 'an UPDATE of rows other than the new row by its key';
+    // equalities joined by AND, each and each group in any parentheses the
+    // library's writer wraps them in
+    const conjunction = () => { do term(); while (c.word('AND')); };
+    const term = () => {
+      if (c.symbol('(')) { conjunction(); c.expect(')', other); return; }
+      // `NEW.<key> = <key>`, the new row's value first
+      if (c.isRecord(c.peek())) {
+        const ref = operand(c);
+        if (!c.symbol('=') && !c.symbol('==')) unmapped(other);
+        const name = c.name(other);
+        if (c.symbol('.')) unmapped(other);
+        where.push({ column: name, ref });
+        return;
+      }
+      const name = c.name(other);
+      if (c.symbol('.')) unmapped(other);
+      if (!c.symbol('=') && !c.symbol('==')) unmapped(other);
+      const value = c.isRecord(c.peek()) ? operand(c) : unmapped(other);
       where.push({ column: name, ref: value });
-    } while (c.word('AND'));
+    };
+    conjunction();
     if (!c.done()) unmapped('an UPDATE of rows other than the new row by its key');
     return { kind: 'update', table, column, from, where };
   }
@@ -326,7 +343,7 @@ function operand(c) {
   if (token.kind === 'number') { c.next(); return number(token.value, false); }
   if (token.kind === 'string') { c.next(); return { kind: 'literal', value: token.value }; }
   if (c.isWord(token, 'NULL')) { c.next(); return { kind: 'null' }; }
-  if ((c.isWord(token, 'NEW') || c.isWord(token, 'OLD')) && c.isSymbol(c.peek(1), '.')) {
+  if (c.isRecord(token) && c.isSymbol(c.peek(1), '.')) {
     c.next(); c.next();
     const column = c.peek();
     if (column === undefined || (column.kind !== 'word' && column.kind !== 'identifier')) unmapped(`an unreadable ${token.value.toUpperCase()} reference`);
@@ -376,7 +393,12 @@ function subquery(c, scalar) {
   const head = c.peek();
   if (head !== undefined && (head.kind === 'word' || head.kind === 'identifier') && c.isSymbol(c.peek(1), '('))
     unmapped(constructOf(head, c.peek(1)));
-  if (scalar) column = c.name('a subquery that reads no column');
+  if (scalar) {
+    column = c.name('a subquery that reads no column');
+    // the column's own name for its one value (`"status" AS "status"`): any
+    // alias names it alone, and the subquery reads the same value
+    if (c.word('AS')) c.name('an unreadable subquery column alias');
+  }
   else if (c.symbol('*')) column = null;
   else if (head?.kind === 'number') c.next();
   else column = c.name('an unreadable EXISTS subquery');
@@ -391,11 +413,23 @@ function subquery(c, scalar) {
   if (!c.word('WHERE')) unmapped('a subquery that reads every row of a table');
   /** @type {{ column: string, value: any }[]} */
   const terms = [];
-  do {
+  // equalities joined by AND, each and each group in any parentheses the
+  // library's writer wraps them in
+  const conjunction = () => { do term(); while (c.word('AND')); };
+  const term = () => {
+    if (c.isSymbol(c.peek(), '(') && !c.isWord(c.peek(1), 'SELECT')) {
+      c.next();
+      conjunction();
+      c.expect(')', 'a subquery condition other than equalities joined by AND');
+      return;
+    }
+    equality();
+  };
+  const equality = () => {
     const left = c.peek();
     if (left === undefined || c.isSymbol(left, '(')) unmapped('a subquery condition other than equalities joined by AND');
     let target = null, value;
-    if ((left.kind === 'word' || left.kind === 'identifier') && !c.isWord(left, 'NEW') && !c.isWord(left, 'OLD')
+    if ((left.kind === 'word' || left.kind === 'identifier') && !c.isRecord(left)
       && !c.isSymbol(c.peek(1), '(') && !NAMED_REASONS.has(left.value.toUpperCase())) {
       c.next();
       if (c.symbol('.')) unmapped('a qualified column in a subquery');
@@ -413,7 +447,8 @@ function subquery(c, scalar) {
     if (value.kind === 'null') unmapped('a subquery equality with NULL, which matches no row');
     refuseFollowing(c);
     terms.push({ column: target, value });
-  } while (c.word('AND'));
+  };
+  conjunction();
   if (c.word('OR')) unmapped('a subquery condition other than equalities joined by AND');
   for (const word of ['GROUP', 'ORDER', 'LIMIT', 'HAVING', 'UNION', 'EXCEPT', 'INTERSECT'])
     if (c.isWord(c.peek(), word)) unmapped(`a subquery with ${word}`);
