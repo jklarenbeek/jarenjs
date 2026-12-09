@@ -1,7 +1,7 @@
 {
   "name": "@jarenjs/studio",
   "private": false,
-  "version": "0.269.0",
+  "version": "0.270.0",
   "type": "module",
   "main": "./src/index.js",
   "types": "./dist/types/index.d.ts",
@@ -82,17 +82,17 @@
     "prepack": "npm run build:types"
   },
   "dependencies": {
-    "@jarenjs/core": "0.269.0",
-    "@jarenjs/validate": "0.269.0",
-    "@jarenjs/json": "0.269.0",
-    "@jarenjs/app": "0.269.0",
-    "@jarenjs/flow": "0.269.0",
-    "@jarenjs/db": "0.269.0",
-    "@jarenjs/contract": "0.269.0",
-    "@jarenjs/view": "0.269.0",
-    "@jarenjs/forms": "0.269.0",
-    "@jarenjs/formats": "0.269.0",
-    "@jarenjs/charts": "0.269.0",
-    "@jarenjs/mermaid": "0.269.0"
+    "@jarenjs/core": "0.270.0",
+    "@jarenjs/validate": "0.270.0",
+    "@jarenjs/json": "0.270.0",
+    "@jarenjs/app": "0.270.0",
+    "@jarenjs/flow": "0.270.0",
+    "@jarenjs/db": "0.270.0",
+    "@jarenjs/contract": "0.270.0",
+    "@jarenjs/view": "0.270.0",
+    "@jarenjs/forms": "0.270.0",
+    "@jarenjs/formats": "0.270.0",
+    "@jarenjs/charts": "0.270.0",
+    "@jarenjs/mermaid": "0.270.0"
   }
 }
