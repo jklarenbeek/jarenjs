@@ -126,9 +126,15 @@ export function applySchemaChange(connection, plan) {
 
 /** Inspect a live schema and generate a table plan without changing it.
  * Rebuilds require explicit opt-in. Unlisted indexes and triggers are preserved.
+ * A table whose every object stays as it is, and which only gains indexes or
+ * triggers, is no rebuild: the plan creates those objects alone, so a filled
+ * table is not copied and an added trigger fires on no row the table holds.
  * @param {any} connection @param {any} definition
- * @param {any} options */
-export function planTableMigration(connection, definition, options) {
+ * @param {any} options
+ * @param {boolean} [rebuildAdditions] - plan an addition as the rebuild an
+ *   earlier release planned it as, which a namespace's run of such a plan
+ *   renders again ({@link tablePlanDifference}) */
+export function planTableMigration(connection, definition, options, rebuildAdditions = false) {
   sqliteNamespace(connection, options?.namespace);
   if (connection.dialect.migration) return withMigrationConnection({ connection }, (scope) => {
     const target = physicalTargetOf(definition);
@@ -191,7 +197,12 @@ export function planTableMigration(connection, definition, options) {
   const preserved = before.filter((o) => o.type !== 'table' && !dropObjects.includes(o.name) && !after.some((a) => a.name === o.name));
   after.push(...preserved);
   const equal = fingerprint(owned(before, target.name)) === fingerprint(owned(after, target.name));
-  const rebuild = !!existing && !equal;
+  // every object the table holds, the table's own text included, is in the
+  // target as it stands: the difference is objects the target adds
+  const kept = new Set(owned(after, target.name).map((object) => fingerprint(object)));
+  const additions = !!existing && !equal && !rebuildAdditions
+    && owned(before, target.name).every((object) => kept.has(fingerprint(object)));
+  const rebuild = !!existing && !equal && !additions;
   if (rebuild && options.allowRebuild !== true) refuse('the table differs; review a plan with allowRebuild:true');
   // the temporary of a namespace's table is that namespace's, behind its prefix
   const temporary = physicalName(namespaceOfName(target.name), `_jaren_rebuild_${hashContent(fingerprint([options.id, target.name]))}`);
@@ -241,7 +252,9 @@ export function planTableMigration(connection, definition, options) {
     names.unshift(rowid); expressions.unshift(sql.column(rowid)); unchanged.unshift(rowid);
   }
   const emitter = relationalEmitter({ inline: true });
-  const statements = equal ? [] : !existing ? [...plan.createSql] : [
+  const statements = equal ? [] : !existing ? [...plan.createSql]
+    : additions ? after.filter((object) => object.type !== 'table' && !before.some((held) => held.type === object.type && held.name === object.name))
+      .map((object) => object.sql) : [
     planTable({ ...target, name: temporary, indexes: [], triggers: [] }).createSql[0],
     `INSERT INTO ${q(temporary)} (${names.map(q).join(', ')}) SELECT ${expressions.map((v) => emitter.expr(v)).join(', ')} FROM ${q(target.name)}`,
   ];
@@ -276,7 +289,18 @@ export function tablePlanDifference(connection, plan, namespace) {
   let again;
   try { again = planTableMigration(connection, plan.definition, { ...plan.options, id: plan.id, namespace }); }
   catch (error) { return `cannot be planned again from its definition and options (${error?.message ?? error})`; }
-  return planDifference({ again }, plan);
+  const difference = planDifference({ again }, plan);
+  // a table that only gains indexes or triggers was a rebuild before this
+  // release planned the additions alone: a pending plan of that spelling is
+  // still the plan its definition and options rendered
+  if (difference !== null && plan.rebuild === true && again.rebuild === false) {
+    try {
+      if (planDifference({ again: planTableMigration(connection, plan.definition, { ...plan.options, id: plan.id, namespace }, true) }, plan) === null)
+        return null;
+    }
+    catch { /* the earlier spelling cannot be planned either: the first difference stands */ }
+  }
+  return difference;
 }
 
 /** A plan rendered again, or why it cannot be, as `{ again }` or `{ error }`, synchronous or not. @param {() => any} plan */

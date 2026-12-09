@@ -128,3 +128,37 @@ it('a process killed after DROP recovers its populated WAL database and repeats 
   }
   finally { db?.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+it('adds indexes and triggers to an unchanged filled table without a rebuild, creating them alone', async () => fixture((db) => {
+  const table = { name: 'orders', primaryKey: ['id'], columns: [
+    { name: 'id', type: 'INTEGER', nullable: false }, { name: 'status', type: 'TEXT', nullable: false }] };
+  for (const text of planTable(table).createSql) db.exec(text);
+  db.exec("INSERT INTO orders(rowid,id,status) VALUES(5,5,'posted'),(9,9,'draft')");
+  const rows = () => db.prepare('SELECT rowid,id,status FROM orders ORDER BY id').all([]).map((row) => ({ ...row }));
+  const held = rows();
+  const added = { ...table, indexes: [{ name: 'orders_status', terms: [{ by: c('status') }] }],
+    triggers: [{ name: 'orders_posted', timing: 'before', event: 'update', when: b('<>', c('status', 'OLD'), 'draft'),
+      steps: [{ raise: { action: 'abort', message: 'posted orders are final' } }] }] };
+  // no allowRebuild: an addition copies nothing
+  const plan = planTableMigration(db, added, { id: 'orders-guards' });
+  assert.equal(plan.rebuild, false);
+  assert.deepEqual(plan.finish, []);
+  assert.deepEqual(plan.statements.map((text) => text.split(' ').slice(0, 3).join(' ')),
+    ['CREATE INDEX "orders_status"', 'CREATE TRIGGER "orders_posted"']);
+  assert.deepEqual(applyTableMigration(db, plan), { changed: 2 });
+  assert.deepEqual(rows(), held, 'every row and rowid as it was');
+  assert.deepEqual(db.prepare("SELECT name FROM sqlite_schema WHERE tbl_name='orders' ORDER BY name").all([]).map((row) => row.name),
+    ['orders', 'orders_posted', 'orders_status']);
+  assert.throws(() => db.exec("UPDATE orders SET status='x' WHERE id=5"), /posted orders are final/);
+  db.exec("UPDATE orders SET status='posted' WHERE id=9");
+  assert.deepEqual(applyTableMigration(db, plan), { changed: 0 }, 'a repeat changes nothing');
+  // an index the table holds otherwise than the target declares is no addition: that is a rebuild still
+  const changed = { ...added, indexes: [{ name: 'orders_status', terms: [{ by: c('status') }, { by: c('id') }] }] };
+  assert.throws(() => planTableMigration(db, changed, { id: 'orders-wider' }), /allowRebuild/);
+  // the earlier spelling of an addition, a rebuild, is still planned on request
+  const fresh = { ...table, name: 'invoices' };
+  for (const text of planTable(fresh).createSql) db.exec(text);
+  const rebuilt = /** @type {any} */ (planTableMigration)(db, { ...fresh, indexes: [{ name: 'invoices_status', terms: [{ by: c('status') }] }] },
+    { id: 'invoices-guards', allowRebuild: true }, true);
+  assert.equal(rebuilt.rebuild, true);
+}));

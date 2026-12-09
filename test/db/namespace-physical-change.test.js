@@ -17,7 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { hashContent } from '@jarenjs/core/string';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 
-import { openStore, planPhysicalMigration, planTableMigration, applyTableMigration, migrate, migrationStatus, readSchema } from '@jarenjs/db';
+import { openStore, planPhysicalMigration, planTableMigration, applyTableMigration, migrate, migrationStatus, readSchema, sql } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { migrationIdentity } from './migration-fixture.js';
 import { tempDbPath } from './helpers.js';
@@ -29,6 +29,10 @@ const MODEL = { $model: '0.1', entities: { Item: { schema: SCHEMA, physical: LAY
 const REVISED = { $model: '0.1', entities: { Item: {
   schema: { ...SCHEMA, properties: { ...SCHEMA.properties, revision: { type: 'integer' } } },
   physical: { ...LAYOUT, columns: { ...LAYOUT.columns, revision: { name: 'revision', codec: 'integer', null: 'null' } } } } } };
+
+/** The revised model once its table answers by `revision` too: the same shape, described. */
+const INDEXED_MODEL = { $model: '0.1', entities: { Item: { ...REVISED.entities.Item,
+  schema: { ...REVISED.entities.Item.schema, description: 'an item, found by its revision' } } } };
 
 /** The table an application spelled by hand, with an index of its own. */
 const HAND = 'create table item ( id integer primary key , name text ); create index item_name on item ( name );';
@@ -195,6 +199,40 @@ describe('a guarded table step in a namespace', () => {
     assert.deepEqual(storedObjects(path), before);
     assert.deepEqual(rows(path, 'SELECT id, name FROM "shop__item" ORDER BY id'), [{ id: 1, name: 'a' }, { id: 2, name: 'b' }]);
     assert.deepEqual((await migrationStatus(target, [baseline], { model: MODEL })).applied, ['0000-baseline']);
+  }));
+
+  it('runs an index added to its table alone, and a pending plan that spelled the addition as a rebuild still', () => onFile(async (path) => {
+    spell(path, 'shop');
+    const baseline = await adopt(path, 'shop');
+    const target = { driver: nodeDriver(), path, namespace: 'shop' };
+    const revision = revisionOf(await widenIn(path, 'shop'));
+    assert.deepEqual((await migrate(target, [baseline, revision], { baseline: MODEL, model: REVISED, shadow: false })).applied, ['revision']);
+    const INDEXED = { ...WIDER, indexes: [{ name: 'item_by_revision', terms: [{ by: sql.column('revision') }] }] };
+    const options = { id: 'by-revision', allowRebuild: true, namespace: 'shop' };
+    const added = await connected(path, (connection) => /** @type {any} */ (planTableMigration(connection, INDEXED, options)));
+    assert.equal(added.rebuild, false);
+    assert.deepEqual(added.statements, ['CREATE INDEX "item_by_revision" ON "item" ("revision")']);
+    // the spelling a release before this one planned for the same definition and options
+    const earlier = await connected(path, (connection) => /** @type {any} */ (planTableMigration)(connection, INDEXED, options, true));
+    assert.equal(earlier.rebuild, true);
+    /** The document from `REVISED` to `INDEXED_MODEL` running `plan`. @param {any} plan */
+    const indexedOf = (plan) => {
+      const identity = migrationIdentity(REVISED, INDEXED_MODEL);
+      return { $migration: '0.2', identity, id: 'by-revision', from: hashContent(identity.from), to: hashContent(identity.to),
+        steps: [{ kind: 'table', plan }] };
+    };
+    // the earlier spelling, edited and sealed again, is neither plan
+    const { checksum: _checksum, ...body } = earlier;
+    const edited = { ...body, finish: [...body.finish, 'UPDATE "item" SET "name" = \'x\''] };
+    const before = storedObjects(path);
+    await assert.rejects(migrate(target, [baseline, revision, indexedOf({ ...edited, checksum: canonicalizeJson(edited) })],
+      { baseline: MODEL, model: INDEXED_MODEL, shadow: false }), { code: 'JD0021', message: /\(table\) is not what planTableMigration renders/ });
+    assert.deepEqual(storedObjects(path), before);
+    const chain = [baseline, revision, indexedOf(earlier)];
+    assert.deepEqual((await migrate(target, chain, { baseline: MODEL, model: INDEXED_MODEL, shadow: false })).applied, ['by-revision']);
+    const names = storedObjects(path).map((object) => String(object.name));
+    assert.ok(names.includes('shop__item_by_revision') && names.includes('shop__item_name'), names.join());
+    assert.deepEqual(await readBack(path, 'shop'), [{ id: 1, name: 'a', revision: 1 }, { id: 2, name: 'b', revision: 1 }]);
   }));
 });
 

@@ -4636,6 +4636,27 @@ join. A return over a source the planner flattens, or beside a group join's
   keeps no longer raises `JD2003` or crosses `maxBytes` on its way to the
   engine.
 
+## 95. A table that only gains indexes or triggers is not rebuilt
+
+`planTableMigration` planned every differing table as a rebuild, and refused it
+without `allowRebuild: true`, also when the table kept every column, index and
+trigger it held and only gained new ones. Such a plan now creates the new
+indexes and triggers alone: `rebuild: false`, its `statements` one `CREATE` per
+object, and no `finish`. A filled table is no longer copied, its rowids stay
+as they were, and an added trigger fires on none of the rows already held.
+
+- `allowRebuild` is not needed for such a plan; it is still needed when an
+  object the table holds changes, the table's own text included.
+- A plan an earlier release made and that is not applied yet runs as it was
+  planned. In a store namespace, where a run renders a `table` step again from
+  its definition and options, the earlier spelling (a rebuild) is still the
+  plan they render, so the chain runs; an edited one is refused `JD0021`, as
+  before.
+- **Downgrade.** A release before this one renders such a step as a rebuild,
+  so it refuses this release's plan in a namespace (`JD0021`, `its rebuild
+  differs`). Plan the step again with the release that runs it. Outside a
+  namespace, a plan is applied as it was planned, by either release.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

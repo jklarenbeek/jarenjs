@@ -230,7 +230,12 @@ The model diff does not infer application-owned DDL or business backfills.
 
 Planning inspects the existing schema without modifying it. A differing existing
 table requires `allowRebuild: true` when using `planTableMigration`; use the narrow
-schema operations below to append a column without rebuilding. Every removed
+schema operations below to append a column without rebuilding. A table whose
+every object stays as it is and which only gains indexes or triggers is no
+rebuild: the plan creates those objects alone (`rebuild: false`, no `finish`), so
+a filled table is not copied and an added trigger fires on none of its rows. In a
+store namespace, a pending plan an earlier release made of such an addition, a
+rebuild, still runs as it was planned. Every removed
 column needs `dropColumns`; removing an existing explicit
 index/trigger requires `dropObjects`. Unmentioned indexes and triggers survive.
 An optional `copy` maps writable non-key target columns to structural expressions;
