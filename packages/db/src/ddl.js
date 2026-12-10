@@ -2651,7 +2651,7 @@ const numberChecksOf = (columns, dialect) => columns.flatMap((column) => {
  * @param {any} entities - the full `explainMapping` result (key types
  *   come from the referenced entity's columns)
  * @param {any} dialect
- * @param {{ deferCycles?: boolean, expressions?: Record<string, any>, temporalHooks?: any, named?: string }} [options] - `deferCycles`: on a dialect
+ * @param {{ deferCycles?: boolean, expressions?: Record<string, any>, temporalHooks?: any, named?: string, selfReferences?: boolean }} [options] - `deferCycles`: on a dialect
  *   that alters a table in place, leave the foreign keys that close a cycle
  *   out of the table and plan them as `deferredForeignKeys`, statements to
  *   run once every table of the cycle exists; `expressions`, the host's
@@ -2659,7 +2659,11 @@ const numberChecksOf = (columns, dialect) => columns.flatMap((column) => {
  *   `temporalHooks`, the temporal seam's (`@jarenjs/db/temporals`), which
  *   plan the key columns and CHECK of each declared calendar member;
  *   `named`, the table its key CHECKs are named after where `name` is a
- *   rebuild's temporary one, which takes the table's name once it is done
+ *   rebuild's temporary one, which takes the table's name once it is done;
+ *   `selfReferences: false`, the table created without its foreign keys to
+ *   its own entity (`named`'s), which a PostgreSQL rebuild's temporary table
+ *   would take to the old table, whose key may hold another type: the
+ *   rebuild adds them to the table once it is done
  * @returns {{ table: string, createSql: string[], expected: any,
  *   columnNames: Set<string>, objects?: { name: string, what: string, docPath: string }[],
  *   programs?: any[], conditionColumns?: { name: string, physical: string, codec: string }[],
@@ -2768,10 +2772,13 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   const deferred = options.deferCycles === true && dialect.capabilities.alterTableFull === true
     ? new Set(entityMapping.foreignKeys.filter((/** @type {any} */ fk) => closesCycle(name, fk.references, entities)).map((/** @type {any} */ fk) => fk.column))
     : new Set();
+  // and one to the entity itself where the caller adds it to the finished table
+  const left = new Set(options.selfReferences !== false ? [] : entityMapping.foreignKeys
+    .filter((/** @type {any} */ fk) => fk.references === (options.named ?? name)).map((/** @type {any} */ fk) => fk.column));
   const createSql = [dialect.ddl.createRelationalTable({
     table,
-    columns: deferred.size === 0 ? columns
-      : columns.map((column) => (deferred.has(column.name) ? { ...column, references: undefined } : column)),
+    columns: deferred.size === 0 && left.size === 0 ? columns
+      : columns.map((column) => (deferred.has(column.name) || left.has(column.name) ? { ...column, references: undefined } : column)),
     compositeKey: singleKey ? undefined : entityMapping.keys,
     ...(temporalPlan === null ? {} : { generated: temporalPlan.generated,
       checks: declaredChecks([], temporalPlan.temporals) }),

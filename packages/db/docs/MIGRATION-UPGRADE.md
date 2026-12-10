@@ -5416,6 +5416,39 @@ notice kept that connection.
   the bound of what it holds — under `tenant_` a migrated store keeps 29
   bytes for the tenant's own id.
 
+## 134. A self-referencing key retypes, and a referenced column turns into text in place
+
+Two PostgreSQL migrations stopped short. A self-referencing entity whose
+key was retyped (into text, say, or by dropping `default: "auto"` in a link
+that rebuilds the table) was refused at the rebuild's temporary table: its reference to its own entity
+named the old table, whose key still had the old type (`foreign key
+constraint "<table>__rebuild_<column>_fkey" cannot be implemented`), and
+the link rolled back. And a number or an integer retyped into text in a
+table another table references was always rebuilt, because the copy spells
+each value with a select that `ALTER COLUMN … TYPE … USING` cannot hold.
+
+- A rebuild's temporary table on PostgreSQL is now created without its
+  references to its own entity. The rows are copied with each reference
+  retyped with its key, and the key is added to the rebuilt table,
+  validated, in the same transaction, as the keys of other tables that
+  reference it already were (MIGRATION-FORMAT §10).
+- A number or an integer retyped into text changes in place where any
+  other retype of that column would: on a table another table references,
+  in a column that is no key, no foreign key's column and read by no
+  index. A step creates a function in the store's schema
+  (`"_jaren_number_text"`, the same name in every namespace) whose body is
+  the rebuild's select, the `ALTER COLUMN … TYPE text … USING` calls it,
+  and a last step drops it, all in the link's transaction, so no other
+  session sees it and no role needs more than it needs to create the
+  tables. The text is byte for byte the rebuild's (`0`, `0.1`, `1e+21`,
+  `1e-7`, `9007199254740992`, `Infinity` for a value past the double
+  range).
+- SQLite rebuilds both as before, with the same text. An entity nothing
+  references, an indexed column and a change of a referenced entity's key
+  still rebuild on PostgreSQL. A link planned by an earlier release runs
+  the steps it holds, unchanged. A view over the table, or another object
+  the server keeps on it, still refuses the rebuild at the drop (`JD0023`).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

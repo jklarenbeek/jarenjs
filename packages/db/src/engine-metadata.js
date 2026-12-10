@@ -29,6 +29,12 @@ export const FENCE_TABLE = '_jaren_fence';
 export const ENGINE_TABLES = new Set([HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, CHANGES_TABLE, CHANGES_STATE_TABLE,
   JOBS_TABLE, JOB_CHECKPOINTS_TABLE, JOB_SCHEDULES_TABLE, OWNER_TABLE, FENCE_TABLE, ...Object.values(REPLICATION_TABLES)]);
 
+/** The function a PostgreSQL link creates in the store's schema to retype a column into text in place,
+ * and drops again in the same transaction. A call of it is no name a namespace's text moves behind its
+ * prefix, so its create and its drop keep this name in every namespace too: the schema's migrations
+ * hold one lock, so no two links hold it at once. */
+export const NUMBER_TEXT_FUNCTION = '_jaren_number_text';
+
 /** The grammar of a store namespace: lower-case ASCII words joined by single underscores. */
 export const NAMESPACE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 

@@ -2459,7 +2459,9 @@ below `1e21` and with an exponent outside it. An integer keeps its digits, a
 scale a retype from text left on PostgreSQL dropped (`12.0` is `12`); one past
 2^53 that no double holds is not rounded. On PostgreSQL, whose numeric column
 holds what a double does not, `NaN` and the infinities spell as themselves, a
-value past the double range as `Infinity`, and one below it as `0`. A key
+value past the double range as `Infinity`, and one below it as `0`. A column
+PostgreSQL retypes in place instead (a referenced entity's, below) is spelled by
+the same select, byte for byte. A key
 another table's foreign key references and the column that references it are
 spelled alike (`5` in both). The link rebuilds the key's table first and then
 every table that references it: one whose foreign-key property is declared, one
@@ -2562,18 +2564,23 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
   by a fresh create of the target model does not match them: prepare the
   reference by replaying the same chain from the same baseline instead.
 - **A referenced entity rebuilds with the foreign keys that reference it.**
-  PostgreSQL refuses to drop a table another table's foreign key references,
-  and the temporary table's reference to itself names the old table. Right
-  after the lock the step drops each such key: an allocation block
+  PostgreSQL refuses to drop a table another table's foreign key references.
+  Right after the lock the step drops each such key: an allocation block
   (`["unreference", table, column, referenced]`) drops every foreign key of
   that column alone that references the table, under whatever name the server
-  or an earlier rebuild gave it; a reference of the table to itself is dropped
-  from the temporary table too, right after its create. Once the table is in
-  place each key the target declares is added again (`ALTER TABLE … ADD
-  FOREIGN KEY`, with its action, under the name a create gives it), which the
-  server validates over every row that references the table — except a key of
-  a table a later rebuild of the same link spells anew (a retyped key's
-  referencing table, above), whose rebuild creates it. The link is one
+  or an earlier rebuild gave it. The temporary table is created without its
+  references to its own entity, which would name the old table and its key in
+  the type it had. Once the table is in place each key the target declares is
+  added again (`ALTER TABLE … ADD FOREIGN KEY`, with its action, under the
+  name a create gives it), which the server validates over every row that
+  references the table — except a key of a table a later rebuild of the same
+  link spells anew (a retyped key's referencing table, above), whose rebuild
+  creates it. A key of the table to itself is always added there, a key the
+  target declares anew included, so a self-referencing entity whose key is
+  retyped (into another type, or by its allocation gained or dropped) is
+  rebuilt with each row's reference copied in the key's new type and judged
+  against the rebuilt table. On SQLite the temporary table keeps its
+  reference to the table's name, as before. The link is one
   transaction: a reference to no row fails the link `JD0023` and it rolls back
   whole, every key as it was. Dropping a foreign key takes an `ACCESS
   EXCLUSIVE` lock on both tables, so readers of the rebuilt table and of each
@@ -2587,17 +2594,14 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
   does not declare, or any other object the server keeps on the table beyond
   the model's own foreign keys, keeps the old table from being dropped: the
   step fails `JD0023`, naming the dependent as the server's detail does
-  (`view post_titles depends on table "Post"`), and the link rolls back whole. A
-  self-referencing entity whose key is retyped is refused before that, at the
-  temporary table's create, whose reference to the old table cannot join the
-  two types (`foreign key constraint "<table>__rebuild_<column>_fkey" cannot be
-  implemented`).
+  (`view post_titles depends on table "Post"`), and the link rolls back whole.
 - **A referenced entity's column changes in place where it can.** For an
   entity another entity's foreign key references, its own included, the
   planner makes two changes without a rebuild: a column's `enum` declared,
-  changed or removed, and a column retyped by the cast its copy would make (a
+  changed or removed, and a column retyped as its copy would retype it (a
   text into a number, an integer or a boolean; a number into an integer; an
-  integer into a number; a boolean into any type). Such a column is no key and
+  integer into a number; a number or an integer into text; a boolean into
+  any type). Such a column is no key and
   no foreign key's column, is computed alike on both sides (an epoch column
   rebuilds), and no index of the table reads it; every other change of the
   table in the same link must be one an unrebuilt table takes. The steps are
@@ -2608,7 +2612,7 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
   each CHECK that reads the column alone, under whatever name the server or
   an earlier rebuild gave it; a retype's check of the stored values runs (the
   same check, and the same refusal, as a rebuild's, above), then `ALTER TABLE
-  … ALTER COLUMN … TYPE … USING` the rebuild's cast; and `ALTER TABLE … ADD
+  … ALTER COLUMN … TYPE … USING` the rebuild's cast or spelling; and `ALTER TABLE … ADD
   CHECK` adds the column's CHECK as the target plans it, which the server
   validates over the stored rows (a value outside a new `enum` fails the link
   `JD0023`, `class: 'constraint'`, as the rebuild's copy does). The table's
@@ -2616,13 +2620,23 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
   transform steps, as for a rebuild, and a rule function of a table that
   references it is compiled again against a retyped column. The referencing
   rows, their foreign key and its action stay as they are. A retype into text
-  from a number or an integer spells each value through a select of its own,
-  which `ALTER COLUMN … TYPE … USING` cannot hold, so it stays a rebuild, as
-  does a change of a referenced entity's key (a retype, or its allocation
-  gained or dropped: every column that references it is rebuilt with it) or
-  of its foreign keys, and the rebuild drops and adds again the keys that
-  reference the table (above). An entity nothing references rebuilds as
-  before.
+  from a number or an integer spells each value as the rebuild's copy does,
+  through a select of its own, which `ALTER COLUMN … TYPE … USING` cannot
+  hold: a step after the lock creates a function that holds that select in
+  the store's schema, where the link creates its tables, `CREATE FUNCTION
+  "_jaren_number_text"(numeric) RETURNS text LANGUAGE sql AS '…'`, the retype
+  calls it (`USING "_jaren_number_text"("n")`, for an integer below `1e21`
+  its digits as the copy keeps them), and a last step drops it (`DROP
+  FUNCTION "_jaren_number_text"(numeric)`), so each value's text is byte for
+  byte the rebuild's. It exists only inside the link's transaction, which no
+  other session sees, and needs no privilege beyond the one that creates the
+  tables (no `TEMPORARY`). In a store namespace it keeps this name, as the
+  engine's own tables keep theirs: the schema's migrations take one lock, so
+  two namespaces' links never hold it at once. A change of a referenced
+  entity's key (a retype, or its allocation gained or dropped: every column
+  that references it is rebuilt with it) or of its foreign keys stays a
+  rebuild, and the rebuild drops and adds again the keys that reference the
+  table (above). An entity nothing references rebuilds as before.
 - **The temporary table's name must fit too.** Planning a rebuild names the
   temporary table `<entity>__rebuild`; where that passes PostgreSQL's 63
   bytes, planning is refused `JD0004`, naming the temporary entity (`docPath`

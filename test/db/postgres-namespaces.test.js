@@ -216,8 +216,10 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
 
   it('runs the blocks that drop a referencing key and give a key a sequence on each namespace\'s own tables', () => onSchema(async (target, schema) => {
     const model = (/** @type {string} */ rank, /** @type {boolean} */ auto) => ({ $model: '0.1', entities: {
+      // the rank an index reads, whose retype rebuilds the referenced table
       User: { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string', 'x-entity': { key: true } }, rank: { type: rank },
-        posts: { 'x-entity': { relation: { to: 'Post', many: true, via: 'authorId', onDelete: 'cascade' } } } } } },
+        posts: { 'x-entity': { relation: { to: 'Post', many: true, via: 'authorId', onDelete: 'cascade' } } } } },
+      indexes: [{ name: 'by_rank', path: '$.rank' }] },
       Post: { schema: { type: 'object', properties: { pid: { type: 'integer', 'x-entity': auto ? { key: true, default: 'auto' } : { key: true } },
         authorId: { type: 'string' } } } } } });
     const D0 = model('integer', false), D1 = model('string', true);

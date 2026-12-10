@@ -312,17 +312,18 @@ describe('postgres: a rebuild keeps what the old table held',
     });
 
     it('a rebuild of an entity a foreign key references, its own included, drops each key and adds it again', async () => {
-      // a number retyped into text, which only a rebuild spells as String() does
-      // (an enum's change, or a retype a cast makes, changes such a table in place)
+      // a number retyped into text in a column an index reads, which only a rebuild changes
+      // (an enum's change, or a retype of a column no index reads, changes such a table in place)
+      const byN = [{ name: 'by_n', path: '$.n' }];
       const comments = { 'x-entity': { relation: { to: 'Comment', many: true, via: 'postId', onDelete: 'cascade' } } };
       const comment = { schema: { type: 'object', properties: {
         cid: { type: 'integer', 'x-entity': { key: true, default: 'auto' } }, postId: { type: 'integer' }, body: { type: 'string' } } } };
       const referenced = (/** @type {string} */ type) =>
-        ({ $model: '0.1', entities: { Post: postEntity(undefined, { comments, n: { type } }), Comment: comment } });
+        ({ $model: '0.1', entities: { Post: { ...postEntity(undefined, { comments, n: { type } }), indexes: byN }, Comment: comment } });
       const children = { 'x-entity': { relation: { to: 'Category', many: true, via: 'parentId', onDelete: 'cascade' } } };
       const tree = (/** @type {string} */ type) => ({ $model: '0.1', entities: { Category: { schema: {
         type: 'object', properties: { cid: { type: 'integer', 'x-entity': { key: true, default: 'auto' } },
-          name: { type: 'string' }, n: { type }, parentId: { type: 'integer' }, children } } } } });
+          name: { type: 'string' }, n: { type }, parentId: { type: 'integer' }, children } }, indexes: byN } } });
       /** @type {[any, any, string, string, (store: any) => Promise<void>, any][]} */
       const cases = [
         [referenced('number'), referenced('string'), 'Post', 'Comment', async (store) => {
@@ -374,7 +375,9 @@ describe('postgres: a rebuild keeps what the old table held',
     it('the rules of a rebuilt referenced table and of the table that references it hold, in the session that ran them before', async () => {
       const comments = { 'x-entity': { relation: { to: 'Comment', many: true, via: 'postId', onDelete: 'cascade' } } };
       const model = (/** @type {string} */ type) => ({ $model: '0.1', entities: {
+        // a column an index reads: its retype rebuilds the table
         Post: { schema: { type: 'object', properties: { pid: { type: 'integer', 'x-entity': { key: true } }, title: { type: 'string' }, score: { type }, comments } },
+          indexes: [{ name: 'by_score', path: '$.score' }],
           invariants: [{ name: 'titled', on: ['insert', 'update'], enforcement: 'database', assert: { $ne: ['$.new.title', 'bad'] } }] },
         Comment: { schema: { type: 'object', properties: { cid: { type: 'integer', 'x-entity': { key: true } }, postId: { type: 'integer' } } },
           invariants: [{ name: 'posted', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'Post', match: { pid: '$.new.postId' } } } }] } } });
@@ -454,7 +457,8 @@ describe('postgres: a rebuild keeps what the old table held',
 
     it('a link that fails after a rebuild dropped the keys that reference its table keeps them, and every row', async () => {
       const comments = { 'x-entity': { relation: { to: 'Comment', many: true, via: 'postId', onDelete: 'cascade' } } };
-      const model = (/** @type {string} */ type) => ({ $model: '0.1', entities: { Post: postEntity(undefined, { comments, n: { type } }),
+      const model = (/** @type {string} */ type) => ({ $model: '0.1', entities: {
+        Post: { ...postEntity(undefined, { comments, n: { type } }), indexes: [{ name: 'by_n', path: '$.n' }] },
         Comment: { schema: { type: 'object', properties: { cid: { type: 'integer', 'x-entity': { key: true } } } } } } });
       await withSchema(async ({ pool, schema, driver }) => {
         const store = await openStore(model('number'), { driver: driver() });
@@ -502,25 +506,6 @@ describe('postgres: a rebuild keeps what the old table held',
             [{ c: 0, d: 0 }]);
         }
         finally { await store.close(); }
-      });
-    });
-
-    it('a self-referencing entity whose key is retyped is refused at the temporary table\'s create, and changes nothing', async () => {
-      const model = (/** @type {string} */ type) => ({ $model: '0.1', entities: { P: { schema: { type: 'object', properties: {
-        id: { type, 'x-entity': { key: true } }, up: { 'x-entity': { relation: { to: 'P', via: 'pid', onDelete: 'setNull' } } } } } } } });
-      await withSchema(async ({ pool, schema, driver }) => {
-        const store = await openStore(model('number'), { driver: driver() });
-        try {
-          await store.entity('P').create({ id: 1 });
-          await store.entity('P').create({ id: 2, pid: 1 });
-        }
-        finally { await store.close(); }
-        // the temporary table's reference to itself names the old table, whose key keeps the old type
-        await assert.rejects(migrate({ driver: driver() }, [rebuildOf(model('number'), model('string'), schema, 'r')],
-          { baseline: model('number'), model: model('string'), shadow: false }),
-        { code: 'JD0023', message: "JD0023: migration 'r' step 0 (rebuild) failed: foreign key constraint \"P__rebuild_pid_fkey\" cannot be implemented" });
-        assert.deepEqual((await pool.query(`SELECT "id"::text AS id, "pid"::text AS pid FROM "${schema}"."P" ORDER BY rid`)).rows,
-          [{ id: '1', pid: null }, { id: '2', pid: '1' }]);
       });
     });
 

@@ -484,25 +484,6 @@ delete it or fix it.
   independent-database shadow replay of exact qualified programs, and
   [separate managed-data oracles](../packages/db/docs/POSTGRESQL.md) for
   coherent dump/restore and archived-WAL recovery.
-- [ ] **A PostgreSQL rebuild under a view, a self-referencing entity's retyped
-  key, and a retype into text in place.** A change the planner expresses as a
-  rebuild (a key declaration, a type, a relation, a calendar member) rebuilds
-  the table on PostgreSQL under a table lock; for an entity another table's
-  foreign key references, its own included, the step drops each such key and
-  adds it again, validated, in the same transaction ([MIGRATION-FORMAT
-  §10](../packages/db/docs/MIGRATION-FORMAT.md)), which holds an `ACCESS
-  EXCLUSIVE` lock on the table and on each table that references it, readers
-  included, from the step's second statement until the link commits. An
-  application's view over the table, a foreign key from a table the model does
-  not declare, or another object the server keeps on it is refused at the drop
-  (`JD0023`, naming it), and a self-referencing entity whose key is retyped is
-  refused at the temporary table's create (its reference to the old table
-  cannot join the two types); either link rolls back whole. A referenced
-  entity's `enum` change, or a retype by a cast of a column that is no key, no
-  foreign key's column and read by no index, changes in place instead; a
-  number or an integer retyped into text (its spelled copy is a select, which
-  `ALTER COLUMN … TYPE … USING` cannot hold) rebuilds. Wanted: a
-  self-referencing entity's retyped key, and an in-place retype into text.
 - [ ] **A join table carries no column beyond its two keys.** A many-to-many
   join table is a read-only root (`$.<JoinTable>[*]`, MODEL-FORMAT §10.7)
   whose rows are its two keys, so "which pairs were attached since Friday" has

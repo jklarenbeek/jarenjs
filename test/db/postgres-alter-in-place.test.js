@@ -3,9 +3,10 @@
  * @file On PostgreSQL, a change the planner expresses as a rebuild, of a
  * table another table references (or that references itself), is made in
  * place where the change has an in-place form: a column's `enum` (its CHECK
- * dropped and added again) and a retype the copy makes by a cast (`ALTER
- * COLUMN … TYPE … USING` that cast, after the check of the stored values a
- * rebuild takes). The rebuild could not drop such a table (`JD0023`); in
+ * dropped and added again) and a retype (`ALTER COLUMN … TYPE … USING` the
+ * copy's cast, after the check of the stored values a rebuild takes, or, into
+ * text, its spelling, through a function of the session's that holds it).
+ * The rebuild could not drop such a table (`JD0023`); in
  * place, the referencing rows, their foreign key and its cascade survive,
  * the store opens on the result and reads it back as a fresh create of the
  * target model reads, a stored value the change would break fails the link
@@ -188,7 +189,8 @@ describe('postgres: a referenced table changed in place', { skip: !PG_URL && 'JA
     /** @type {[string, string, any][]} */
     const pairs = [['string', 'integer', '12'], ['string', 'integer', '12.5'], ['string', 'boolean', '1'], ['string', 'boolean', 'true'],
       ['string', 'number', ' 5'], ['number', 'integer', 5], ['number', 'integer', 2.5], ['integer', 'number', 7],
-      ['boolean', 'string', true], ['boolean', 'integer', false], ['boolean', 'number', true]];
+      ['boolean', 'string', true], ['boolean', 'integer', false], ['boolean', 'number', true],
+      ['number', 'string', 0.1], ['number', 'string', 1e21], ['integer', 'string', 12]];
     /** What the retype of `value` from `fromType` to `toType` answers over `make`'s model, and the value it reads back.
      * @param {(members: Record<string, any>) => any} make @param {string} fromType @param {string} toType @param {any} value */
     const outcome = (make, fromType, toType, value) => withSchemaResult(async ({ driver, schema }) => {
@@ -252,12 +254,19 @@ describe('postgres: a referenced table changed in place', { skip: !PG_URL && 'JA
     });
   });
 
-  it('a table nothing references, an indexed column and a retype into text keep the rebuild', () => withSchemaResult(async ({ schema }) => {
+  it('a table nothing references and an indexed column keep the rebuild', () => withSchemaResult(async ({ schema }) => {
     const kinds = (/** @type {any} */ from, /** @type {any} */ to) => planned(from, to, schema).steps.map((/** @type {any} */ step) => step.kind);
     assert.deepEqual(kinds(alone({ title: { type: 'string' } }), alone({ title: { type: 'string', enum: ['x'] } })), ['rebuild']);
     const index = [{ name: 'by_title', path: '$.title' }];
     assert.deepEqual(kinds(referenced({ title: { type: 'string' } }, index), referenced({ title: { type: 'string', enum: ['x'] } }, index)), ['rebuild']);
-    assert.deepEqual(kinds(referenced({ n: { type: 'number' } }), referenced({ n: { type: 'string' } })), ['rebuild']);
-    assert.deepEqual(kinds(referenced({ n: { type: 'integer' } }), referenced({ n: { type: 'string' } })), ['rebuild']);
+    assert.deepEqual(kinds(alone({ n: { type: 'number' } }), alone({ n: { type: 'string' } })), ['rebuild']);
+    const byN = [{ name: 'by_n', path: '$.n' }];
+    assert.deepEqual(kinds(referenced({ n: { type: 'number' } }, byN), referenced({ n: { type: 'string' } }, byN)), ['rebuild']);
+    // only a number's or an integer's text takes the function that spells it
+    const sql = (/** @type {any} */ from, /** @type {any} */ to) => JSON.stringify(planned(from, to, schema).steps);
+    assert.ok(!sql(referenced({ title: { type: 'string' } }), referenced({ title: { type: 'string', enum: ['x'] } })).includes('_jaren_number_text'));
+    assert.ok(!sql(referenced({ n: { type: 'string' } }), referenced({ n: { type: 'number' } })).includes('_jaren_number_text'));
+    assert.ok(!sql(referenced({ n: { type: 'boolean' } }), referenced({ n: { type: 'string' } })).includes('_jaren_number_text'));
+    assert.ok(sql(referenced({ n: { type: 'integer' } }), referenced({ n: { type: 'string' } })).includes('_jaren_number_text'));
   }));
 });

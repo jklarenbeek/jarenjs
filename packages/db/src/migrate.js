@@ -41,7 +41,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName, refuseLongNamespace, ownTablesOf } from './engine-metadata.js';
+import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, NUMBER_TEXT_FUNCTION, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName, refuseLongNamespace, ownTablesOf } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject, namedObjects } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -3456,30 +3456,26 @@ function planEntityChanges(fromModel, toModel, dialect, steps, report, transform
  * Give each PostgreSQL rebuild step (§10) of `steps` the statements that let
  * it drop a table another table's foreign key references, which the server
  * refuses: after the lock, each such key is dropped (`unreference` blocks:
- * `held`, by its referencing column, whatever the engine named it); a key of
- * the table to itself is dropped from the temporary table too, right after its
- * create; and once the table is rebuilt each key the target declares
- * (`wanted`) is added again, which judges every row that references the table,
- * unless a later rebuild step of the link spells the referencing table anew
- * and creates the key itself. The link is one transaction: a reference the
- * added key refuses rolls it back whole.
+ * `held`, by its referencing column, whatever the engine named it); and once
+ * the table is rebuilt each key the target declares (`wanted`) is added
+ * again, which judges every row that references the table, unless a later
+ * rebuild step of the link spells the referencing table anew and creates the
+ * key itself. A key of the table to itself is among them: the temporary
+ * table is created without it (`renderRebuild`), so that a retyped key is
+ * referenced in its new type. The link is one transaction: a
+ * reference the added key refuses rolls it back whole.
  * @param {any} dialect @param {any[]} steps
  * @param {(table: string) => { held: { table: string, column: string }[], wanted: any[] }} referencing
  */
 function unreferencedRebuilds(dialect, steps, referencing) {
-  const q = dialect.quoteIdentifier;
   const rebuilds = steps.filter((step) => step.kind === 'rebuild');
   rebuilds.forEach((step, at) => {
     const { held, wanted } = referencing(step.table);
     if (held.length === 0) return;
     const later = new Set(rebuilds.slice(at + 1).map((other) => other.table));
-    const temporary = `${step.table}__rebuild`;
     const drops = [...new Map(held.map((key) => [`${key.table}\0${key.column}`, key])).values()]
       .map((key) => allocationBlock(dialect, 'unreference', key.table, key.column, step.table));
     step.create.splice(1, 0, ...drops);
-    const created = step.create.findIndex((/** @type {string} */ sql) => sql.startsWith(`CREATE TABLE ${q(temporary)} `));
-    step.create.splice(created + 1, 0, ...wanted.filter((key) => key.table === step.table)
-      .map((key) => allocationBlock(dialect, 'unreference', temporary, key.column, step.table)));
     step.indexes.push(...wanted.filter((key) => !later.has(key.table)).map((key) => dialect.ddl.addForeignKey(key)));
   });
 }
@@ -3909,15 +3905,37 @@ function numberTextOf(dialect, ref) {
  * @param {string} from - the column's storage now
  * @param {string} to - the storage it is retyped to
  * @param {string} type - the target column's type, its name alone
+ * @param {(ref: string) => string} [spelled] - a number's text: {@link numberTextSql}, or a call of the
+ *   function that holds it where the expression may hold no select ({@link numberTextFunction})
  * @returns {string}
  */
-function retypedSql(dialect, ref, from, to, type) {
+function retypedSql(dialect, ref, from, to, type, spelled = (column) => numberTextSql(dialect, column)) {
   if (to !== 'string') return `CAST(${from === 'string' && NUMBER_STORAGES.has(to) ? numberTextOf(dialect, ref) : ref} AS ${type})`;
   if (from === 'boolean') return `CASE ${ref} WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE CAST(${ref} AS ${type}) END`;
-  if (from === 'number') return numberTextSql(dialect, ref);
+  if (from === 'number') return spelled(ref);
   if (from === 'integer' && dialect.name === 'postgres')
-    return `CASE WHEN pg_catalog.abs(${ref}) < 1e21 THEN CAST(pg_catalog.trim_scale(${ref}) AS ${type}) ELSE ${numberTextSql(dialect, ref)} END`;
+    return `CASE WHEN pg_catalog.abs(${ref}) < 1e21 THEN CAST(pg_catalog.trim_scale(${ref}) AS ${type}) ELSE ${spelled(ref)} END`;
   return `CAST(${ref} AS ${type})`;
+}
+
+/**
+ * The function that holds a number's text as {@link numberTextSql} spells
+ * it, for an `ALTER COLUMN … TYPE … USING`, which may hold no select: its
+ * body is that spelling over its argument, so a column retyped into text in
+ * place reads exactly as the rebuild's copy spells it. The link creates it in
+ * the store's schema, where it creates its tables, and drops it again in the
+ * same transaction, so no other session sees it; in a namespace it keeps its
+ * name (`NUMBER_TEXT_FUNCTION`), as the call does.
+ * @param {any} dialect
+ * @returns {{ create: string, drop: string, call: (ref: string) => string }}
+ */
+function numberTextFunction(dialect) {
+  const name = dialect.quoteIdentifier(NUMBER_TEXT_FUNCTION);
+  return {
+    create: `CREATE FUNCTION ${name}(numeric) RETURNS text LANGUAGE sql AS ${dialect.stringLiteral(`SELECT ${numberTextSql(dialect, '$1')}`)}`,
+    drop: `DROP FUNCTION ${name}(numeric)`,
+    call: (ref) => `${name}(${ref})`,
+  };
 }
 
 /**
@@ -4014,15 +4032,18 @@ function retypeCheckSql(dialect, table, column, from, to, instant) {
 /**
  * The steps that change a table's columns in place of its rebuild (§10), or
  * `null` where one of them has no such form: a column whose `enum` changes,
- * or whose type changes by a cast (a text into a number, an integer or a
- * boolean, a number into an integer, an integer into a number, a boolean into
- * anything), where the column is no key and no foreign key's, is computed
- * alike on both sides, and no index reads it. A retype into text from a number
- * or an integer is spelled by a select of its own (`numberTextSql`), which an
- * `ALTER COLUMN … TYPE … USING` cannot hold, and so is rebuilt. The steps lock
- * the table against every other session, readers included, drop the column's
- * own CHECK, check the stored values a retype would change and retype the
- * column, as the rebuild's copy casts it, then add the CHECK the target plans.
+ * or whose type changes (a text into a number, an integer or a boolean, a
+ * number into an integer, an integer into a number, a number, an integer or a
+ * boolean into text, a boolean into anything), where the column is no key and
+ * no foreign key's, is computed alike on both sides, and no index reads it.
+ * The steps lock the table against every other session, readers included,
+ * drop the column's own CHECK, check the stored values a retype would change
+ * and retype the column, as the rebuild's copy casts or spells it, then add
+ * the CHECK the target plans. A number or an integer retyped into text is
+ * spelled by a select of its own (`numberTextSql`), which an `ALTER COLUMN …
+ * TYPE … USING` cannot hold: the retype calls a function that holds it
+ * ({@link numberTextFunction}), created after the lock and dropped once the
+ * columns are retyped.
  * @param {any} dialect @param {string} holder - the table @param {any} tm - the target entity's mapping
  * @param {Map<string, any>} fromColumns @param {Map<string, any>} toColumns
  * @param {string[]} changed - the columns whose storage, source or `enum` changes
@@ -4036,16 +4057,19 @@ function alteredInPlace(dialect, holder, tm, fromColumns, toColumns, changed, pl
   const indexed = plans.flatMap((plan) => plan.createSql.slice(1, plan.createSql.length - (plan.programs?.length ?? 0)));
   const fromStorage = (/** @type {string} */ name) => fromColumns.get(name).storage;
   const toStorage = (/** @type {string} */ name) => toColumns.get(name).storage;
-  const cast = (/** @type {string} */ from, /** @type {string} */ to) => from === to || to !== 'string' || from === 'boolean';
   for (const name of changed) {
     const from = fromColumns.get(name), to = toColumns.get(name);
     if (to.key || from.key || tm.foreignKeys.some((/** @type {any} */ fk) => fk.column === name)
-      || from.source !== to.source || to.source === 'epoch(document)' || !cast(from.storage, to.storage)
+      || from.source !== to.source || to.source === 'epoch(document)'
       || indexed.some((sql) => sql.includes(q(name)))) return null;
   }
   const type = (/** @type {string} */ storage) => dialect.typeFor(storage, 'generated');
   const steps = [{ kind: 'ddl', sql: allocationBlock(dialect, 'lock', holder, changed[0]),
     note: `lock '${holder}' against every other session while its columns change in place` }];
+  // a number's text is a select, which the retype calls through a function the link creates and drops
+  const spelling = numberTextFunction(dialect);
+  const spelled = changed.some((name) => toStorage(name) === 'string' && ['number', 'integer'].includes(fromStorage(name)));
+  if (spelled) steps.push({ kind: 'ddl', sql: spelling.create, note: `create the function that spells a number as text for '${holder}'` });
   for (const name of changed) {
     steps.push({ kind: 'ddl', sql: allocationBlock(dialect, 'uncheck', holder, name),
       note: `drop the CHECK of column '${name}' on '${holder}'` });
@@ -4053,13 +4077,14 @@ function alteredInPlace(dialect, holder, tm, fromColumns, toColumns, changed, pl
       const check = retypeCheckSql(dialect, holder, name, fromStorage(name), toStorage(name), false);
       if (check !== null) steps.push({ kind: 'sql', sql: check, note: `check that no value of '${name}' on '${holder}' changes in the retype` });
       steps.push({ kind: 'ddl', sql: `ALTER TABLE ${q(holder)} ALTER COLUMN ${q(name)} TYPE ${type(toStorage(name))} USING `
-        + retypedSql(dialect, q(name), fromStorage(name), toStorage(name), dialect.comparableColumnType(type(toStorage(name)))),
+        + retypedSql(dialect, q(name), fromStorage(name), toStorage(name), dialect.comparableColumnType(type(toStorage(name))), spelling.call),
       note: `retype column '${name}' on '${holder}' from ${fromStorage(name)} to ${toStorage(name)} in place` });
     }
     const check = columnCheckSql(dialect, name, toColumns.get(name), type(toStorage(name)));
     if (check !== undefined) steps.push({ kind: 'ddl', sql: dialect.ddl.addCheck({ table: holder, sql: check }),
       note: `add the CHECK of column '${name}' on '${holder}'` });
   }
+  if (spelled) steps.push({ kind: 'ddl', sql: spelling.drop, note: `drop the function that spelled a number as text for '${holder}'` });
   return steps;
 }
 
@@ -4094,7 +4119,10 @@ function renderRebuild(name, fromName, fm, tm, toMapping, dialect, report, expre
   const q = dialect.quoteIdentifier;
   const pathText = (memberName) => dialect.jsonPathText([{ name: memberName }]);
   const temporary = `${name}__rebuild`;
-  const create = [planEntity(temporary, tm, toMapping, dialect, { expressions, named: name }).createSql[0]];
+  // on PostgreSQL the temporary table takes no key to its own entity, which would reference the old
+  // table, whose key may hold another type: the key is added once the table is rebuilt (`unreferencedRebuilds`)
+  const create = [planEntity(temporary, tm, toMapping, dialect, { expressions, named: name,
+    selfReferences: dialect.name !== 'postgres' }).createSql[0]];
   const finalPlan = planEntity(name, tm, toMapping, dialect, { expressions });
   // the rule programs end `createSql`, and are not this step's
   const indexes = finalPlan.createSql.slice(1, finalPlan.createSql.length - (finalPlan.programs?.length ?? 0));
