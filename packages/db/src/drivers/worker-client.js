@@ -73,7 +73,8 @@ export async function createWorkerConnection(worker, settings) {
       hooks.failure?.(request.op, request.data, message.transaction);
       const error = message.error;
       request.reject(Object.assign(error.code?.startsWith('JD')
-        ? new DbRuntimeError(error.code, error.message) : new Error(error.message), error));
+        ? new DbRuntimeError(error.code, error.message) : new Error(error.message), error,
+      message.givenBack === true ? { givenBack: true } : {}));
     }
     else if (message.kind === 'result' && validResult(request.op, message.value, limits)) {
       hooks.result?.(request.op, request.data, message.value, message.transaction); request.resolve(message.value);
@@ -115,11 +116,37 @@ export async function createWorkerConnection(worker, settings) {
       catch (error) { pending.delete(id); reject(error); }
     });
   };
+  /**
+   * A `run`, a `get` or a transaction's start (`BEGIN`) sent where the
+   * opener asks before each busy retry
+   * (`beforeBusyRetry`): the endpoint gives a statement outside a
+   * transaction back once its busy wait ran a period, nothing run; the hook
+   * then asks — reading on this connection — and the statement is sent
+   * again with what is left of the busy timeout, which the endpoint's wait
+   * never outruns. A hook that refuses refuses the statement.
+   */
+  const busyRetry = typeof options.beforeBusyRetry === 'function' ? options.beforeBusyRetry : null;
+  /** The connection the hook reads on: this one, below its gate. */
+  const askedOn = { prepare: (/** @type {string} */ sql) => raw.prepare(sql) };
+  /** @param {'run' | 'get' | 'exec'} op @param {any} data */
+  const statement = (op, data) => {
+    if (busyRetry === null) return request(op, data);
+    const started = Date.now();
+    const budget = options.timeout ?? 0;
+    /** @returns {Promise<any>} */
+    const send = () => request(op, { ...data, waitMs: Math.max(0, budget - (Date.now() - started)) })
+      .catch(async (error) => {
+        if (error?.givenBack !== true) throw error;
+        await busyRetry(askedOn);
+        return send();
+      });
+    return send();
+  };
   const raw = {
     closeDrainsIterators: true,
     exec: (sql) => {
       if (/^(?:SAVEPOINT|BEGIN)\b/.test(sql)) transactionDepth++;
-      return request('exec', { sql }).then((value) => {
+      return (/^BEGIN\b/.test(sql) ? statement('exec', { sql }) : request('exec', { sql })).then((value) => {
         if (/^RELEASE\b/.test(sql)) transactionDepth = Math.max(0, transactionDepth - 1);
         if (/^(?:COMMIT|ROLLBACK(?! TO))\b/.test(sql)) transactionDepth = 0;
         return value;
@@ -166,8 +193,8 @@ export async function createWorkerConnection(worker, settings) {
         };
       };
       return {
-        run: (params = []) => request('run', { statement: id, params }),
-        get: (params = []) => request('get', { statement: id, params }),
+        run: (params = []) => statement('run', { statement: id, params }),
+        get: (params = []) => statement('get', { statement: id, params }),
         // the worker keeps every prepared statement until told otherwise,
         // up to its `maxStatements`; the release has a cursor return's
         // reserved capacity, so a full request queue never refuses it and

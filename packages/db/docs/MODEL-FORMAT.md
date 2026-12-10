@@ -1098,7 +1098,12 @@ caller lends the driver keeps the engine's own wait, and so do the Bun
 and WebAssembly drivers. The wait holds the thread, as the engine's own
 does: a process that must keep answering while one of its writes waits
 opens the store with the worker, pool or process driver, whose wait
-holds their worker instead.
+holds their worker instead. For a store that heeds a migration's notice
+(§5.4) their worker gives a statement's `run` or `get` outside a
+transaction, and a transaction's start (`BEGIN`), back once its wait ran
+half the notice's period, nothing run;
+the store reads the notice where it is due and sends the statement again,
+which waits on with what is left of its `busyTimeout`.
 
 **Two stores of one file on one thread wait for each other without
 holding it.** Two stores a thread opened over one file with the Node or
@@ -2197,14 +2202,23 @@ heeds it.
   before the first link, which waits two periods. A call that meets a busy
   file and retries is asked again: `nodeDriver()`, whose binding runs on
   the store's thread, runs the store's check before each retry, and the
-  check reads the row once the last read is a period old. Where the busy
-  wait runs out of the store's reach — Bun's driver and the WASM driver,
-  whose engine waits itself, the Node worker, pool and process drivers,
-  whose binding retries in another thread, and on `nodeDriver()` a script of
-  several statements, a checkpoint and a cursor over SQL that may write,
-  which wait in the engine (§4) — a call outside a transaction
-  that waits longer than a period can run after a link committed: give such
-  a store's writes a transaction. On PostgreSQL a statement waits for its
+  check reads the row once the last read is a period old. The Node worker,
+  pool and process drivers, whose binding retries in another thread, give
+  a statement's `run` or `get` and a transaction's start back once its
+  wait ran half a period, nothing run — a store-level write that runs in a
+  transaction of the store's own (a patch, any write under capture) waits
+  at that start: the store's check runs on the store's side, reading on that
+  connection, and the statement is sent again with what is left of its
+  `busyTimeout`, so each attempt starts within a period and a half of a
+  read that found no run. Where the busy wait still runs out of the store's
+  reach — Bun's driver and the WASM driver, whose engine waits itself; on
+  the worker, pool and process drivers a preparation and a cursor's first
+  step; and on `nodeDriver()` a script of several statements and a cursor
+  over SQL that may write, which wait in the engine (§4) — a call outside a
+  transaction that waits longer than a period can run after a link
+  committed: give such a store's writes a transaction. A checkpoint waits
+  in the engine too, but writes no table's rows, so a link changes nothing
+  it does. On PostgreSQL a statement waits for its
   locks in the order it asked for them, and a call admitted within a period
   asked before the first link did.
 - **Clocks.** The run's wait and a store's period are each measured on

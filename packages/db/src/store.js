@@ -2859,8 +2859,9 @@ export function openStore(model, options) {
   };
 
   /** Set once the store heeds a migration's notice: a busy retry outside a
-   * transaction reads the notice first when its last read is old.
-   * @type {(() => void) | null} */
+   * transaction reads the notice first when its last read is old — on the
+   * store's connection, or on the one a driver that retries elsewhere names.
+   * @type {((on?: any) => any) | null} */
   let noticeRetry = null;
   // a session lost under a store without an owner may be taken again on
   // the next call outside a transaction (a driver that can, PostgreSQL's);
@@ -2868,7 +2869,9 @@ export function openStore(model, options) {
   const openOne = () => attempt(() => options.driver.open(path,
     { timeout: busyTimeout, readOnly, queueTimeout: options.queueTimeout, ...(ownerOption === undefined ? { reconnect: true } : {}),
       // a driver that retries a busy statement itself asks before each retry
-      ...(options.notice === undefined ? {} : { beforeBusyRetry: () => noticeRetry?.() }) }),
+      // — at least every half period, where its wait runs out of this thread
+      ...(options.notice === undefined ? {} : { beforeBusyRetry: (/** @type {any} */ on) => noticeRetry?.(on),
+        beforeBusyRetryMs: Math.max(1, Math.floor(options.notice.everyMs / 2)) }) }),
   (failure) => (isDriverError(failure) ? openFailure(failure) : failure));
   /**
    * A store on several sessions: the driver's own connections, opened one
@@ -2916,7 +2919,7 @@ export function openStore(model, options) {
         : createNoticeWatch({ dialect: opened.dialect, names: bookkeeping, everyMs: options.notice.everyMs, now: runtime.now });
       if (noticeWatch !== null) {
         const watch = noticeWatch;
-        noticeRetry = () => { if (watch.stale()) watch.check(opened); };
+        noticeRetry = (on = opened) => (watch.stale() ? watch.check(on) : undefined);
       }
       const ownerAdmitted = (/** @type {any} */ scope, inTransaction = false) => {
         const leased = ownerLease === null ? undefined : ownerLease.admitted(scope);

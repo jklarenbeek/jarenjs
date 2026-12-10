@@ -4,7 +4,7 @@ import { lazyOpen } from '../driver.js';
 import { sqliteDialect } from '../dialects/sqlite.js';
 import { createWorkerConnection } from './worker-client.js';
 import { nativeDatabaseIdentity } from './file-identity.js';
-import { WORKER_ENDPOINT_MARK, WORKER_OPTIONS, refuseUnknownDriverOptions, workerSettings } from './worker-protocol.js';
+import { WORKER_ENDPOINT_MARK, WORKER_OPTIONS, endpointOptions, refuseUnknownDriverOptions, workerSettings } from './worker-protocol.js';
 
 /**
  * The worker endpoint a driver starts: by default the module beside this
@@ -66,7 +66,7 @@ export function nodeWorkerDriver(configuration = {}) {
         const epoch = ++generation;
         const worker = new Worker(endpoint, {
           workerData: { endpoint: WORKER_ENDPOINT_MARK, path,
-            options: { timeout: options.timeout, readOnly: options.readOnly }, generation: epoch, limits },
+            options: endpointOptions(options), generation: epoch, limits },
           // Parent --test/--input-type/preloads do not describe the endpoint.
           execArgv: ['--no-warnings=ExperimentalWarning'],
         });

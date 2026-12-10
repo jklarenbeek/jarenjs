@@ -39,6 +39,21 @@ export function refuseUnknownDriverOptions(options, known, owner) {
   refuseUnknownMembers(options, known, (key, hint) =>
     new DbCompileError('JD0003', `${owner} option '${key}' is not one it reads${hint}`));
 }
+/**
+ * What a host tells the endpoint it starts: the open's busy timeout and
+ * read-only flag and, where the opener asks before each busy retry
+ * (`beforeBusyRetry`, every `beforeBusyRetryMs`), `giveBackMs` — how long
+ * the endpoint's own busy wait for a statement outside a transaction runs
+ * before it gives the statement back, nothing run, so the host can ask on
+ * this side and send it again. Functions cannot cross to the endpoint.
+ * @param {{ timeout?: number, readOnly?: boolean, beforeBusyRetry?: unknown, beforeBusyRetryMs?: unknown }} options
+ */
+export function endpointOptions(options) {
+  const every = options.beforeBusyRetryMs;
+  return { timeout: options.timeout, readOnly: options.readOnly,
+    ...(typeof options.beforeBusyRetry === 'function' && Number.isSafeInteger(every) && /** @type {number} */ (every) > 0
+      ? { giveBackMs: every } : {}) };
+}
 const operations = new Set(['exec', 'prepare', 'run', 'get', 'iterate', 'next', 'return', 'finalize', 'close']);
 
 /** @param {number} generation @param {boolean} [transaction] @param {unknown} [cause] */

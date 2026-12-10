@@ -5226,6 +5226,40 @@ it.
   a lease the store holds, or follows without reading its row, which a
   transaction checks as it begins only.
 
+## 127. The notice reaches a busy wait on the Node worker, pool and process drivers
+
+A store opened with `notice` on the Node worker, pool or process driver
+read the notice before a call outside a transaction, but the binding's
+busy wait ran in the worker or the process, which asked nothing: a write
+that met a held write lock waited it out and ran after a link committed.
+Measured in one run per driver with another connection raising the epoch
+and then holding the write lock for 1 s: the insert landed at 1,005-1,008
+ms on all three drivers, and on the worker driver so did a `put`, a
+`patch`, a `delete` and an entity's `create` under capture, and a `patch`
+without it; on the in-thread Node driver the insert was refused `JD2107`
+at 155 ms.
+
+- The worker now gives a statement's `run` or `get` outside a transaction,
+  and a transaction's start (`BEGIN`), back once its busy wait ran half the
+  notice's period, nothing run: a store-level write in a transaction of the
+  store's own waits at that start. The
+  store reads the notice where its last read is a period old, on that
+  connection, and sends the statement again with what is left of its
+  `busyTimeout`. The same insert is now refused `JD2107` for good at
+  108-210 ms, before the holder lets go, and each of the writes above at
+  201-209 ms; the store refuses every later call, a read on a pool's
+  reader included.
+- `busyTimeout` keeps its meaning: under a holder that never lets go the
+  statement is refused busy (`JD2005`, retryable) at its timeout, however
+  often it was given back. An uncontended statement, and every store
+  opened without `notice`, asks nothing and sends nothing again.
+- A bundled endpoint from an earlier release gives nothing back and waits
+  as before; the protocol version is unchanged.
+- Still outside the store's reach: Bun's and the WASM driver, a
+  preparation and a cursor's first step on the worker, pool and process
+  drivers, and a script or a cursor that may write on the Node driver
+  (MODEL-FORMAT §5.4).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

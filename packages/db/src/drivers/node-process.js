@@ -5,7 +5,7 @@ import { sqlTokens } from '../dialects/check-read.js';
 import { DbCompileError, DbRuntimeError } from '../errors.js';
 import { createWorkerConnection } from './worker-client.js';
 import { nativeDatabaseIdentity } from './file-identity.js';
-import { positiveOption, queueFailure, refuseUnknownDriverOptions, rowBytes, workerSettings,
+import { endpointOptions, positiveOption, queueFailure, refuseUnknownDriverOptions, rowBytes, workerSettings,
   PROCESS_DEFAULTS, PROCESS_OPTIONS } from './worker-protocol.js';
 
 /**
@@ -186,7 +186,7 @@ export function nodeProcessDriver(configuration = {}) {
         endpoint: endpoint.href, reopen: () => driver.open(path, options),
         startupAdvice: 'the supervised process host forks it from the installed @jarenjs/db, so keep the package '
           + 'outside a bundle' });
-      child.send({ generation: epoch, path, options: { timeout: options.timeout, readOnly: options.readOnly }, limits });
+      child.send({ generation: epoch, path, options: endpointOptions(options), limits });
       const connection = await opening;
       state.status = 'healthy';
       const cancel = (reason = 'caller cancelled') => {

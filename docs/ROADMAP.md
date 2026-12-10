@@ -590,14 +590,17 @@ delete it or fix it.
   writing back to back on one namespace (8 s, three runs per driver) lose
   nothing, see no busy error and, with the Node driver's own busy wait
   (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
-  1.2x. Two gaps remain. Where the busy wait runs out of the store's reach —
-  Bun's and the WASM driver, the Node worker, pool and process drivers, and
-  on the Node driver a script, a checkpoint or a cursor that may write —
-  a call outside a transaction that waits busy longer than a period can run
-  after a link committed. And a live query in one process sees no commit of
-  another (none within 2 s), though `dataVersion()` changes and a read after
-  it finds the row. Wanted: the notice's check at every driver's busy retry,
-  and a live query that sees another process's commits.
+  1.2x, and the Node worker, pool and process drivers give a busy statement
+  back to the store to read the notice (MODEL-FORMAT §5.4). Two gaps remain.
+  Where the busy wait still runs out of the store's reach — Bun's and the
+  WASM driver, whose engine waits itself, a preparation and a cursor's first
+  step on the worker, pool and process drivers, and on the Node driver a
+  script or a cursor that may write — a call outside a transaction that
+  waits busy longer than a period can run after a link committed. And a
+  live query in one process sees no commit of another (none within 2 s),
+  though `dataVersion()` changes and a read after it finds the row. Wanted:
+  the notice's check at every driver's busy retry, and a live query that
+  sees another process's commits.
 - [ ] **A transaction begun beside another store's of one file on one thread
   meets its write lock at its first write.** Two stores a thread opened over
   one file with Node's or Bun's driver wait for each other's commit without
