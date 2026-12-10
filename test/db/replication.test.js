@@ -256,8 +256,12 @@ it('invalid identities, credits, internal names and document values refuse befor
     await assert.rejects(open('a', config));
   await assert.rejects(open('a', {}, { capture: false }));
   await assert.rejects(openStore({ $model: '0.1', collections: {
-    _JAREN_REPLICA: { key: '/id', schema: { type: 'object' } },
+    _JAREN_REPLICA_NOTES: { key: '/id', schema: { type: 'object' } },
   } }, { driver: nodeDriver(), replication: { replica: 'a' } }), { code: 'JD0060' });
+  // the engine's own table is a name no model takes, with replication or without
+  await assert.rejects(openStore({ $model: '0.1', collections: {
+    _JAREN_REPLICA: { key: '/id', schema: { type: 'object' } },
+  } }, { driver: nodeDriver(), replication: { replica: 'a' } }), { code: 'JD0004' });
   const base = { $replication: '0.1', replica: 'a', seq: 1, frontier: {}, model: 'm',
     operations: [{ table: 'notes', key: 'x', before: null, after: {} }] };
   for (const value of [NaN, Infinity, undefined, 1n, new Date(), () => {}, { get bad() { return 1; } },

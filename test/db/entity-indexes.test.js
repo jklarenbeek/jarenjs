@@ -238,19 +238,29 @@ describe('entity index refusals, each at its member', () => {
       && /cannot be kept on sqlite/.test(error.message));
   });
 
-  it('a name PostgreSQL cannot hold whole is JD0004 at the member, for an entity and a collection index', () => {
+  it('a name PostgreSQL cannot hold whole is clipped beside a hash and records its whole name, for an entity and a collection index', () => {
     const dialect = postgresDialect();
-    const long = shiftModel([{ name: 'n'.repeat(58), path: '$.day' }]);
-    const mapping = explainMapping(long);
-    assert.throws(() => planEntity('Shift', mapping.entities.Shift, mapping, dialect), (/** @type {any} */ error) =>
-      error.code === 'JD0004' && error.docPath === '/entities/Shift/indexes/0/name' && error.message.includes(`'Shift_${'n'.repeat(58)}', 64 bytes`));
-    // one byte shorter is a name the engine keeps
+    /** The index a plan creates over `marker`, and the comment it records on it. @param {string[]} createSql @param {string} marker */
+    const indexOf = (createSql, marker) => {
+      const create = createSql.find((sql) => sql.startsWith('CREATE INDEX') && sql.includes(marker));
+      const physical = /** @type {string} */ (/"([^"]+)"/.exec(/** @type {string} */ (create))?.[1]);
+      return { physical, comments: createSql.filter((sql) => sql.startsWith(`COMMENT ON INDEX "${physical}"`)) };
+    };
+    const natural = `Shift_${'n'.repeat(58)}`;
+    const long = explainMapping(shiftModel([{ name: 'n'.repeat(58), path: '$.day' }]));
+    const clipped = indexOf(planEntity('Shift', long.entities.Shift, long, dialect).createSql, 'nnnn');
+    assert.ok(clipped.physical !== natural && Buffer.byteLength(clipped.physical) <= 63
+      && natural.startsWith(clipped.physical.slice(0, clipped.physical.lastIndexOf('_'))), clipped.physical);
+    assert.deepEqual(clipped.comments, [`COMMENT ON INDEX "${clipped.physical}" IS 'jarenjs natural name: ${natural}'`]);
+    // one byte shorter is the name it always was, with no comment
     const fits = explainMapping(shiftModel([{ name: 'n'.repeat(57), path: '$.day' }]));
-    assert.ok(planEntity('Shift', fits.entities.Shift, fits, dialect).createSql.some((sql) => sql.includes(`"Shift_${'n'.repeat(57)}"`)));
+    assert.deepEqual(indexOf(planEntity('Shift', fits.entities.Shift, fits, dialect).createSql, 'nnnn'),
+      { physical: `Shift_${'n'.repeat(57)}`, comments: [] });
     const collection = normalizeModel({ $model: '0.1', collections: { c: { schema: { type: 'object' }, key: '/id',
       indexes: [{ name: 'i'.repeat(62), path: '$.a' }] } } }).get('c');
-    assert.throws(() => planCollection('c', collection, dialect), (/** @type {any} */ error) =>
-      error.code === 'JD0004' && error.docPath === '/collections/c/indexes/0/name' && error.message.includes('64 bytes'));
+    const kept = indexOf(planCollection('c', collection, dialect).createSql, 'iiii');
+    assert.ok(Buffer.byteLength(kept.physical) <= 63 && kept.physical !== `c_${'i'.repeat(62)}`, kept.physical);
+    assert.deepEqual(kept.comments, [`COMMENT ON INDEX "${kept.physical}" IS 'jarenjs natural name: c_${'i'.repeat(62)}'`]);
   });
 });
 
