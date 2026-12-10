@@ -175,8 +175,21 @@ A source may read another table or an intermediate legacy shape. `ignore: true`
 uses INSERT OR IGNORE. `conflict` accepts ordered column/expression targets, an
 optional partial-index `where`, and `action: 'nothing'` or `'update'` with an
 exact `set` and optional `updateWhere`. Use `sql.column(name, 'excluded')` for
-incoming values. Conflict-target expressions contain literal schema values so
+incoming values. A bare column there is the target's own, as SQLite reads it;
+on PostgreSQL, where `excluded`'s column of that name is in scope too, the
+statement qualifies it by the target's name (a subquery there reads its own
+tables). Conflict-target expressions contain literal schema values so
 SQLite can match its index. No read-then-write emulation occurs.
+
+A number value is bound as a parameter. PostgreSQL types a parameter by what
+it meets (`"runs" + 1` adds to the column's type), and reads one it cannot type
+as text; where nothing beside a number types it — a projected column, a
+`CASE` whose every result is a number or NULL, arithmetic over two numbers —
+the statement casts it on PostgreSQL to `bigint` (an integer the column holds as
+one) or `numeric`, so `sum(CASE WHEN … THEN 1 ELSE 0 END)` and a number
+projected answer as numbers on both engines. A `CASE` that mixes a number with
+a text result is text on PostgreSQL, whose `CASE` has one type, where SQLite
+answers each row's own.
 
 `Uint8Array` and Node `Buffer` values bind as bytes; returned binary values stay
 bytes. Subarray offsets and zero bytes survive without hex strings or JSON

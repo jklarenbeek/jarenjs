@@ -23,6 +23,8 @@ export function relationalIdentifier(name) {
   return sqliteDialect.quoteIdentifier(name);
 }
 const binary = new Set(['=', '<>', '<', '<=', '>', '>=', 'IS', 'IS NOT', '+', '-', '*', '/', '%', '||', 'AND', 'OR', 'LIKE', 'NOT LIKE', 'GLOB']);
+/** The operators of arithmetic, whose two number operands PostgreSQL types from nothing else. */
+const ARITHMETIC = new Set(['+', '-', '*', '/', '%']);
 const { functions, types, collations } = sqliteRelationalVocabulary;
 const node = (kind, spec) => ({ $sql: kind, ...spec });
 
@@ -168,6 +170,40 @@ export function relationalEmitter(options = {}) {
   };
   // both engines take exactly one character (PostgreSQL's empty escape, which
   // turns escaping off, is an error on SQLite)
+  /** A number the document writes as a value: bare, or as `sql.value`. @param {any} value */
+  const numberOf = (value) => {
+    const held = isJsonObject(value) && value.$sql === 'value' ? value.value : value;
+    return typeof held === 'bigint' || (typeof held === 'number' && Number.isFinite(held)) ? held : undefined;
+  };
+  /** @param {any} value */
+  const isNull = (value) => value === null || value === undefined || (isJsonObject(value) && value.$sql === 'value' && value.value === null);
+  /**
+   * A number value where nothing beside it gives it a type: a projected
+   * column, a `CASE` whose every result is a number or NULL, an operand of
+   * arithmetic over two numbers. PostgreSQL reads a bound parameter there as
+   * text, so it is cast to the number's type; anywhere else the server takes
+   * the type of what it meets, as SQLite's affinity does.
+   * @param {any} value @param {number} depth
+   */
+  const typedNumber = (value, depth) => {
+    const text = expr(value, depth);
+    const number = numberOf(value);
+    return number === undefined || options.inline || !strategy?.numberType ? text : `CAST(${text} AS ${strategy.numberType(number)})`;
+  };
+  /**
+   * The target table a bare column of an upsert's `DO UPDATE` names: on
+   * PostgreSQL the target's own column and `excluded`'s are both in scope
+   * there, so a bare name is qualified by the target, as SQLite reads it.
+   * A subquery inside the assignment reads its own tables.
+   * @type {string | null}
+   */
+  let conflictTarget = null;
+  /** @param {any} spec @param {number} depth */
+  const subquery = (spec, depth) => {
+    const saved = conflictTarget;
+    conflictTarget = null;
+    try { return select(spec, depth); } finally { conflictTarget = saved; }
+  };
   const likeEscape = (value) => {
     if (value.op !== 'LIKE' && value.op !== 'NOT LIKE') return fail('ESCAPE applies to LIKE and NOT LIKE only');
     if (typeof value.escape !== 'string' || [...value.escape].length !== 1 || value.escape === '\0') return fail('a LIKE escape is one character other than NUL');
@@ -180,17 +216,20 @@ export function relationalEmitter(options = {}) {
     switch (value.$sql) {
       case 'column':
         check(value, ['$sql', 'name', 'table'], 'column');
-        return (value.table === undefined ? '' : `${q(value.table)}.`) + q(value.name);
+        return (value.table === undefined ? (conflictTarget === null ? '' : `${conflictTarget}.`) : `${q(value.table)}.`) + q(value.name);
       case 'value': check(value, ['$sql', 'value'], 'value'); return literal(value.value);
       case 'param':
         check(value, ['$sql', 'name'], 'parameter');
         if (options.inline || !own(options.externals ?? {}, value.name)) return fail(`missing or unavailable SQL parameter '${value.name}'`);
         return literal(options.externals[value.name]);
-      case 'binary':
+      case 'binary': {
         check(value, ['$sql', 'op', 'left', 'right', 'escape'], 'binary expression');
         if (!binary.has(value.op) || strategy?.refusedOperators.includes(value.op)) return fail('unsupported SQL operator');
-        return `(${next(value.left)} ${strategy?.operators[value.op] ?? value.op} ${next(value.right)}${
+        const arithmetic = ARITHMETIC.has(value.op) && numberOf(value.left) !== undefined && numberOf(value.right) !== undefined;
+        const operand = (/** @type {any} */ side) => (arithmetic ? typedNumber(side, depth + 1) : next(side));
+        return `(${operand(value.left)} ${strategy?.operators[value.op] ?? value.op} ${operand(value.right)}${
           value.escape === undefined ? '' : ` ESCAPE ${likeEscape(value)}`})`;
+      }
       case 'contains': {
         check(value, ['$sql', 'value', 'text', 'caseInsensitive'], 'contains');
         if (value.caseInsensitive !== undefined && typeof value.caseInsensitive !== 'boolean') fail('contains caseInsensitive must be boolean');
@@ -209,7 +248,7 @@ export function relationalEmitter(options = {}) {
         if (value.negate !== undefined && typeof value.negate !== 'boolean') fail('IN negate must be boolean');
         if (strategy && Array.isArray(value.values) && value.values.length === 0) return dialect.booleanLiteral(value.negate === true);
         const left = next(value.value);
-        const right = Array.isArray(value.values) ? value.values.map(next).join(', ') : select(value.values, depth + 1);
+        const right = Array.isArray(value.values) ? value.values.map(next).join(', ') : subquery(value.values, depth + 1);
         return `(${left} ${value.negate ? 'NOT IN' : 'IN'} (${right}))`;
       }
       case 'call': {
@@ -229,13 +268,18 @@ export function relationalEmitter(options = {}) {
         check(value, ['$sql', 'value', 'collation'], 'collation');
         if (!(strategy?.collations ?? collations).has(value.collation)) return fail(`unsupported ${dialect.name} collation`);
         return `(${next(value.value)} COLLATE ${strategy ? q(value.collation) : value.collation})`;
-      case 'case':
+      case 'case': {
         check(value, ['$sql', 'branches', 'otherwise'], 'case');
         if (!Array.isArray(value.branches) || !value.branches.length) return fail('CASE requires branches');
+        const results = [...value.branches.map((/** @type {any} */ b) => b?.then), value.otherwise];
+        const numbers = results.some((result) => numberOf(result) !== undefined)
+          && results.every((result) => numberOf(result) !== undefined || isNull(result));
+        const result = (/** @type {any} */ term) => (numbers ? typedNumber(term ?? null, depth + 1) : next(term ?? null));
         return `(CASE ${value.branches.map((b) => {
           check(b, ['when', 'then'], 'case branch');
-          return `WHEN ${next(b.when)} THEN ${next(b.then)}`;
-        }).join(' ')} ELSE ${next(value.otherwise ?? null)} END)`;
+          return `WHEN ${next(b.when)} THEN ${result(b.then)}`;
+        }).join(' ')} ELSE ${result(value.otherwise)} END)`;
+      }
       case 'json': {
         check(value, ['$sql', 'value', 'path', 'as'], 'JSON read');
         const as = value.as ?? 'json';
@@ -248,7 +292,7 @@ export function relationalEmitter(options = {}) {
       }
       case 'scalar': case 'exists':
         check(value, ['$sql', 'query'], 'subquery');
-        return `${value.$sql === 'exists' ? 'EXISTS ' : ''}(${select(value.query, depth + 1)})`;
+        return `${value.$sql === 'exists' ? 'EXISTS ' : ''}(${subquery(value.query, depth + 1)})`;
       default: return fail('SQL expressions require a supported $sql node');
     }
   };
@@ -274,7 +318,7 @@ export function relationalEmitter(options = {}) {
   const projection = (columns, depth) => {
     if (columns === undefined || columns === '*') return '*';
     if (!isJsonObject(columns) || !Object.keys(columns).length) return fail('columns must be a nonempty projection or *');
-    return Object.entries(columns).map(([name, value]) => `${expr(value, depth)} AS ${q(name)}`).join(', ');
+    return Object.entries(columns).map(([name, value]) => `${typedNumber(value, depth)} AS ${q(name)}`).join(', ');
   };
   const window = (value, name) => {
     if (!Number.isSafeInteger(value) || value < 0) fail(`${name} must be a nonnegative safe integer`);
@@ -381,8 +425,11 @@ export function relationalEmitter(options = {}) {
         }
         else {
           if (!isJsonObject(conflict.set) || !Object.keys(conflict.set).length) fail('conflict update requires assignments');
-          out += ` DO UPDATE SET ${Object.entries(conflict.set).map(([name, v]) => `${q(name)} = ${expr(v)}`).join(', ')}`;
-          if (own(conflict, 'updateWhere')) out += ` WHERE ${expr(conflict.updateWhere)}`;
+          conflictTarget = strategy ? q(spec.table) : null;
+          try {
+            out += ` DO UPDATE SET ${Object.entries(conflict.set).map(([name, v]) => `${q(name)} = ${expr(v)}`).join(', ')}`;
+            if (own(conflict, 'updateWhere')) out += ` WHERE ${expr(conflict.updateWhere)}`;
+          } finally { conflictTarget = null; }
         }
       }
     }

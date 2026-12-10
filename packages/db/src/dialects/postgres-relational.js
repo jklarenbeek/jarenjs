@@ -5,6 +5,10 @@ export const postgresRelational = Object.freeze({
   refusedOperators: Object.freeze(['GLOB']),
   operators: Object.freeze({ IS: 'IS NOT DISTINCT FROM', 'IS NOT': 'IS DISTINCT FROM' }),
   distinct: 'IS DISTINCT FROM',
+  // the type a bound number takes where nothing beside it types it: an integer
+  // the server's `bigint` holds as one, every other number as a `numeric`
+  numberType: (/** @type {number | bigint} */ value) => ((typeof value === 'bigint'
+    ? value >= -(2n ** 63n) && value < 2n ** 63n : Number.isSafeInteger(value)) ? 'bigint' : 'numeric'),
   functions: new Set(['coalesce', 'nullif', 'trim', 'ltrim', 'rtrim', 'lower', 'upper', 'length', 'strpos',
     'abs', 'round', 'count', 'sum', 'avg', 'min', 'max', 'jsonb_typeof', 'json_typeof', 'octet_length']),
   types: new Set(['SMALLINT', 'INTEGER', 'BIGINT', 'REAL', 'DOUBLE PRECISION', 'TEXT', 'BYTEA', 'NUMERIC',

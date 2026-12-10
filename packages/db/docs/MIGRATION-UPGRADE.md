@@ -5105,6 +5105,27 @@ It read every `FROM` as the start of the relations a statement reads.
   run in a namespace as drafted, their objects behind its prefix. A subquery
   inside such a call or beside such a comparison still reads its relations.
 
+## 123. A relational document's bare numbers and upsert columns answer on PostgreSQL as on SQLite
+
+A relational document binds a number value as a parameter, which PostgreSQL
+types by what it meets; one that meets nothing it read as text. In an upsert's
+`DO UPDATE SET` a bare column was ambiguous on PostgreSQL, where `excluded`'s
+column of that name is in scope beside the target's.
+
+- `sum(CASE WHEN … THEN 1 ELSE 0 END)` was refused on PostgreSQL (`sum(text)`
+  does not exist), `CASE … + CASE …` too (`text + text`), and a projected
+  number came back as a string. A number in a `CASE` whose every result is a
+  number or NULL, a projected number and the two operands of arithmetic over
+  two numbers are now cast on PostgreSQL, to `bigint` for an integer that type
+  holds and to `numeric` otherwise; each answers the number SQLite answers.
+  Everywhere else a number takes the type of what it meets, as before, and
+  SQLite's statement text is unchanged.
+- `DO UPDATE SET "runs" = "runs" + "excluded"."runs"` was refused on PostgreSQL
+  (`column reference "runs" is ambiguous`). A bare column in `set` and
+  `updateWhere` is now the target's on PostgreSQL, qualified by the table's
+  name, as SQLite reads it; a subquery there reads its own tables.
+- A `CASE` that mixes a number with a text result stays text on PostgreSQL.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
