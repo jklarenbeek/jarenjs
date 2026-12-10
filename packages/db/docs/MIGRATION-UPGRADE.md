@@ -4987,6 +4987,25 @@ ordering over a unique number member sorted every row.
   creates the index beside, and one that takes it away drops it.
 - On SQLite the column holds the double, and the declaration changes nothing.
 
+## 116. On PostgreSQL an `$or` of pairs over an entity's columns is one term
+
+An `$or` of `$and` pairs over an entity's columns (`sku = 's3' AND n >= 30`,
+and so on) counted a term per comparison, so 65 pairs went past the 128-term
+bound: a query ran in the engine, a graph load refused it (`JD0032`), and a
+profile's mandatory predicate of them demoted every document it applied to.
+
+- Where two or more disjuncts compare the same columns alike, with literals,
+  and one comparison is a string column's equality, the statement holds them as
+  one membership: the pairs' values one JSON array bound as one value, the
+  comparisons once, and the equality's column sought through its index. It
+  counts one term. The answers are the same.
+- Measured over 20,000 rows: 64 pairs took 10.0 ms and take 6.1 ms; 500 pairs
+  ran in the engine in 1.26 s and run natively in 29 ms.
+- A query, a graph load or a profile that stayed under the bound only by
+  having fewer pairs may now carry more. Pairs over a collection's members,
+  over a codec's column, or with no string equality, count per comparison as
+  before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

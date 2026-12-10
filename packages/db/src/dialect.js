@@ -301,6 +301,8 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   codepoint?: (value: string) => string,
  *   inList?: (valueSql: string, listSql: string, kind: 'text' | 'number' | 'double', branched?: boolean) => string,
  *   externalsIn?: (valueSql: string, paramsSql: string[]) => string,
+ *   pairsIn?: (rowsSql: string, body: (read: (at: number, kind: 'text' | 'number') => string) => string,
+ *     seek: { column: string, at: number }) => string,
  *   intervalIn?: (valueSql: string, tuplesSql: string, tableSql: string, columnSql: string,
  *     within: (memberSql: string, edgeAt: (index: number) => string) => string, json?: boolean, external?: boolean) => string,
  *   physicalTypeMatches?: (codec: string, type: string) => boolean,
@@ -1216,6 +1218,15 @@ export function createDialect(spec) {
      * string column spelled as one negated membership. `undefined` where
      * the externals do not bind as JSON. */
     externalsIn: spec.externalsIn,
+    /** An `$or`'s disjuncts of one pair shape as one table-driven
+     * membership (emit.js `foldPairs`): the rows a JSON array bound as one
+     * parameter holds, each the values one disjunct's comparisons bind,
+     * one of which holds (`body`, its comparisons over the row's values,
+     * read by position and typed as the column each is compared with), and
+     * the column of a string equality among them in the rows' values at
+     * its position (`seek`), which its index reads. `undefined` where a
+     * statement carries every leaf it is given. */
+    pairsIn: spec.pairsIn,
     /**
      * Membership of a table's column in the intervals of decimals that
      * round to a list's doubles, bound as one JSON array of edge tuples

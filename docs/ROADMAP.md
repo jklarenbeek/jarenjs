@@ -523,34 +523,21 @@ delete it or fix it.
   exists). A migration plan's target model, `explainMapping` and the CLI still
   read a non-string `through` as the implicit `<A>_<B>` name: the refusal
   moves there once a plan reads its from model as history.
-- [ ] **A PostgreSQL statement at the term bound can still compile for seconds
-  over an `$or` of pairs.** One statement carries at most 128 predicate terms
-  ([POSTGRESQL](../packages/db/docs/POSTGRESQL.md)); a leaf is one term, an
-  inequality or a negated comparison against an external operand on a document
-  member counts four, and a member's membership in an external list counts
-  sixteen (four in its own column, eight there under a `$not`), so the
-  external chains that compiled for many seconds are the engine's. A
-  conjunction's `$ne` over one member — literals, or externals over an
-  entity's string column — is spelled as one negated list, whose compile does
-  not grow with its length, and counts one term. A statement the server's cost
-  model sends through JIT is still compiled by LLVM, which no signal
-  interrupts, and an `$or` of `$and` pairs (an equality and a range each)
-  compiles per leaf and grows with the count. Wanted: the pairs spelled as one
-  table-driven membership — a row of bound values per pair, each column typed
-  as the column it is compared with (a `numeric` column by the interval edges
-  it binds) — weighed as one term.
-- [ ] **A mandatory predicate of pairs past the term bound still reaches
-  PostgreSQL whole.** A profile's mandatory predicate with more terms than the
-  dialect's bound demotes the document, and the residual's root fetch carries
-  the whole predicate (a 200-leaf statement is sent; it answers right and
-  `maxRows`, `strict` and `refuseFullScan` still bound it). A chain of `$ne`
-  over one member — literals, or externals over an entity's string column — is
-  one list and one term, so it no longer demotes; an `$or` of tenant/level
-  pairs still does, and compiles per leaf under JIT. A refusal (`JD0011`) was
-  tried and rejected: profiles of 65 tenant/level pairs answered right and
-  would stop opening. Wanted: the pairs spelled as one membership (the
-  statement-bound entry's wanted spelling), or a weight for the fetch in the
-  style of the external-operand weights.
+- [ ] **On PostgreSQL an `$or` of pairs over a collection's members compiles
+  per leaf.** One statement carries at most 128 predicate terms
+  ([POSTGRESQL](../packages/db/docs/POSTGRESQL.md)), and a statement the
+  server's cost model sends through JIT is compiled by LLVM, which no signal
+  interrupts. An `$or` of `$and` pairs over an entity's own columns, each with
+  a string column's equality, is one table-driven membership bound as one
+  value and one term (500 pairs over 20,000 rows: 29 ms native, where the
+  engine took 1.26 s), in a query, a graph load and a profile's mandatory
+  predicate. Pairs over a collection's members (a generated column, a member
+  read from the document), over a column a codec maps, or without a string
+  column's equality still compile per leaf, so 65 of them in a profile's
+  mandatory predicate demote the document, whose residual fetch carries them
+  all. Wanted: the same membership over a collection's members, with each
+  comparison read as the member's typed extraction, and a seek for pairs whose
+  equality is a number's.
 - [ ] **On PostgreSQL a comparison of another kind of a union member seeks no
   non-unique composite or conditional index, and no non-unique index over a
   path with a guarded step.** A declared single-path index over a member of

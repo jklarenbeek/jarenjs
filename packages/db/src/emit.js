@@ -18,7 +18,7 @@
  */
 
 import { codePointPrefixSuccessor } from '@jarenjs/core/string';
-import { plainFamily, bindsText, ranksGroupsApart, inequalityKey } from './algebra.js';
+import { plainFamily, bindsText, ranksGroupsApart, inequalityKey, pairKey } from './algebra.js';
 import { physicalSelection, physicalRead, integerParameter } from './physical.js';
 import { columnKindFor } from './scalar-types.js';
 import { isNumericType } from './types.js';
@@ -195,6 +195,11 @@ export function listHolds(value, kind) {
   const type = kind === 'text' ? 'string' : 'number';
   return JSON.stringify(items.some((item) => typeof item === type));
 }
+
+/** A slot of a disjunct read for its pair shape (`foldPairs`), as its comparisons spell it: NUL, which
+ * no identifier and no text the server holds carries. */
+// eslint-disable-next-line no-control-regex
+const PLACEHOLDER = /\u0000(\d+)\u0000/g;
 
 /** The SQL operator of each comparison. @type {Record<string, string>} */
 const SYMBOLS = { eq: '=', ne: '<>', lt: '<', le: '<=', gt: '>', ge: '>=' };
@@ -1928,12 +1933,22 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
  * over one root, whose hops correlate only with the row judged, needs no
  * aliases).
  * @param {any} dialect
- * @param {(slot: ParamSlot) => string} param
+ * @param {(slot: ParamSlot) => string} bindParam
  * @param {{ tableOf: (entity: string) => string, aliasOf?: (binding: string) => string }} [related]
  * @returns {{ emitPred: (aliasSql: string, docSql: string, pred: any, tableSql?: string) => string,
- *   hopFrom: (hop: any, outer?: string) => { alias: string, sql: string } }}
+ *   hopFrom: (hop: any, outer?: string) => { alias: string, sql: string },
+ *   foldPairs: (aliasSql: string, docSql: string, items: any[], tableSql: string | undefined, emitItem?: (item: any) => string) => string[] | null }}
  */
-export function createEntityPredicateEmitters(dialect, param, related = undefined) {
+export function createEntityPredicateEmitters(dialect, bindParam, related = undefined) {
+  /** While a disjunct is read for its shape ({@link foldPairs}), the slots it binds, each spelled as a
+   * placeholder in their place; `null` binds them. @type {ParamSlot[] | null} */
+  let shaping = null;
+  /** @param {ParamSlot} slot @returns {string} */
+  const param = (slot) => {
+    if (shaping === null) return bindParam(slot);
+    shaping.push(slot);
+    return `\u0000${shaping.length - 1}\u0000`;
+  };
   const q = dialect.quoteIdentifier;
   const sl = dialect.stringLiteral;
   const NUMERIC = () => `(${dialect.numericTypeNames.map(sl).join(', ')})`;
@@ -2236,6 +2251,87 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
     return { alias, sql: `FROM ${related.tableOf(hop.entity)} AS ${alias} WHERE ${conditions.join(' AND ')}` };
   };
 
+  /**
+   * An `$or`'s disjuncts with every two or more of one pair shape
+   * ({@link pairKey}) whose comparisons the statement spells alike — the
+   * same SQL over other values: a number's interval edges, which its
+   * literal decides, can set two disjuncts of one shape apart — spelled as
+   * ONE table-driven membership (`dialect.pairsIn`): each disjunct a row of
+   * the values its comparisons bind, all of them one JSON parameter, and
+   * the comparisons once, reading the row's values in their place, each
+   * typed as the column it is compared with. The engine's answer exactly:
+   * a row matches where every comparison of its disjunct holds, and the
+   * membership is total, as the disjunction is where a NULL column decides
+   * none of its comparisons. It is for a dialect that bounds a statement's
+   * terms, where every leaf is compiled (PostgreSQL's JIT) and a
+   * disjunction of hundreds of pairs compiles per leaf; the membership is
+   * compiled once however many rows it holds, and the planner counts it as
+   * one term (`predicateTerms`). It takes the place of the shape's first
+   * disjunct, so the parameters stay in statement-text order; every other
+   * disjunct is the caller's (`emitItem`). `null` where nothing folds.
+   * @param {string} aliasSql @param {string} docSql @param {any[]} items @param {string | undefined} tableSql
+   * @param {(item: any) => string} [emitItem]
+   * @returns {string[] | null}
+   */
+  const foldPairs = (aliasSql, docSql, items, tableSql, emitItem = undefined) => {
+    if (dialect.pairsIn === undefined) return null;
+    const keys = items.map(pairKey);
+    if (!keys.some((key, i) => key !== null && keys.indexOf(key) !== i)) return null;
+    // each candidate's comparisons spelled over placeholders, with the values they bind
+    const shapes = items.map((item, i) => {
+      if (keys[i] === null) return null;
+      /** @type {ParamSlot[]} */
+      const slots = [];
+      /** @type {('text' | 'number')[]} */
+      const kinds = [];
+      /** @type {{ column: string, at: number } | undefined} */
+      let seek;
+      shaping = slots;
+      try {
+        const leaves = item.items.map((/** @type {any} */ leaf) => {
+          const from = slots.length;
+          const sql = emitPred(aliasSql, docSql, leaf, tableSql);
+          const kind = leaf.ref.storage === 'string' ? 'text' : 'number';
+          for (let at = from; at < slots.length; at++) kinds.push(kind);
+          if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1)
+            seek = { column: physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect), at: from };
+          return sql;
+        });
+        // a value a JSON parameter carries: a string the server holds in a JSON value, or a number
+        const values = slots.map((slot) => (Object.keys(slot).length === 1 && 'literal' in slot ? slot.literal : undefined));
+        if (seek === undefined || !values.every((value) => typeof value === 'number' ? Number.isFinite(value)
+          : typeof value === 'string' && serverHolds(dialect, value, true))) return null;
+        const template = balancedJoin(leaves, 'AND');
+        return { key: `${kinds.join(',')}|${seek.at}|${template}`, template, kinds, seek, values };
+      }
+      finally { shaping = null; }
+    });
+    /** @type {Map<string, number[]>} */
+    const groups = new Map();
+    shapes.forEach((shape, i) => {
+      if (shape === null) return;
+      const group = groups.get(shape.key);
+      if (group === undefined) groups.set(shape.key, [i]);
+      else group.push(i);
+    });
+    if (![...groups.values()].some((group) => group.length > 1)) return null;
+    /** @type {string[]} */
+    const out = [];
+    items.forEach((item, i) => {
+      const shape = shapes[i];
+      const group = shape === null ? undefined : groups.get(shape.key);
+      if (shape === null || group === undefined || group.length < 2)
+        out.push(emitItem === undefined ? emitPred(aliasSql, docSql, item, tableSql) : emitItem(item));
+      else if (group[0] === i) {
+        const rows = param({ literal: JSON.stringify(group.map((at) => /** @type {any} */ (shapes[at]).values)) });
+        out.push(dialect.pairsIn(rows, (/** @type {(at: number, kind: 'text' | 'number') => string} */ read) =>
+          shape.template.replace(PLACEHOLDER, (/** @type {string} */ _, /** @type {string} */ at) => read(Number(at), shape.kinds[Number(at)])),
+        shape.seek));
+      }
+    });
+    return out;
+  };
+
   /** @param {string} aliasSql @param {string} docSql @param {any} pred
    * @param {string} [tableSql] - the table `aliasSql` reads, where the caller names it: a membership in its
    *   number column then seeks through the column's index on an engine that reads it by its decimal digits */
@@ -2265,8 +2361,10 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
     }
     if (pred.p === 'and')
       return balancedJoin(regroupInequalities(dialect, pred.items).map((item) => emitPred(aliasSql, docSql, item, tableSql)), 'AND');
-    if (pred.p === 'or')
-      return balancedJoin(pred.items.map((item) => emitPred(aliasSql, docSql, item, tableSql)), 'OR');
+    if (pred.p === 'or') {
+      return balancedJoin(foldPairs(aliasSql, docSql, pred.items, tableSql)
+        ?? pred.items.map((item) => emitPred(aliasSql, docSql, item, tableSql)), 'OR');
+    }
     if (pred.p === 'not') return `NOT ${emitPred(aliasSql, docSql, pred.item, tableSql)}`;
     if (pred.p === 'const')
       return pred.value ? dialect.booleanLiteral(true) : dialect.booleanLiteral(false);
@@ -2288,7 +2386,7 @@ export function createEntityPredicateEmitters(dialect, param, related = undefine
     }
     return emitDocPred(docSql, pred);
   };
-  return { emitPred, hopFrom };
+  return { emitPred, hopFrom, foldPairs };
 }
 
 /**
@@ -2349,11 +2447,14 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   });
   const emitPred = (bindingName, pred) => {
     if (pred.p === 'binding') return emitPred(pred.binding, pred.filter);
-    if (pred.p === 'and' || pred.p === 'or')
-      return balancedJoin((pred.p === 'and' ? regroupInequalities(dialect, pred.items) : pred.items)
-        .map((item) => emitPred(bindingName, item)), pred.p === 'and' ? 'AND' : 'OR');
+    if (pred.p === 'and')
+      return balancedJoin(regroupInequalities(dialect, pred.items).map((item) => emitPred(bindingName, item)), 'AND');
     if (pred.p === 'not') return `NOT (${emitPred(bindingName, pred.item)})`;
     const { table, schema } = physicalOf(entityOf.get(bindingName));
+    if (pred.p === 'or') {
+      return balancedJoin(emitters.foldPairs(aliasOf(bindingName), docOf(bindingName), pred.items, dialect.tableName(table, schema),
+        (item) => emitPred(bindingName, item)) ?? pred.items.map((item) => emitPred(bindingName, item)), 'OR');
+    }
     return emitters.emitPred(aliasOf(bindingName), docOf(bindingName), pred, dialect.tableName(table, schema));
   };
 

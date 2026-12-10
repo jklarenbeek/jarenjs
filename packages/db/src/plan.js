@@ -47,7 +47,7 @@ import {
 import { compareJsonScalarLt } from '@jarenjs/core/object';
 import { compileBuckets, resampleSeries, toEpoch } from '@jarenjs/core/series';
 
-import { selectPlan, conjoin, plainFamily, PLAN_VERSION, bindsText, ranksGroupsApart, inequalityKey } from './algebra.js';
+import { selectPlan, conjoin, plainFamily, PLAN_VERSION, bindsText, ranksGroupsApart, inequalityKey, pairKey } from './algebra.js';
 import { typeOfPath, isNumericType } from './types.js';
 import { schemaNodeAt, canonicalOf, unpinnedStep } from './ddl.js';
 import { columnKindFor } from './scalar-types.js';
@@ -1629,8 +1629,19 @@ function termsOf(value, negated) {
   if (value === null || value === undefined) return 0;
   if (typeof value.p === 'string') {
     switch (value.p) {
-      case 'or':
-        return value.items.reduce((/** @type {number} */ sum, /** @type {any} */ item) => sum + termsOf(item, negated), 0);
+      case 'or': {
+        // two or more disjuncts of one pair shape are one table-driven
+        // membership ({@link pairKey}), one term however many pairs it holds
+        const keys = value.items.map(pairKey);
+        const counted = new Set();
+        return value.items.reduce((/** @type {number} */ sum, /** @type {any} */ item, /** @type {number} */ i) => {
+          const key = keys[i];
+          if (key === null || keys.indexOf(key) === keys.lastIndexOf(key)) return sum + termsOf(item, negated);
+          if (counted.has(key)) return sum;
+          counted.add(key);
+          return sum + 1;
+        }, 0);
+      }
       case 'and': {
         // two or more `$ne` over one member are one negated membership in
         // their list ({@link inequalityKey}), one term however long; the

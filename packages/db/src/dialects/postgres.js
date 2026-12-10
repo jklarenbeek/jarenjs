@@ -994,6 +994,22 @@ export function postgresDialect(options = undefined) {
     // no function's argument limit
     externalsIn: (valueSql, paramsSql) => `${valueSql} IN (SELECT (i.e #>> '{}') COLLATE "C" FROM `
       + `unnest(ARRAY[${paramsSql.map((sql) => `((${sql})::jsonb)`).join(', ')}]::jsonb[]) AS i(e) WHERE jsonb_typeof(i.e) = 'string')`,
+    // An `$or`'s disjuncts of one pair shape as one membership, compiled
+    // once however many rows it holds: the rows of one JSON array, one of
+    // which the row's comparisons hold, its values read by position — a
+    // string byte-ordered, as every text comparison, a number as the
+    // `numeric` a number column is declared as, so the comparison casts
+    // neither side — and the string equality's column among the rows'
+    // values at its position, an array the planner reads once, so the
+    // column's index seeks it and the membership is the filter of the rows
+    // it finds
+    pairsIn: (rowsSql, body, seek) => {
+      const rows = `jsonb_array_elements((${rowsSql})::jsonb) AS "pair"(e)`;
+      const read = (/** @type {number} */ at, /** @type {'text' | 'number'} */ kind) => (kind === 'text'
+        ? `(("pair".e ->> ${at}) COLLATE "C")` : `(("pair".e ->> ${at})::numeric)`);
+      return `(${seek.column} = ANY(ARRAY(SELECT ${read(seek.at, 'text')} FROM ${rows})) `
+        + `AND EXISTS (SELECT 1 FROM ${rows} WHERE ${body(read)}))`;
+    },
     inList: (valueSql, listSql, kind, branched = false) => {
       const list = `((${listSql})::jsonb)`;
       const items = `(SELECT jsonb_array_elements(${list}) WHERE jsonb_typeof(${list}) = 'array' UNION ALL `

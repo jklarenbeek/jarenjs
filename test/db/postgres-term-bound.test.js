@@ -51,14 +51,25 @@ const overItems = (predicate) => ({ $for: { it: '$[*]' }, $where: predicate, $re
 /** @param {any} predicate */
 const overItem = (predicate) => ({ $for: { it: '$.Item[*]' }, $where: predicate, $orderby: ['$it.id'], $return: '$it.id' });
 /**
- * `count` pairs `sku = s<2i> AND n >= i` (two leaves each, which nothing
- * regroups), plus one equality on a third member when `plusOne`.
+ * `count` pairs `sku = s<2i> AND n <> -1 - i` (two leaves each, which
+ * nothing regroups: a difference is no pair's comparison, and one per
+ * conjunction is no list), plus one equality on a third member when
+ * `plusOne`.
  * @param {number} count @param {boolean} [plusOne]
  */
 const chain = (count, plusOne = false) => ({ $or: [
-  ...IDS.slice(0, count).map((id, i) => ({ $and: [{ $eq: ['$it.sku', id] }, { $ge: ['$it.n', i] }] })),
+  ...IDS.slice(0, count).map((id, i) => ({ $and: [{ $eq: ['$it.sku', id] }, { $ne: ['$it.n', -1 - i] }] })),
   ...(plusOne ? [{ $eq: ['$it.id', 'i1'] }] : []),
 ] });
+/**
+ * `count` pairs `sku = s<2i> AND n <op> 2i` over the entity's columns, `$le`
+ * for an even pair and `$gt` (which its row fails) for an odd one where
+ * `mixed`, else `$ge` throughout: pairs of one shape, which a statement
+ * holds as one membership and counts as one term.
+ * @param {number} count @param {boolean} [mixed]
+ */
+const pairs = (count, mixed = false) => ({ $or: IDS.slice(0, count).map((id, i) =>
+  ({ $and: [{ $eq: ['$it.sku', id] }, { [!mixed ? '$ge' : i % 2 === 0 ? '$le' : '$gt']: ['$it.n', 2 * i] }] })) });
 /** The rows `chain(count, plusOne)` selects. @param {number} count @param {boolean} [plusOne] */
 const expectedFor = (count, plusOne = false) =>
   sorted([...IDS.slice(0, count).map((id) => `i${id.slice(1)}`), ...(plusOne ? ['i1'] : [])]);
@@ -353,6 +364,34 @@ describe('PostgreSQL: the predicate term bound', { skip: !url && 'JAREN_PG_URL i
       assert.equal((await store.explain(overItem(predicate))).mode, 'native');
       assert.deepEqual(await store.execute(overItem(predicate), { strict: true }), expected);
     }
+  });
+
+  it("pairs of a string equality and a range over an entity's columns are one membership and one term, however many", async () => {
+    /** The rows `i<2i>` of the pairs that hold. @param {number} count @param {(i: number) => boolean} holds */
+    const rowsOf = (count, holds) => sorted(IDS.slice(0, count).flatMap((id, i) => (holds(i) ? [`i${id.slice(1)}`] : [])));
+    for (const [predicate, expected, memberships, params] of /** @type {[any, string[], number, number][]} */ ([
+      [pairs(500), rowsOf(500, () => true), 1, 1],
+      // two shapes, each one membership; the odd pairs' range excludes their rows
+      [pairs(400, true), rowsOf(400, (i) => i % 2 === 0), 2, 2],
+      // a disjunct of no pair shape stands beside the membership, with its own parameter
+      [{ $or: [...pairs(300).$or, { $eq: ['$it.id', 'i1'] }] }, sorted([...rowsOf(300, () => true), 'i1']), 1, 2]])) {
+      const explained = await store.explain(overItem(predicate));
+      assert.equal(explained.mode, 'native');
+      assert.equal(explained.sql.split(' EXISTS (SELECT 1 FROM jsonb_array_elements(').length - 1, memberships, explained.sql);
+      // a membership's rows are one parameter, its seek reading them again
+      assert.equal(new Set(explained.sql.match(/\$\d+/g)).size, params, explained.sql.slice(0, 2000));
+      assert.deepEqual(await store.execute(overItem(predicate), { pushdown: false }), expected);
+      assert.deepEqual(await store.execute(overItem(predicate), { strict: true }), expected);
+      // a graph load, which has no engine path, carries them too
+      assert.deepEqual(sorted((await store.entity('Item').asNoTracking().load({ where: predicate })).map((/** @type {any} */ row) => row.id)), expected);
+    }
+    // a profile's mandatory predicate of pairs is one term too: the statement carries it natively
+    const profile = { maxRows: 2000, predicates: { Item: pairs(300) } };
+    const query = overItem({ $ge: ['$it.n', 0] });
+    assert.equal((await store.explain(query, { profile })).mode, 'native');
+    assert.deepEqual(await store.execute(query, { profile }), rowsOf(300, () => true));
+    // over a collection's members the pairs are leaves still: two terms each
+    assert.equal(reasonOf(await store.collection('items').explain(overItems(pairs(BOUND / 2 + 1)))), 'predicate.termBound');
   });
 
   it('a live registration over 129 leaves re-snapshots through execute(), where the engine answers it', async () => {

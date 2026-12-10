@@ -103,8 +103,9 @@ describe('PostgreSQL: graph loading takes each filter its own value', { skip: !u
   });
   it('the profile predicate of a counted relation counts toward the term bound, as the rows it counts would', async () => {
     const users = store.entity('User');
+    // a difference, where a range would make the pairs one membership and one term
     const pairs = (/** @type {number} */ count) => Array.from({ length: count }, (_, i) =>
-      ({ $and: [{ $eq: ['$it.title', `t${i}`] }, { $ge: ['$it.stars', i] }] }));
+      ({ $and: [{ $eq: ['$it.title', `t${i}`] }, { $ne: ['$it.stars', -1 - i] }] }));
     const profile = (/** @type {number} */ count) => ({ collections: ['User', 'Post'], predicates: { Post: { $or: pairs(count) } } });
     const spec = { include: { posts: { count: true } } };
     assert.equal((await users.load(spec, { profile: profile(64) })).length, 3, '128 leaves load');
