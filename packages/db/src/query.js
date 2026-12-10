@@ -4985,14 +4985,15 @@ export function createLoadEngine(context, entityName) {
         // the bound is the seek the index the term leads reads, where the
         // expansion below is a filter over the whole index. With the empty
         // keys first it holds of every row after; with them last, of the
-        // branch that holds the key, read apart from the empty one
+        // branch that holds the key, read apart from the empty one, in
+        // either direction: ascending, where the index places them first,
+        // and descending, where the index read backward places them last
+        // but no one bound holds of them beside the values below the page's
         const lead = identity[0];
         // (spelled where an index the store keys `NULLS FIRST` reads it)
         const seeks = leadsIndex(lead.column, column(lead));
         const bound = !rowValue && identity.length > 1 && values[0] !== null && dialect.capabilities.orderedIndexes === true && seeks
-          // a descending order with its empty keys last is the index read backward, which a
-          // page reads as it is: only an ascending one, which places them apart, reads them apart
-          && (notNull(lead) || lead.nullsFirst || (take !== undefined && readsEmptyApart(dialect) && !lead.desc))
+          && (notNull(lead) || lead.nullsFirst || (take !== undefined && readsEmptyApart(dialect)))
           ? `${column(lead)} ${lead.desc ? '<=' : '>='} ${param({ continuation: 0 })}` : null;
         if (bound !== null && !notNull(lead) && !lead.nullsFirst) apart = { bound };
         else if (bound !== null) conditions.push(bound);

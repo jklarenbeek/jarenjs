@@ -568,18 +568,15 @@ delete it or fix it.
   keys a bounded image of the value (a hash index, or an expression over a
   digest, with the comparison spelled to read it) so no write is refused, read
   back by `introspect()`.
-- [ ] **On PostgreSQL a descending page deep into its order walks the index,
-  and an ordering over a unique number member is sorted.** An index the store
-  creates over a column a statement orders bare keys it `NULLS FIRST` (a
-  non-unique one with the row identity after it, a unique one alone), and an
-  index over a number column that declares `doubleOrder` has one beside it
-  over the double, so a window, a load's `orderBy` and a keyset page read
-  them, and an ascending page past a value seeks the index from it. But a
-  unique index cannot declare `doubleOrder`, so an ordering over a unique
-  number member sorts as before; and a descending page with its empty keys
-  last (the default) reads the index backward from its start, its
-  continuation a filter, since its empty keys follow every value and no one
-  bound holds of them. Wanted: a descending page that seeks, and a unique
+- [ ] **On PostgreSQL an ordering over a unique number member is sorted.** An
+  index the store creates over a column a statement orders bare keys it
+  `NULLS FIRST` (a non-unique one with the row identity after it, a unique
+  one alone), and an index over a number column that declares `doubleOrder`
+  has one beside it over the double, so a window, a load's `orderBy` and a
+  keyset page read them, and a page past a value seeks the index from it in
+  either direction. But a unique index cannot declare `doubleOrder`, and a
+  unique index led by a number column keeps its plain spelling, so an
+  ordering over a unique number member sorts as before. Wanted: a unique
   number member read in its double's order.
 - [ ] **On PostgreSQL a load's scalar `after` over a `numeric` key without the
   store's key CHECK, and such a key at or past 2^53, still compare bare.** A

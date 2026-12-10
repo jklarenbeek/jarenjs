@@ -8,10 +8,11 @@
  * the rows that hold the key, then those that hold none. A window, a load's
  * `orderBy` and a keyset page are spelled so, and a page past a value whose
  * empty keys follow it reads the branch that holds the key from a leading
- * bound; a page whose empty keys lie before its value seeks that bound
- * alone. Every answer equals the query engine's (`pushdown: false`) or the
- * order the engine defines, across the boundary between the branches; a
- * member no index the store creates leads, and SQLite, keep one statement.
+ * bound, ascending or descending; a page whose empty keys lie before its
+ * value seeks that bound alone. Every answer equals the query engine's
+ * (`pushdown: false`) or the order the engine defines, across the boundary
+ * between the branches; a member no index the store creates leads, and
+ * SQLite, keep one statement.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -216,10 +217,15 @@ describe('an ordering that places the empty key where the index does not', () =>
     const deep = await planOfCall(context, async () => I.page({ orderBy: '$it.s' }, { limit: 7, after: (await I.page({ orderBy: '$it.s' }, { limit: 40 })).continuation }));
     assert.ok(!deep.text.includes(' UNION ALL '), deep.text);
     assert.match(deep.plan, /Index Scan using "Item_by_s" [^\n]*\n\s*Index Cond: \(s >= '[^']+'::text\)/, deep.plan);
-    // descending with the empty keys last is the index read backward: one statement, as the page was
-    const descending = await planOfCall(context, second([D]));
-    assert.ok(!descending.text.includes(' UNION ALL ') && !descending.text.includes(' <= '), descending.text);
-    assert.match(descending.plan, /Index Scan Backward using "Item_by_s"/, descending.plan);
+    // descending with the empty keys last: the index read backward from the page's value, a seek, and the
+    // empty rows by the key alone, read apart
+    for (const at of [7, 40]) {
+      const descending = await planOfCall(context, async () => I.page({ orderBy: [D] }, { limit: 7, after: (await I.page({ orderBy: [D] }, { limit: at })).continuation }));
+      assert.equal(descending.text.split(' UNION ALL ').length, 2, descending.text);
+      assert.match(descending.text, /"r"\."s" IS NULL ORDER BY "r"\."id" ASC LIMIT 8\)\) AS "r" ORDER BY/, descending.text);
+      assert.match(descending.plan, /Index Scan Backward using "Item_by_s" [^\n]*\n\s*Index Cond: \(\(s <= '[^']+'::text\) AND \(s IS NOT NULL\)\)/, descending.plan);
+      assert.doesNotMatch(descending.plan, /Seq Scan/, descending.plan);
+    }
     // a page past an empty key that sorts last stays in the empty rows: one statement
     const empty = await planOfCall(context, async () => I.page({ orderBy: [G] }, { limit: 7, after: (await I.page({ orderBy: [G] }, { limit: 50 })).continuation }));
     assert.ok(!empty.text.includes(' UNION ALL '), empty.text);

@@ -404,10 +404,11 @@ descending), which the index reads as its condition. Where the term's empty
 keys follow the value (ascending with them greatest, descending with them
 least) the bound holds of the rows that hold the key alone, and the page reads
 those from it and the empty ones apart, in two branches (above), the empty
-ones ordered by the key alone, which the key's index holds in order — an
-ascending page only: descending, the index read backward places the empty keys
-last as the page orders them, and the page keeps the continuation's comparison
-alone, a filter over the index read from its start. A page past
+ones ordered by the key alone, which the key's index holds in order — a
+descending page as an ascending one: the index read backward places the empty
+keys last as the page orders them, but no one bound holds of them beside the
+values below the page's, so the branch that holds the key reads the index
+backward from the value. A page past
 an empty key reads, where the empty keys sort last, the rest of them alone,
 and where they sort first the rest of them and then every row that holds the
 key, through the index's empty rows first. A text keyset requires the `UTF8` database encoding, read at open — no

@@ -4956,6 +4956,20 @@ sorted every row: 18 ms for the first page of 200,000 rows, 27 ms descending.
 - A unique index under a condition, and one led by a number column, keep the
   plain spelling.
 
+## 114. On PostgreSQL a descending page seeks its index
+
+A keyset page on PostgreSQL ordered descending with its empty keys last (the
+default) read the index the store keys `NULLS FIRST` backward from its start,
+its continuation a filter, so a page deep into the order walked every row
+before it: 26 ms halfway through 200,000 rows, 53 ms near the end.
+
+- Such a page past a value is read in two branches, as an ascending one with
+  its empty keys last already was: the rows that hold the key, read backward
+  from the value (`"s" <= $1`, the index's condition), then those that hold
+  none. The same pages take 0.2 ms and 3 ms; the answer is the same.
+- A table an earlier release created, whose indexes are plain, keeps one
+  statement, as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
