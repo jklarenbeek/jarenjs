@@ -130,6 +130,27 @@ describe('a chain planned for SQLite, rendered for PostgreSQL', () => {
     assert.deepEqual(out.differs, [{ id: '0002-items', steps: [1] }]);
   });
 
+  it("refuses a link the planner plans nothing for from its models, naming it with every other link that needs a twin", () => {
+    const col = (/** @type {any} */ props) => ({ schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, ...props } }, key: '/id' });
+    const model = { $model: '0.1', collections: { items: col({ n: { type: 'number' } }) } };
+    // the author's own statements over two equal models: a trigger and its drop
+    const triggers = { ...planModelMigration(model, model, { dialect: sqliteDialect, id: '0002-triggers' }).migration, steps: [
+      { kind: 'sql', sql: 'CREATE TRIGGER "items_audit" AFTER INSERT ON "items" BEGIN SELECT 1; END' },
+      { kind: 'sql', sql: 'DROP TRIGGER IF EXISTS "items_old"' }] };
+    assert.throws(() => renderMigrationChain([triggers], { source: sqliteDialect, target: postgres }),
+      coded('JD0021', /^JD0021: migration '0002-triggers' holds 2 step\(s\) on sqlite, and the planner plans none from its two models: supply its twin on postgres$/));
+    // beside another link that needs a twin, both are named in one refusal
+    const other = { ...triggers, id: '0003-more' };
+    assert.throws(() => renderMigrationChain([triggers, other], { source: sqliteDialect, target: postgres }),
+      coded('JD0021', /2 links need a twin on postgres:\n {2}- migration '0002-triggers'[^\n]*\n {2}- migration '0003-more'/));
+    // its twin supplied, the chain renders, and a link that holds no step of its own still renders as nothing
+    const twin = { ...triggers, steps: [{ kind: 'sql', sql: 'SELECT 1' }] };
+    const empty = { ...triggers, id: '0003-more', steps: [] };
+    const out = renderMigrationChain([triggers, empty], { source: sqliteDialect, target: postgres, supplied: [twin] });
+    assert.deepEqual(out.documents.map((/** @type {any} */ document) => document.steps), [[{ kind: 'sql', sql: 'SELECT 1' }], []]);
+    assert.deepEqual(out.differs, []);
+  });
+
   it('names where two chains are not twins', () => {
     const { sqlite, postgres: pg } = fixture.chains.entities.documents;
     assert.deepEqual(compareMigrationChains(sqlite, pg), []);

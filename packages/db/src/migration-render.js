@@ -14,7 +14,9 @@
  * The source document's other steps are never re-derived or compared to be
  * accepted: a document an earlier release planned, spelled otherwise, renders
  * its twin as well, and where the source holds a step today's planner does
- * not render from its endpoints the result names it for review.
+ * not render from its endpoints the result names it for review. A link the
+ * planner plans nothing for holds only its author's statements, and its twin
+ * is the author's to supply.
  * `compareMigrationChains` proves two chains twins by their endpoints alone.
  */
 
@@ -140,7 +142,8 @@ function unplanned(document, planned) {
  * @returns {{ documents: any[], rendered: string[], supplied: string[],
  *   differs: { id: string, steps: number[] }[] }} `differs` names, per link,
  *   the source steps today's planner does not render on `source` from the
- *   link's endpoints (nothing is refused for them: review them)
+ *   link's endpoints (nothing is refused for them: review them); a link it
+ *   plans no step for, and that holds steps, is refused as needing a twin
  */
 export function renderMigrationChain(documents, options) {
   if (!Array.isArray(documents)) throw new TypeError('renderMigrationChain needs the ordered migration list');
@@ -188,8 +191,16 @@ export function renderMigrationChain(documents, options) {
   function renderLink(document) {
     const carried = carriedTransform(document);
     // the source as today's planner renders it with what the document carries
-    const again = plan(document, source, carried, rest).steps.filter((/** @type {any} */ step) => !isDraft(step));
+    const planned = plan(document, source, carried, rest).steps;
+    const again = planned.filter((/** @type {any} */ step) => !isDraft(step));
     const extra = unplanned(document, again);
+    // a link the planner plans nothing for from its two models, not even a
+    // draft, holds only its author's statements (a trigger, a data fix): a
+    // twin of no steps would lose them, so the author writes it
+    if (planned.length === 0 && extra.length > 0) {
+      throw Object.assign(refuse(`migration '${document.id}' holds ${extra.length} step(s) on ${source.name}, and the planner `
+        + `plans none from its two models: supply its twin on ${target.name}`), { twin: true });
+    }
     if (extra.length > 0) differs.push({ id: document.id, steps: extra });
     const named = Object.hasOwn(transforms, document.id);
     let twin = plan(document, target, named ? transforms[document.id] ?? undefined : carried, rest);

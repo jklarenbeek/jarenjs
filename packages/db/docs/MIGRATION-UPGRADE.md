@@ -5058,6 +5058,21 @@ came back as SQLite's `REAL`.
   `'integer'`, `'real'`, `'true'`, `'false'`), so a literal compared with it
   changes.
 
+## 120. A render refuses a link the planner plans nothing for
+
+`renderMigrationChain` (and `jaren-db render`) rendered a link whose two
+models the planner plans no step for — a link that only adds triggers or
+fixes data — as a link of no steps on the target, and named the source's
+statements only in `differs`. Installed as rendered, the target got none of
+them.
+
+- Such a link is now one of the links the render's one `JD0021` names as
+  needing a twin; supply it (`supplied`) and the chain renders. A link that
+  holds no step renders as before.
+- `differs` still names, for review, the steps of a link the planner does
+  plan that it plans otherwise, such as a step an earlier release spelled
+  differently.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
