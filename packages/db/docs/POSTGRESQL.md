@@ -160,6 +160,28 @@ comment (`jarenjs natural name: …`), which `introspect()` reads back
 into a namespace name it alike, so a model that opens in a schema of its own
 is proven there and laid in a namespace as it is.
 
+A namespace's prefix counts toward every name of a table and of what is
+named after one. A table name that passes 63 bytes with it is refused
+`JD0004` at the model member, so a namespace of `n` bytes leaves a table
+`61 − n`; a column takes no prefix. The names the store derives from a
+table — a key's CHECK, a join table's column index, a kind index, a rule
+program — are clipped beside a hash as an index's are; a primary key and a
+serial column's sequence take the server's own names. The engine's own
+tables keep their whole names behind the prefix, since a store finds them by
+those names, so a namespace holds what the tables it names leave: 36 bytes
+to keep a migration history (`<namespace>___jaren_migration_identity`), 37
+for the job queue (`<namespace>___jaren_job_schedules_due`) or replication,
+41 for the change log and 49 for the notice's fence. A longer one is refused
+`JD0004` before anything is created: by `openStore` for what that store
+holds, before a connection opens, and by `migrate`, `migrationStatus`, an
+adoption, the upgrade planners and `moveIntoNamespace` for the history. A
+store that holds none of them names no table of the engine's and keeps a
+namespace as long as its own tables leave. The proof in the store's own
+schema runs behind `shadow__` in place of the namespace's prefix
+(`shadow_1__`, … where a relation behind `shadow__` is held), so it names
+each object as the model does behind that prefix, apart from every
+namespace's.
+
 Indexes in the order a statement reads. A window, a load's `orderBy` and a
 keyset page order a member ascending with an empty key first (`NULLS FIRST`),
 ties broken by the row identity (a keyset page's by the key), and an ascending

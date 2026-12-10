@@ -2,6 +2,7 @@
 /** Inert metadata: inspecting a schema must not load its runtime owners. */
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
 import { REPLICATION_TABLES } from './replication-tables.js';
+import { DbCompileError } from './errors.js';
 /** The grammar of a name the model gives a table, a column, an index, a rule or a function: an ASCII identifier. */
 export const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Current model document version. */
@@ -87,6 +88,51 @@ export function engineNames(namespace = undefined) {
     record.owner, record.fence, ...Object.values(replication)])) });
   NAMES.set(namespace, names);
   return names;
+}
+
+/**
+ * The engine's own tables a store or a run names in a namespace, by what it
+ * holds: the migration history (with its identity and the notice's fence),
+ * the change log, the job queue (with the indexes named after its tables,
+ * `<jobs>_claim` and `<job schedules>_due`), replication's tables, or the
+ * notice's fence alone. A plain store names none.
+ * @param {EngineNames} names
+ * @param {{ history?: boolean, capture?: boolean, jobs?: boolean, replication?: boolean, notice?: boolean }} holds
+ * @returns {string[]}
+ */
+export function ownTablesOf(names, holds) {
+  return [
+    ...(holds.history ? [names.history, names.identity, names.fence] : []),
+    ...(holds.capture ? [names.changes, names.changesState] : []),
+    ...(holds.jobs ? [names.jobs, names.jobCheckpoints, names.jobSchedules, `${names.jobs}_claim`, `${names.jobSchedules}_due`] : []),
+    ...(holds.replication ? Object.values(names.replication) : []),
+    ...(holds.notice ? [names.fence] : []),
+  ];
+}
+
+/**
+ * Refuse (`JD0004`) a namespace too long for the engine to name its own
+ * tables behind: each is `<namespace>__<name>` and is never shortened, since
+ * a store finds them by those names. PostgreSQL keeps 63 bytes of an
+ * identifier, so a namespace there holds at most 36 bytes to keep a
+ * migration history, 37 for the job queue or replication, 41 for the change
+ * log and 49 for the notice, and a store that holds none of them names no
+ * table of the engine's; SQLite keeps a name of any length.
+ * @param {EngineNames} names @param {string[]} own - from {@link ownTablesOf}
+ * @param {any} dialect - the connection's dialect
+ * @param {string} where - what takes the namespace, for the reason
+ */
+export function refuseLongNamespace(names, own, dialect, where) {
+  const limit = dialect?.maxIdentifierBytes;
+  if (names.namespace === undefined || own.length === 0 || !Number.isFinite(limit)) return;
+  const longest = own.reduce((a, b) => (utf8ByteLength(b) > utf8ByteLength(a) ? b : a));
+  const bytes = utf8ByteLength(longest);
+  if (bytes <= limit) return;
+  const prefix = utf8ByteLength(names.namespace);
+  throw new DbCompileError('JD0004', `${where} '${names.namespace}' is ${prefix} bytes, so the engine's own table '${longest}' `
+    + `would be named in ${bytes} bytes; the ${dialect.name} engine keeps ${limit} bytes of an identifier and the engine's `
+    + `tables keep their whole names, so a namespace that holds that table there is at most ${prefix - (bytes - limit)} bytes `
+    + '— shorten the namespace');
 }
 
 /** The default namespace's names. */

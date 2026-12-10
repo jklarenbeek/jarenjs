@@ -80,7 +80,7 @@ import {
 import { isStoreTemporals, unseamed } from './temporal-seam.js';
 
 /** The model format version this store implements. */
-import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace, physicalName, NAMESPACE_DIALECTS } from './engine-metadata.js';
+import { MODEL_VERSION, IDENTIFIER, engineNames, checkNamespace, physicalName, NAMESPACE_DIALECTS, refuseLongNamespace, ownTablesOf } from './engine-metadata.js';
 export { MODEL_VERSION };
 
 const IDENTITIES = new Set(['uuid', 'integer']);
@@ -2751,6 +2751,11 @@ export function openStore(model, options) {
     refuseSessionsHere(options);
     if (options.replication !== undefined) readReplicationOptions(options.replication);
     ownerOption = readOwnerOption(options);
+    // a namespace too long to name the engine's tables this store holds
+    // behind is refused before a connection opens: nothing is held or created
+    refuseLongNamespace(bookkeeping, ownTablesOf(bookkeeping, { notice: options.notice !== undefined,
+      capture: Boolean(options.capture) || options.replication !== undefined, jobs: options.jobs !== undefined && options.jobs !== false,
+      replication: options.replication !== undefined }), options.driver.dialect, "openStore option 'namespace'");
     // a prepared model brings its normalized collections and the
     // expressions they were resolved against; its entity mapping is
     // compiled per open, because the open marks it for its own database

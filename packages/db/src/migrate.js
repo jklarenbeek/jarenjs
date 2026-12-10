@@ -41,7 +41,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
+import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName, refuseLongNamespace, ownTablesOf } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject, namedObjects } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -5792,12 +5792,14 @@ export function migrationStatus(target, migrations, options = {}) {
 /**
  * Refuse (`JD0021`) a namespace's run, status or adoption on an engine other
  * than SQLite and PostgreSQL, the two whose catalog reads and rule programs
- * name a namespace's tables behind its prefix.
+ * name a namespace's tables behind its prefix, and (`JD0004`) a namespace too
+ * long for the engine to name its own tables behind.
  * @param {any} connection @param {import('./engine-metadata.js').EngineNames} names
  */
 function refuseNamespaceDialect(connection, names) {
   if (names.namespace !== undefined && !NAMESPACE_DIALECTS.has(connection.dialect?.name))
     throw refuse('JD0021', `a store namespace's tables are named on SQLite and PostgreSQL only, not on ${connection.dialect?.name}`);
+  refuseLongNamespace(names, ownTablesOf(names, { history: true }), connection.dialect, 'the namespace');
 }
 
 /** The contract a namespace's chain keeps (MIGRATION-FORMAT §6.2), the tail of each of its refusals. */

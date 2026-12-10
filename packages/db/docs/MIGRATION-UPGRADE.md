@@ -5395,6 +5395,27 @@ each names the one value, and a value bound after it keeps its place. A
 document read from a column is the same SQL as before, as is every other
 statement; PostgreSQL's `$N` already named the one value.
 
+## 133. A namespace too long for the engine's own tables is refused at once
+
+The engine's own tables keep their whole names behind a namespace's prefix
+(`<namespace>___jaren_migrations`, …), since a store finds them by those
+names. On PostgreSQL, which keeps 63 bytes of an identifier, a namespace
+whose prefix pushed one past that met a dialect `TypeError` partway through
+the open or the run, after a connection had opened; an open that heeds the
+notice kept that connection.
+
+- It is now `JD0004` naming the namespace, the table and the longest
+  namespace that holds it, before anything is created: 36 bytes to keep a
+  migration history, 37 for the job queue or replication, 41 for the change
+  log and 49 for the notice (POSTGRESQL, store namespaces).
+- `openStore` refuses before a connection opens, for the tables that store
+  holds; `migrate`, `migrationStatus`, an adoption, the upgrade planners and
+  `moveIntoNamespace` refuse for the history.
+- A store that holds none of those tables, and every namespace on SQLite,
+  opens as before. A host that names tenants by namespace keeps each within
+  the bound of what it holds — under `tenant_` a migrated store keeps 29
+  bytes for the tenant's own id.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
