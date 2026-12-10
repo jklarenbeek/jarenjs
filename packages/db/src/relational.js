@@ -158,6 +158,12 @@ export function relationalEmitter(options = {}) {
   if (dialect.name !== 'sqlite' && !strategy) fail('this dialect has no qualified relational strategy');
   const q = (name) => { relationalIdentifier(name); return dialect.quoteIdentifier(name); };
   const params = [];
+  // within an operand a read repeats (`sql.json` names its document once for
+  // the type and again for the value), SQLite's numbered placeholder, where
+  // a bare `?` would take the next parameter at each repeat; a bare `?` that
+  // follows a `?N` takes N + 1, so the statement around keeps its order
+  let repeated = 0;
+  const parameterRef = (/** @type {number} */ at) => (repeated > 0 && dialect.name === 'sqlite' ? `?${at}` : dialect.parameterRef(at));
   const parameterOffset = options.parameterOffset ?? 0;
   if (!Number.isSafeInteger(parameterOffset) || parameterOffset < 0) fail('parameter offset must be a nonnegative safe integer');
   const literal = (value) => {
@@ -165,7 +171,7 @@ export function relationalEmitter(options = {}) {
       || (typeof value === 'number' && Number.isFinite(value)) || value instanceof Uint8Array
       || strategy?.booleans && typeof value === 'boolean'))
       return fail('SQL values are null, strings, finite numbers, integers or bytes');
-    if (!options.inline) { params.push(value); return dialect.parameterRef(parameterOffset + params.length); }
+    if (!options.inline) { params.push(value); return parameterRef(parameterOffset + params.length); }
     if (value === null) return 'NULL';
     if (typeof value === 'string') {
       if (value.includes('\0')) fail('NUL text defaults require a data operation');
@@ -297,7 +303,11 @@ export function relationalEmitter(options = {}) {
         const segments = jsonPathSegments(value.path);
         const pathText = dialect.jsonPathText(segments);
         if (pathText === null) return fail(`the JSON path cannot be spelled on ${dialect.name}`);
-        return (strategy ?? sqliteRelationalVocabulary).jsonRead(next(value.value), dialect.stringLiteral(pathText), as,
+        repeated++;
+        let operand;
+        try { operand = next(value.value); }
+        finally { repeated--; }
+        return (strategy ?? sqliteRelationalVocabulary).jsonRead(operand, dialect.stringLiteral(pathText), as,
           (/** @type {string} */ documentSql) => dialect.queryGuard(documentSql, segments), value.text === true);
       }
       case 'scalar': case 'exists':

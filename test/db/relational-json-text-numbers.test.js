@@ -58,14 +58,14 @@ const JSON_NUMBERS = [5, 22.5, -7, 100, 0, 1e-5, 9007199254740991, 9007199254740
 /** A query of every row's read, in order. @param {'number' | 'integer'} as @param {object} [options] */
 const reads = (as, options) => ({ from: 'd', columns: { n: sql.json(c('body'), '$.n', as, options) }, orderBy: [{ by: c('id') }] });
 
-/** @param {any} connection @param {string} create @param {boolean} bound - read a document bound as a parameter too */
-async function answers(connection, create, bound) {
+/** @param {any} connection @param {string} create @param {boolean} postgres - whether the connection is PostgreSQL's */
+async function answers(connection, create, postgres) {
   await connection.exec(create);
   const engine = relational(connection);
   // the read is immutable, so an index may hold it, and the index computes
   // it for every row written below without raising
   for (const as of /** @type {const} */ (['number', 'integer'])) {
-    const key = planRelational({ from: 'd', columns: { v: sql.json(c('body'), '$.n', as, { text: true }) } }, bound ? pg : {}).sql
+    const key = planRelational({ from: 'd', columns: { v: sql.json(c('body'), '$.n', as, { text: true }) } }, postgres ? pg : {}).sql
       .slice('SELECT '.length, -' AS "v" FROM "d"'.length);
     await connection.exec(`CREATE INDEX "d_${as}" ON "d" ((${key}))`);
   }
@@ -90,11 +90,23 @@ async function answers(connection, create, bound) {
     assert.deepEqual((await engine.all(reads(as, { text: false }))).map((row) => row.n), strict, as);
   }
   // a document bound as a parameter, which PostgreSQL's planner may fold as
-  // a constant, and still casts no text before it is known to convert
-  for (const text of bound ? ['1e400', '-1e400', '1e-400', '9e308', `1e${'9'.repeat(30)}`, `1.${'0'.repeat(20000)}`, 'abc', '1 '] : []) {
+  // a constant, and still casts no text before it is known to convert; on
+  // SQLite the read names it once for its type and once for its value, each
+  // by the one parameter
+  for (const text of ['1e400', '-1e400', '1e-400', '9e308', `1e${'9'.repeat(30)}`, `1.${'0'.repeat(20000)}`, 'abc', '1 ']) {
     const body = sql.value(JSON.stringify({ n: text }));
     const row = await engine.get({ columns: { n: sql.json(body, ['n'], 'number', { text: true }), i: sql.json(body, ['n'], 'integer', { text: true }) } });
     assert.deepEqual({ ...row }, { n: text.startsWith('1.') ? 1 : null, i: text.startsWith('1.') ? 1 : null }, text.slice(0, 12));
+  }
+  // every read of a bound document, a number and a provider's string, and a
+  // bound value after it that keeps its own place
+  for (const [n, number] of /** @type {const} */ ([[12, 12], ['12', null]])) {
+    const body = sql.value(JSON.stringify({ n }));
+    const row = await engine.get({ columns: { n: sql.json(body, ['n'], 'number'), i: sql.json(body, ['n'], 'integer'),
+      s: sql.json(body, ['n'], 'text'), b: sql.json(body, ['n'], 'boolean'), t: sql.json(body, ['n'], 'type'),
+      after: sql.value('after') } });
+    assert.deepEqual({ ...row }, { n: number, i: number, s: number === null ? '12' : null, b: null,
+      t: number === null ? 'string' : 'number', after: 'after' }, JSON.stringify(n));
   }
   // compared in a condition, a provider's string orders as its number
   await fill(['5', 3, '22.0000', 'x', '1e1']);

@@ -123,6 +123,11 @@ ever raises or ends the statement:
   `text: false` included, or as anything but a boolean, the read is refused
   (`JD0038`). `text: false` is the read without the option, the same SQL.
 
+The document may be a bound value (`sql.value('{"n": 12}')`) as well as a
+column. A read names its document more than once — for its type and for
+its value — and on SQLite each of those names the one parameter
+(`?N`), so every `as` reads a bound document as it reads a column.
+
 The store renders the test itself: a regular expression on PostgreSQL, and
 SQLite's JSON parser with a check of the first and last character on SQLite.
 A document has no regex operator to write such a test with.

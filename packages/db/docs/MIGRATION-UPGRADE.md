@@ -5384,6 +5384,17 @@ ends the statement.
   the read is the same SQL as before. `text` with another `as` is refused
   `JD0038` (SQLITE-RELATIONAL, `sql.json`).
 
+## 132. A JSON read of a bound document reads it on SQLite
+
+`sql.json(sql.value(text), path, as)` read NULL on SQLite as `'number'`,
+`'integer'` and `'text'`: the read names its document once for its type and
+again for its value, and the second bare `?` took the next parameter —
+none, or a value bound after the read, which then lost its own place.
+Within a JSON read's document the placeholders are now numbered (`?N`), so
+each names the one value, and a value bound after it keeps its place. A
+document read from a column is the same SQL as before, as is every other
+statement; PostgreSQL's `$N` already named the one value.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
