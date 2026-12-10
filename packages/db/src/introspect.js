@@ -32,7 +32,7 @@ import { catalogRows, withNamespaceCatalog } from './namespace-catalog.js';
 import { DbCompileError } from './errors.js';
 import { readOptionsOrNull } from './options.js';
 import { KEY_COLUMN, DOC_COLUMN, SCALAR_CODECS, indexCondition, canonicalOf, kindIndexName, containerKeysOf, kindIndexSql, keyOrderOf, readOrderedIndexes,
-  entityIndexTerm } from './ddl.js';
+  entityIndexTerm, recordedNaturalName } from './ddl.js';
 import { columnKindFor } from './scalar-types.js';
 import { readPredicate, readIntervalCheck, sqlTokens, SQLITE_PREDICATE, guardsByColumn } from './dialects/check-read.js';
 import { comparableDeclaredSql } from './schema-sql.js';
@@ -117,6 +117,8 @@ function readTable(connection, table, objects) {
             chain(all('indexColumns', String(declared[i].name)),
               (rows) => chain(termsOf(String(declared[i].name), rows), (terms) => { held.push({
                 name: String(declared[i].name),
+                // the name the store shortened to fit, as it recorded it on the index
+                ...naturalOf(dialect, table, declared[i]),
                 unique: Number(declared[i].uniq) !== 0,
                 partial: Number(declared[i].partial ?? 0) !== 0,
                 columns: rows.map((row) => row.name == null ? null : String(row.name)),
@@ -264,7 +266,8 @@ function logicalSchema(schema, namespace, nativeCatalog = false) {
   return {
     ...schema,
     tables: schema.tables.map((/** @type {any} */ table) => ({ ...table, name: name(table.name), sql: text(table.sql),
-      indexes: table.indexes.map((/** @type {any} */ index) => ({ ...index, name: name(index.name), sql: text(index.sql) })),
+      indexes: table.indexes.map((/** @type {any} */ index) => ({ ...index, name: name(index.name), sql: text(index.sql),
+        ...(index.natural === undefined ? {} : { natural: name(index.natural) }) })),
       foreignKeys: table.foreignKeys.map((/** @type {any} */ fk) => ({ ...fk, target: name(fk.target) })) })),
     views: schema.views.map(name),
     objects: schema.objects.map(object),
@@ -706,7 +709,7 @@ function deriveCollection(dialect, table, report, keys, functionNames, objects, 
     // its path covers them, are that one path
     const keyed = index.partial || temporal === null ? null : temporal.indexPaths(index.columns, paths);
     if (keyed !== null) {
-      const declared = { name: indexName(table.name, index.name), path: keyed.length === 1 ? keyed[0] : keyed };
+      const declared = { name: indexName(table.name, index), path: keyed.length === 1 ? keyed[0] : keyed };
       if (index.unique) declared.unique = true;
       indexes.push(declared);
       continue;
@@ -723,7 +726,7 @@ function deriveCollection(dialect, table, report, keys, functionNames, objects, 
       continue;
     }
     if (columns.length === 1 && computed.has(columns[0])) {
-      const declared = { name: indexName(table.name, index.name),
+      const declared = { name: indexName(table.name, index),
         expression: computed.get(columns[0]) };
       if (index.unique) declared.unique = true;
       if (condition !== undefined) conditional.push({ index, declared, condition });
@@ -736,7 +739,7 @@ function deriveCollection(dialect, table, report, keys, functionNames, objects, 
         `the index covers (${columns.join(', ')}), which is not a member path set`));
       continue;
     }
-    const declared = { name: indexName(table.name, index.name), path: covered.length === 1
+    const declared = { name: indexName(table.name, index), path: covered.length === 1
       ? covered[0].path : covered.map((/** @type {any} */ entry) => entry.path) };
     if (index.unique) declared.unique = true;
     // the index beside it that keys its number's double (`ddl.js` `readOrderedIndexes`)
@@ -956,9 +959,23 @@ function requireBounds(schema, segments) {
   if (node !== undefined) node.required = ['start', 'end'];
 }
 
-/** The model's own index name, out of the physical `<table>_<name>`. */
-function indexName(table, physical) {
+/** The model's own index name, out of the physical `<table>_<name>` — or the
+ * name the store recorded on an index whose name it shortened to fit.
+ * @param {string} table @param {{ name: string, natural?: string }} index */
+function indexName(table, index) {
+  const physical = index.natural ?? index.name;
   return physical.startsWith(`${table}_`) ? physical.slice(table.length + 1) : physical;
+}
+
+/**
+ * The natural name an index's catalog row records ({@link recordedNaturalName}),
+ * as the member an index read carries; none where it records none.
+ * @param {any} dialect @param {string} table @param {any} row
+ * @returns {{ natural?: string }}
+ */
+function naturalOf(dialect, table, row) {
+  const natural = recordedNaturalName(dialect, table, String(row.name), row.described);
+  return natural === undefined ? {} : { natural };
 }
 
 /**
@@ -1264,8 +1281,9 @@ function holdsCondition(dialect, index, rendered, readable) {
  * @returns {any} the entry, or the reason as a string
  */
 function entityIndexOf(dialect, table, index, readable, expressions = undefined) {
-  const name = index.name.slice(table.name.length + 1);
-  if (!index.name.startsWith(`${table.name}_`) || !IDENTIFIER.test(name))
+  const natural = index.natural ?? index.name;
+  const name = natural.slice(table.name.length + 1);
+  if (!natural.startsWith(`${table.name}_`) || !IDENTIFIER.test(name))
     return `the index name does not start with '${table.name}_', the prefix of every index a model declares on the entity`;
   /** @param {string} member */
   const pathOf = (member) => modelPath([{ name: member }]);

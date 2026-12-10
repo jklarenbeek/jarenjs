@@ -150,6 +150,16 @@ entry of index 'byTitle' over '$.title' of 'notes' holds on PostgreSQL (at most
 no index, since the server names none. A product that writes such values
 bounds the indexed member's length (`maxLength`) or leaves it unindexed.
 
+PostgreSQL keeps 63 bytes of an identifier. An index the store names after
+its table (`<table>_<name>`) that passes them — behind a namespace's prefix
+(`tenant__`), behind the `shadow__` of a migration's proof in the store's
+own schema, or a long table and index name together — is clipped beside a
+short hash of the whole name, and the whole name is recorded as the index's
+comment (`jarenjs natural name: …`), which `introspect()` reads back
+(MODEL-FORMAT §3). An open, a link run in a namespace, the proof and a move
+into a namespace name it alike, so a model that opens in a schema of its own
+is proven there and laid in a namespace as it is.
+
 Indexes in the order a statement reads. A window, a load's `orderBy` and a
 keyset page order a member ascending with an empty key first (`NULLS FIRST`),
 ties broken by the row identity (a keyset page's by the key), and an ascending

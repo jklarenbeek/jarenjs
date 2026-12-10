@@ -43,7 +43,7 @@ import { POSTGRES_LOCK_CLASSES, OWNER_LOCK } from './dialects/postgres-locks.js'
 import { refuseNamespaceLeases } from './owner.js';
 import { postgresNamespaceCatalog } from './dialects/postgres-namespace-catalog.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
-import { clipToBytes, keyCheckName } from './ddl.js';
+import { clipToBytes, composedIndexName, keyCheckName, naturalNameSql } from './ddl.js';
 import { utf8ByteLength } from '@jarenjs/core/string';
 import { migrate, migrationStatus } from './migrate.js';
 import { dropPostgresNamespace } from './postgres-namespace-drop.js';
@@ -311,6 +311,20 @@ function planMove(dialect, rows, source, target, namespace) {
   }
   /** @type {Map<string, string>} */
   const names = new Map();
+  /** The name an index the store named after its table (`<table>_<name>`, whole) has after it: `undefined` for
+   * any other, an index beside a declared one (`<index>$<kind>`) among them, which keeps its own rule.
+   * @param {any} row @returns {string | undefined} */
+  const ownIndexName = (row) => {
+    const name = String(row.name);
+    const own = name.startsWith(`${row.owner}_`) ? name.slice(String(row.owner).length + 1) : '';
+    return own !== '' && !own.includes('$') ? own : undefined;
+  };
+  /** Such an index named after the table's name in the namespace, as an open there names it
+   * ({@link composedIndexName}); `undefined` for any other row. @param {any} row */
+  const indexInNamespace = (row) => {
+    const own = row.type === 'index' ? ownIndexName(row) : undefined;
+    return own === undefined ? undefined : composedIndexName(dialect, prefixed(row.owner), own);
+  };
   // a name past the identifier limit is cut as PostgreSQL cuts the one a store opened in the namespace creates
   const prefixed = (/** @type {string} */ from) => clipToBytes(physicalName(namespace, from), IDENTIFIER_BYTES);
   // a name PostgreSQL or the store chose after its table's is chosen again after the table's name in the
@@ -333,7 +347,7 @@ function planMove(dialect, rows, source, target, namespace) {
   const later = (/** @type {any} */ row) => (row.type === 'constraint' || row.type === 'sequence' ? 0 : 1);
   for (const row of renamed.sort((a, b) => later(a) - later(b))) {
     const from = row.type === 'function' ? row.owner : row.name;
-    if (!names.has(from)) names.set(from, programs.get(from) ?? chosen(row) ?? prefixed(from));
+    if (!names.has(from)) names.set(from, programs.get(from) ?? chosen(row) ?? indexInNamespace(row) ?? prefixed(from));
   }
   const columns = new Set(of('column').map((column) => column.name));
   const renamer = new Renamer(source, target, names, columns);
@@ -384,6 +398,10 @@ function planMove(dialect, rows, source, target, namespace) {
   const keyed = new Set(constraints.filter((c) => ['p', 'u', 'x'].includes(c.metadata.kind)).map((c) => `${c.owner}.${c.name}`));
   for (const index of of('index').filter((i) => !keyed.has(`${i.owner}.${i.name}`))) {
     plan.indexes.push(renamer.positional(index.sql, [['INDEX'], ['ON']], `index '${index.name}'`));
+    // the name it was shortened from, where the namespace's prefix made it too long to keep, as an open there records it
+    const own = ownIndexName(index);
+    const recorded = own === undefined ? null : naturalNameSql(dialect, prefixed(index.owner), own);
+    if (recorded !== null) plan.indexes.push(recorded);
     plan.renamed.push({ type: 'index', from: index.name, to: renamer.to(index.name) });
   }
   for (const fn of functions) {

@@ -156,10 +156,13 @@ describe('an entity temporal member is held to the collection\'s rules', () => {
     assert.throws(() => plan('Ev', { u: temporal('utc'), tk_u: { type: 'string' } }), exactly('JD0004', '/entities/Ev/schema/properties/u',
       "the key column of the temporal member 'u' would be named 'tk_u', the name of the column for 'tk_u' — two columns of one table "
       + 'cannot share a name: rename the member'));
+    // an index name past PostgreSQL's 63 bytes is clipped beside a hash of it whole, and records the name it was shortened from
     const long = 'm'.repeat(54);
-    assert.throws(() => plan('EventsLog', { [long]: temporal('date', undefined, { index: true }) }), exactly('JD0004',
-      `/entities/EventsLog/schema/properties/${long}`, `the index over '${long}' would be named 'EventsLog_${long}', 64 bytes; the postgres `
-      + 'engine keeps 63 bytes of an identifier and truncates a longer one silently, so two names that share a prefix would be one — shorten the name'));
+    const shortened = plan('EventsLog', { [long]: temporal('date', undefined, { index: true }) });
+    const [index] = shortened.expected.indexes;
+    assert.equal(Buffer.byteLength(index.name), 63);
+    assert.ok(index.name.startsWith('EventsLog_mmm') && index.name !== `EventsLog_${long}`, index.name);
+    assert.equal(shortened.naturalNames.get(index.name), `COMMENT ON INDEX "${index.name}" IS 'jarenjs natural name: EventsLog_${long}'`);
     assert.throws(() => normalizeEntities({ $model: '0.1', entities: { Ev: {
       physical: { table: 'ev', columns: { id: { name: 'id', codec: 'text', null: 'reject' }, a: { name: 'a', codec: 'json', null: 'null' } } },
       schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, a: temporal('utc') } } } } }, { temporals: temporalSeam }),

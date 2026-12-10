@@ -175,6 +175,7 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   typeFor: (schemaType: string | undefined, hint: string) => string,
  *   autoKeyType?: string,
  *   maxIdentifierBytes?: number,
+ *   commentOnIndex?: (name: string, text: string) => string,
  *   ownRelationNames?: (table: string, columns: { name: string, type: string }[]) => string[],
  *   comparableColumnType?: (declaredType: string) => string,
  *   columnUsableFor?: (declaredType: string | undefined, kind: string) => boolean,
@@ -391,6 +392,9 @@ export function createDialect(spec) {
     // carries one; a dialect without `capabilities.virtualTables`
     // composes none of them and the planner never asks
     ...(spec.rtreeDdl ?? {}),
+    // a comment on an index, where the engine keeps one: what records the
+    // name of an index the store shortened to fit (`ddl.js` `naturalNameSql`)
+    ...(spec.commentOnIndex === undefined ? {} : { commentOnIndex: spec.commentOnIndex }),
     /**
      * The idempotent form of a CREATE statement this dialect emitted —
      * what the open path runs: two processes racing to create one fresh

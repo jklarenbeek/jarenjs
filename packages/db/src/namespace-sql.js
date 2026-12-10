@@ -15,7 +15,7 @@
  * table expression's name (`WITH RECURSIVE "n"(…) … FROM "n"`) are never one.
  */
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
-import { isEngineTable, logicalName, physicalName, namespaceOfName } from './engine-metadata.js';
+import { boundedName, isEngineTable, logicalName, physicalName, namespaceOfName } from './engine-metadata.js';
 import { DbCompileError } from './errors.js';
 
 /** The words after which a quoted identifier names a schema object. */
@@ -218,14 +218,17 @@ export function namesOnlyAsObject(sql, name) {
  * The text a namespace executes for planner-rendered `sql`: every object it
  * names behind the namespace's prefix (the engine's own tables keep theirs).
  * The default namespace's text is its own. `rename` names an object of its
- * own (a PostgreSQL rule program), `undefined` for the prefix.
+ * own (a PostgreSQL rule program), `undefined` for the prefix. A prefixed
+ * name longer than the engine keeps (`limit`, in bytes) is clipped beside a
+ * hash of it whole (`boundedName`), as the store names such an index.
  * @param {string | undefined} namespace @param {string} sql
- * @param {(name: string) => string | undefined} [rename] @returns {string}
+ * @param {(name: string) => string | undefined} [rename] @param {number} [limit]
+ * @returns {string}
  */
-export function physicalSql(namespace, sql, rename = undefined) {
+export function physicalSql(namespace, sql, rename = undefined, limit = Infinity) {
   if (namespace === undefined) return sql;
   refuseUnmappedNames(namespace, sql);
-  return renameObjects(sql, (name) => rename?.(name) ?? (isEngineTable(name) ? name : physicalName(namespace, name)));
+  return renameObjects(sql, (name) => rename?.(name) ?? (isEngineTable(name) ? name : boundedName(physicalName(namespace, name), limit)));
 }
 
 /** The words a naming position may hold that name no schema object: clauses that follow one of the

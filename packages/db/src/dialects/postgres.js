@@ -844,6 +844,8 @@ export function postgresDialect(options = undefined) {
     identityColumn: { name: 'rid', type: 'bigserial' },
     autoKeyType: 'bigserial',
     maxIdentifierBytes: IDENTIFIER_BYTES,
+    // where the store shortened an index's name to fit, the name it would have had
+    commentOnIndex: (name, text) => `COMMENT ON INDEX ${quoteIdentifier(name)} IS ${stringLiteral(text)}`,
     ownRelationNames: (table, columns) => [`${table}_pkey`, ...columns.filter((column) => /serial$/i.test(column.type)).map((column) => `${table}_${column.name}_seq`)],
     epochFromRfc3339: (valueSql) =>
       `round(EXTRACT(EPOCH FROM (${valueSql})::timestamptz) * 1000)::bigint`,
@@ -1217,7 +1219,9 @@ export function postgresDialect(options = undefined) {
         // flags per key: 0 ascending, 2 ascending `NULLS FIRST`), which an index
         // the store creates `ordered` keys its columns by
         + `CASE WHEN ${INDEX_SHAPE} THEN 1 ELSE 0 END AS shaped, `
-        + "pg_catalog.array_to_string(i.indoption::int2[], ',') AS key_options "
+        + "pg_catalog.array_to_string(i.indoption::int2[], ',') AS key_options, "
+        // the name the store shortened to fit, where it records one (`ddl.js` `naturalNameSql`)
+        + "pg_catalog.obj_description(ci.oid, 'pg_class') AS described "
         + 'FROM pg_index i JOIN pg_class ci ON ci.oid = i.indexrelid JOIN pg_am am ON am.oid = ci.relam '
         + 'JOIN pg_class ct ON ct.oid = i.indrelid '
         + 'JOIN pg_namespace n ON n.oid = ct.relnamespace '

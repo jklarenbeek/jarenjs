@@ -200,7 +200,9 @@ export function postgresNamespaceReads(namespace) {
       // flags per key: 0 ascending, 2 ascending `NULLS FIRST`), which an index
       // the store creates `ordered` keys its columns by
       + `CASE WHEN ${INDEX_SHAPE} THEN 1 ELSE 0 END AS shaped, `
-      + "pg_catalog.array_to_string(i.indoption::int2[], ',') AS key_options "
+      + "pg_catalog.array_to_string(i.indoption::int2[], ',') AS key_options, "
+      // the name the store shortened to fit, where it records one (`ddl.js` `naturalNameSql`)
+      + "pg_catalog.obj_description(ci.oid, 'pg_class') AS described "
       + 'FROM pg_index i JOIN pg_class ci ON ci.oid = i.indexrelid JOIN pg_am am ON am.oid = ci.relam '
       + 'JOIN pg_class ct ON ct.oid = i.indrelid '
       + 'JOIN pg_namespace n ON n.oid = ct.relnamespace '

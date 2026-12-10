@@ -17,7 +17,9 @@
 
 import { explainMapping } from './model.js';
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
-import { IDENTIFIER, ENGINE_TABLES, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
+import { IDENTIFIER, ENGINE_TABLES, boundedName, clipToBytes, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
+
+export { clipToBytes };
 import { physicalSql } from './namespace-sql.js';
 import { DbCompileError } from './errors.js';
 import { unseamed } from './temporal-seam.js';
@@ -122,17 +124,18 @@ function collectionIndexesByName(indexes, orderIndexes) {
 /**
  * An entity table's indexes by their physical names ({@link describedIndex}):
  * one per indexed or referencing column (`<table>_<column>`) and each
- * declared one (`<table>_<name>`), as the entity's plan names them.
- * @param {any} entityMapping
+ * declared one (`<table>_<name>`), as the entity's plan names them
+ * ({@link composedIndexName}).
+ * @param {any} dialect @param {any} entityMapping
  * @returns {Map<string, string>}
  */
-export function entityIndexesByName(entityMapping) {
+export function entityIndexesByName(dialect, entityMapping) {
   const { table } = entityMapping;
   const named = new Map();
-  for (const index of entityMapping.indexes) named.set(`${table}_${index.property}`, `the index over '${index.property}'`);
-  for (const fk of entityMapping.foreignKeys) named.set(`${table}_${fk.column}`, `the index over '${fk.column}'`);
+  for (const index of entityMapping.indexes) named.set(composedIndexName(dialect, table, index.property), `the index over '${index.property}'`);
+  for (const fk of entityMapping.foreignKeys) named.set(composedIndexName(dialect, table, fk.column), `the index over '${fk.column}'`);
   for (const index of entityMapping.entityIndexes ?? []) {
-    named.set(`${table}_${index.name}`, describedIndex({ name: index.name, paths: index.expression === undefined ? index.columns : index.reads }));
+    named.set(composedIndexName(dialect, table, index.name), describedIndex({ name: index.name, paths: index.expression === undefined ? index.columns : index.reads }));
   }
   return named;
 }
@@ -817,7 +820,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
           functions: expressionFunctions(index.expression) });
       }
       indexes.push({
-        name: `${table}_${index.name}`,
+        name: composedIndexName(dialect, table, index.name),
         unique: index.unique,
         columns: [columnName],
         plainOrder: true,
@@ -899,7 +902,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
     const terms = index.derive ? [] : kindKeyTerms(dialect, index.unique, columns, generated);
     const earlier = index.derive ? [] : kindKeyTerms(dialect, index.unique, columns, generated, true);
     indexes.push({
-      name: `${table}_${index.name}`,
+      name: composedIndexName(dialect, table, index.name),
       unique: index.unique,
       columns,
       ...(terms.length === 0 ? {} : { terms }),
@@ -1007,8 +1010,6 @@ export function planCollection(name, collection, dialect, options = undefined) {
           + 'engine keeps no CREATE text of and which could not be read back exactly from its catalog', columnPath);
       }
     }
-    if (indexes.some((planned) => planned.name === `${table}_${index.name}`))
-      refuseLongName(dialect, `${table}_${index.name}`, `index '${index.name}'`, `${index.docPath}/name`);
   });
 
   const tableShape = {
@@ -1024,7 +1025,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
   const containerKeys = containers.keys;
   const createSql = [
     dialect.ddl.createTable({ ...tableShape, plain: containerKeys.map((key) => ({ name: key.column, type: key.type })) }),
-    ...indexes.map((index) => dialect.ddl.createIndex({
+    ...indexes.flatMap((index) => [dialect.ddl.createIndex({
       name: index.name,
       table,
       columns: index.columns,
@@ -1032,7 +1033,7 @@ export function planCollection(name, collection, dialect, options = undefined) {
       ...(index.where === undefined ? {} : { where: index.where }),
       ...(index.terms === undefined ? {} : { terms: index.terms }),
       ...(index.ordered === true ? { ordered: true } : {}),
-    })),
+    }), ...naturalNamesOf(dialect, table, [index.declared.name])]),
     ...orderIndexes.map((index) => orderIndexSql(dialect, table, index)),
     ...kindIndexes.map((index) => kindIndexSql(dialect, table, index)),
     ...containerKeys.flatMap((key) => key.triggers.map((trigger) => trigger.sql)),
@@ -1137,6 +1138,8 @@ export function planCollection(name, collection, dialect, options = undefined) {
     /** Each index by the name the server gives it, as a refusal that names
      * one describes it: the declared index and the members it keys. */
     indexesByName: collectionIndexesByName([...indexes, ...kindIndexes], orderIndexes),
+    /** The statement recording its natural name on each declared index whose name was shortened ({@link naturalNameSql}), by that index's name. */
+    naturalNames: naturalNameMap(dialect, table, indexes.map((index) => index.declared.name)),
     /** The members an index condition may read, by their generated columns. */
     conditionColumns,
     /** The declared intervals: each one's bound columns and the CHECK it installs. */
@@ -2705,8 +2708,6 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     }
     taken.set(compare(column), { name: column, what: `the column for '${column}'` });
   }
-  for (const column of [...entityMapping.indexes.map((/** @type {any} */ index) => index.property), ...viaColumns])
-    refuseLongName(dialect, `${table}_${column}`, `the index over '${column}'`, memberPath(column));
   // the declared calendar members (`x-entity.temporal`), planned by the seam
   const declaredTemporals = entityMapping.temporals ?? [];
   if (declaredTemporals.length > 0 && options.temporalHooks === undefined) throw unseamed(declaredTemporals[0].docPath);
@@ -2811,7 +2812,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   /** The declared indexes that declare `doubleOrder`. @type {any[]} */
   const doubled = [];
   for (const [column, unique] of indexUnique) {
-    const indexName = `${table}_${column}`;
+    const indexName = composedIndexName(dialect, table, column);
     const keyed = temporalPlan?.indexColumns(column, { name: indexName, unique }) ?? null;
     const indexed = keyed ?? [column];
     objects.push({ name: indexName, what: `the index over '${column}'`, docPath: memberPath(column), rename: `the member '${column}'` });
@@ -2819,7 +2820,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     const ordered = keyed === null && orderedIndex({ unique, columns: indexed }) ? { ordered: true } : {};
     createSql.push(dialect.ddl.createIndex({
       name: indexName, table, columns: indexed, unique, ...ordered,
-    }));
+    }), ...naturalNamesOf(dialect, table, [column]));
     expectedIndexes.push({ name: indexName, unique, columns: indexed, ...ordered });
   }
   // the entity-level indexes: composite, unique or partial, over the columns
@@ -2838,8 +2839,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   const declaredCalls = new Map();
   (entityMapping.entityIndexes ?? []).forEach((/** @type {any} */ index, /** @type {number} */ i) => {
     const indexPath = `${entityPath}/indexes/${i}`;
-    const indexName = `${table}_${index.name}`;
-    refuseLongName(dialect, indexName, `index '${index.name}'`, `${indexPath}/name`);
+    const indexName = composedIndexName(dialect, table, index.name);
     const terms = index.expression === undefined ? undefined
       : [entityIndexTerm(index, dialect, options.expressions, `${indexPath}/expression`)];
     const where = index.where === undefined ? undefined : indexCondition(index.where, conditionColumns, dialect, `${indexPath}/where`, unreadable);
@@ -2857,6 +2857,7 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
     objects.push({ name: indexName, what: `index '${index.name}'`, docPath: `${indexPath}/name`, rename: 'the index' });
     createSql.push(dialect.ddl.createIndex({ ...declared, table }));
     if (terms !== undefined) declaredCalls.set(createSql[createSql.length - 1], { index: index.name, term: terms[0], docPath: `${indexPath}/expression` });
+    createSql.push(...naturalNamesOf(dialect, table, [index.name]));
     expectedIndexes.push(declared);
   });
   const orderIndexes = orderIndexesOf(dialect, doubled, numberColumns);
@@ -2878,9 +2879,13 @@ export function planEntity(name, entityMapping, entities, dialect, options = {})
   const autoColumn = dialect.autoKeyType !== undefined && singleKey
     ? entityMapping.columns.find((/** @type {any} */ column) => column.key && column.auto === true) : undefined;
 
+  const indexedNames = [...indexUnique.keys()];
+  for (const index of entityMapping.entityIndexes ?? []) indexedNames.push(index.name);
   return {
     table,
     createSql,
+    /** The statement recording its natural name on each index whose name was shortened ({@link naturalNameSql}), by that index's name. */
+    naturalNames: naturalNameMap(dialect, table, indexedNames),
     columnNames: new Set(columns.map((column) => column.name)),
     ...(autoColumn === undefined ? {} : { autoKey: autoColumn.name }),
     expectedForeignKeys: expectedForeignKeysOf(columns),
@@ -3064,6 +3069,84 @@ export function planJoinTable(logical, join, entities, dialect, named = logical)
   };
 }
 
+/** What the comment on an index whose name {@link composedIndexName} shortened
+ * leads with, before the name it would have had: how `introspect()` reads that
+ * name back, and tells the store's comment from anyone else's. */
+export const NATURAL_NAME_MARK = 'jarenjs natural name: ';
+
+/**
+ * The name of an index the store names after its table: `<table>_<name>`, or,
+ * where that is longer than the engine keeps an identifier (PostgreSQL's 63
+ * bytes) — a namespace's prefix on the table, the in-schema proof's `shadow__`
+ * among them, or a long table and index name together — that name clipped at
+ * a character boundary beside a short hash of it whole, so it fits and two
+ * such names never become one, as the engine's own truncation would make
+ * them. A name that fits is the one it always was.
+ * @param {any} dialect @param {string} table @param {string} name
+ * @returns {string}
+ */
+export function composedIndexName(dialect, table, name) {
+  return boundedName(`${table}_${name}`, dialect.maxIdentifierBytes);
+}
+
+/**
+ * The statement that records on an index the name {@link composedIndexName}
+ * shortened, `<table>_<name>` whole, where the dialect keeps a comment on an
+ * index; `null` where the name was not shortened or it keeps none.
+ * @param {any} dialect @param {string} table @param {string} name
+ * @returns {string | null}
+ */
+export function naturalNameSql(dialect, table, name) {
+  const physical = composedIndexName(dialect, table, name);
+  const natural = `${table}_${name}`;
+  return physical === natural || dialect.ddl.commentOnIndex === undefined ? null
+    : dialect.ddl.commentOnIndex(physical, NATURAL_NAME_MARK + natural);
+}
+
+/**
+ * The natural name a comment on an index records ({@link naturalNameSql}),
+ * where it is the store's and names that index on that table; `undefined`
+ * for any other comment.
+ * @param {any} dialect @param {string} table @param {string} physical @param {unknown} comment
+ * @returns {string | undefined}
+ */
+export function recordedNaturalName(dialect, table, physical, comment) {
+  if (typeof comment !== 'string' || !comment.startsWith(NATURAL_NAME_MARK)) return undefined;
+  const natural = comment.slice(NATURAL_NAME_MARK.length);
+  if (!natural.startsWith(`${table}_`)) return undefined;
+  return composedIndexName(dialect, table, natural.slice(table.length + 1)) === physical ? natural : undefined;
+}
+
+/**
+ * The statements recording the natural names of these indexes on `table`
+ * where their names were shortened ({@link naturalNameSql}).
+ * @param {any} dialect @param {string} table @param {string[]} names
+ * @returns {string[]}
+ */
+function naturalNamesOf(dialect, table, names) {
+  const statements = [];
+  for (const name of names) {
+    const sql = naturalNameSql(dialect, table, name);
+    if (sql !== null) statements.push(sql);
+  }
+  return statements;
+}
+
+/**
+ * {@link naturalNamesOf} by the physical name of each index it records one on,
+ * which a migration that creates such an index runs after it.
+ * @param {any} dialect @param {string} table @param {string[]} names
+ * @returns {Map<string, string>}
+ */
+export function naturalNameMap(dialect, table, names) {
+  const map = new Map();
+  for (const name of names) {
+    const sql = naturalNameSql(dialect, table, name);
+    if (sql !== null) map.set(composedIndexName(dialect, table, name), sql);
+  }
+  return map;
+}
+
 /**
  * The name of a join table's index over its second key column:
  * `<table>_<column>`, as an entity's index over a column is named, or, where
@@ -3081,22 +3164,6 @@ export function joinIndexName(dialect, table, column) {
   return clipToBytes(table, limit - suffix.length) + suffix;
 }
 
-/**
- * The longest prefix of `text` that is whole characters and at most `bytes`
- * bytes of UTF-8 — how an engine that bounds an identifier in bytes clips a
- * name it derives, so no character is split.
- * @param {string} text @param {number} bytes
- * @returns {string}
- */
-export function clipToBytes(text, bytes) {
-  let kept = '', used = 0;
-  for (const character of text) {
-    used += utf8ByteLength(character);
-    if (used > bytes) break;
-    kept += character;
-  }
-  return kept;
-}
 
 /** Plan explicit database-enforced persistence rules; never applies them. A
  * store-owned entity's programs are the ones its table is created and

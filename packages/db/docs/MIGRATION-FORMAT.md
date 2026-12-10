@@ -1784,9 +1784,13 @@ source is never written, and the copy is one transaction. A move:
    `_jaren_key` CHECK), is chosen again after the table's name in the
    namespace, as an open there chooses it: where the name would pass 63
    bytes PostgreSQL shortens the longer of the table's and the columns'
-   parts and keeps the suffix. Every other name is `<namespace>__<name>`,
-   cut as PostgreSQL cuts a name past 63 bytes, as a store opened in the
-   namespace names it. A name is replaced where it stands: an index's, a
+   parts and keeps the suffix. An index the store named after its table
+   (`<table>_<name>`) is named after the table's name in the namespace, as
+   an open there names it: where `<namespace>__<table>_<name>` passes 63
+   bytes, clipped beside a hash of it whole, with the name it was shortened
+   from recorded as its comment. Every other name is
+   `<namespace>__<name>`, cut as PostgreSQL cuts a name past 63 bytes, as
+   a store opened in the namespace names it. A name is replaced where it stands: an index's, a
    trigger's and a foreign key's by its place in the statement, a
    relation a string cast to `regclass` names, and, in a function's body,
    a word naming one of the source's relations (not after a `.`). The
@@ -2619,14 +2623,13 @@ On PostgreSQL the step keeps what the old table held, where a new table can:
   of its foreign keys, and the rebuild drops and adds again the keys that
   reference the table (above). An entity nothing references rebuilds as
   before.
-- **The temporary names must fit too.** Planning a rebuild names the
-  temporary table `<entity>__rebuild` and checks its index names as
-  `<entity>__rebuild_<member>` as well, although the step creates the indexes
-  only under their final names, `<entity>_<member>`, after the rename. Where
-  such a name passes PostgreSQL's 63 bytes, planning is refused `JD0004`,
-  naming the temporary entity (`docPath` `/entities/<entity>__rebuild/…`), even
-  though the final name fits. The shortest remedy is a shorter member name: a
-  rebuildable entity's `<entity>_<member>` index names fit in 54 bytes.
+- **The temporary table's name must fit too.** Planning a rebuild names the
+  temporary table `<entity>__rebuild`; where that passes PostgreSQL's 63
+  bytes, planning is refused `JD0004`, naming the temporary entity (`docPath`
+  `/entities/<entity>__rebuild/…`). The step creates the indexes only under
+  their final names, `<entity>_<member>`, after the rename, and an index name
+  past 63 bytes is shortened as an open shortens it (MODEL-FORMAT §3), so no
+  index name refuses a rebuild.
 
 Two deviations from the cited twelve steps, recorded: (1) the
 procedure's `PRAGMA foreign_keys=OFF/ON` bracket is honoured

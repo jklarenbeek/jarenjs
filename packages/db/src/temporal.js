@@ -652,7 +652,7 @@ function planCollectionTemporals(collection, dialect, table) {
  *   indexColumns: (column: string, index: { name: string, unique: boolean }) => string[] | null }}
  */
 function planEntityTemporals(declared, dialect, table) {
-  const { name, entityPath, docColumn, taken, compare, refuseLongName } = table;
+  const { entityPath, docColumn, taken, compare, refuseLongName } = table;
   /** @type {any[]} */
   const generated = [];
   const plan = planCollectionTemporals({ temporals: declared }, dialect,
@@ -674,7 +674,6 @@ function planEntityTemporals(declared, dialect, table) {
     flag: (indexUnique) => {
       for (const temporal of declared) {
         if (temporal.unique !== true && temporal.index !== true) continue;
-        refuseLongName(dialect, `${name}_${temporal.name}`, `the index over '${temporal.name}'`, `${entityPath}/schema/properties/${temporal.name}`);
         indexUnique.set(temporal.name, temporal.unique === true);
       }
     },

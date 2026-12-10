@@ -1,5 +1,6 @@
 //@ts-check
 /** Inert metadata: inspecting a schema must not load its runtime owners. */
+import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
 import { REPLICATION_TABLES } from './replication-tables.js';
 /** The grammar of a name the model gives a table, a column, an index, a rule or a function: an ASCII identifier. */
 export const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -114,6 +115,39 @@ export function isEngineTable(name) {
  */
 export function physicalName(namespace, name) {
   return namespace === undefined ? name : `${namespace}__${name}`;
+}
+
+/**
+ * The longest prefix of `text` that is whole characters and at most `bytes`
+ * bytes of UTF-8 — how an engine that bounds an identifier in bytes clips a
+ * name it derives, so no character is split.
+ * @param {string} text @param {number} bytes
+ * @returns {string}
+ */
+export function clipToBytes(text, bytes) {
+  let kept = '', used = 0;
+  for (const character of text) {
+    used += utf8ByteLength(character);
+    if (used > bytes) break;
+    kept += character;
+  }
+  return kept;
+}
+
+/**
+ * A name the store composes, as an engine that keeps `limit` bytes of an
+ * identifier can hold it: the name itself where it fits, or else clipped at a
+ * character boundary beside a short hash of it whole, so two such names never
+ * become one as the engine's own truncation would make them. A namespace's
+ * prefix on an index named after its table gives the same name whichever is
+ * prefixed: `<ns>__<table>_<name>` is one string.
+ * @param {string} natural @param {number} limit - `Infinity` where the engine keeps any length
+ * @returns {string}
+ */
+export function boundedName(natural, limit) {
+  if (!Number.isFinite(limit) || utf8ByteLength(natural) <= limit) return natural;
+  const suffix = `_${hashContent(natural)}`;
+  return clipToBytes(natural, limit - suffix.length) + suffix;
 }
 
 /**

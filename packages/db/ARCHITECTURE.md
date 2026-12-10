@@ -238,10 +238,14 @@ in the engine, named
 `predicate.termBound`, while a graph load and a native mutation, which
 have no engine path, refuse it by name. SQLite declares none.
 
-An identifier longer than 63 bytes is REFUSED rather than emitted:
-PostgreSQL truncates one silently, and two generated column names that
-share a prefix would become one, which is an index quietly serving
-another path.
+A table or column identifier longer than 63 bytes is REFUSED rather
+than emitted: PostgreSQL truncates one silently, and two generated column
+names that share a prefix would become one, which is an index quietly
+serving another path. An index name the store composes after its table
+(`<table>_<name>`) that passes 63 bytes is shortened instead, clipped
+beside a hash of it whole (`engine-metadata.js` `boundedName`), and the
+name it was shortened from is recorded as the index's comment, which
+introspection reads back (`ddl.js` `naturalNameSql`).
 
 ### Database → model (`src/introspect.js`)
 

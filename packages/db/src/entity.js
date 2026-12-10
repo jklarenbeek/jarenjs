@@ -566,7 +566,7 @@ export function entityCore(connection, entity, entityMapping, validate, runtime 
   /** @type {Map<string, string> | undefined} */
   let indexDescriptions;
   /** One of the table's indexes as a refusal that names it describes it, read on such a refusal only. @param {string} name */
-  const indexNamed = (name) => (indexDescriptions ??= entityIndexesByName(entityMapping)).get(name);
+  const indexNamed = (name) => (indexDescriptions ??= entityIndexesByName(dialect, entityMapping)).get(name);
   /**
    * What a write's failure is classified by: a collision on the key's own
    * constraint is `JD2001` naming the key — or, for a batch the unit of work

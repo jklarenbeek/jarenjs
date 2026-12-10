@@ -119,6 +119,7 @@ describe('the shared catalog read on PostgreSQL', { skip: !PG_URL && 'JAREN_PG_U
       ALTER TABLE a ADD CONSTRAINT a_late CHECK (id < 100) NOT VALID;
       CREATE INDEX a_g ON a (g) WHERE g IS NOT NULL;
       CREATE INDEX a_expr ON a (lower(name), id DESC) INCLUDE (n);
+      COMMENT ON INDEX a_g IS 'jarenjs natural name: a_g';
       CREATE TABLE b2 (p text, q integer, PRIMARY KEY (p, q));
       CREATE TABLE b (x text, y integer, z integer REFERENCES a(id) ON DELETE CASCADE,
         PRIMARY KEY (x, y), FOREIGN KEY (x, y) REFERENCES b2(p, q) ON UPDATE SET NULL);

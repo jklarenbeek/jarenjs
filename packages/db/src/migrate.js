@@ -41,13 +41,13 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
+import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject, namedObjects } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
 export { HISTORY_TABLE, ENGINE_TABLES };
-import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS } from './ddl.js';
+import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS, NATURAL_NAME_MARK } from './ddl.js';
 import { normalizeEntities as normalizeModelEntities, explainMapping as explainModelMapping, asHistory } from './model.js';
 import { storeTemporals } from './temporals.js';
 import { derivedValue, memberAt, registerDeriveFunctions } from './derive.js';
@@ -868,6 +868,18 @@ function intervalDifference(fromPlan, toPlan, disturbedColumns) {
 }
 
 /**
+ * The step that records on an index a link creates the name the store
+ * shortened to fit (`ddl.js` `naturalNameSql`), as a fresh store's open
+ * records it; none where its name was not shortened.
+ * @param {any} toPlan @param {string} index @param {string} table
+ * @returns {{ kind: 'ddl', sql: string, note: string }[]}
+ */
+function naturalNameStep(toPlan, index, table) {
+  const sql = toPlan.naturalNames?.get(index);
+  return sql === undefined ? [] : [{ kind: 'ddl', sql, note: `name index '${index}' on '${table}' by the name it was shortened from` }];
+}
+
+/**
  * A collection's rebuild: the ONE step an engine without `ADD CONSTRAINT`
  * (SQLite) takes where a declared interval's CHECK is added, changed or
  * dropped, and where a container key column leaves, its triggers change or an
@@ -1278,6 +1290,7 @@ function collectionSteps(name, fromPlan, toPlan, toCollection, dialect, mapping)
             unique: toIndex.unique, where: toIndex.where, terms: toIndex.terms, ordered: toIndex.ordered }),
           note: `create index '${indexName}' on '${name}'`,
         });
+        steps.push(...naturalNameStep(toPlan, indexName, name));
       }
     }
     steps.push(...orderIndexCreates(dialect, name, fromPlan, toPlan, createdIndexes));
@@ -3280,6 +3293,7 @@ function planEntityChanges(fromModel, toModel, dialect, steps, report, transform
             sql: dialect.ddl.createIndex({ name: index.name, table: name,
               columns: index.columns, unique: index.unique, where: index.where, terms: index.terms, ordered: index.ordered }),
             note: `create index '${index.name}' on '${name}'` });
+          steps.push(...naturalNameStep(toPlan, index.name, name));
         }
       }
       steps.push(...orderIndexCreates(dialect, name, fromPlan, toPlan, createdIndexes));
@@ -3310,7 +3324,7 @@ function planEntityChanges(fromModel, toModel, dialect, steps, report, transform
       }
     }
     if (inPlace.length > 0 && allocation.length === allocationsBefore && !report.schemaChanged.includes(name)
-      && steps.slice(workStart).every((step) => step.kind === 'ddl' && /^(create|drop) index '/.test(step.note))) {
+      && steps.slice(workStart).every((step) => step.kind === 'ddl' && /^(create|drop|name) index '/.test(step.note))) {
       for (const { program, step } of inPlace) {
         for (const drop of dropping) if (drop.program === program) steps.splice(steps.indexOf(drop), 1);
         for (const create of creating.get(program) ?? []) programs.splice(programs.indexOf(create), 1);
@@ -4883,7 +4897,9 @@ function runSteps(connection, migration, options) {
         // as ddl, distinct on purpose — dry-run always shows it, and a
         // reviewer reads intent from the kind
         try {
-          return connection.exec(executed(current.sql));
+          const recorded = link.recorded(current.sql);
+          const ran = connection.exec(executed(current.sql));
+          return recorded === null ? ran : chain(ran, () => connection.exec(recorded));
         }
         catch (cause) {
           return fail(/** @type {Error} */ (cause).message, /** @type {Error} */ (cause));
@@ -5246,7 +5262,7 @@ function acceptTables(connection, model, expressions) {
 function heldByStore(connection, migration, expressions, namespace = undefined) {
   // a namespace's link executes, and is held by, the text under its own names
   const planned = migration.steps.filter((/** @type {any} */ step) => step.kind === 'ddl')
-    .map((/** @type {any} */ step) => ({ ...step, sql: physicalSql(namespace, step.sql) }));
+    .map((/** @type {any} */ step) => ({ ...step, sql: physicalSql(namespace, step.sql, undefined, connection.dialect.maxIdentifierBytes) }));
   // an open of a link's own from-model reaches nothing ahead of a link to that model
   if (planned.length === 0 || migration.physical || migration.$migration !== '0.2'
     || typeof migration.identity?.to !== 'string' || migration.identity.from === migration.identity.to) return false;
@@ -6098,6 +6114,9 @@ function programNames(migration, dialect, namespace) {
   };
 }
 
+/** The name a statement that creates an index gives it, as the store spells one. */
+const CREATE_INDEX = /^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?"((?:[^"]|"")*)"/;
+
 /** A name as SQLite compares it. @param {string} name */
 const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 
@@ -6112,7 +6131,11 @@ const foldedName = (name) => name.replace(/[A-Z]+/g, (letters) => letters.toLowe
  * name keeps its spelling. Then, in a namespace, every object behind its
  * prefix ({@link physicalSql}). The document is not changed, nor its checksum.
  * @param {any} migration @param {any} dialect @param {string | undefined} namespace
- * @returns {{ sql: (text: string) => string, temporary: (table: string) => string }}
+ * An index a step creates whose name the prefix made too long to keep is
+ * named so ({@link physicalSql}), and `recorded` is the statement that
+ * records the name it was shortened from, as a fresh store's open records it
+ * (`ddl.js` `naturalNameSql`); `null` for every other statement.
+ * @returns {{ sql: (text: string) => string, temporary: (table: string) => string, recorded: (text: string) => string | null }}
  */
 function linkStatements(migration, dialect, namespace) {
   const programs = programNames(migration, dialect, namespace);
@@ -6148,9 +6171,16 @@ function linkStatements(migration, dialect, namespace) {
         const [action, table, column, referenced] = block;
         return allocationBlock(dialect, action, physical(named(table)), column, referenced === undefined ? undefined : physical(named(referenced)));
       }
-      return physicalSql(namespace, local(text), programs);
+      return physicalSql(namespace, local(text), programs, dialect?.maxIdentifierBytes);
     },
     temporary: (table) => physicalName(namespace, named(`${table}__rebuild`)),
+    recorded: (text) => {
+      const created = CREATE_INDEX.exec(text)?.[1];
+      if (namespace === undefined || created === undefined || dialect?.ddl?.commentOnIndex === undefined) return null;
+      const natural = physicalName(namespace, named(created.replace(/""/g, '"')));
+      const name = boundedName(natural, dialect.maxIdentifierBytes);
+      return name === natural ? null : dialect.ddl.commentOnIndex(name, NATURAL_NAME_MARK + natural);
+    },
   };
 }
 
@@ -6516,7 +6546,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
               // a namespace's run shows the text it executes
               const linked = linkStatements(migration, dialect, names.namespace), executed = linked.sql;
               for (const migrationStep of migration.steps) {
-                if (migrationStep.kind === 'ddl') rendered.push(executed(migrationStep.sql));
+                if (migrationStep.kind === 'ddl') rendered.push(executed(migrationStep.sql), ...[linked.recorded(migrationStep.sql) ?? []].flat());
                 else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, executed(migrationStep.sql));
                 else if (migrationStep.kind === 'table') {
                   rendered.push(`-- guarded table '${migrationStep.plan.table}'`, ...[...migrationStep.plan.statements, ...migrationStep.plan.finish]

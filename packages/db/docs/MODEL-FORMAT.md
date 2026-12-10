@@ -356,8 +356,9 @@ objects that meet in one name are
 `JD0004` at the second, before any statement: met at open instead, the
 second `CREATE … IF NOT EXISTS` was skipped — an index went unenforced,
 or an entity and a collection whose names differ only in case shared
-one table. A name PostgreSQL would truncate (over 63 bytes) is `JD0004`
-at the member that names it.
+one table. A table or column name PostgreSQL would truncate (over 63
+bytes) is `JD0004` at the member that names it; an index name is
+shortened instead (below).
 
 **A time series needs no new declaration.** A composite index whose
 LAST path is a finite numeric epoch member is the whole physical
@@ -711,17 +712,27 @@ a control character, on SQLite) is `JD0004`. A backslash in a name is
 written escaped, so the path names the member literally — never the
 member a JSON escape spelled in the name would decode to.
 
-A name the plan gives a table, a column or an index is held whole or
-refused. PostgreSQL keeps 63 bytes of an identifier and truncates a
-longer one silently, so two names that share a prefix would be one: on
-PostgreSQL a planned name past 63 bytes — `gx_<member>` for an indexed
-member, `<collection>_<index name>`, an entity's table, columns,
-`<entity>_<property>` indexes, join tables and their `<Entity>_key`
-columns (§9.3) — is `JD0004` at the model member it comes from, before
-any statement; a join table, a join column and the column of a `via`
+A name the plan gives a table or a column is held whole or refused.
+PostgreSQL keeps 63 bytes of an identifier and truncates a longer one
+silently, so two names that share a prefix would be one: on PostgreSQL a
+planned name past 63 bytes — `gx_<member>` for an indexed member, an
+entity's table and columns, join tables and their `<Entity>_key` columns
+(§9.3) — is `JD0004` at the model member it comes from, before any
+statement; a join table, a join column and the column of a `via`
 reference the schema does not declare come from no member of their own
-and name their entity (`/entities/<Entity>`). SQLite holds a
-name of any length. An index name PostgreSQL already gives one of the
+and name their entity (`/entities/<Entity>`). An index the store names
+after its table — `<collection>_<index name>`, `<entity>_<property>`,
+`<entity>_<index name>` — is shortened instead where that name passes 63
+bytes, the table's name and the index's each fitting: a namespace's
+prefix on the table (`<namespace>__`), the `shadow__` of a migration's
+proof in the store's own schema, or a long table and index name together.
+It is the name clipped at a character boundary beside a short hash of it
+whole, 63 bytes, so it fits and two such names stay two; the name it was
+shortened from is recorded as the index's comment (`jarenjs natural name:
+<name>`), which `introspect()` reads back, so a model derived without the
+model in hand names the index as it was declared. A comment of anyone
+else's is not read as a name. A name that fits is the one it always was,
+and SQLite holds a name of any length. An index name PostgreSQL already gives one of the
 table's own objects — its primary key's index `<table>_pkey`, a serial
 column's sequence `<table>_<column>_seq` (`rid`, an allocated key) — is
 `JD0004` at the member or index too: the table is created first, so the
@@ -2369,7 +2380,7 @@ undefined`, as on every coded error.*
 | `JD0001` | the SQLite library is below the supported floor |
 | `JD0002` | the existing database disagrees with the declared model (a SQLite file whose text encoding is not UTF-8 included), or the open failed in the driver |
 | `JD0003` | the driver binding is unavailable on this runtime |
-| `JD0004` | a declared index cannot be mapped to a column, or a planned table, column or index name is longer than the engine holds (PostgreSQL: 63 bytes, refused when the model is planned; §3), or an index would take a name PostgreSQL gives one of the table's own objects (`<table>_pkey`, `<table>_<column>_seq`; §3), or a store-owned entity's member would take the name of the table's own document column (`doc`), of its row identity column on PostgreSQL (`rid`), or of another member's column as the engine compares names (SQLite folds ASCII case; §9.2), or a collection, entity or join table named like one of the engine's own tables (`_jaren_migrations`, `_jaren_jobs`, `_jaren_changes`, `_jaren_owner`, …; §9.4) or in the form a store namespace gives its own tables (`<namespace>__<name>`, a lower-case namespace id before the first `__`) |
+| `JD0004` | a declared index cannot be mapped to a column, or a planned table or column name is longer than the engine holds (PostgreSQL: 63 bytes, refused when the model is planned; an index name is shortened instead; §3), or an index would take a name PostgreSQL gives one of the table's own objects (`<table>_pkey`, `<table>_<column>_seq`; §3), or a store-owned entity's member would take the name of the table's own document column (`doc`), of its row identity column on PostgreSQL (`rid`), or of another member's column as the engine compares names (SQLite folds ASCII case; §9.2), or a collection, entity or join table named like one of the engine's own tables (`_jaren_migrations`, `_jaren_jobs`, `_jaren_changes`, `_jaren_owner`, …; §9.4) or in the form a store namespace gives its own tables (`<namespace>__<name>`, a lower-case namespace id before the first `__`) |
 | `JD0005` | the model document is invalid |
 | `JD0006` | an open option named a pragma this store does not configure |
 | `JD0007` | the pragma cannot be applied on this driver or store |

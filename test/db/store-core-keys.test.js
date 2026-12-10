@@ -493,10 +493,6 @@ describe('a name PostgreSQL cannot hold is refused when the model is planned', (
   const CASES = [
     ['an index over a long member', { $model: '0.1', collections: { c: { schema: { type: 'object', properties: { [LONG]: { type: 'string' } } },
       key: '/id', indexes: [{ name: 'byM', path: `$.${LONG}` }] } } }, `gx_${LONG}`, '/collections/c/indexes/0/path'],
-    ['a long index name', { $model: '0.1', collections: { c: { schema: { type: 'object' }, key: '/id', indexes: [{ name: 'i'.repeat(62), path: '$.a' }] } } },
-      `c_${'i'.repeat(62)}`, '/collections/c/indexes/0/name'],
-    ['a unique long property', { $model: '0.1', entities: { E: { schema: { type: 'object', properties: { ...KEY,
-      ['p'.repeat(62)]: { type: 'string', 'x-entity': { unique: true } } } } } } }, `E_${'p'.repeat(62)}`, `/entities/E/schema/properties/${'p'.repeat(62)}`],
     ['a long property', { $model: '0.1', entities: { E: { schema: { type: 'object', properties: { ...KEY,
       ['q'.repeat(64)]: { type: 'string' } } } } } }, 'q'.repeat(64), `/entities/E/schema/properties/${'q'.repeat(64)}`],
   ];

@@ -5284,6 +5284,35 @@ alone.
   is unchanged. Another `54000`, a statement past one of the server's other
   limits, keeps the generic sentence.
 
+## 130. An index name past PostgreSQL's 63 bytes is shortened, not refused
+
+An index the store names after its table — `<collection>_<index name>`,
+`<entity>_<property>`, `<entity>_<index name>` — was refused `JD0004` on
+PostgreSQL where that name passed the 63 bytes the server keeps. A prefix
+the store adds itself counted: a namespace's (`<namespace>__`), and the
+`shadow__` of a migration's proof in the store's own schema. So a model that
+opened in a schema of its own could be refused its proof there, or as a
+namespace of a shared schema (a 59-byte index name is 67 bytes behind
+`shadow__` or `tenant__`).
+
+- Such a name is now clipped at a character boundary beside a short hash of
+  the whole name, 63 bytes: it fits, and two names that share their first 63
+  bytes stay two, where the server's own truncation would make them one.
+- The whole name is recorded as the index's comment (`jarenjs natural name:
+  <name>`). `introspect()` reads it back, so a model derived from the schema
+  names the index as the model declared it; a comment anyone else wrote is
+  not read as a name.
+- An open, a link run in a namespace, the proof in the store's own schema and
+  a move into a namespace name and record it alike. The proof's prefix
+  counts as a namespace's does, so a model near the limit is proven under
+  the rule it runs under.
+- Nothing that opened before changes: only names that were refused take the
+  rule. A host that cut its own names to fit (55 bytes behind `tenant__`)
+  meets nothing new, and SQLite, which keeps a name of any length, is as it
+  was. A table or column name past 63 bytes is still refused `JD0004`.
+- A rebuild's temporary is no longer refused for its index names, which the
+  step never creates (MIGRATION-FORMAT, rebuild).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
