@@ -289,7 +289,6 @@ describe('the indexes the store creates in the order a statement reads', () => {
     for (const [index, pointer, message] of [
       [{ name: 'by_s', path: '$.s', doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /none of its members \('\$\.s'\) holds numbers alone/],
       [{ name: 'by_sk', path: ['$.s', '$.k'], doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /none of its members \('\$\.s', '\$\.k'\) holds numbers alone/],
-      [{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /declares 'unique'/],
       [{ name: 'by_n', path: '$.n', where: { $eq: ['$.s', 'x'] }, doubleOrder: true }, '/collections/c/indexes/0/doubleOrder', /declares 'where'/],
       [{ name: 'by_n', path: '$.n', doubleOrder: 1 }, '/collections/c/indexes/0/doubleOrder', /true or false/],
     ]) {
@@ -364,5 +363,75 @@ describe('an index beside one whose number follows another member', () => {
     await context.pool.query(`SET search_path TO "${context.schema}"; DROP INDEX "r_by_gn$double"; CREATE INDEX "r_by_gn$double" ON r ("gx_g" NULLS FIRST, gx_n NULLS FIRST, rid)`);
     const opened = await openStore(GROUPED, { driver: context.driver() }).then(async (/** @type {any} */ s) => { await s.close(); return null; }, (/** @type {any} */ error) => error);
     assert.ok(opened?.code === 'JD0002' && /index 'r_by_gn\$double' keys \(gx_g, gx_n, rid\)/.test(opened.message), opened?.message);
+  }));
+});
+
+/** A unique number member that declares doubleOrder: its own index keys the digits, the index beside the double. */
+const UNIQUE_N = { $model: '0.1',
+  collections: { u: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, n: { type: 'number' } } },
+    indexes: [{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }] } },
+  entities: { Q: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, n: { type: 'number' } } },
+    indexes: [{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }] } } };
+/** The first rows by the number, descending where asked. @param {string} root @param {boolean} [desc] */
+const byNumber = (root, desc = false) => ({ $subsequence: [{ $for: { it: `$${root}[*]` },
+  $orderby: [desc ? { $key: '$it.n', $dir: 'desc' } : '$it.n'], $return: '$it.id' }, 0, 6] });
+
+describe('an index beside a unique number member\'s', () => {
+  it('keys the double beside the unique index, which keeps its own key, on PostgreSQL alone', () => {
+    const plan = planCollection('u', normalizeModel(UNIQUE_N).get('u'), dialect);
+    assert.deepEqual(plan.orderIndexes.map((/** @type {any} */ index) => orderIndexSqlOf(index, 'u')),
+      [`CREATE INDEX "u_by_n$double" ON "u" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    assert.ok(plan.createSql.includes('CREATE UNIQUE INDEX "u_by_n" ON "u" ("gx_n")'), plan.createSql.join('\n'));
+    assert.deepEqual(planCollection('u', normalizeModel(UNIQUE_N).get('u'), sqliteDialect).orderIndexes, []);
+    // a link that declares it on a kept unique index creates the index beside, and one that drops the declaration drops it
+    const undeclared = { $model: '0.1', collections: { u: { ...UNIQUE_N.collections.u, indexes: [{ name: 'by_n', path: '$.n', unique: true }] } } };
+    const declared = { $model: '0.1', collections: { u: UNIQUE_N.collections.u } };
+    assert.deepEqual(planMigration(undeclared, declared, { dialect, id: 'declare' }).migration.steps.map((/** @type {any} */ step) => step.sql),
+      [`CREATE INDEX "u_by_n$double" ON "u" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    assert.deepEqual(planMigration(declared, undeclared, { dialect, id: 'undeclare' }).migration.steps.map((/** @type {any} */ step) => step.sql),
+      ['DROP INDEX IF EXISTS "u_by_n$double"']);
+  });
+
+  it('orders a window and a load through it, answers as the engine, keeps the member unique, reads it back and reopens', { skip: !PG_URL && 'JAREN_PG_URL is not set' }, () => withCapture(async (context) => {
+    let store = await openStore(UNIQUE_N, { driver: context.captured() });
+    try {
+      for (let i = 0; i < 400; i++) {
+        await store.collection('u').insert({ id: `u${String(i).padStart(3, '0')}`, n: (i * 37) % 401 + (i % 2) / 2 });
+        store.entity('Q').create({ id: `q${String(i).padStart(3, '0')}`, n: (i * 53) % 401 - 200 });
+      }
+      await store.saveChanges();
+    }
+    finally { await store.close(); }
+    const indexes = await created(context);
+    for (const sql of ['CREATE UNIQUE INDEX u_by_n ON u (gx_n)', 'CREATE INDEX "u_by_n$double" ON u (DOUBLE(gx_n) NULLS FIRST, rid)',
+      'CREATE UNIQUE INDEX "Q_by_n" ON "Q" (n)', 'CREATE INDEX "Q_by_n$double" ON "Q" (DOUBLE(n) NULLS FIRST, rid)'])
+      assert.ok(indexes.includes(sql), `${sql}\n${indexes.join('\n')}`);
+    store = await openStore(UNIQUE_N, { driver: context.captured() });
+    try {
+      /** @type {[string, () => Promise<any>, () => Promise<any>][]} */
+      const reads = [];
+      for (const desc of [false, true]) {
+        reads.push(['u_by_n$double', () => store.collection('u').execute(byNumber('', desc)), () => store.collection('u').execute(byNumber('', desc), { pushdown: false })],
+          ['Q_by_n$double', () => store.execute(byNumber('.Q', desc)), () => store.execute(byNumber('.Q', desc), { pushdown: false })]);
+      }
+      for (const [index, read, engine] of reads) {
+        assert.deepEqual(await read(), await engine(), index);
+        const plan = await planOfCall(context, read);
+        assert.match(plan, new RegExp(`Index Scan (Backward )?using "${index.replace('$', '\\$')}" `), `${index}: ${plan}`);
+        assert.doesNotMatch(plan, /(^|\n)\s*(->\s+)?Sort\n/, plan);
+      }
+      // a load ordered by the member reads it too
+      const Q = store.entity('Q').asNoTracking();
+      const load = () => Q.load({ orderBy: ['$it.n'], take: 6 });
+      assert.deepEqual((await load()).map((/** @type {any} */ row) => row.n), [-200, -199, -198, -197, -196, -195]);
+      assert.match(await planOfCall(context, load), /Index Scan using "Q_by_n\$double" /);
+      // the unique index still refuses a second row of the member
+      await assert.rejects(store.collection('u').insert({ id: 'dup', n: 0 }), (/** @type {any} */ error) => typeof error.code === 'string', 'a duplicate is refused');
+      const { model: derived } = await store.introspect();
+      assert.deepEqual([derived.collections.u.indexes, derived.entities.Q.indexes],
+        [[{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }], [{ name: 'by_n', path: '$.n', unique: true, doubleOrder: true }]]);
+      await (await openStore(derived, { driver: context.driver() })).close();
+    }
+    finally { await store.close(); }
   }));
 });

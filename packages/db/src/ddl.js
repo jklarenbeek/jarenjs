@@ -1567,8 +1567,9 @@ export function ordersIndex(dialect, index) {
 
 /**
  * The indexes beside each declared index that declares `doubleOrder`
- * (MODEL-FORMAT §2) over a number column ({@link ordersIndex}: non-unique,
- * over columns alone), on an engine whose column holds the digits a writer
+ * (MODEL-FORMAT §2) over a number column ({@link ordersIndex}: over columns
+ * alone, a unique one included, whose own key orders the digits a writer
+ * spelled), on an engine whose column holds the digits a writer
  * spelled (`decimalDigits`): a statement orders such a member as the double
  * the engine holds (`doubleRead`), and a join compares it so, which the
  * column's own index (what a comparison seeks, kept plain) does not key. One
@@ -2115,8 +2116,8 @@ export function heldOrdered(dialect, have, columns, want) {
  * A table's declared indexes as introspection reads them back: an `ordered`
  * one ({@link heldOrdered}) as the plain index over its columns it was
  * declared as, and one beside a number's that keys its double
- * ({@link orderIndexesOf}) as that index's `doubleOrder`, which plans it
- * again: named for it, a non-unique B-tree of the model's
+ * ({@link orderIndexesOf}) as that index's `doubleOrder`, unique or not,
+ * which plans it again: named for it, a non-unique B-tree of the model's
  * shape under no condition, keying the double of its first column `NULLS
  * FIRST` and the row identity, or its columns in order, a number's as its
  * double, each `NULLS FIRST`, and the row identity. Any other index is read
@@ -2140,7 +2141,7 @@ export function readOrderedIndexes(dialect, indexes) {
   const kept = read.filter((index) => {
     if (index.unique || index.partial || index.shaped !== true || index.columns.at(-1) !== identity
       || index.options !== orderedOptions(index.columns.length - 1) || !index.columns.includes(null)) return true;
-    const of = read.find((candidate) => !candidate.unique && !candidate.partial && candidate.columns[0] !== null
+    const of = read.find((candidate) => !candidate.partial && candidate.columns[0] !== null
       && kindIndexName(dialect, candidate.name, 'double') === index.name);
     // the declared index's columns, each as it stands or keyed by its double, and
     // just the first where that is a number's double, as orderIndexesOf plans them

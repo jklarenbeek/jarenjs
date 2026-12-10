@@ -173,8 +173,10 @@ more index every write that sets the member keeps. A unique index under a
 condition keeps its plain spelling, and so does an index over a column that
 holds no NULL (a composite key's member, ordered with the default placement),
 over a calendar member's key columns, a derived column or a declared
-expression, and a join table's. A unique index cannot declare `doubleOrder`,
-so an ordering over a unique number member is sorted. An ordering whose leading term places the empty key where such an index
+expression, and a join table's. A unique index led by a number column keeps
+its plain spelling, the digits a writer spelled; one that declares
+`doubleOrder` has the index beside over the double, non-unique, as any other
+does, so an ordering over a unique number member reads that. An ordering whose leading term places the empty key where such an index
 does not — ascending with `$empty: 'greatest'` (`ASC NULLS LAST`), which the
 index places first, or descending with it (`DESC NULLS FIRST`), which the index
 read backward places last — over a member such an index leads under no

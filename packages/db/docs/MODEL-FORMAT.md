@@ -398,7 +398,9 @@ number read:
 ```
 
 The member may follow others: an index over `["$.scopeId", "$.seq"]` that
-declares it serves a page of one scope ordered by `seq`. On PostgreSQL, whose
+declares it serves a page of one scope ordered by `seq`. A unique index may
+declare it too: its own key keeps the member unique, and the index beside,
+never unique, orders it. On PostgreSQL, whose
 number column holds the digits a writer spelled, the store creates beside the
 index one that keys that double (`<table>_<name>$double`, POSTGRESQL.md,
 "Indexes in the order a statement reads"): after the index's earlier members
@@ -407,8 +409,8 @@ column holds the double, the index is its own, and the declaration changes
 nothing. It is one more index every write that sets the member keeps, which
 is why it is declared and not the default. `doubleOrder` is `true` or `false`
 (`JD0005` otherwise, `false` by default), on a collection's or an entity's
-`indexes` entry over member paths; on a unique index, one with a `where`, an
-`expression` or a `derive`, or one none of whose members holds numbers alone, it is
+`indexes` entry over member paths; on one with a `where`, an `expression` or
+a `derive`, or one none of whose members holds numbers alone, it is
 `JD0004`. A link that declares it on a kept index creates the index beside, and
 one that takes it away drops it (MIGRATION-FORMAT §3).
 

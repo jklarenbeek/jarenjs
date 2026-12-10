@@ -4970,6 +4970,23 @@ before it: 26 ms halfway through 200,000 rows, 53 ms near the end.
 - A table an earlier release created, whose indexes are plain, keeps one
   statement, as before.
 
+## 115. A unique index may declare `doubleOrder`
+
+A unique index refused `doubleOrder` (`JD0004`, "declares 'unique'"), so on
+PostgreSQL, whose number column holds the digits a writer spelled, an
+ordering over a unique number member sorted every row.
+
+- A unique index over member paths under no condition now accepts
+  `doubleOrder: true`. On PostgreSQL the store creates the index beside it
+  (`<table>_<name>$double`), non-unique, keying the double `NULLS FIRST` and
+  the row identity, so a window and a load's `orderBy` over the member read
+  it in either direction, with no sort. The unique index keeps its key and
+  still refuses a second row of the member.
+- `introspect()` reads the pair back as one declaration, `unique: true,
+  doubleOrder: true`. A link that adds the declaration to a kept unique index
+  creates the index beside, and one that takes it away drops it.
+- On SQLite the column holds the double, and the declaration changes nothing.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
