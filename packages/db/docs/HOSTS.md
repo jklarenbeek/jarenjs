@@ -1042,11 +1042,11 @@ On pool-3-readers, `reads: 'parallel'` runs the Store-level mixed work 2.47× fa
 
 | Bun 1.4.5 executable | Rows written | Rows streamed | Long read ms | Event-loop max ms |
 |---|---:|---:|---:|---:|
-| worker | 20001 | 20001 | 413.64 | 2.61 |
-| pool | 20001 | 20001 | 404.96 | 3.04 |
-| in-thread | 20001 | 20001 | 95.48 | 95.37 |
+| worker | 20001 | 20001 | 343.09 | 1.69 |
+| pool | 20001 | 20001 | 404.64 | 3.22 |
+| in-thread | 20001 | 20001 | 81.93 | 81.85 |
 
-Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 2.61 ms against the 50 ms bound and took 4.33× as long as the in-thread binding, which held the loop 95.37 ms. The pool host held the event loop at most 3.04 ms against the 50 ms bound and took 4.24× as long as the in-thread binding, which held the loop 95.37 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 550391 bytes with Bun, 622131 with esbuild.
+Built with `bun build --compile ./worker-app.js ./worker-endpoint.js --outfile worker-hosts-bun` and run with every source and module path removed; the long read is 5 whole-collection reads of 20001 rows. The worker host held the event loop at most 1.69 ms against the 50 ms bound and took 4.19× as long as the in-thread binding, which held the loop 81.85 ms. The pool host held the event loop at most 3.22 ms against the 50 ms bound and took 4.94× as long as the in-thread binding, which held the loop 81.85 ms. Built without the second entrypoint, the open refused: worker JD0003 (retryable: false), pool JD0003 (retryable: false). The side-effect import of `@jarenjs/db/worker-endpoint`, bundled alone, keeps the endpoint: 550121 bytes with Bun, 621957 with esbuild.
 
 | Include accounting | Encoded bytes | Time p50 ms | Uncollected heap growth p50 MiB |
 |---|---:|---:|---:|
