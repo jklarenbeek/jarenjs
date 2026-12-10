@@ -1002,13 +1002,17 @@ export function postgresDialect(options = undefined) {
     // neither side — and the string equality's column among the rows'
     // values at its position, an array the planner reads once, so the
     // column's index seeks it and the membership is the filter of the rows
-    // it finds
+    // it finds. Without a string's equality, a number's (`range`) is the
+    // interval of decimals its literal names: the column's values in some
+    // row's interval are found through the column's index, one range seek a
+    // row, as `intervalIn` finds a list's, and the column among them seeks
     pairsIn: (rowsSql, body, seek) => {
       const rows = `jsonb_array_elements((${rowsSql})::jsonb) AS "pair"(e)`;
       const read = (/** @type {number} */ at, /** @type {'text' | 'number'} */ kind) => (kind === 'text'
         ? `(("pair".e ->> ${at}) COLLATE "C")` : `(("pair".e ->> ${at})::numeric)`);
-      return `(${seek.column} = ANY(ARRAY(SELECT ${read(seek.at, 'text')} FROM ${rows})) `
-        + `AND EXISTS (SELECT 1 FROM ${rows} WHERE ${body(read)}))`;
+      const sought = seek.range === undefined ? `SELECT ${read(seek.at, 'text')} FROM ${rows}`
+        : `SELECT DISTINCT ${seek.range.inner} FROM ${rows} JOIN ${seek.range.table} AS ${seek.range.alias} ON ${seek.range.within(read)}`;
+      return `(${seek.column} = ANY(ARRAY(${sought})) AND EXISTS (SELECT 1 FROM ${rows} WHERE ${body(read)}))`;
     },
     inList: (valueSql, listSql, kind, branched = false) => {
       const list = `((${listSql})::jsonb)`;

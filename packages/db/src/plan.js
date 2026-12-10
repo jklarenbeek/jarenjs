@@ -4338,6 +4338,11 @@ export function entityShape(entity, entityMapping, zoneStamp = null) {
   /** @type {Map<string, any>} */
   const flavors = new Map();
   const keyHolding = keyHoldingColumns(entityMapping);
+  // the columns an index of the table leads under no condition: a column's
+  // own (`x-entity.index`, `unique`) and an entity index's first column
+  const leading = new Set([...(entityMapping.indexes ?? []).map((/** @type {any} */ index) => index.property),
+    ...(entityMapping.entityIndexes ?? []).filter((/** @type {any} */ index) => index.where === undefined && index.columns.length > 0)
+      .map((/** @type {any} */ index) => index.columns[0])]);
   for (const column of entityMapping.columns) {
     const epoch = column.source === 'epoch(document)';
     flavors.set(canonicalOf([{ name: column.name }]), {
@@ -4360,6 +4365,8 @@ export function entityShape(entity, entityMapping, zoneStamp = null) {
       // at the open of an adopted table or view), else a key of a table (a
       // join table's two sides among them), which its primary key keeps from NULL
       notNull: column.notNull ?? ((entityMapping.keys ?? []).includes(column.name) && entityMapping.kind !== 'view'),
+      // a column an index leads, which a pair's equality of it seeks through (emit.js `foldPairs`)
+      ...(leading.has(column.name) ? { indexed: true } : {}),
     });
   }
   // an inferred foreign key has no property of its own: its column
@@ -4418,6 +4425,7 @@ export function entityPathRef(node, slot, shape) {
       ...(flavored.holdsKey === true ? { holdsKey: true } : {}),
       ...(flavored.keyDigits === undefined ? {} : { keyDigits: flavored.keyDigits }),
       ...(flavored.notNull === true ? { notNull: true } : {}),
+      ...(flavored.indexed === true ? { indexed: true } : {}),
     };
   }
   // a nested path rides the JSONB document with the phase-A guards;
@@ -5026,7 +5034,8 @@ export function planEntityPredicate(node, slot, shape, narrows = false) {
       flavor: flavored.flavor, storage: flavored.storage, format: flavored.format,
       codec: flavored.codec, codecColumn: flavored.codecColumn, nullPolicy: flavored.nullPolicy,
       ...(flavored.holdsKey === true ? { holdsKey: true } : {}),
-      ...(flavored.keyDigits === undefined ? {} : { keyDigits: flavored.keyDigits }) };
+      ...(flavored.keyDigits === undefined ? {} : { keyDigits: flavored.keyDigits }),
+      ...(flavored.indexed === true ? { indexed: true } : {}) };
     if (flavored.codec === 'integer' && pred.p === 'cmp' && typeof pred.operand.lit === 'number') {
       // an integer column takes no fraction, infinity or 64-bit overflow as a
       // value of its own type (PostgreSQL refuses the statement), and holds

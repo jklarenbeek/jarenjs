@@ -402,6 +402,26 @@ describe('PostgreSQL: the predicate term bound', { skip: !url && 'JAREN_PG_URL i
     assert.deepEqual(sorted(await items.execute(overItems(pairs(500)))), rowsOf(500, () => true));
   });
 
+  it("pairs of an indexed number's equality and a range seek the number's index, one membership and one term", async () => {
+    // the even pairs hold their row, the odd ones' range excludes it
+    const numbers = { $or: Array.from({ length: 500 }, (_, i) =>
+      ({ $and: [{ $eq: ['$it.n', 2 * i] }, { [i % 2 === 0 ? '$ge' : '$gt']: ['$it.sku', `s${2 * i}`] }] })) };
+    const expected = sorted(Array.from({ length: 250 }, (_, i) => `i${4 * i}`));
+    const explained = await store.explain(overItem(numbers));
+    assert.equal(explained.mode, 'native');
+    assert.equal(explained.sql.split(' EXISTS (SELECT 1 FROM jsonb_array_elements(').length - 1, 2, explained.sql.slice(0, 2000));
+    // each membership finds the number's values through its index, by the intervals its rows bind
+    assert.equal(explained.sql.split('"t0"."n" = ANY(ARRAY(SELECT DISTINCT "pair_row"."n" FROM jsonb_array_elements(').length - 1, 2,
+      explained.sql.slice(0, 2000));
+    assert.deepEqual(await store.execute(overItem(numbers)), expected);
+    assert.deepEqual(await store.execute(overItem(numbers), { pushdown: false }), expected);
+    assert.deepEqual(sorted((await store.entity('Item').asNoTracking().load({ where: numbers })).map((/** @type {any} */ row) => row.id)), expected);
+    // a number that rounds to the literal's double is its equal there, as in the engine
+    const near = { $or: [0, 1].map((i) => ({ $and: [{ $eq: ['$it.n', 3 + i * 1e-17] }, { $ge: ['$it.sku', 's'] }] })) };
+    assert.ok((await store.explain(overItem(near))).sql.includes('= ANY(ARRAY(SELECT DISTINCT'));
+    assert.deepEqual(sorted(await store.execute(overItem(near))), ['i3']);
+  });
+
   it('a live registration over 129 leaves re-snapshots through execute(), where the engine answers it', async () => {
     // an asynchronous host maintains every registration by re-snapshot,
     // and a snapshot is an execute() of the document: the bound is met

@@ -438,9 +438,11 @@ export function planOrder(plan) {
  * `predicateTerms`): a conjunction of two or more comparisons with literals —
  * `eq`, `lt`, `le`, `gt` or `ge` — of an entity's own columns or a
  * collection's members of one declared type, a string with a string, a number
- * or integer with a number (a collection's within ±(2^53 − 1)), one of them a
- * string's equality, the membership's seek. `null` for any other disjunct,
- * which stays as it is.
+ * or integer with a number (a collection's within ±(2^53 − 1)), one of them an
+ * equality the membership seeks: a string's, or a number's over an entity
+ * column an index leads under no condition that holds no key (`indexed`), its
+ * literal's interval of decimals found through that index. `null` for any
+ * other disjunct, which stays as it is.
  * @param {any} pred
  * @returns {string | null}
  */
@@ -460,7 +462,10 @@ export function pairKey(pred) {
       : (type === 'integer' || type === 'number') && typeof lit === 'number' && Number.isFinite(lit)
         && (ref.flavor !== undefined || Math.abs(lit) <= Number.MAX_SAFE_INTEGER);
     if (!fits) return null;
-    if (type === 'string' && item.op === 'eq') seeks = true;
+    // the membership seeks a string's equality, or a number's over an entity
+    // column an index leads, by the interval of decimals its literal names
+    if (item.op === 'eq' && (type === 'string'
+      || (ref.flavor === 'entity-column' && ref.indexed === true && ref.holdsKey !== true))) seeks = true;
     parts.push([ref, item.op]);
   }
   return seeks ? JSON.stringify(parts) : null;

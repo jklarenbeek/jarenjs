@@ -5073,6 +5073,22 @@ them.
   plan that it plans otherwise, such as a step an earlier release spelled
   differently.
 
+## 121. On PostgreSQL pairs of an indexed number's equality are one term
+
+An `$or` of `$and` pairs folded into one membership only where each pair held
+a string's equality (§116); pairs whose equality was a number's compiled per
+leaf, and past 64 of them a query ran in the engine.
+
+- Over an entity, pairs whose equality compares a number or integer column
+  that an index leads under no condition, and that holds no key, are now one
+  membership and one term: the column's values in each pair's interval are
+  found through that index, and the comparisons run once over the pairs.
+- Measured over 20,000 rows: 64 pairs took 3.6 ms and take 3.4 ms; 500 pairs
+  run natively in 76 ms, where the engine took 0.91 s for the same rows.
+- A query, a graph load or a profile that stayed under the bound only by
+  having fewer pairs may now carry more. Pairs over a column no index leads,
+  a key, or a collection's member count per comparison as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

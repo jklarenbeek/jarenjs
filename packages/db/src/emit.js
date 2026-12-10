@@ -1541,7 +1541,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         return balancedJoin(foldPairs(dialect, pred.items, (item) => pairShape(dialect, item, (slots) => { shaping = slots; },
           (leaf) => (dialect.typedExtract !== true || beyondSafeInteger(leaf.operand.lit)
             || (typeof leaf.operand.lit === 'number' && comparesAsJson(leaf.ref)) ? null : emitPred(leaf)),
-          (leaf) => comparedValue(leaf.ref, 'text', false)), emitPred, param) ?? pred.items.map(emitPred), 'OR');
+          (leaf) => comparedValue(leaf.ref, 'text', false), () => null), emitPred, param) ?? pred.items.map(emitPred), 'OR');
       case 'not':
         return `NOT ${emitPred(pred.item)}`;
       case 'const':
@@ -1980,16 +1980,20 @@ function foldPairs(dialect, items, shapeOf, emitItem, param) {
     if (shape === null || group === undefined || group.length < 2) out.push(emitItem(item));
     else if (group[0] === i) {
       const rows = param({ literal: JSON.stringify(group.map((at) => /** @type {PairShape} */ (shapes[at]).values)) });
-      out.push(dialect.pairsIn(rows, (/** @type {(at: number, kind: 'text' | 'number') => string} */ read) =>
-        shape.template.replace(PLACEHOLDER, (/** @type {string} */ _, /** @type {string} */ at) => read(Number(at), shape.kinds[Number(at)])),
-      shape.seek));
+      /** @param {string} sql @returns {(read: (at: number, kind: 'text' | 'number') => string) => string} */
+      const reading = (sql) => (read) => sql.replace(PLACEHOLDER, (/** @type {string} */ _, /** @type {string} */ at) =>
+        read(Number(at), shape.kinds[Number(at)]));
+      const { seek } = shape;
+      out.push(dialect.pairsIn(rows, reading(shape.template), seek.range === undefined ? seek
+        : { column: seek.column, at: seek.at, range: { ...seek.range, within: reading(seek.range.within) } }));
     }
   });
   return out;
 }
 
 /**
- * @typedef {{ key: string, template: string, kinds: ('text' | 'number')[], seek: { column: string, at: number },
+ * @typedef {{ key: string, template: string, kinds: ('text' | 'number')[],
+ *   seek: { column: string, at: number, range?: { table: string, alias: string, inner: string, within: string } },
  *   values: unknown[] }} PairShape
  */
 
@@ -1998,23 +2002,32 @@ function foldPairs(dialect, items, shapeOf, emitItem, param) {
  * ({@link foldPairs}): its comparisons over placeholders, the kind of each
  * slot (its comparison's literal's), the values they bind, and the read its
  * first string equality compares with the slot that equality binds, which
- * the membership seeks; the key two disjuncts spelled alike share. `null`
- * where a comparison is none the membership reads (`emitLeaf` answers
- * `null`) or a value is none a JSON value carries to the server.
+ * the membership seeks; the key two disjuncts spelled alike share. Without
+ * a string equality, a number's equality over a column an index leads
+ * (`seekRange`) is the seek: the interval of decimals its literal names, two
+ * slots, the column's values in it found through the index (`range`: the
+ * comparison over the joined row). `null` where a comparison is none the
+ * membership reads (`emitLeaf` answers `null`), a value is none a JSON value
+ * carries to the server, or nothing seeks.
  * @param {any} dialect @param {any} item
  * @param {(slots: ParamSlot[] | null) => void} capture - reads each slot the emitter binds as a placeholder,
  *   pushed into `slots`, and binds them again given `null`
  * @param {(leaf: any) => string | null} emitLeaf
  * @param {(leaf: any) => string} seekColumn - the read a string equality compares
+ * @param {(leaf: any) => { table: string, outer: string, name: string } | null} seekRange - a number
+ *   equality's table, and its column as the statement reads it (`outer`) and by its quoted name, or
+ *   `null` where no index the membership seeks leads it
  * @returns {PairShape | null}
  */
-function pairShape(dialect, item, capture, emitLeaf, seekColumn) {
+function pairShape(dialect, item, capture, emitLeaf, seekColumn, seekRange) {
   /** @type {ParamSlot[]} */
   const slots = [];
   /** @type {('text' | 'number')[]} */
   const kinds = [];
-  /** @type {{ column: string, at: number } | undefined} */
+  /** @type {PairShape['seek'] | undefined} */
   let seek;
+  /** @type {PairShape['seek'] | undefined} */
+  let range;
   /** @type {string[]} */
   const leaves = [];
   capture(slots);
@@ -2026,10 +2039,18 @@ function pairShape(dialect, item, capture, emitLeaf, seekColumn) {
       const kind = typeof leaf.operand.lit === 'string' ? 'text' : 'number';
       for (let at = from; at < slots.length; at++) kinds.push(kind);
       if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1) seek = { column: seekColumn(leaf), at: from };
+      // a number's equality binds its interval's two edges
+      const column = range === undefined && kind === 'number' && leaf.op === 'eq' && slots.length === from + 2 ? seekRange(leaf) : null;
+      if (column !== null && sql.includes(column.outer)) {
+        const alias = dialect.quoteIdentifier('pair_row');
+        const inner = `${alias}.${column.name}`;
+        range = { column: column.outer, at: from, range: { table: column.table, alias, inner, within: sql.split(column.outer).join(inner) } };
+      }
       leaves.push(sql);
     }
   }
   finally { capture(null); }
+  seek ??= range;
   // a value a JSON parameter carries: a string the server holds in a JSON value, or a number
   const values = slots.map((slot) => (Object.keys(slot).length === 1 && 'literal' in slot ? slot.literal : undefined));
   if (seek === undefined || !values.every((value) => (typeof value === 'number' ? Number.isFinite(value)
@@ -2372,7 +2393,9 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
    * @param {string | undefined} tableSql @param {(item: any) => string} emitItem @returns {string[] | null} */
   const foldEntityPairs = (aliasSql, docSql, items, tableSql, emitItem) => foldPairs(dialect, items,
     (item) => pairShape(dialect, item, (slots) => { shaping = slots; }, (leaf) => emitPred(aliasSql, docSql, leaf, tableSql),
-      (leaf) => physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect)),
+      (leaf) => physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect),
+      (leaf) => (tableSql === undefined || leaf.ref.indexed !== true ? null
+        : { table: tableSql, outer: `${aliasSql}.${q(leaf.ref.column)}`, name: q(leaf.ref.column) })),
     emitItem, param);
 
   /** @param {string} aliasSql @param {string} docSql @param {any} pred

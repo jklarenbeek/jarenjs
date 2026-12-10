@@ -1205,6 +1205,23 @@ describe('the predicate term bound', () => {
     assert.strictEqual(boundPredicateTerms(hop, 3), hop);
   });
 
+  it("pairs of a number's equality are one term over an entity column an index leads, and their leaves otherwise", () => {
+    const MODEL = { $model: '0.1', entities: { Person: { schema: { type: 'object', required: ['id'], properties: {
+      id: { type: 'string', 'x-entity': { key: true } }, name: { type: 'string' }, age: { type: 'integer', 'x-entity': { index: true } },
+      code: { type: 'integer', 'x-entity': { unique: true } }, size: { type: 'number' }, height: { type: 'number' } } },
+    indexes: [{ name: 'by_height', path: ['$.height', '$.name'] }] } } };
+    const entities = normalizeEntities(MODEL);
+    const mapping = explainMapping(MODEL);
+    const over = (/** @type {string} */ member) => planEntityQuery({ $for: { a: '$.Person[*]' }, $where: { $or: Array.from({ length: 100 },
+      (_, i) => ({ $and: [{ $eq: [`$a.${member}`, i] }, { $ge: ['$a.name', `n${i}`] }] })) }, $return: '$a' }, entities, mapping);
+    // a column's own index, a unique one, and an entity index the column leads
+    for (const member of ['age', 'code', 'height']) assert.strictEqual(predicateTerms(over(member).plan), 1, member);
+    // a column no index leads has nothing to seek the pairs by
+    assert.strictEqual(predicateTerms(over('size').plan), 200);
+    // over a collection's members the pairs of a number's equality count their leaves
+    assert.strictEqual(predicateTerms(where({ $or: Array.from({ length: 30 }, (_, i) => ({ $and: [age('$eq', i), { $ge: ['$it.name', `n${i}`] }] })) }).plan), 60);
+  });
+
   it('a return run per fetched row over a join or beside a hop binds each binding and each hop by its position in the row', () => {
     const MODEL = { $model: '0.1', entities: {
       Person: { schema: { type: 'object', required: ['id'], properties: {
