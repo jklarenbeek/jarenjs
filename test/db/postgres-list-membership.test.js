@@ -46,17 +46,14 @@ const orOfEqualities = () => ({ $or: IDS.map((id) => ({ $eq: ['$it.sku', id] }))
 const mixedChain = (terms = 5000) => ({ $or: IDS.slice(0, terms / 2).flatMap((id, i) =>
   [{ $eq: ['$it.sku', id] }, { $gt: ['$it.n', 100000 + i] }]) });
 /** An `$or` of `terms / 2` `$and` pairs, which nothing regroups: each pair compares the sku and n. */
-const pairs = (/** @type {number} */ terms) => ({ $or: IDS.slice(0, terms / 2).map((id, i) =>
-  ({ $and: [{ $eq: ['$it.sku', id] }, { $ge: ['$it.n', i] }] })) });
 /**
- * The pairs over the entity's columns with a difference in place of the
- * range (`n <> -1 - i`, which every row's `n` meets), which no pair shape
- * holds: leaves still, where pairs of a string equality and a range over an
- * entity's columns are one membership (`postgres-term-bound.test.js`).
+ * `terms / 2` pairs `sku >= s<2i> AND sku <= s<2i>`, two leaves each, which
+ * nothing regroups: no pair holds a string equality, which makes pairs of one
+ * shape one membership and one term (`postgres-term-bound.test.js`).
  * @param {number} terms
  */
-const leafPairs = (terms) => ({ $or: IDS.slice(0, terms / 2).map((id, i) =>
-  ({ $and: [{ $eq: ['$it.sku', id] }, { $ne: ['$it.n', -1 - i] }] })) });
+const pairs = (terms) => ({ $or: IDS.slice(0, terms / 2).map((id) =>
+  ({ $and: [{ $ge: ['$it.sku', id] }, { $le: ['$it.sku', id] }] })) });
 /** The rows the first `terms` leaves of either chain select. @param {number} terms */
 const expectedFor = (terms) => sorted(IDS.slice(0, terms / 2).map((id) => `i${id.slice(1)}`));
 /** @param {string[]} ids */
@@ -159,9 +156,9 @@ describe('PostgreSQL: membership over thousands of values', { skip: !url && 'JAR
     // answers with the reason named — where a load, which has no engine
     // path, refuses by name
     const items = store.collection('items');
-    assert.deepEqual(await store.execute(overItem(leafPairs(64))), expectedFor(64));
-    assert.equal((await store.explain(overItem(leafPairs(64)))).mode, 'native');
-    assert.equal((await store.entity('Item').load({ where: leafPairs(64) })).length, 32);
+    assert.deepEqual(await store.execute(overItem(pairs(64))), expectedFor(64));
+    assert.equal((await store.explain(overItem(pairs(64)))).mode, 'native');
+    assert.equal((await store.entity('Item').load({ where: pairs(64) })).length, 32);
     const within = overItems(pairs(64));
     assert.deepEqual(sorted(await items.execute(within)), expectedFor(64));
     assert.deepEqual(sorted(await items.execute(within, { pushdown: false })), expectedFor(64));
@@ -171,15 +168,15 @@ describe('PostgreSQL: membership over thousands of values', { skip: !url && 'JAR
     const where = /\sWHERE (.*) ORDER BY /s.exec(plan.sql)?.[1] ?? '';
     assert.equal((where.match(/THEN 'text' WHEN jsonb_typeof/g) ?? []).length, 0,
       'a literal comparison reads the typed extraction alone: no discriminator per leaf');
-    const entityPlan = await store.explain(overItem(leafPairs(400)));
+    const entityPlan = await store.explain(overItem(pairs(400)));
     assert.equal(entityPlan.mode, 'set');
     assert.equal(reasonId(entityPlan.residual.reasons[0].reason), 'predicate.termBound');
-    assert.deepEqual(await store.execute(overItem(leafPairs(400))), expectedFor(400));
+    assert.deepEqual(await store.execute(overItem(pairs(400))), expectedFor(400));
     const long = overItems(pairs(300));
     assert.equal(reasonId((await items.explain(long)).residual.reasons[0].reason), 'predicate.termBound');
     assert.deepEqual(sorted(await items.execute(long)), expectedFor(300));
     assert.deepEqual(sorted(await items.execute(long, { pushdown: false })), expectedFor(300));
-    await assert.rejects(store.entity('Item').load({ where: leafPairs(400) }),
+    await assert.rejects(store.entity('Item').load({ where: pairs(400) }),
       (/** @type {any} */ error) => error.code === 'JD0032' && /more predicate terms/.test(error.message));
   });
 

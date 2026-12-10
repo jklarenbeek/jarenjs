@@ -443,11 +443,12 @@ export function planOrder(plan) {
  * The shape of a disjunct of an `$or` that a dialect bounding a statement's
  * terms spells, with every other disjunct of its shape, as ONE table-driven
  * membership (emit.js `foldPairs`, which the planner counts as one term:
- * `predicateTerms`): a conjunction of two or more comparisons of an entity's
- * own columns with literals — `eq`, `lt`, `le`, `gt` or `ge`, a string
- * column with a string, a number or integer column with a number — one of
- * them a string column's equality, the membership's seek. `null` for any
- * other disjunct, which stays as it is.
+ * `predicateTerms`): a conjunction of two or more comparisons with literals —
+ * `eq`, `lt`, `le`, `gt` or `ge` — of an entity's own columns or a
+ * collection's members of one declared type, a string with a string, a number
+ * or integer with a number (a collection's within ±(2^53 − 1)), one of them a
+ * string's equality, the membership's seek. `null` for any other disjunct,
+ * which stays as it is.
  * @param {any} pred
  * @returns {string | null}
  */
@@ -460,11 +461,14 @@ export function pairKey(pred) {
     if (item.p !== 'cmp' || !PAIR_OPS.has(item.op) || !('lit' in item.operand)) return null;
     const { ref } = item;
     const lit = item.operand.lit;
-    if (ref.flavor !== 'entity-column' || ref.codec !== undefined || ref.nullPolicy === 'null') return null;
-    const fits = ref.storage === 'string' ? typeof lit === 'string'
-      : (ref.storage === 'integer' || ref.storage === 'number') && typeof lit === 'number' && Number.isFinite(lit);
+    // an entity's own column, or a collection's member of one declared type
+    const type = ref.flavor === 'entity-column' && ref.codec === undefined && ref.nullPolicy !== 'null' ? ref.storage
+      : ref.flavor === undefined && ref.mixed !== true && ref.unpinned !== true ? ref.type : null;
+    const fits = type === 'string' ? typeof lit === 'string'
+      : (type === 'integer' || type === 'number') && typeof lit === 'number' && Number.isFinite(lit)
+        && (ref.flavor !== undefined || Math.abs(lit) <= Number.MAX_SAFE_INTEGER);
     if (!fits) return null;
-    if (ref.storage === 'string' && item.op === 'eq') seeks = true;
+    if (type === 'string' && item.op === 'eq') seeks = true;
     parts.push([ref, item.op]);
   }
   return seeks ? JSON.stringify(parts) : null;

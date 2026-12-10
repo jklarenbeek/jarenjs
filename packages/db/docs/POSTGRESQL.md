@@ -267,10 +267,9 @@ server and is not counted). A membership list is one leaf
 however long it is, so a `$seq`, a same-member `$or` of equalities and a chain
 mixing equalities and ranges on two members all stay native, and so does a
 conjunction's chain of `$ne` over one member that the statement spells as one
-negated list (below), one term however long, and an `$or` of `$and` pairs over
-an entity's columns that the statement spells as one membership (below), one
-term however many pairs; any other `$or` of `$and` pairs counts per leaf, and
-a comparison of two
+negated list (below), one term however long, and an `$or` of `$and` pairs that
+the statement spells as one membership (below), one term however many pairs;
+any other `$or` of `$and` pairs counts per leaf, and a comparison of two
 member paths decided one family at a time counts a leaf for each family the two
 share. An inequality, or any comparison under a `$not`, between a document
 member and an external operand counts four, because the server compiles that
@@ -307,21 +306,22 @@ A profile's mandatory predicate reaches the statement in that spelling too. A
 a document member or a number column, a column that reads a NULL as a present
 `null`, and a literal the server cannot hold in a list.
 
-An `$or` whose disjuncts are `$and` pairs over an entity's own columns — each
-comparing columns with literals by `$eq`, `$lt`, `$le`, `$gt` or `$ge`, a
-string column with a string and a number or integer column with a number, one
-of them a string column's equality — is spelled, wherever two or more
+An `$or` whose disjuncts are `$and` pairs over an entity's own columns or a
+collection's members of one declared type — each comparing them with literals
+by `$eq`, `$lt`, `$le`, `$gt` or `$ge`, a string with a string and a number or
+integer with a number (a collection's within ±(2^53 − 1)), one of them a
+string's equality — is spelled, wherever two or more
 disjuncts compare alike, as one table-driven membership: each disjunct a row of
 the values its comparisons bind (a number's the edges of the decimals that
 round to it, as a comparison binds them), every row one JSON array bound as one
 value, and the comparisons once, over the row's values, each typed as the
-column it is compared with. The string equality's column is sought among the
-rows' values first, through its index, and the membership filters the rows it
-finds. The server compiles it once however many pairs it holds, and the
+column or the member's typed read it is compared with. The string equality's
+column is sought among the rows' values first, through its index where it has
+one, and the membership filters the rows it finds. The server compiles it once however many pairs it holds, and the
 planner counts it as one term, so 500 tenant/level pairs stay native, in a
 query, a graph load and a profile's mandatory predicate alike. Pairs over a
-collection's members, over a column a codec maps, and pairs without a string
-column's equality keep one comparison per leaf.
+column a codec maps, a member of several kinds or one a collection holds as
+JSON, and pairs without a string's equality keep one comparison per leaf.
 
 `explain().budget.estimatedRows` is the planner's own row estimate for a native
 plan: `{ rows, source: 'postgresql-planner' }`, where `rows` is the `Plan Rows`

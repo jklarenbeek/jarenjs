@@ -43,7 +43,8 @@ const overItems = (predicate) => ({ $for: { it: '$[*]' }, $where: predicate, $re
 /** @param {any} predicate */
 const overItem = (predicate) => ({ $for: { it: '$.Item[*]' }, $where: predicate, $orderby: ['$it.id'], $return: '$it.id' });
 /** 129 pairs of leaves that nothing regroups: past the dialect's term bound. */
-const PAST_BOUND = { $or: Array.from({ length: 65 }, (_, i) => ({ $and: [{ $eq: ['$it.sku', `s${i * 2}`] }, { $ge: ['$it.n', i] }] })) };
+// an ordering of the string, where its equality would make the pairs one membership and one term
+const PAST_BOUND = { $or: Array.from({ length: 65 }, (_, i) => ({ $and: [{ $ge: ['$it.sku', `s${i * 2}`] }, { $ge: ['$it.n', i] }] })) };
 
 describe('the PostgreSQL dialect asks for the planner estimate and reads it', () => {
   const pg = postgresDialect();

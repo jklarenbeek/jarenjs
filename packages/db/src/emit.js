@@ -1003,7 +1003,14 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   // numbers by that statement's own text order, so a SEEK emitted
   // beside the main statement numbers from one again
   let sink = slots;
+  /** While a disjunct is read for its pair shape ({@link pairShape}), the slots it binds, each spelled as a
+   * placeholder in their place; `null` binds them. @type {ParamSlot[] | null} */
+  let shaping = null;
   const param = (slot) => {
+    if (shaping !== null) {
+      shaping.push(slot);
+      return `\u0000${shaping.length - 1}\u0000`;
+    }
     refuseUnheldLiteral(dialect, slot);
     sink.push(slot);
     return dialect.parameterRef(sink.length, slotName(slot));
@@ -1529,7 +1536,12 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       case 'and':
         return balancedJoin(regroupInequalities(dialect, pred.items).map(emitPred), 'AND');
       case 'or':
-        return balancedJoin(pred.items.map(emitPred), 'OR');
+        // pairs of one shape as one membership ({@link foldPairs}), each comparison a
+        // typed read of a member of one kind, its number no integer past 2^53
+        return balancedJoin(foldPairs(dialect, pred.items, (item) => pairShape(dialect, item, (slots) => { shaping = slots; },
+          (leaf) => (dialect.typedExtract !== true || beyondSafeInteger(leaf.operand.lit)
+            || (typeof leaf.operand.lit === 'number' && comparesAsJson(leaf.ref)) ? null : emitPred(leaf)),
+          (leaf) => comparedValue(leaf.ref, 'text', false)), emitPred, param) ?? pred.items.map(emitPred), 'OR');
       case 'not':
         return `NOT ${emitPred(pred.item)}`;
       case 'const':
@@ -1922,6 +1934,110 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   }
 }
 
+/**
+ * An `$or`'s disjuncts with every two or more of one pair shape
+ * ({@link pairKey}) whose comparisons the statement spells alike — the
+ * same SQL over other values: a number's interval edges, which its
+ * literal decides, can set two disjuncts of one shape apart — spelled as
+ * ONE table-driven membership (`dialect.pairsIn`): each disjunct a row of
+ * the values its comparisons bind, all of them one JSON parameter, and
+ * the comparisons once, reading the row's values in their place, each
+ * typed as the column it is compared with. The engine's answer exactly:
+ * a row matches where every comparison of its disjunct holds, and the
+ * membership is total, as the disjunction is where a NULL column decides
+ * none of its comparisons. It is for a dialect that bounds a statement's
+ * terms, where every leaf is compiled (PostgreSQL's JIT) and a
+ * disjunction of hundreds of pairs compiles per leaf; the membership is
+ * compiled once however many rows it holds, and the planner counts it as
+ * one term (`predicateTerms`). It takes the place of the shape's first
+ * disjunct, so the parameters stay in statement-text order; every other
+ * disjunct is the caller's (`emitItem`). `null` where nothing folds.
+ * @param {any} dialect @param {any[]} items
+ * @param {(item: any) => PairShape | null} shapeOf - a disjunct of a pair shape as the statement spells it ({@link pairShape})
+ * @param {(item: any) => string} emitItem - every other disjunct
+ * @param {(slot: ParamSlot) => string} param
+ * @returns {string[] | null}
+ */
+function foldPairs(dialect, items, shapeOf, emitItem, param) {
+  if (dialect.pairsIn === undefined) return null;
+  const keys = items.map(pairKey);
+  if (!keys.some((key, i) => key !== null && keys.indexOf(key) !== i)) return null;
+  const shapes = items.map((item, i) => (keys[i] === null ? null : shapeOf(item)));
+  /** @type {Map<string, number[]>} */
+  const groups = new Map();
+  shapes.forEach((shape, i) => {
+    if (shape === null) return;
+    const group = groups.get(shape.key);
+    if (group === undefined) groups.set(shape.key, [i]);
+    else group.push(i);
+  });
+  if (![...groups.values()].some((group) => group.length > 1)) return null;
+  /** @type {string[]} */
+  const out = [];
+  items.forEach((item, i) => {
+    const shape = shapes[i];
+    const group = shape === null ? undefined : groups.get(shape.key);
+    if (shape === null || group === undefined || group.length < 2) out.push(emitItem(item));
+    else if (group[0] === i) {
+      const rows = param({ literal: JSON.stringify(group.map((at) => /** @type {PairShape} */ (shapes[at]).values)) });
+      out.push(dialect.pairsIn(rows, (/** @type {(at: number, kind: 'text' | 'number') => string} */ read) =>
+        shape.template.replace(PLACEHOLDER, (/** @type {string} */ _, /** @type {string} */ at) => read(Number(at), shape.kinds[Number(at)])),
+      shape.seek));
+    }
+  });
+  return out;
+}
+
+/**
+ * @typedef {{ key: string, template: string, kinds: ('text' | 'number')[], seek: { column: string, at: number },
+ *   values: unknown[] }} PairShape
+ */
+
+/**
+ * A disjunct of a pair shape ({@link pairKey}) as the statement spells it
+ * ({@link foldPairs}): its comparisons over placeholders, the kind of each
+ * slot (its comparison's literal's), the values they bind, and the read its
+ * first string equality compares with the slot that equality binds, which
+ * the membership seeks; the key two disjuncts spelled alike share. `null`
+ * where a comparison is none the membership reads (`emitLeaf` answers
+ * `null`) or a value is none a JSON value carries to the server.
+ * @param {any} dialect @param {any} item
+ * @param {(slots: ParamSlot[] | null) => void} capture - reads each slot the emitter binds as a placeholder,
+ *   pushed into `slots`, and binds them again given `null`
+ * @param {(leaf: any) => string | null} emitLeaf
+ * @param {(leaf: any) => string} seekColumn - the read a string equality compares
+ * @returns {PairShape | null}
+ */
+function pairShape(dialect, item, capture, emitLeaf, seekColumn) {
+  /** @type {ParamSlot[]} */
+  const slots = [];
+  /** @type {('text' | 'number')[]} */
+  const kinds = [];
+  /** @type {{ column: string, at: number } | undefined} */
+  let seek;
+  /** @type {string[]} */
+  const leaves = [];
+  capture(slots);
+  try {
+    for (const leaf of item.items) {
+      const from = slots.length;
+      const sql = emitLeaf(leaf);
+      if (sql === null) return null;
+      const kind = typeof leaf.operand.lit === 'string' ? 'text' : 'number';
+      for (let at = from; at < slots.length; at++) kinds.push(kind);
+      if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1) seek = { column: seekColumn(leaf), at: from };
+      leaves.push(sql);
+    }
+  }
+  finally { capture(null); }
+  // a value a JSON parameter carries: a string the server holds in a JSON value, or a number
+  const values = slots.map((slot) => (Object.keys(slot).length === 1 && 'literal' in slot ? slot.literal : undefined));
+  if (seek === undefined || !values.every((value) => (typeof value === 'number' ? Number.isFinite(value)
+    : typeof value === 'string' && serverHolds(dialect, value, true)))) return null;
+  const template = balancedJoin(leaves, 'AND');
+  return { key: `${kinds.join(',')}|${seek.at}|${template}`, template, kinds, seek, values };
+}
+
 // ————— The entity document kind (one emitter layer, two kinds) —————
 
 /**
@@ -1937,10 +2053,10 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
  * @param {{ tableOf: (entity: string) => string, aliasOf?: (binding: string) => string }} [related]
  * @returns {{ emitPred: (aliasSql: string, docSql: string, pred: any, tableSql?: string) => string,
  *   hopFrom: (hop: any, outer?: string) => { alias: string, sql: string },
- *   foldPairs: (aliasSql: string, docSql: string, items: any[], tableSql: string | undefined, emitItem?: (item: any) => string) => string[] | null }}
+ *   foldPairs: (aliasSql: string, docSql: string, items: any[], tableSql: string | undefined, emitItem: (item: any) => string) => string[] | null }}
  */
 export function createEntityPredicateEmitters(dialect, bindParam, related = undefined) {
-  /** While a disjunct is read for its shape ({@link foldPairs}), the slots it binds, each spelled as a
+  /** While a disjunct is read for its shape ({@link pairShape}), the slots it binds, each spelled as a
    * placeholder in their place; `null` binds them. @type {ParamSlot[] | null} */
   let shaping = null;
   /** @param {ParamSlot} slot @returns {string} */
@@ -2251,86 +2367,13 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
     return { alias, sql: `FROM ${related.tableOf(hop.entity)} AS ${alias} WHERE ${conditions.join(' AND ')}` };
   };
 
-  /**
-   * An `$or`'s disjuncts with every two or more of one pair shape
-   * ({@link pairKey}) whose comparisons the statement spells alike — the
-   * same SQL over other values: a number's interval edges, which its
-   * literal decides, can set two disjuncts of one shape apart — spelled as
-   * ONE table-driven membership (`dialect.pairsIn`): each disjunct a row of
-   * the values its comparisons bind, all of them one JSON parameter, and
-   * the comparisons once, reading the row's values in their place, each
-   * typed as the column it is compared with. The engine's answer exactly:
-   * a row matches where every comparison of its disjunct holds, and the
-   * membership is total, as the disjunction is where a NULL column decides
-   * none of its comparisons. It is for a dialect that bounds a statement's
-   * terms, where every leaf is compiled (PostgreSQL's JIT) and a
-   * disjunction of hundreds of pairs compiles per leaf; the membership is
-   * compiled once however many rows it holds, and the planner counts it as
-   * one term (`predicateTerms`). It takes the place of the shape's first
-   * disjunct, so the parameters stay in statement-text order; every other
-   * disjunct is the caller's (`emitItem`). `null` where nothing folds.
-   * @param {string} aliasSql @param {string} docSql @param {any[]} items @param {string | undefined} tableSql
-   * @param {(item: any) => string} [emitItem]
-   * @returns {string[] | null}
-   */
-  const foldPairs = (aliasSql, docSql, items, tableSql, emitItem = undefined) => {
-    if (dialect.pairsIn === undefined) return null;
-    const keys = items.map(pairKey);
-    if (!keys.some((key, i) => key !== null && keys.indexOf(key) !== i)) return null;
-    // each candidate's comparisons spelled over placeholders, with the values they bind
-    const shapes = items.map((item, i) => {
-      if (keys[i] === null) return null;
-      /** @type {ParamSlot[]} */
-      const slots = [];
-      /** @type {('text' | 'number')[]} */
-      const kinds = [];
-      /** @type {{ column: string, at: number } | undefined} */
-      let seek;
-      shaping = slots;
-      try {
-        const leaves = item.items.map((/** @type {any} */ leaf) => {
-          const from = slots.length;
-          const sql = emitPred(aliasSql, docSql, leaf, tableSql);
-          const kind = leaf.ref.storage === 'string' ? 'text' : 'number';
-          for (let at = from; at < slots.length; at++) kinds.push(kind);
-          if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1)
-            seek = { column: physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect), at: from };
-          return sql;
-        });
-        // a value a JSON parameter carries: a string the server holds in a JSON value, or a number
-        const values = slots.map((slot) => (Object.keys(slot).length === 1 && 'literal' in slot ? slot.literal : undefined));
-        if (seek === undefined || !values.every((value) => typeof value === 'number' ? Number.isFinite(value)
-          : typeof value === 'string' && serverHolds(dialect, value, true))) return null;
-        const template = balancedJoin(leaves, 'AND');
-        return { key: `${kinds.join(',')}|${seek.at}|${template}`, template, kinds, seek, values };
-      }
-      finally { shaping = null; }
-    });
-    /** @type {Map<string, number[]>} */
-    const groups = new Map();
-    shapes.forEach((shape, i) => {
-      if (shape === null) return;
-      const group = groups.get(shape.key);
-      if (group === undefined) groups.set(shape.key, [i]);
-      else group.push(i);
-    });
-    if (![...groups.values()].some((group) => group.length > 1)) return null;
-    /** @type {string[]} */
-    const out = [];
-    items.forEach((item, i) => {
-      const shape = shapes[i];
-      const group = shape === null ? undefined : groups.get(shape.key);
-      if (shape === null || group === undefined || group.length < 2)
-        out.push(emitItem === undefined ? emitPred(aliasSql, docSql, item, tableSql) : emitItem(item));
-      else if (group[0] === i) {
-        const rows = param({ literal: JSON.stringify(group.map((at) => /** @type {any} */ (shapes[at]).values)) });
-        out.push(dialect.pairsIn(rows, (/** @type {(at: number, kind: 'text' | 'number') => string} */ read) =>
-          shape.template.replace(PLACEHOLDER, (/** @type {string} */ _, /** @type {string} */ at) => read(Number(at), shape.kinds[Number(at)])),
-        shape.seek));
-      }
-    });
-    return out;
-  };
+  /** An `$or`'s disjuncts of one pair shape as one membership ({@link foldPairs}), each comparison an
+   * entity column's. @param {string} aliasSql @param {string} docSql @param {any[]} items
+   * @param {string | undefined} tableSql @param {(item: any) => string} emitItem @returns {string[] | null} */
+  const foldEntityPairs = (aliasSql, docSql, items, tableSql, emitItem) => foldPairs(dialect, items,
+    (item) => pairShape(dialect, item, (slots) => { shaping = slots; }, (leaf) => emitPred(aliasSql, docSql, leaf, tableSql),
+      (leaf) => physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect)),
+    emitItem, param);
 
   /** @param {string} aliasSql @param {string} docSql @param {any} pred
    * @param {string} [tableSql] - the table `aliasSql` reads, where the caller names it: a membership in its
@@ -2362,8 +2405,8 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
     if (pred.p === 'and')
       return balancedJoin(regroupInequalities(dialect, pred.items).map((item) => emitPred(aliasSql, docSql, item, tableSql)), 'AND');
     if (pred.p === 'or') {
-      return balancedJoin(foldPairs(aliasSql, docSql, pred.items, tableSql)
-        ?? pred.items.map((item) => emitPred(aliasSql, docSql, item, tableSql)), 'OR');
+      const emit = (/** @type {any} */ item) => emitPred(aliasSql, docSql, item, tableSql);
+      return balancedJoin(foldEntityPairs(aliasSql, docSql, pred.items, tableSql, emit) ?? pred.items.map(emit), 'OR');
     }
     if (pred.p === 'not') return `NOT ${emitPred(aliasSql, docSql, pred.item, tableSql)}`;
     if (pred.p === 'const')
@@ -2386,7 +2429,7 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
     }
     return emitDocPred(docSql, pred);
   };
-  return { emitPred, hopFrom, foldPairs };
+  return { emitPred, hopFrom, foldPairs: foldEntityPairs };
 }
 
 /**

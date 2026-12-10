@@ -689,7 +689,7 @@ describe('the planner\'s reason vocabulary', () => {
     // one past a bound of 64
     'predicate.termBound': [(document) => boundPredicateTerms(collection(document), 64),
       F({ $where: { $or: [
-        ...Array.from({ length: 32 }, (_, i) => ({ $and: [{ $eq: ['$it.s', `s${i}`] }, { $ge: ['$it.n', i] }] })),
+        ...Array.from({ length: 32 }, (_, i) => ({ $and: [{ $ge: ['$it.s', `s${i}`] }, { $ge: ['$it.n', i] }] })),
         { $eq: ['$it.id', 'x'] },
       ] } })],
   };
@@ -1137,8 +1137,9 @@ describe('the predicate term bound', () => {
   const name = (/** @type {string} */ value) => ({ $eq: ['$it.name', value] });
   const age = (/** @type {string} */ op, /** @type {number} */ value) => ({ [op]: ['$it.age', value] });
   /** `count` pairs over two members: two leaves each, which nothing regroups. */
+  // pairs no membership holds (an ordering of the string, no equality of it): two leaves each
   const pairs = (/** @type {number} */ count) =>
-    Array.from({ length: count }, (_, i) => ({ $and: [name(`n${i}`), age('$ge', i)] }));
+    Array.from({ length: count }, (_, i) => ({ $and: [{ $ge: ['$it.name', `n${i}`] }, age('$ge', i)] }));
   const BOUND_REASON = { construct: '$where', reason: PLANNER_REASONS['predicate.termBound'].text };
 
   it('counts the leaves of a plan or a predicate: connectives are not terms, a membership list is one', () => {
@@ -1154,6 +1155,12 @@ describe('the predicate term bound', () => {
     assert.strictEqual(predicateTerms(planned.plan), 64, '32 pairs are 64 leaves');
     assert.strictEqual(predicateTerms(planned.plan.filter), 64, 'a bare predicate node counts alike');
     assert.strictEqual(predicateTerms({ ...planned.plan, filter: null }), 0);
+    // pairs of one shape with a string's equality are one membership, one term however many;
+    // a pair of another shape beside them counts its own
+    const held = (/** @type {number} */ count) => Array.from({ length: count }, (_, i) => ({ $and: [name(`n${i}`), age('$ge', i)] }));
+    assert.strictEqual(predicateTerms(where({ $or: held(300) }).plan), 1);
+    assert.strictEqual(predicateTerms(where({ $or: [...held(300), ...pairs(1)] }).plan), 3);
+    assert.strictEqual(predicateTerms(where({ $or: held(1) }).plan), 2, 'one pair alone is its leaves');
   });
 
   it('counts an entity statement over every binding filter and every comparison that refines a join; a join equality is not a term', () => {

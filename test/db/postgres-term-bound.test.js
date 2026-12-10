@@ -366,7 +366,7 @@ describe('PostgreSQL: the predicate term bound', { skip: !url && 'JAREN_PG_URL i
     }
   });
 
-  it("pairs of a string equality and a range over an entity's columns are one membership and one term, however many", async () => {
+  it("pairs of a string equality and a range over an entity's columns or a collection's members are one membership and one term, however many", async () => {
     /** The rows `i<2i>` of the pairs that hold. @param {number} count @param {(i: number) => boolean} holds */
     const rowsOf = (count, holds) => sorted(IDS.slice(0, count).flatMap((id, i) => (holds(i) ? [`i${id.slice(1)}`] : [])));
     for (const [predicate, expected, memberships, params] of /** @type {[any, string[], number, number][]} */ ([
@@ -390,8 +390,16 @@ describe('PostgreSQL: the predicate term bound', { skip: !url && 'JAREN_PG_URL i
     const query = overItem({ $ge: ['$it.n', 0] });
     assert.equal((await store.explain(query, { profile })).mode, 'native');
     assert.deepEqual(await store.execute(query, { profile }), rowsOf(300, () => true));
-    // over a collection's members the pairs are leaves still: two terms each
-    assert.equal(reasonOf(await store.collection('items').explain(overItems(pairs(BOUND / 2 + 1)))), 'predicate.termBound');
+    // over a collection's members, a column and a member read from the document, alike
+    const items = store.collection('items');
+    for (const predicate of [pairs(500), pairs(400, true)]) {
+      const explained = await items.explain(overItems(predicate));
+      assert.equal(explained.mode, 'native');
+      assert.ok(explained.sql.includes(' EXISTS (SELECT 1 FROM jsonb_array_elements('), explained.sql.slice(0, 2000));
+      assert.deepEqual(sorted(await items.execute(overItems(predicate), { strict: true })),
+        sorted(await items.execute(overItems(predicate), { pushdown: false })));
+    }
+    assert.deepEqual(sorted(await items.execute(overItems(pairs(500)))), rowsOf(500, () => true));
   });
 
   it('a live registration over 129 leaves re-snapshots through execute(), where the engine answers it', async () => {

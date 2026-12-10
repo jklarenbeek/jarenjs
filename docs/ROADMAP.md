@@ -523,21 +523,21 @@ delete it or fix it.
   exists). A migration plan's target model, `explainMapping` and the CLI still
   read a non-string `through` as the implicit `<A>_<B>` name: the refusal
   moves there once a plan reads its from model as history.
-- [ ] **On PostgreSQL an `$or` of pairs over a collection's members compiles
+- [ ] **On PostgreSQL an `$or` of pairs without a string's equality compiles
   per leaf.** One statement carries at most 128 predicate terms
   ([POSTGRESQL](../packages/db/docs/POSTGRESQL.md)), and a statement the
   server's cost model sends through JIT is compiled by LLVM, which no signal
-  interrupts. An `$or` of `$and` pairs over an entity's own columns, each with
-  a string column's equality, is one table-driven membership bound as one
-  value and one term (500 pairs over 20,000 rows: 29 ms native, where the
-  engine took 1.26 s), in a query, a graph load and a profile's mandatory
-  predicate. Pairs over a collection's members (a generated column, a member
-  read from the document), over a column a codec maps, or without a string
-  column's equality still compile per leaf, so 65 of them in a profile's
-  mandatory predicate demote the document, whose residual fetch carries them
-  all. Wanted: the same membership over a collection's members, with each
-  comparison read as the member's typed extraction, and a seek for pairs whose
-  equality is a number's.
+  interrupts. An `$or` of `$and` pairs over an entity's own columns or a
+  collection's members of one declared type, each with a string's equality,
+  is one table-driven membership bound as one value and one term (500 pairs
+  over 20,000 rows: 29 ms native, where the engine took 1.26 s), in a query, a
+  graph load and a profile's mandatory predicate. Pairs whose equality is a
+  number's, or that hold no equality, have no column to seek the rows' values
+  by, and pairs over a column a codec maps or a member of several kinds keep
+  their own spelling; they still compile per leaf, so 65 of them in a
+  profile's mandatory predicate demote the document. Wanted: a seek for pairs
+  whose equality is a number's (the edges of each row's interval), and the
+  membership over a codec's column read as its type.
 - [ ] **On PostgreSQL a comparison of another kind of a union member seeks no
   non-unique composite or conditional index, and no non-unique index over a
   path with a guarded step.** A declared single-path index over a member of
