@@ -19,10 +19,17 @@ const members: SqlSelect = { from: 'images', columns: { price: sql.json(sql.colu
   first: sql.json(sql.column('data'), ['tags', 0]), kind: sql.json(sql.column('data'), '$', 'type') } };
 // @ts-expect-error a JSON read reads as text, number, boolean, json or type
 sql.json(sql.column('data'), '$.at', 'date');
+// a number a provider sent as a string, read by a number or an integer read only
+const staged: SqlSelect = { from: 'images', columns: { qty: sql.json(sql.column('data'), '$.qty', 'integer', { text: true }),
+  price: sql.json(sql.column('data'), '$.price', 'number', { text: true }), strict: sql.json(sql.column('data'), '$.price', 'number', { text: false }) } };
+// @ts-expect-error text reads a number from a string only as a number or an integer
+sql.json(sql.column('data'), '$.name', 'text', { text: true });
+// @ts-expect-error nor takes text: false with another read
+sql.json(sql.column('data'), '$.name', 'type', { text: false });
 // an ASCII case fold, alike on every engine, where SQLite would collate NOCASE
 const folded: SqlSelect = { from: 'images', where: sql.binary('=', sql.foldCase(sql.column('name')), sql.foldCase('ABC')),
   orderBy: [{ by: sql.foldCase(sql.column('name')) }] };
-void premises; void literal; void members; void folded;
+void premises; void literal; void members; void staged; void folded;
 async function example() {
   const db = await relationalNodeDriver().open(':memory:');
   const engine = relational(db);

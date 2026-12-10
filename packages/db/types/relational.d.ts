@@ -25,7 +25,7 @@ export type SqlExpression =
   | { readonly $sql: 'collate'; readonly value: SqlInput; readonly collation: SqlCollation }
   | { readonly $sql: 'case'; readonly branches: readonly { when: SqlInput; then: SqlInput }[]; readonly otherwise?: SqlInput }
   | { readonly $sql: 'scalar' | 'exists'; readonly query: SqlSelect }
-  | { readonly $sql: 'json'; readonly value: SqlInput; readonly path: SqlJsonPath; readonly as?: SqlJsonRead }
+  | { readonly $sql: 'json'; readonly value: SqlInput; readonly path: SqlJsonPath; readonly as?: SqlJsonRead; readonly text?: boolean }
   | { readonly $sql: 'foldCase'; readonly value: SqlInput };
 /** A JSON path: `'$'` then `.name`, `."name"` or `[n]` steps, or a list of
  * member names and nonnegative array positions. */
@@ -143,7 +143,10 @@ export declare const sql: {
    * `'text'`, `'number'` (a double), `'boolean'` (1 or 0), `'json'` (the
    * member as JSON text, the default) or `'type'` (`'string'`, `'number'`,
    * `'boolean'`, `'null'`, `'object'` or `'array'`). An absent member, or one
-   * of another type than the read, is NULL. */
+   * of another type than the read, is NULL. With `text: true` a `'number'`
+   * or `'integer'` read also takes a string whose whole text is a JSON number
+   * (`"5"`, `"22.0000"`); any other string is NULL, and none raises. */
+  json(value: SqlInput, path: SqlJsonPath, as: 'number' | 'integer', options?: { readonly text?: boolean }): SqlExpression;
   json(value: SqlInput, path: SqlJsonPath, as?: SqlJsonRead): SqlExpression;
   /** `value` with its ASCII letters lowered and no others, alike on SQLite and
    * PostgreSQL: compare, order or group folded values for what SQLite's

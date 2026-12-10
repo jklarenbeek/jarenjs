@@ -76,7 +76,8 @@ PostgreSQL, where `json_extract` and `json_type` are SQLite's own. `path` is
 - `'number'`: a double.
 - `'integer'`: a whole number, however the JSON writes it (`12`, `12.0`,
   `1e2`), as an integer. A fraction, or a whole number past ±(2^53 − 1),
-  reads as NULL, and so does a string that holds digits (`"12"`).
+  reads as NULL, and so does a string that holds digits (`"12"`) unless the
+  read takes `{ text: true }` (below).
 - `'boolean'`: 1 or 0, so a JSON `false` reads as 0 and any other member as
   NULL, where `json_extract` answered 0 for a JSON `0` too. A test that took
   0 for "not true" reads `sql.call('coalesce', [read, 0])`.
@@ -92,6 +93,39 @@ An index step reads an array's element and a name step an object's member, on
 PostgreSQL too, where `#>` spells the two alike. A member name that holds a
 double quote has no spelling in SQLite's path and is refused there (`JD0038`).
 On PostgreSQL the document column may be `jsonb`, `json` or `text`.
+
+A provider may send a number as a string (`"5"`, `"22.0000"`).
+`sql.json(document, path, 'number', { text: true })`, or `'integer'` with the
+same option, reads such a string too, alike on both engines, and no string
+ever raises or ends the statement:
+
+- A JSON number reads as it does without the option.
+- A string reads only when its whole text is a JSON number by RFC 8259:
+  `-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?`. No space around it, no
+  `+`, no leading zero, no comma, no `.5` or `1.`, no `0x10`, `NaN` or
+  `Infinity`. Any other string is NULL.
+- `'number'` reads the string's nearest double, but only where that double's
+  magnitude is at least 1e-307 and below 1e308. A string past that range
+  (`"1e400"`, `"1e-400"`, and `"9.99999999999999999999e307"`, whose nearest
+  double is 1e308) is NULL. The bound sits inside a double's normal range,
+  so PostgreSQL's conversion, which raises past a double's range, never
+  meets such a string. Zero digits read 0 whatever the exponent (`"-0"`,
+  `"0e400"`), never a negative zero. A string of more than 19 significant
+  digits can read a double one unit in the last place apart on the two
+  engines, as a JSON number of that many digits does: SQLite rounds what
+  lies past its first 19 digits.
+- `'integer'` reads a whole number within ±(2^53 − 1). Whole means whole by
+  the digits, decided from the text on both engines: `"22.0000"`, `"1e2"`
+  and `"50e-1"` are whole; `"1.5"` and `"1.0000000000000000001"` are not,
+  though a double rounds the last to 1. `"9007199254740992"` is past the
+  bound and reads NULL.
+- `text` applies to `'number'` and `'integer'` only. With any other `as`,
+  `text: false` included, or as anything but a boolean, the read is refused
+  (`JD0038`). `text: false` is the read without the option, the same SQL.
+
+The store renders the test itself: a regular expression on PostgreSQL, and
+SQLite's JSON parser with a check of the first and last character on SQLite.
+A document has no regex operator to write such a test with.
 
 `sql.binary(op, left, right)` takes two operands. `AND` and `OR`, being
 associative, take any number: `sql.binary('AND', a, b, c)` is

@@ -96,10 +96,17 @@ export const sql = Object.freeze({
    * `'json'` (the member as JSON text) or `'type'` (its JSON type:
    * `'string'`, `'number'`, `'boolean'`, `'null'`, `'object'` or `'array'`).
    * A member that is absent, or of another type than `as` reads, is NULL.
+   * With `text: true` a `'number'` or `'integer'` read also takes a string
+   * whose whole text is a JSON number (`"5"`, `"22.0000"`), as a provider
+   * may send one; any other string is NULL, and no string raises.
    * @param {any} value @param {string | (string | number)[]} path
    * @param {'text' | 'number' | 'integer' | 'boolean' | 'json' | 'type'} [as]
+   * @param {{ text?: boolean }} [options]
    */
-  json: (value, path, as = 'json') => node('json', { value, path, as }),
+  json: (value, path, as = 'json', options = {}) => {
+    check(options, ['text'], 'JSON read options');
+    return node('json', { value, path, as, ...(options.text === undefined ? {} : { text: options.text }) });
+  },
   /**
    * `value` with its ASCII letters lowered and no others, alike on every
    * engine: SQLite's `lower`, and PostgreSQL's under the `C` collation.
@@ -281,14 +288,17 @@ export function relationalEmitter(options = {}) {
         }).join(' ')} ELSE ${result(value.otherwise)} END)`;
       }
       case 'json': {
-        check(value, ['$sql', 'value', 'path', 'as'], 'JSON read');
+        check(value, ['$sql', 'value', 'path', 'as', 'text'], 'JSON read');
         const as = value.as ?? 'json';
         if (!JSON_READS.includes(as)) return fail(`a JSON read reads as ${JSON_READS.join(', ')}`);
+        if (value.text !== undefined && typeof value.text !== 'boolean') return fail('a JSON read\'s text must be boolean');
+        if (value.text !== undefined && as !== 'number' && as !== 'integer')
+          return fail(`a JSON read takes a number from text as 'number' or 'integer', not as '${as}'`);
         const segments = jsonPathSegments(value.path);
         const pathText = dialect.jsonPathText(segments);
         if (pathText === null) return fail(`the JSON path cannot be spelled on ${dialect.name}`);
         return (strategy ?? sqliteRelationalVocabulary).jsonRead(next(value.value), dialect.stringLiteral(pathText), as,
-          (/** @type {string} */ documentSql) => dialect.queryGuard(documentSql, segments));
+          (/** @type {string} */ documentSql) => dialect.queryGuard(documentSql, segments), value.text === true);
       }
       case 'scalar': case 'exists':
         check(value, ['$sql', 'query'], 'subquery');

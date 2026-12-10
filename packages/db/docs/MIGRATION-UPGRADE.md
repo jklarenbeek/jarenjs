@@ -5364,6 +5364,26 @@ namespace of a shared schema (a 59-byte index name is 67 bytes behind
 - A rebuild's temporary is no longer refused for its index names, which the
   step never creates (MIGRATION-FORMAT, rebuild).
 
+## 131. `sql.json` reads a number a provider sent as a string
+
+`sql.json(document, path, 'number')` and `'integer'` read a JSON number only:
+a string such as `"5"` or `"22.0000"` read as NULL. A host that read one
+had to write its own test, and could not: a document has no regular
+expression, and on PostgreSQL an unguarded cast of other text raises and
+ends the statement.
+
+- `sql.json(document, path, 'number' | 'integer', { text: true })` also
+  reads a string whose whole text is an RFC 8259 number. Any other string
+  (`" 1"`, `"+1"`, `"01"`, `"1,5"`, `"abc"`) is NULL. Nothing raises on
+  either engine.
+- `'number'` reads a string's nearest double where that double's magnitude
+  is at least 1e-307 and below 1e308, and NULL past that. `'integer'` reads
+  a number whole by its digits within ±(2^53 − 1), so `"1.0000000000000000001"`
+  is NULL on SQLite too, where a double would round it to 1.
+- A JSON number reads as before. Without the option, or with `text: false`,
+  the read is the same SQL as before. `text` with another `as` is refused
+  `JD0038` (SQLITE-RELATIONAL, `sql.json`).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
