@@ -598,18 +598,6 @@ delete it or fix it.
   another (none within 2 s), though `dataVersion()` changes and a read after
   it finds the row. Wanted: the notice's check at every driver's busy retry,
   and a live query that sees another process's commits.
-- [ ] **A store that heeds the migration notice can have its deferred write
-  transaction refused by another connection's commit.** A store opened with
-  `notice` reads the notice row as a transaction begins (MODEL-FORMAT §5.4),
-  which takes a deferred transaction's snapshot there, so a commit of another
-  connection before its first write, the owner lease's renewal among them,
-  refuses that write busy (`JD2005`, retryable) where nothing conflicts with
-  it. Measured: 35 of 240 transactions that insert at once, in eight
-  processes beside a 1 s lease on two CPUs, with or without `check: 'lease'`;
-  none without `notice`. `mode: 'immediate'` avoids it, and `retry` runs a
-  refused attempt again. Wanted: a deferred transaction that reads the notice
-  with its first statement, as a checked held store reads its lease, while a
-  link still cannot commit inside it.
 - [ ] **A transaction begun beside another store's of one file on one thread
   meets its write lock at its first write.** Two stores a thread opened over
   one file with Node's or Bun's driver wait for each other's commit without

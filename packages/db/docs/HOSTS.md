@@ -345,8 +345,7 @@ connection's commit before a deferred transaction's first write — the lease's
 own renewal included — does not refuse that write, though a transaction that
 read before it wrote meets `JD2005` (busy, retryable) as any deferred SQLite
 transaction does, and one given `retry` runs again. A store opened with
-`notice` reads the notice as a transaction begins (MODEL-FORMAT §5.4), which
-takes the snapshot there, so its deferred write transactions meet that too.
+`notice` reads the migration notice at the same point (MODEL-FORMAT §5.4).
 A store-level read is checked when it begins, as a snapshot is. The check is one single-row read per
 call: about 18 µs on this host's Node 24 and ext4, a store-level `get` going
 from 11 µs to 29 µs and an insert, which waits for its commit to reach the

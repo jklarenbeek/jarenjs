@@ -5193,6 +5193,39 @@ conflicted with it.
   without `check`: it reads the notice as a transaction begins, which takes
   the snapshot there (35 of 240 in the same runs).
 
+## 126. A deferred transaction of a store that heeds the notice reads it after its first statement
+
+A store opened with `notice` on SQLite read the notice row as a transaction
+began. A deferred transaction's snapshot was that read's, so a commit of
+another connection before its first write, an owner lease's renewal among
+them, refused that write `JD2005` (retryable) where nothing conflicted with
+it.
+
+- A deferred root transaction, on the asynchronous and the synchronous
+  surface, now reads the notice where a held store with `check: 'lease'`
+  reads its lease (§125), and both at once where it does both: once its
+  first statement ran, after a first write under the write lock that write
+  took, after a first read in that read's snapshot. The transaction still
+  sees no link: a first read that finds the epoch unraised pins a snapshot
+  before any link, and a first write holds the lock every link needs.
+- Measured with eight processes, each running 30 deferred transactions that
+  insert at once beside a 1 s lease on two CPUs: 129 of 240 were refused
+  before (124 with `check: 'lease'`), none in three runs now.
+- A raised epoch refuses the transaction `JD2107` for good at that first
+  statement, before its answer reaches the body, and nothing it wrote lands:
+  a body that caught that refusal, or did not wait for it, ends refused all
+  the same, and one that ran no statement reads the notice at its end. A
+  first statement that failed, under a table a link renamed say, is now
+  refused `JD2107` in its failure's place. Before, a transaction that began
+  before the epoch rose had its write refused `JD2005` (retryable) and its
+  retry `JD2107`.
+- A transaction of a store already fenced refuses as it begins, before its
+  body runs, as before.
+- `mode: 'immediate'`, calls outside a transaction and PostgreSQL, where a
+  transaction takes the fence lock shared as it begins, are unchanged; so is
+  a lease the store holds, or follows without reading its row, which a
+  transaction checks as it begins only.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

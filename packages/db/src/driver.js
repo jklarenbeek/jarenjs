@@ -118,15 +118,15 @@ export function lazyOpen(specifier, reason, use, args) {
  * rows in the same order.
  * @param {{ run: Function, get: Function, all: Function,
  *   iterate?: Function }} statement
- * @param {(out: any) => any} [settled] - what a call's answer passes through
- *   once it ran (a `run`, `get` or `all`), and what runs, with nothing, before
- *   a cursor opens: a connection's check due at a transaction's first statement
+ * @param {(call: () => any) => any} [settled] - what runs a `run`, `get` or
+ *   `all` (and, with nothing to run, what runs before a cursor opens): a
+ *   connection's check due at a transaction's first statement, after it
  * @returns {{ run: Function, get: Function, all: Function,
  *   iterate: Function }}
  */
 export function wrapStatement(statement, guard = undefined, active = undefined, settled = undefined) {
   const before = guard ?? (() => {});
-  const after = settled ?? ((/** @type {any} */ out) => out);
+  const after = settled ?? ((/** @type {() => any} */ call) => call());
   const track = (source) => {
     if (active === undefined) return source;
     let done = false;
@@ -152,13 +152,13 @@ export function wrapStatement(statement, guard = undefined, active = undefined, 
     return iterator;
   };
   return {
-    run: (params = []) => { before(); return after(statement.run(params)); },
-    get: (params = []) => { before(); return after(statement.get(params)); },
-    all: (params = []) => { before(); return after(statement.all(params)); },
+    run: (params = []) => { before(); return after(() => statement.run(params)); },
+    get: (params = []) => { before(); return after(() => statement.get(params)); },
+    all: (params = []) => { before(); return after(() => statement.all(params)); },
     // a cursor has not stepped when it is handed back: what is due runs first
     iterate: typeof statement.iterate === 'function'
-      ? (params = []) => { before(); return chain(after(undefined), () => chain(/** @type {Function} */ (statement.iterate)(params), track)); }
-      : (params = []) => { before(); return chain(after(undefined), () => chain(statement.all(params),
+      ? (params = []) => { before(); return chain(after(() => undefined), () => chain(/** @type {Function} */ (statement.iterate)(params), track)); }
+      : (params = []) => { before(); return chain(after(() => undefined), () => chain(statement.all(params),
         (rows) => track(rows[Symbol.iterator]()))); },
     // release what the binding keeps for the statement (a worker's slot);
     // a binding that keeps nothing answers nothing
@@ -749,13 +749,27 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     return checked.pending;
   };
   /**
-   * A statement's answer once it ran: passed on, or passed on after the check
-   * due at the transaction's first statement. A parallel read runs on a
-   * reader of its own, never as the owning transaction's statement.
-   * @param {any} out
+   * A first statement that failed: the check runs all the same, and a
+   * refusal answers in the failure's place — the statement may have failed
+   * because of what the check refuses (a migration changed its table).
+   * @param {unknown} error @returns {never | Promise<never>}
    */
-  const afterStatement = (out) => (atFirstStatement === null || raw.inParallelRead?.() === true ? out
-    : chain(out, (value) => chain(runFirstStatementCheck(), () => value)));
+  const failedFirstStatement = (error) => chain(runFirstStatementCheck(), () => { throw error; });
+  /**
+   * Run a statement (`call`): its answer passed on, or — at the
+   * transaction's first statement — passed on once the check due there ran.
+   * A parallel read runs on a reader of its own, never as the owning
+   * transaction's statement.
+   * @param {() => any} call
+   */
+  const afterStatement = (call) => {
+    if (atFirstStatement === null || raw.inParallelRead?.() === true) return call();
+    let out;
+    try { out = call(); }
+    catch (error) { return failedFirstStatement(error); }
+    return isThenable(out) ? out.then((value) => chain(runFirstStatementCheck(), () => value), failedFirstStatement)
+      : chain(runFirstStatementCheck(), () => out);
+  };
   /** Set by `close()`: every later call is refused by name rather than
    * leaking the binding's own error (or, on a build that tolerates it,
    * running against a closed handle). */

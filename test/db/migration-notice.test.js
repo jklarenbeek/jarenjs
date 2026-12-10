@@ -15,6 +15,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { spawn } from 'node:child_process';
 import { openStore, migrate, planMigration, sqliteDialect } from '@jarenjs/db';
 import { nodeDriver, adaptNodeDatabase } from '@jarenjs/db/node';
+import { nodeWorkerDriver } from '@jarenjs/db/node-worker';
 import { postgresDriver, postgresDialect } from '@jarenjs/db/postgres';
 import { tempDbPath } from './helpers.js';
 
@@ -141,6 +142,159 @@ describe('the migration notice', native, () => {
     }
     finally { cleanup(); }
   });
+});
+
+/**
+ * A store that heeds the notice over a fresh file, and a plain connection
+ * that commits beside it.
+ * @param {() => any} driver
+ * @param {(world: { store: any, other: DatabaseSync }) => Promise<void>} body
+ */
+async function heedingBeside(driver, body) {
+  const { dbPath: path, cleanup } = tempDbPath();
+  const store = await openStore(M0, { driver: driver(), path, notice: { everyMs: 60_000 } });
+  const other = new DatabaseSync(path);
+  other.exec('PRAGMA busy_timeout = 0; CREATE TABLE beside (n INTEGER)');
+  try { await body({ store, other }); }
+  finally {
+    other.close();
+    await store.close().catch(() => undefined);
+    cleanup();
+  }
+}
+/** Raise the epoch behind the store's back, as a run that gave notice and migrated did. @param {DatabaseSync} other */
+const raised = (other) => other.exec('CREATE TABLE IF NOT EXISTS _jaren_fence (slot INTEGER PRIMARY KEY, epoch INTEGER, migrating_until INTEGER); '
+  + 'INSERT OR REPLACE INTO _jaren_fence VALUES (1, 1, 0)');
+const movedForGood = (/** @type {any} */ error) => error.code === 'JD2107' && error.retryable === false;
+/** @param {DatabaseSync} other @param {string} id */
+const stored = (other, id) => /** @type {any} */ (other.prepare('SELECT count(*) AS n FROM docs WHERE "key" = ?').get(id)).n;
+const HOSTS = /** @type {const} */ ([['node', () => nodeDriver()], ['worker', () => nodeWorkerDriver()]]);
+
+describe('a deferred SQLite transaction of a store that heeds the notice reads it once its first statement ran', native, () => {
+  for (const [host, driver] of HOSTS) {
+    it(`writes after another connection committed before its first write (${host})`, () => heedingBeside(driver, async ({ store, other }) => {
+      await store.transaction(async (/** @type {any} */ tx) => {
+        other.exec('INSERT INTO beside VALUES (1)');
+        await tx.collection('docs').insert({ id: 'after-commit' });
+      });
+      assert.equal(stored(other, 'after-commit'), 1);
+    }));
+
+    it(`refuses for good a first write that finds the epoch raised, caught or not, and writes nothing (${host})`, () => heedingBeside(driver, async ({ store, other }) => {
+      let reached = false;
+      await assert.rejects(store.transaction(async (/** @type {any} */ tx) => {
+        raised(other);
+        await tx.collection('docs').insert({ id: 'inside' }).catch(() => undefined);
+        reached = true;
+      }), movedForGood);
+      assert.equal(reached, true, 'the body caught the refusal and ended');
+      assert.equal(stored(other, 'inside'), 0);
+      await assert.rejects(store.collection('docs').get('inside'), movedForGood);
+      // fenced for good: a later transaction refuses before its body runs
+      let ran = false;
+      await assert.rejects(store.transaction(async () => { ran = true; }), movedForGood);
+      assert.equal(ran, false);
+    }));
+  }
+
+  for (const [host, driver] of HOSTS) {
+    for (const warm of [true, false]) {
+      it(`answers a first statement that failed under a migrated table with the notice's refusal (${host}, ${warm ? 'prepared before' : 'prepared there'})`, () => heedingBeside(driver, async ({ store, other }) => {
+        if (warm) assert.equal(await store.collection('docs').get('none'), undefined);
+        await assert.rejects(store.transaction(async (/** @type {any} */ tx) => {
+          raised(other);
+          other.exec('ALTER TABLE docs RENAME TO docs_before');
+          await tx.collection('docs').get('none');
+        }), movedForGood);
+      }));
+    }
+  }
+
+  it('takes no write lock with a first read, and a body that ran no statement reads the notice at its end', () => heedingBeside(() => nodeDriver(), async ({ store, other }) => {
+    await store.transaction(async (/** @type {any} */ tx) => {
+      assert.equal(await tx.collection('docs').get('none'), undefined);
+      other.exec('BEGIN IMMEDIATE; INSERT INTO beside VALUES (1); COMMIT');
+    });
+    await assert.rejects(store.transaction(async () => { raised(other); }), movedForGood);
+  }));
+
+  it('on the synchronous surface: writes after another connection\'s commit, and refuses once the epoch was raised', () => heedingBeside(() => nodeDriver(), async ({ store, other }) => {
+    store.sync.transaction((/** @type {any} */ tx) => {
+      other.exec('INSERT INTO beside VALUES (1)');
+      tx.sync.collection('docs').insert({ id: 'sync-after-commit' });
+    });
+    assert.equal(stored(other, 'sync-after-commit'), 1);
+    assert.throws(() => store.sync.transaction((/** @type {any} */ tx) => {
+      raised(other);
+      tx.sync.collection('docs').insert({ id: 'sync-inside' });
+    }), movedForGood);
+    assert.equal(stored(other, 'sync-inside'), 0);
+  }));
+
+  it('waits out a held write lock at its first write without reading the notice before it, and writes', async () => {
+    const { dbPath: path, cleanup } = tempDbPath();
+    const setup = new DatabaseSync(path);
+    setup.exec('CREATE TABLE _jaren_fence (slot INTEGER PRIMARY KEY, epoch INTEGER, migrating_until INTEGER); INSERT INTO _jaren_fence VALUES (1, 0, 0)');
+    setup.close();
+    // on a word, holds the write lock for 300 ms and commits a write of its own
+    const child = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', '--input-type=module', '-e', `
+      import { DatabaseSync } from 'node:sqlite';
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec('CREATE TABLE IF NOT EXISTS beside (n INTEGER)');
+      process.stdout.write('ready\\n');
+      process.stdin.once('data', () => {
+        db.exec('BEGIN IMMEDIATE; INSERT INTO beside VALUES (1)');
+        process.stdout.write('held\\n');
+        setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, 300);
+      });`, path], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let said = '';
+    child.stdout.on('data', (chunk) => { said += chunk; });
+    const exited = new Promise((resolve) => child.on('close', resolve));
+    const heard = async (/** @type {string} */ word) => { while (!said.includes(word)) await delay(2); };
+    try {
+      await heard('ready');
+      const store = await openStore(M0, { driver: nodeDriver(), path, busyTimeout: 5000, notice: { everyMs: 20 } });
+      try {
+        // the last read of the notice is older than a period: a busy retry would read it again
+        await delay(50);
+        child.stdin.write('go\n');
+        await heard('held');
+        await store.transaction(async (/** @type {any} */ tx) => { await tx.collection('docs').insert({ id: 'after-wait' }); });
+      }
+      finally { await store.close(); }
+      await exited;
+      const raw = new DatabaseSync(path);
+      try { assert.equal(/** @type {any} */ (raw.prepare('SELECT count(*) AS n FROM docs').get()).n, 1); }
+      finally { raw.close(); }
+    }
+    finally {
+      if (child.exitCode === null) child.kill();
+      cleanup();
+    }
+  });
+
+  it('checks the lease it holds as it begins only: a transaction begun under the lease commits past its expiry', async () => {
+    const { dbPath: path, cleanup } = tempDbPath();
+    const clock = { offset: 0 };
+    const store = await openStore(M0, { driver: nodeDriver(), path, notice: { everyMs: 60_000 },
+      owner: { id: 'A', leaseMs: 1000 }, runtime: { now: () => Date.now() + clock.offset } });
+    try {
+      await store.transaction(async (/** @type {any} */ tx) => {
+        clock.offset = 5000;
+        await tx.collection('docs').insert({ id: 'past-expiry' });
+      });
+      clock.offset = 0;
+      assert.deepEqual(await store.collection('docs').get('past-expiry'), { id: 'past-expiry' });
+    }
+    finally { clock.offset = 0; await store.close(); cleanup(); }
+  });
+
+  it('reads it as an immediate transaction begins, as before', () => heedingBeside(() => nodeDriver(), async ({ store, other }) => {
+    raised(other);
+    let ran = false;
+    await assert.rejects(store.transaction(async () => { ran = true; }, { mode: 'immediate' }), movedForGood);
+    assert.equal(ran, false);
+  }));
 });
 
 describe('a store that heeds the notice reads it again while a busy wait outlasts its period', native, () => {

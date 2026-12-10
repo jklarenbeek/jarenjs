@@ -143,6 +143,8 @@ export function createNoticeWatch({ dialect, names = DEFAULT_ENGINE_NAMES, every
     everyMs,
     /** @param {any} connection */
     open: (connection) => chain(rowOn(connection, statements.read), judge),
+    /** Refuse at once where a read already found the epoch moved; read nothing. */
+    refusedForGood: () => { if (moved !== null) throw moved; },
     /** @param {any} scope @param {boolean} inTransaction */
     admitted: (scope, inTransaction) => {
       if (moved !== null) throw moved;

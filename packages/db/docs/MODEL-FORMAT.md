@@ -2170,11 +2170,23 @@ heeds it.
   and is not fenced.
 - **What it costs.** A call outside a transaction reads the row only when
   the last read that found no run is a period old, on the connection the
-  call was admitted on; a transaction reads it as it begins, which pins the
-  transaction to a state before any link: on SQLite it takes the
-  transaction's snapshot (WAL) or shared lock, so a write after a link
-  committed fails busy and its retry reads the raised epoch; on PostgreSQL
-  the same statement takes the fence lock shared
+  call was admitted on; a transaction reads it every time, which pins the
+  transaction to a state before any link. On SQLite an immediate transaction
+  reads it as it begins, under the write lock it took. A deferred one (the
+  default) reads it once its first statement ran, before that statement's
+  answer reaches the body (a cursor's, before it opens): after a first read,
+  in the snapshot (WAL) or shared lock that read took, so a write after a
+  link committed fails busy and its retry reads the raised epoch; after a
+  first write, under the write lock that write took, so no link commits
+  inside the transaction, and a write that ran after one did is undone with
+  the refusal. A first statement that failed (under a table a link changed,
+  say) is answered by the refusal where the epoch moved; a body that caught
+  the refusal still ends refused, and one that ran no statement reads the
+  row at its end. The store's own read starts no snapshot of its own, so
+  another connection's commit before a deferred transaction's first write,
+  an owner lease's renewal among them, does not refuse that write. On
+  PostgreSQL a transaction reads it as it begins, and the same statement
+  takes the fence lock shared
   ([POSTGRESQL.md](POSTGRESQL.md)), which each link takes exclusive, so a
   link waits for every heeding transaction already open and a transaction
   that begins while a link runs waits for it, under the session's
