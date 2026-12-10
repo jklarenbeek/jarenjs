@@ -6,7 +6,9 @@ export interface AsyncLiveOptions extends LiveBounds {
   maxInputBytes?: number;
   /** At most one active callback and one latest event per observer. Default 8. */
   maxObservers?: number;
-  /** Poll interval in milliseconds; local commits also wake the reader. Default 1000. */
+  /** Poll interval in milliseconds; local commits also wake the reader. On a
+   * synchronous SQLite store it is also the period of the `dataVersion()`
+   * poll for incremental and rerun queries (`LiveBounds.pollMs`). Default 1000. */
   pollMs?: number;
   /** Durable records read per cycle. Default 32. */
   pageRows?: number;

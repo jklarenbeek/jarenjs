@@ -179,7 +179,7 @@ export function nestedGroupStrategy(description, context) {
       if (previous !== undefined) { maintainedBytes -= bytesOf(previous); resultCount -= previous.length; }
       groups.delete(group); results.delete(group); return;
     }
-    const next = evaluate(sorted(keys).map((token) => docs.get(token)), context.externals);
+    const next = context.reuse(evaluate(sorted(keys).map((token) => docs.get(token)), context.externals));
     const previous = results.get(group);
     maintainedBytes += bytesOf(next) - (previous === undefined ? 0 : bytesOf(previous));
     resultCount += next.length - (previous?.length ?? 0);

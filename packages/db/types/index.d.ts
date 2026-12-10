@@ -969,6 +969,13 @@ export interface Store {
   readonly changes?: ChangesReader;
   /** PRAGMA data_version — the coarse cross-connection signal. */
   dataVersion(): Promise<number>;
+  /** Read every open live query again (LIVE-FORMAT §6): the host's hint
+   * that another connection or process committed, which leaves this
+   * process no capture record. An incremental or rerun query re-reads its
+   * result under the store gate and emits what moved (`refreshed: true`,
+   * no `seq`); a resnapshot reads the durable log as its poll does. A
+   * store with no live query open answers at once. */
+  refreshLive(): Promise<void>;
   /** `PRAGMA wal_checkpoint(<mode>)` under the store gate (MODEL-FORMAT
    * §4). Refused `JD2077` on a read-only store or a binding that does
    * not declare it; a driver failure is `JD2078`. */
@@ -1163,7 +1170,7 @@ export interface TransactionSyncStore extends SyncStore {
  */
 export interface TransactionStore extends Omit<Store,
   'close' | 'transaction' | 'sync' | 'checkpoint' | 'integrityCheck' | 'foreignKeyCheck' | 'optimize' | 'backupTo'
-  | 'jobs' | 'replication'> {
+  | 'jobs' | 'replication' | 'refreshLive'> {
   /** The transactional outbox (JOBS-FORMAT §3): no administration here —
    * an admin operation is a root call. */
   readonly sql: TrustedSql;
@@ -1305,6 +1312,10 @@ export interface LiveEvent {
   lag?: boolean;
   /** A slow observer received the latest complete replacement. */
   coalesced?: boolean;
+  /** The query read the store again (`store.refreshLive()` or the
+   * `pollMs` poll) and this is what moved; no capture record carried it,
+   * so there is no `seq` (LIVE-FORMAT §6). */
+  refreshed?: boolean;
   /** Present when a reading behind the lateness boundary forced this
    * emission: the view re-read, and the row was never folded in as
    * though it had arrived on time (LIVE-FORMAT §13). */
@@ -1327,6 +1338,9 @@ export interface LiveStats {
    * strategy read that changed nothing counts in `records` alone. */
   matched: number;
   emissions: number;
+  /** re-reads `store.refreshLive()` or the `pollMs` poll made of an
+   * incremental or rerun query, whether or not they emitted. */
+  refreshes: number;
   /** min/max extremum-removal recomputes (accumulator strategy). */
   fallbacks?: number;
   /** whole-query re-executions (re-run strategy, and the re-read a
@@ -1376,6 +1390,14 @@ export interface LiveBounds {
   /** Per-query ceiling on maintained entries — rows, window entries
    * and contributions all count (default 10 000; JD2060 beyond). */
   maxMaintained?: number;
+  /** The period, in milliseconds, at which live queries look for another
+   * connection's commits (LIVE-FORMAT §6). Absent, an incremental or rerun
+   * query sees them only through `store.refreshLive()`; set, a SQLite
+   * store reads `dataVersion()` this often while such a query is open and
+   * reads the queries again when it moved. A resnapshot (`asyncLive()`,
+   * default 1000) reads the durable log at this period. A positive safe
+   * integer up to 2^31 − 1; JD0009 otherwise. */
+  pollMs?: number;
 }
 
 /** How a Store owns its database (MODEL-FORMAT §5.1): a lease

@@ -581,22 +581,37 @@ function diffAgainst(previousRows, nextRows) {
  * @param {any[]} nextRows
  */
 function shareByValue(previousRows, nextRows) {
-  const kept = new Set(nextRows.filter((row) => previousRows.includes(row)));
+  const previous = new Set(previousRows);
+  const kept = new Set(nextRows.filter((row) => previous.has(row)));
+  const take = takerFrom(previousRows, kept);
+  return nextRows.map((row) => (kept.has(row) ? row : take(row)));
+}
+
+/**
+ * A row's value-equal previous reference, each handed out once — or the
+ * row itself where none is left.
+ * @param {any[]} previousRows
+ * @param {Set<any>} [skip] - previous rows already kept by reference
+ */
+function takerFrom(previousRows, skip = new Set()) {
   /** @type {Map<string, any[]>} */
   const pool = new Map();
   for (const row of previousRows) {
-    if (kept.has(row)) continue;
+    if (skip.has(row)) continue;
     const key = valueKey(row);
     const bucket = pool.get(key);
     if (bucket === undefined) pool.set(key, [row]);
     else bucket.push(row);
   }
-  return nextRows.map((row) => {
-    if (kept.has(row)) return row;
+  return (/** @type {any} */ row) => {
     const bucket = pool.get(valueKey(row));
     return bucket !== undefined && bucket.length > 0 ? bucket.shift() : row;
-  });
+  };
 }
+
+/** The rows a strategy builds, as they are: what `context.reuse` is
+ * outside a re-read. @param {any[]} rows */
+const asBuilt = (rows) => rows;
 
 /**
  * Extract this collection's touched keys from one capture record,
@@ -655,7 +670,7 @@ function rowsStrategy(description, context) {
     init: () => chain(context.execute([source], { externals: context.externals }),
       (docs) => {
         for (const doc of /** @type {any[]} */ (docs)) {
-          const items = /** @type {any[]} */ (evaluate([doc], context.externals));
+          const items = context.reuse(/** @type {any[]} */ (evaluate([doc], context.externals)));
           if (items.length > 0) itemsByKey.set(context.keyOf(doc), items);
         }
         return flatten();
@@ -949,8 +964,12 @@ function rerunStrategy(description, context) {
 
 /**
  * The store-level live-query registry: registration against the §12
- * bounds, capture-record delivery in commit order, lifecycle.
- * @param {{ maxQueries: number, maxMaintained: number, maxBytes?: number, resnapshot?: Function }} bounds
+ * bounds, capture-record delivery in commit order, lifecycle, and the
+ * re-read another connection's commit asks for (§6). `watch` hears the
+ * number of open maintained (incremental and rerun) registrations each
+ * time a registration opens or closes.
+ * @param {{ maxQueries: number, maxMaintained: number, maxBytes?: number, resnapshot?: Function,
+ *   watch?: (maintained: number) => void }} bounds
  */
 export function createLiveRegistry(bounds) {
   if (bounds.maxBytes !== undefined && (!Number.isSafeInteger(bounds.maxBytes) || bounds.maxBytes < 1))
@@ -1003,6 +1022,11 @@ export function createLiveRegistry(bounds) {
       maxBytes: bounds.maxBytes ?? LIVE_DEFAULTS.maxBytes,
       diff: diffAgainst,
       share: shareByValue,
+      // the rows a strategy builds go through here: during a re-read's fresh
+      // state (§6) a value-equal row of the result held is reused, so the
+      // state and the result keep one reference per unchanged row and the
+      // next delivery's reference diff stays minimal (§9)
+      reuse: asBuilt,
       ...definition.snapshot,
       tables: definition.tables,
       // §8's touched-key reader, handed to the strategies rather than
@@ -1024,18 +1048,26 @@ export function createLiveRegistry(bounds) {
       bucket: bucketStrategy, rolling: rollingStrategy, join: joinStrategy, graph: joinStrategy,
       'nested-group': nestedGroupStrategy,
     };
-    const strategy = classification.strategy === 'resnapshot'
+    // a registration handed over to re-running stays one for the rest of
+    // its life (`handOver`), a fresh strategy built for a re-read included
+    const build = () => (classification.strategy === 'resnapshot'
       ? bounds.resnapshot(context)
-      : (STRATEGIES[classification.strategy] ?? rerunStrategy)(classification, context);
+      : (mode.strategy === 'rerun' ? rerunStrategy
+        : STRATEGIES[classification.strategy] ?? rerunStrategy)(classification, context));
+    let strategy = build();
+    /** The counters of the strategies a re-read replaced, so `stats()`
+     * counts the registration's whole life. @type {Record<string, number>} */
+    const retired = {};
 
     /** @type {Set<Function>} */
     const observers = new Set();
+    let settled = false;
     const state = {
       status: 'live',
       result: { rows: /** @type {any[]} */ ([]) },
       /** @type {any} */
       error: null,
-      stats: { records: 0, matched: 0, emissions: 0 },
+      stats: { records: 0, matched: 0, emissions: 0, refreshes: 0 },
     };
     const checkBound = (entries) => {
       if (entries > bounds.maxMaintained) {
@@ -1061,6 +1093,7 @@ export function createLiveRegistry(bounds) {
       state.status = 'errored'; state.error = error;
       emit({ error });
       queries.delete(query); strategy.close?.(); observers.clear();
+      bounds.watch?.(maintained());
     };
     const publish = (outcome, event) => {
       if (state.status !== 'live' || outcome === null) return;
@@ -1071,6 +1104,53 @@ export function createLiveRegistry(bounds) {
     };
 
     const query = {
+      resnapshot: classification.strategy === 'resnapshot',
+      /**
+       * Read the result again from the store (§6): another connection
+       * committed, which leaves this process no capture record. A
+       * resnapshot reads the durable log as its poll does; a maintained
+       * registration runs its first read again over a fresh state — the
+       * event-time views reload theirs in place, keeping the watermark the
+       * host advanced — and emits what moved, with no `seq`, since no
+       * record carried it. Maintained registrations live on synchronous
+       * connections only, so this settles before it returns; a failure
+       * closes the registration as a failed delivery does.
+       */
+      refresh() {
+        // a registration whose first read has not settled reads fresh already
+        if (state.status !== 'live' || !settled) return undefined;
+        if (strategy.refresh) return strategy.refresh();
+        state.stats.refreshes += 1;
+        const next = strategy.reload ? strategy : build();
+        if (next !== strategy) {
+          const take = takerFrom(state.result.rows);
+          context.reuse = (rows) => rows.map(take);
+        }
+        try {
+          return chain(next === strategy ? strategy.reload() : next.init(), (rows) => {
+            context.reuse = asBuilt;
+            if (next !== strategy) {
+              for (const [name, value] of Object.entries(strategy.stats?.() ?? {}))
+                retired[name] = (retired[name] ?? 0) + value;
+              strategy.close?.();
+              strategy = next;
+            }
+            const fresh = shareByValue(state.result.rows, rows);
+            const ops = diffRows(state.result.rows, fresh);
+            checkBound(strategy.entries(fresh));
+            if (ops.length === 0) return;
+            state.stats.emissions++;
+            state.result = { rows: fresh };
+            emit({ patch: ops, refreshed: true });
+          });
+        }
+        catch (error) {
+          context.reuse = asBuilt;
+          if (next !== strategy) next.close?.();
+          failed(error);
+          return undefined;
+        }
+      },
       deliver(record) {
         if (state.status !== 'live') return;
         let relevant = false;
@@ -1112,11 +1192,13 @@ export function createLiveRegistry(bounds) {
         if (state.status === 'live') state.status = 'closed';
         queries.delete(query);
         observers.clear();
+        bounds.watch?.(maintained());
         return strategy.close?.();
       },
     };
 
     queries.add(query);
+    bounds.watch?.(maintained());
     return attempt(() => chain(strategy.init(), (rows) => {
       if (state.status !== 'live') throw new DbRuntimeError('JD2072', 'live registration closed before its snapshot settled');
       checkBound(strategy.entries(rows));
@@ -1130,12 +1212,17 @@ export function createLiveRegistry(bounds) {
           publish(outcome ?? { rows: event.rows, ops: [] }, {
             seq: event.seq, resetRequired: event.resetRequired, lag: event.lag });
       }, failed);
+      settled = true;
       return Object.freeze({
         get result() { return state.result; },
         get state() { return state.status; },
         get error() { return state.error; },
         get mode() { return mode; },
-        stats: () => ({ ...state.stats, ...(strategy.stats?.() ?? {}) }),
+        stats: () => {
+          const counters = { ...state.stats, ...(strategy.stats?.() ?? {}) };
+          for (const name of Object.keys(retired)) counters[name] = (counters[name] ?? 0) + retired[name];
+          return counters;
+        },
         ...(strategy.refresh ? { refresh: strategy.refresh } : {}),
         ...(strategy.advance === undefined ? {} : {
           advance(watermark) {
@@ -1154,9 +1241,32 @@ export function createLiveRegistry(bounds) {
     }), (error) => { query.close(); return error; });
   };
 
+  /** The open registrations a re-read runs again: incremental and rerun. */
+  const maintained = () => {
+    let open = 0;
+    for (const query of queries) if (!query.resnapshot) open++;
+    return open;
+  };
+
   return {
     register,
     count: () => queries.size,
+    maintained,
+    /**
+     * Read every open registration of one kind again (§6): the maintained
+     * ones (`resnapshots` false) or the resnapshots. A registration that
+     * fails closes with its error delivered and leaves the others to run.
+     * @param {boolean} resnapshots
+     */
+    refresh(resnapshots) {
+      const pending = [];
+      for (const query of [...queries]) {
+        if (query.resnapshot !== resnapshots) continue;
+        const outcome = query.refresh();
+        if (outcome !== undefined) pending.push(outcome);
+      }
+      return pending.length === 0 ? undefined : Promise.all(pending).then(() => undefined);
+    },
     deliver(record) {
       for (const query of [...queries]) query.deliver(record);
     },

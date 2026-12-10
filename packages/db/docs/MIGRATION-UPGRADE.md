@@ -5284,6 +5284,57 @@ alone.
   is unchanged. Another `54000`, a statement past one of the server's other
   limits, keeps the generic sentence.
 
+## 129. A live query sees another process's commits when the host or the poll asks
+
+An incremental or rerun live query on a SQLite store over a synchronous driver
+heard its own store's commits alone: another process's commit left no capture
+record, so the result kept the rows it had. Measured with a second process
+writing: no event within 2 s, though `dataVersion()` had moved and a read
+found the row (LIVE-FORMAT §6).
+
+- `store.refreshLive()` reads every open live query again. An incremental or
+  rerun query runs its first read again under the store gate and emits what
+  moved as one patch with `refreshed: true` and no `seq`; nothing moved,
+  nothing is emitted. Each unchanged row keeps its reference. An event-time
+  view keeps the watermark the host advanced. A resnapshot reads the durable log as its own poll does. A host
+  with its own signal (a file watch, a message from the writing process,
+  PostgreSQL `LISTEN`) calls it on that signal. A re-read costs about what
+  registering the query costs, and it runs on the store's thread holding
+  the store gate, so on a synchronous driver it holds the thread for that
+  long. Measured on this host with 10,000 documents: an ordered window took
+  220 ms (registering it 190 ms) and a count 11 ms, where `execute` of the
+  same documents took 10 ms and 0.02 ms. With 1,000 documents they took
+  25-35 ms and 1.1-1.5 ms. On PostgreSQL, with 1,000 documents, a resnapshot's
+  refresh took 1.7 ms with nothing new in the log and 17 ms after another
+  session's commit.
+- `openStore({ live: { pollMs } })` is the opt-in poll. While at least one
+  incremental or rerun query is open, the store reads `dataVersion()` under
+  the gate every `pollMs` (15 µs a read here). Where another connection
+  moved the counter, the store re-reads those queries. With none open there
+  is no timer and no read. The timer never keeps a process alive, and the
+  last close or `store.close()` stops it. At 250 ms, ten commits from
+  another connection reached a count after 91-249 ms. An open transaction
+  holds the tick back until it settles, so a re-read never reads its rows.
+  `pollMs` is a positive safe integer up to 2^31 − 1; anything else is
+  `JD0009`, where it was refused as an unknown member before.
+- `asyncLive()` always sets `pollMs` (default 1000). A synchronous store
+  opened with it that also holds incremental or rerun queries now polls
+  the counter for them at that period. Such a store that wants no counter
+  reads passes `asyncLive({ pollMs: 2147483647 })`, which also slows its
+  resnapshots' log poll.
+- Live stats gain `refreshes` (re-reads of an incremental or rerun query),
+  and a live event may carry `refreshed: true`. Such an event has no `seq`;
+  a consumer that requires one (a contract stream's source) needs one of
+  the host's own for it.
+- Not claimed: another connection's commits are not delivered as their own
+  patches; one re-read covers all of them. `data_version` is per file, so a
+  commit to any collection re-reads every open incremental and rerun query.
+  On PostgreSQL every live query is a resnapshot and follows enrolled commits
+  through the durable log as before; unenrolled SQL stays outside. No
+  cluster-wide counter is read there: `pg_current_snapshot()` and
+  `pg_current_wal_lsn()` cost about 25 µs over a 109 µs round trip, but they
+  move on every commit to the server, this store's own included.
+
 ## 130. An index name past PostgreSQL's 63 bytes is shortened, not refused
 
 An index the store names after its table — `<collection>_<index name>`,

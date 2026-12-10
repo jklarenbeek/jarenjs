@@ -64,6 +64,26 @@ describe('PostgreSQL asynchronous live and lexical freshness', { skip: !url && '
     });
   });
 
+  it('store.refreshLive() and the poll show another session\'s commit to every open live query', async () => {
+    await fixture(async ({ open }) => {
+      const reader = await open(), writer = await open(), polled = await open({ live: asyncLive({ pollMs: 50 }) });
+      const live = await reader.collection('notes').live(all), entity = await reader.live(items);
+      const watched = await polled.collection('notes').live(all);
+      const events = []; live.subscribe((event) => events.push(event));
+      await reader.refreshLive();
+      assert.equal(events.length, 0, 'nothing committed: nothing emitted');
+      await writer.collection('notes').insert({ id: 'a', title: 'tea' });
+      await writer.entity('Item').create({ id: 'a', title: 'tea' });
+      await reader.refreshLive();
+      assert.deepEqual(live.result.rows, [{ id: 'a', title: 'tea' }]);
+      assert.deepEqual(entity.result.rows, await reader.execute(items));
+      assert.equal(entity.result.rows.length, 1);
+      const deadline = Date.now() + 2000;
+      while (watched.result.rows.length === 0 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.deepEqual(watched.result.rows, [{ id: 'a', title: 'tea' }], 'the poll saw it within 2 s');
+    });
+  });
+
   it('catches a real commit between the query snapshot and its final feed watermark', async () => {
     await fixture(async ({ pool, open }) => {
       const writer = await open();

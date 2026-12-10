@@ -583,24 +583,21 @@ delete it or fix it.
   validates its writes has no such branch (the schema keeps the member's
   kind). Wanted: an index that keys the member's other kind, so a store that
   validates nothing seeks it without the documents that lack the member.
-- [ ] **Several processes sharing one store namespace: the notice's reach and
-  live queries.** A migration that gives notice (`migrate(..., { notice })`)
+- [ ] **Several processes sharing one store namespace: the notice's reach.**
+  A migration that gives notice (`migrate(..., { notice })`)
   fences every store opened with `notice` once it raised the epoch, without a
   read per call where nothing migrates (MODEL-FORMAT §5.4). Three processes each
   writing back to back on one namespace (8 s, three runs per driver) lose
   nothing, see no busy error and, with the Node driver's own busy wait
   (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
   1.2x, and the Node worker, pool and process drivers give a busy statement
-  back to the store to read the notice (MODEL-FORMAT §5.4). Two gaps remain.
+  back to the store to read the notice (MODEL-FORMAT §5.4). One gap remains.
   Where the busy wait still runs out of the store's reach — Bun's and the
   WASM driver, whose engine waits itself, a preparation and a cursor's first
   step on the worker, pool and process drivers, and on the Node driver a
   script or a cursor that may write — a call outside a transaction that
-  waits busy longer than a period can run after a link committed. And a
-  live query in one process sees no commit of another (none within 2 s),
-  though `dataVersion()` changes and a read after it finds the row. Wanted:
-  the notice's check at every driver's busy retry, and a live query that
-  sees another process's commits.
+  waits busy longer than a period can run after a link committed. Wanted:
+  the notice's check at every driver's busy retry.
 - [ ] **A transaction begun beside another store's of one file on one thread
   meets its write lock at its first write.** Two stores a thread opened over
   one file with Node's or Bun's driver wait for each other's commit without

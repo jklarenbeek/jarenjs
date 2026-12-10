@@ -60,6 +60,7 @@ import { shapeHash } from './migrate.js';
 import { createLiveRegistry, classifyLiveQuery, LIVE_DEFAULTS } from './live.js';
 import { afterThreadWriters, openThreadTransaction } from './thread-writers.js';
 import { ASYNC_LIVE_DEFAULTS } from './live-options.js';
+import { createLivePoll } from './live-poll.js';
 import { classifyEntityLive } from './live-join.js';
 import { normalizeEventTime } from './live-time.js';
 import { createJobEngine, JOB_DEFAULTS, checkStopOptions } from './jobs.js';
@@ -2264,8 +2265,8 @@ function refuseMalformedOpenOptions(options) {
   }
   if (options.live !== undefined) {
     const defaults = typeof options.live.resnapshot === 'function' ? ASYNC_LIVE_DEFAULTS : LIVE_DEFAULTS;
-    nested('live', [...Object.keys(defaults), 'resnapshot']);
-    positive('live', Object.keys(defaults));
+    nested('live', [...Object.keys(defaults), 'resnapshot', 'pollMs']);
+    positive('live', [...Object.keys(defaults), 'pollMs']);
     if (options.live.pollMs !== undefined && options.live.pollMs > TIMER_MAX)
       throw refuse('live', "member 'pollMs' is within the timer range");
     if (options.live.resnapshot !== undefined && typeof options.live.resnapshot !== 'function')
@@ -4265,12 +4266,30 @@ export function openStore(model, options) {
           // user observer can commit a further write (LIVE-FORMAT §8)
           const resnapshotEnabled = capture?.logged && connection.capabilities.lazyIteration === true
             && typeof options.live?.resnapshot === 'function';
+          // the live poll (LIVE-FORMAT §6): on a synchronous connection whose
+          // engine keeps a commit counter, `live.pollMs` reads it while an
+          // incremental or rerun live query is open, and where another
+          // connection moved it reads those queries again — the counter, the
+          // compare and the re-read under one hold of the gate, so no write
+          // of this store's falls between them and no open transaction's
+          // rows are read. Asynchronous connections register resnapshots
+          // only, which poll the durable log at that same period.
+          const livePoll = capture === null || options.live?.pollMs === undefined
+            || connection.synchronous !== true || typeof dialect.introspect.dataVersion !== 'function' ? null
+            : createLivePoll(options.live.pollMs, () => readDataVersion(),
+              (seen) => gated(() => chain(readDataVersion(), (current) => (current === seen ? current
+                : chain(/** @type {any} */ (liveRegistry).refresh(false), () => current)))));
           const liveRegistry = capture === null ? null : createLiveRegistry({
             maxQueries: options.live?.maxQueries ?? LIVE_DEFAULTS.maxQueries,
             maxMaintained: options.live?.maxMaintained ?? LIVE_DEFAULTS.maxMaintained,
             maxBytes: options.live?.maxBytes ?? LIVE_DEFAULTS.maxBytes,
             resnapshot: options.live?.resnapshot,
+            ...(livePoll === null ? {} : { watch: livePoll.watch }),
           });
+          /** The counter a maintained registration's first read sees, read
+           * before it while the poll is idle (a resnapshot polls the log). */
+          const primeLivePoll = (/** @type {any} */ liveOptions) =>
+            (livePoll === null || liveOptions?.mode === 'resnapshot' ? undefined : livePoll.prime());
           if (capture !== null) {
             capture.observe((record) => /** @type {any} */ (liveRegistry).deliver(record));
           }
@@ -4335,7 +4354,7 @@ export function openStore(model, options) {
               ? { strategy: 'rerun', reason: 'rerun was requested' }
               : storeProfile !== null ? { strategy: 'rerun', reason: PROFILE_RERUN }
                 : classifyLiveQuery(document, core.queryShape, keyed, eventTime);
-            return closeOnRollback(/** @type {any} */ (liveRegistry).register({
+            return closeOnRollback(chain(primeLivePoll(liveOptions), () => /** @type {any} */ (liveRegistry).register({
               name: core.model.name,
               tables: new Set([core.model.name]),
               document,
@@ -4349,7 +4368,7 @@ export function openStore(model, options) {
               keyOf: (doc) => String(extractKey(doc, core.model.keySegments,
                 core.model.key, core.model.name, core.model.docPath)),
               ...liveSnapshot(document, liveOptions, core.model.name),
-            }));
+            })));
           };
           /** A live query registered INSIDE a transaction initialized from
            * that transaction's rows; if the transaction rolls back, those
@@ -5077,7 +5096,7 @@ export function openStore(model, options) {
               liveOptions?.externals, 'store.live');
             const logicalRows = createLogicalRows({ connection, shapes: captureShapes, capture,
               collectionCore: coreFor, entityCore: entityCoreFor });
-            return closeOnRollback(liveRegistry.register({
+            return closeOnRollback(chain(primeLivePoll(liveOptions), () => liveRegistry.register({
               name: [...roots].join('+'),
               tables: read,
               document,
@@ -5094,7 +5113,7 @@ export function openStore(model, options) {
               readRow: null,
               keyOf: null,
               ...liveSnapshot(document, liveOptions),
-            }));
+            })));
           };
 
           /**
@@ -5448,6 +5467,12 @@ export function openStore(model, options) {
               page: lift((pageOptions) => gated(() => capture.page(pageOptions))),
             }),
             dataVersion: lift(() => gated(() => readDataVersion())),
+            // the host's hint that another connection committed (LIVE-FORMAT
+            // §6): every open live query reads the store again — the
+            // maintained ones under the gate, the resnapshots through their
+            // own transaction, which takes the gate itself
+            refreshLive: lift(() => (liveRegistry === null ? undefined
+              : chain(gated(() => liveRegistry.refresh(false)), () => liveRegistry.refresh(true)))),
             // Database → model, read-only: what this database's shape
             // says the model is, beside a report of everything it
             // cannot say. It holds the store gate for its extent, like

@@ -252,7 +252,7 @@ export function joinStrategy(description, context) {
     const input = Object.fromEntries(bindings.map((binding) => [binding.member,
       binding === root ? [row] : sorted(binding, related.get(binding.name).values())]));
     const result = evaluate(input, context.externals);
-    const fresh = result === undefined ? [] : Array.isArray(result) ? result : [result];
+    const fresh = context.reuse(result === undefined ? [] : Array.isArray(result) ? result : [result]);
     const previous = items.get(key) ?? [];
     outputCount += fresh.length - previous.length;
     maintainedBytes += bytesOf(fresh) - (items.has(key) ? bytesOf(previous) : 0);

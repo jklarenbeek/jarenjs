@@ -1697,7 +1697,9 @@ See [REPLICATION-FORMAT](docs/REPLICATION-FORMAT.md) for the current contract.
 
 Capture observes participating Store writes on qualified SQLite and PostgreSQL
 hosts. Arbitrary SQL from another connection is not a fine-grained journal
-event; SQLite's `dataVersion()` provides coarse invalidation. Adopted triggers
+event; SQLite's `dataVersion()` provides coarse invalidation, and a live query
+reads the store again on `store.refreshLive()` or, with `live: { pollMs }`,
+when that counter moves ([LIVE-FORMAT §6](docs/LIVE-FORMAT.md)). Adopted triggers
 and unsupported layouts retain explicit capture limits. PostgreSQL uses the
 same managed replication engine and receipts; enrollment requires permanent
 managed tables with deferrable foreign keys and no external trigger effects.

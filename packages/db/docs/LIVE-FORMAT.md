@@ -287,11 +287,56 @@ ordering across writers.
 
 Another process (or another connection) writing to the same file
 produces NO local patches — sessions and journals are per-connection
-facts. The honest mitigation is a coarse signal, not a pretend
-fine-grained one: `store.dataVersion()` reads `PRAGMA data_version`,
-which changes when ANOTHER connection commits; poll it and treat a
-change as "re-read what you care about". Cross-tab delivery is §7's
-story (the live-query layer).
+facts, and capture records what this store commits. A live query sees
+such a commit when it reads the store again, which happens two ways:
+
+- **`store.refreshLive()`**, the host's hint. Every open live query
+  reads the store again. An incremental or rerun registration runs its
+  first read again over a fresh state, under the store gate — an
+  event-time view (§13) reloads its state in place and keeps the
+  watermark the host advanced — and emits what moved as ONE patch with
+  `refreshed: true` and no `seq`, since no capture record carried it;
+  nothing moved, nothing is emitted. Each unchanged row keeps its
+  reference through the re-read, so the patch and the next delivery stay
+  as small as §9 says. The re-read runs on the store's thread and holds
+  the store gate for its extent. A resnapshot (§12.1) reads the
+  durable log, as its poll does. A registration whose re-read fails
+  closes with the error delivered, as a failed delivery does (§12), and
+  the others still run. A host with its own signal — a file watch, a
+  message from the writing process, PostgreSQL `LISTEN` through the
+  notification listener — calls it on that signal.
+- **`openStore({ live: { pollMs } })`**, opt-in, on a SQLite store over
+  a synchronous driver. While at least one incremental or rerun
+  registration is open, the store reads `PRAGMA data_version` (what
+  `store.dataVersion()` answers, which changes when ANOTHER connection
+  commits) every `pollMs`, and where it moved refreshes those
+  registrations as above. The read, the compare and the re-read run
+  under one hold of the store gate, so a transaction open on the store
+  holds the tick back until it settles and a re-read never reads its
+  rows; on a `transactions: 'strict'` store the tick is skipped and the
+  next one reads again. The counter is read before a registration while
+  none is open, so registering costs no second read. With no such
+  registration open there is no timer and no read; the timer never keeps
+  a process alive, and the last close or `store.close()` stops it.
+  `pollMs` is a positive safe integer up to 2^31 − 1 (`JD0009`
+  otherwise). Asynchronous connections register resnapshots only, which
+  read the durable log at the same `pollMs` (`asyncLive()`, default
+  1000) — and on a synchronous store opened with `asyncLive()`, that
+  period also polls the counter for its incremental and rerun
+  registrations.
+
+What this does not claim: another connection's commits are never
+delivered as their own patches — a re-read emits the difference between
+the result held and the result read, one patch however many commits it
+covers. `data_version` is per file, so another connection's commit to ANY
+collection re-reads every open incremental and rerun registration, each
+at the cost of registering it again. Without a hint or the poll nothing
+is re-read. PostgreSQL keeps no per-database commit counter; a
+cluster-wide one (`pg_current_snapshot()`, `pg_current_wal_lsn()`) moves
+on every commit to the server, this store's own included, so none is
+read: a resnapshot there follows enrolled commits through the durable
+log, and unenrolled SQL stays outside (§12.1). Cross-tab delivery is
+§11's story (the owner topology).
 
 Capture-layer non-claims: no conflict resolution or capture of writes made
 by other connections, no capture on stores
@@ -600,8 +645,9 @@ write made from inside an observer or a subscriber commits at once,
 but its record is queued and delivered after the current record has
 reached every consumer, so sibling live views see commits in commit
 order rather than in call-stack order. Writes from ANOTHER connection
-are invisible to this local synchronous registry; the coarse `dataVersion()`
-signal and the §11 topology apply. Resnapshot mode (§12.1) follows enrolled
+reach no capture record of this store's: a registration sees them when it
+reads the store again — `store.refreshLive()` or the `pollMs` poll (§6) —
+and the §11 topology applies. Resnapshot mode (§12.1) follows enrolled
 commits from other connections through the durable log.
 
 ## 9. The emitted patch contract
@@ -669,7 +715,10 @@ document and apply patches to it; ops are `add`, `remove` and
   the last change that reached capture. Replication does not carry the order
   either: its documents are canonically sorted, and an operation that only
   reorders a row's members is no operation.
-- `seq` is the capture record's `seq`; re-run emissions carry it too.
+- `seq` is the capture record's `seq`; re-run emissions carry it too. An
+  emission of a re-read (`refreshed: true`, §6) has no record and carries
+  no `seq`: a consumer that requires one, such as a contract stream's
+  source, needs a `seq` of the host's own for it.
 - **An emission reaches the observers subscribed when it began.** An
   observer subscribed from inside another's callback starts from
   `live.result`, which already holds that emission, and hears the next
@@ -784,8 +833,8 @@ ERRORING rather than degrading (the bound is printed, never silent):
   delete-correctness, and a count over a table larger than the bound
   is a conscious `maxMaintained` raise, not a silent one.
 
-Incremental maintenance does not cover unindexed or non-equality joins or
-cross-connection changes. Async hosts require the optional resnapshot configuration
+Incremental maintenance does not cover unindexed or non-equality joins;
+another connection's commits reach it only by a re-read (§6). Async hosts require the optional resnapshot configuration
 below; a missing helper or durable log refuses with `JD0051` (missing capture
 itself remains `JD0050`). Replication is specified separately in
 [REPLICATION-FORMAT](REPLICATION-FORMAT.md). There is no ordering guarantee for
@@ -823,7 +872,8 @@ query inside a transaction. A changed mark discards that evaluation. SQLite
 retains its transaction snapshot; PostgreSQL validates enrolled commits without
 holding the journal's writer lock. The immediate post-registration poll closes
 the read/subscribe gap. Local commits wake the reader; polling catches other
-Store connections. A host can also call `refresh()` from a notification hint;
+Store connections. A host can also call `refresh()` from a notification hint
+(or `store.refreshLive()`, which refreshes every open live query, §6);
 the durable checkpoint remains authoritative after reconnect or missed hints.
 
 One evaluation and one coalesced invalidation are owned per registration. The

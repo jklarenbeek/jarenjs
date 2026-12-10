@@ -664,6 +664,10 @@ export function bucketStrategy(description, context) {
     rebuild() {
       base.stats.lateData += 1;
       base.stats.reruns += 1;
+      return this.reload();
+    },
+    /** The whole state read again, the watermark kept (LIVE-FORMAT §6). */
+    reload() {
       clear();
       return this.init();
     },
@@ -847,6 +851,10 @@ export function rollingStrategy(description, context) {
     rebuild() {
       base.stats.lateData += 1;
       base.stats.reruns += 1;
+      return this.reload();
+    },
+    /** The whole state read again, the watermark kept (LIVE-FORMAT §6). */
+    reload() {
       placed.clear();
       return this.init();
     },
