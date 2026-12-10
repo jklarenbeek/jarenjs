@@ -3314,13 +3314,6 @@ export class JarenValidator {
   }
 
   /**
-   * Pre-compile refs to eliminate validation-time overhead.
-   * Creates ValidationObjects for all refs in the schemas map during compile time.
-   * @param {ValidationRoot} root - The validation root
-   * @param {Map} schemas - The schemas map
-   * @param {string} origin - The origin schema ID
-   */
-  /**
    * The pure `$ref` hop a pointer id names in its document, or undefined
    * where it names another schema, or nothing: the object at its location,
    * walked as `placeOf` walks one.
@@ -3335,6 +3328,16 @@ export class JarenValidator {
     return isReferenceHop(node, traverse) ? node : undefined;
   }
 
+  /**
+   * Pre-compile refs to eliminate validation-time overhead.
+   * Creates ValidationObjects for all refs in the schemas map during compile time.
+   * @param {ValidationRoot} root - The validation root
+   * @param {Map} schemas - The schemas map
+   * @param {string} origin - The origin schema ID
+   * @param {import('./traverse.js').SchemaPlaces|undefined} places - What the owner's walks read at each schema's place
+   * @param {Map<string, any>} [held] - The schemas the validator holds, where this compile reaches only some of them
+   * @param {Map<string, string|null>} [reached] - The held schemas this compile reaches
+   */
   static #precompileRefs(root, schemas, origin, places, held = undefined, reached = undefined) {
     // Pre-create validation objects for the refs in the schemas map
     // This moves ref resolution from validation time to compile time

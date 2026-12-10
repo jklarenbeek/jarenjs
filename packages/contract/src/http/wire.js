@@ -84,12 +84,6 @@ import { contractCatalogEn } from '../messages.js';
  */
 
 /**
- * The request-time taxonomy as data: code → `{ status, msgid, retryable }`.
- * The normative table is docs/CONTRACT-FORMAT.md §7; a test holds the
- * two equal, and equal to `CONTRACT_CODES` and the English catalog. The
- * client binding assembles outcomes from exactly these statuses.
- */
-/**
  * Whether a string can travel as an HTTP field value: horizontal tab and
  * the visible range of Latin-1, nothing else. Node's `http` and undici
  * refuse any other control character and DEL when the message is written,
@@ -103,6 +97,12 @@ export function isFieldValue(value) {
   return !/[^\t\x20-\x7e\x80-\xff]/.test(value);
 }
 
+/**
+ * The request-time taxonomy as data: code → `{ status, msgid, retryable }`.
+ * The normative table is docs/CONTRACT-FORMAT.md §7; a test holds the
+ * two equal, and equal to `CONTRACT_CODES` and the English catalog. The
+ * client binding assembles outcomes from exactly these statuses.
+ */
 export const HTTP_ERRORS = Object.freeze({
   JC2001: Object.freeze({ status: 404, msgid: 'contract/not-found', retryable: false }),
   JC2002: Object.freeze({ status: 405, msgid: 'contract/method-not-allowed', retryable: false }),
