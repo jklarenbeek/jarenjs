@@ -9,6 +9,9 @@
  * text stays as it was. In `DO UPDATE SET` both the target's column and
  * `excluded`'s are in scope on PostgreSQL, so a bare column is the target's,
  * qualified by its name, as SQLite reads it; a subquery there reads its own.
+ * An insert's source stands bare there, so each of its columns, a bound
+ * parameter included, takes the type of the column it is assigned to, as
+ * `VALUES` does; SQLite's source stays wrapped before `ON CONFLICT`.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,6 +38,11 @@ const UPSERT = { op: 'insert', table: 'r', values: { id: 'a', runs: 5, ok: 1 }, 
     sql.scalar({ from: 'r', columns: { n: sql.call('count', []) }, where: b('>=', c('runs'), 2) })) },
   updateWhere: b('>', c('runs'), 0) } };
 
+/** An insert whose source binds a parameter and numbers into number columns, behind a premise. */
+const LINK = { op: 'insert', table: 'r', columns: ['id', 'runs', 'ok'],
+  source: { columns: { id: 'c', runs: sql.param('runs'), ok: 1 }, where: sql.exists({ from: 'r', columns: { one: 1 }, where: b('=', c('id'), 'a') }) },
+  conflict: { target: ['id'], action: 'nothing' } };
+
 /** @param {any} connection @param {string} create */
 async function answers(connection, create) {
   await connection.exec(create);
@@ -46,6 +54,8 @@ async function answers(connection, create) {
   // runs 1 + 5, plus the one other row whose runs is 2 or more
   await engine.execute(UPSERT);
   assert.deepEqual({ ...(await engine.get({ from: 'r', columns: { runs: c('runs') }, where: b('=', c('id'), 'a') })) }, { runs: 7 });
+  await engine.execute(LINK, { externals: { runs: 4 } });
+  assert.deepEqual({ ...(await engine.get({ from: 'r', columns: { runs: c('runs'), ok: c('ok') }, where: b('=', c('id'), 'c') })) }, { runs: 4, ok: 1 });
 }
 
 describe('a number with nothing to type it, and an upsert reading its own column', () => {
@@ -64,6 +74,11 @@ describe('a number with nothing to type it, and an upsert reading its own column
       + '"runs" = (("runs" + "excluded"."runs") + (SELECT COUNT(*) AS "n" FROM "r" WHERE ("runs" >= ?))) WHERE ("runs" > ?)');
     assert.equal(planRelational(UPSERT, pg).sql, 'INSERT INTO "r" ("id", "runs", "ok") VALUES ($1, $2, $3) ON CONFLICT ("id") DO UPDATE SET '
       + '"runs" = (("r"."runs" + "excluded"."runs") + (SELECT pg_catalog.count(*) AS "n" FROM "r" WHERE ("runs" >= $4))) WHERE ("r"."runs" > $5)');
+    const externals = { externals: { runs: 4 } };
+    assert.equal(planRelational(LINK, externals).sql, 'INSERT INTO "r" ("id", "runs", "ok") SELECT * FROM (SELECT ? AS "id", ? AS "runs", ? AS "ok" '
+      + 'WHERE EXISTS (SELECT ? AS "one" FROM "r" WHERE ("id" = ?))) WHERE 1 ON CONFLICT ("id") DO NOTHING');
+    assert.equal(planRelational(LINK, { ...pg, ...externals }).sql, 'INSERT INTO "r" ("id", "runs", "ok") SELECT $1 AS "id", $2 AS "runs", $3 AS "ok" '
+      + 'WHERE EXISTS (SELECT CAST($4 AS bigint) AS "one" FROM "r" WHERE ("id" = $5)) ON CONFLICT ("id") DO NOTHING');
   });
 
   it('answer alike on SQLite', async () => {

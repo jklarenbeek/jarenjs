@@ -5105,7 +5105,7 @@ It read every `FROM` as the start of the relations a statement reads.
   run in a namespace as drafted, their objects behind its prefix. A subquery
   inside such a call or beside such a comparison still reads its relations.
 
-## 123. A relational document's bare numbers and upsert columns answer on PostgreSQL as on SQLite
+## 123. A relational document's numbers, parameters and upsert columns answer on PostgreSQL as on SQLite
 
 A relational document binds a number value as a parameter, which PostgreSQL
 types by what it meets; one that meets nothing it read as text. In an upsert's
@@ -5124,6 +5124,13 @@ column of that name is in scope beside the target's.
   (`column reference "runs" is ambiguous`). A bare column in `set` and
   `updateWhere` is now the target's on PostgreSQL, qualified by the table's
   name, as SQLite reads it; a subquery there reads its own tables.
+- An insert whose `source` binds a parameter into a column that is not text
+  (`source: { columns: { supplier_id: sql.param('id') }, where: … }`) was
+  refused on PostgreSQL (`column "supplier_id" is of type bigint but expression
+  is of type text`): the source was a subquery there, whose parameter the
+  server types as text. On PostgreSQL the source now stands bare in the insert,
+  so each of its columns takes its target column's type, as `VALUES` does, and
+  a number there is not cast; SQLite's statement keeps its wrapped source.
 - A `CASE` that mixes a number with a text result stays text on PostgreSQL.
 
 ## 124. Two stores of one file on one thread wait for each other's commit

@@ -315,16 +315,19 @@ export function relationalEmitter(options = {}) {
     if (own(s, 'table') === own(s, 'query')) return fail('a source names one table or subquery');
     return own(s, 'table') ? tableRef(s.table, s.as) : `(${select(s.query, depth + 1)})` + (s.as === undefined ? '' : ` AS ${q(s.as)}`);
   };
-  const projection = (columns, depth) => {
+  /** @param {any} columns @param {number} depth @param {boolean} [assigned] - the columns an insert assigns
+   * to its target's, which types each as `VALUES` does: no number is cast there */
+  const projection = (columns, depth, assigned = false) => {
     if (columns === undefined || columns === '*') return '*';
     if (!isJsonObject(columns) || !Object.keys(columns).length) return fail('columns must be a nonempty projection or *');
-    return Object.entries(columns).map(([name, value]) => `${typedNumber(value, depth)} AS ${q(name)}`).join(', ');
+    return Object.entries(columns).map(([name, value]) => `${assigned ? expr(value, depth) : typedNumber(value, depth)} AS ${q(name)}`).join(', ');
   };
   const window = (value, name) => {
     if (!Number.isSafeInteger(value) || value < 0) fail(`${name} must be a nonnegative safe integer`);
     return value;
   };
-  const select = (spec, depth = 0) => {
+  /** @param {any} spec @param {number} [depth] @param {boolean} [assigned] - an insert's source: its columns are assigned */
+  const select = (spec, depth = 0, assigned = false) => {
     if (depth > 64) return fail('SQL query nesting exceeds 64');
     check(spec, ['from', 'columns', 'where', 'joins', 'groupBy', 'having', 'orderBy', 'limit', 'offset', 'distinct', 'union', 'all'], 'select');
     let out;
@@ -337,7 +340,7 @@ export function relationalEmitter(options = {}) {
     else {
       if (spec.all !== undefined) fail('all requires UNION');
       if (spec.distinct !== undefined && typeof spec.distinct !== 'boolean') fail('distinct must be boolean');
-      out = `SELECT ${spec.distinct ? 'DISTINCT ' : ''}${projection(spec.columns, depth)}`;
+      out = `SELECT ${spec.distinct ? 'DISTINCT ' : ''}${projection(spec.columns, depth, assigned)}`;
       if (spec.from !== undefined) out += ` FROM ${source(spec.from, depth)}`;
       if (spec.joins !== undefined) {
         if (spec.from === undefined || !Array.isArray(spec.joins)) fail('joins require a FROM source and a list');
@@ -392,7 +395,10 @@ export function relationalEmitter(options = {}) {
       if (own(spec, 'source')) {
         names = spec.columns;
         if (!Array.isArray(names) || !names.length || new Set(names).size !== names.length) fail('insert-select requires distinct target columns');
-        input = `SELECT * FROM (${select(spec.source)}) WHERE ${dialect.booleanLiteral(true)}`;
+        // SQLite reads a bare SELECT before ON CONFLICT as a join, so its source is wrapped; PostgreSQL types a
+        // parameter or a literal of the insert's own select list by the target column it is assigned to,
+        // as it types VALUES, where a subquery's would be text: there the source stands bare
+        input = strategy ? select(spec.source, 0, true) : `SELECT * FROM (${select(spec.source)}) WHERE ${dialect.booleanLiteral(true)}`;
       }
       else {
         if (own(spec, 'columns')) fail('literal inserts take column names from values');

@@ -171,7 +171,11 @@ one statement. The existing entity updater retains changed-row behavior;
 `entity.mutate` adds explicit matched reporting and expression assignments.
 
 INSERT accepts `values` or a `source` selection with ordered target `columns`.
-A source may read another table or an intermediate legacy shape. `ignore: true`
+A source may read another table or an intermediate legacy shape. On SQLite a
+source is wrapped (`SELECT * FROM (…) WHERE 1`), which SQLite needs before
+`ON CONFLICT`; on PostgreSQL it stands bare, so each of its columns — a bound
+parameter or a number included — takes the type of the column it is assigned
+to, as `VALUES` does. `ignore: true`
 uses INSERT OR IGNORE. `conflict` accepts ordered column/expression targets, an
 optional partial-index `where`, and `action: 'nothing'` or `'update'` with an
 exact `set` and optional `updateWhere`. Use `sql.column(name, 'excluded')` for
