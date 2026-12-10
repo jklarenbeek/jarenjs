@@ -60,7 +60,9 @@ describe('a unique index over a typed column on SQLite', () => {
         `CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q", ${kindKey('q', sql)}) WHERE "gx_k" = 'x'`, type);
       // a non-unique index and PostgreSQL's typed columns key the column alone
       assert.equal(indexSql(modelOf({ type }, [{ name: 'by_q', path: '$.q' }]), 'c_by_q'), 'CREATE INDEX "c_by_q" ON "c" ("gx_q")', type);
-      assert.equal(indexSql(modelOf({ type }, SHAPES.single), 'c_by_q', postgresDialect()), 'CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q")', type);
+      // PostgreSQL keys a unique one NULLS FIRST, as a statement reads it, but over a number column, ordered as its double
+      assert.equal(indexSql(modelOf({ type }, SHAPES.single), 'c_by_q', postgresDialect()),
+        `CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q"${type === 'number' || type === 'integer' ? '' : ' NULLS FIRST'})`, type);
     }
     // beside an untyped member, the index that keys its container keys the typed column's kind too
     const mixed = modelOf({ type: ['string', 'object'] }, [{ name: 'by_qk', path: ['$.q', '$.k'], unique: true }], { type: 'number' });

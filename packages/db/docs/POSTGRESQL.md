@@ -148,7 +148,13 @@ a column, a reference or a declared `indexes` entry, conditional or not —
 keys each column `NULLS FIRST` and the row identity after them (`CREATE INDEX
 "c_by_s" ON "c" ("gx_s" NULLS FIRST, "rid")`): ascending, the statement reads
 it forward and stops after its window; descending (`DESC NULLS LAST`) it reads
-it backward, the row identity sorted again within one value. A number member
+it backward, the row identity sorted again within one value. A unique index
+the store creates over columns, under no condition, keys each column `NULLS
+FIRST` alone (`CREATE UNIQUE INDEX "c_by_k" ON "c" ("gx_k" NULLS FIRST)`): the
+row identity would key its columns apart, and its key is one row's already, so
+the statement reads it in order and sorts by the row identity only the rows
+that hold no key (an Incremental Sort), and a window, a load and a keyset page
+over a unique member read it and stop. A number member
 or column holds the digits a writer spelled and is ordered as the double the
 engine holds: its own index, which a comparison seeks, keeps its plain
 spelling, and such an ordering is sorted unless the index declares
@@ -163,12 +169,12 @@ page of one scope ordered by its number reads that index in order and stops
 after its window (an Incremental Sort over the ties the next term breaks). It is declared because
 it is the cost: the respelled index keys the columns it held before and one
 more, and costs a write next to nothing more, where the index beside is one
-more index every write that sets the member keeps. A unique index keeps its plain spelling
-(the row identity would key its columns apart), and so does an index over a
-column that holds no NULL (a composite key's member, ordered with the default
-placement), over a calendar member's key columns, a derived column or a
-declared expression, and a join table's: an ordering over a unique member is
-sorted. An ordering whose leading term places the empty key where such an index
+more index every write that sets the member keeps. A unique index under a
+condition keeps its plain spelling, and so does an index over a column that
+holds no NULL (a composite key's member, ordered with the default placement),
+over a calendar member's key columns, a derived column or a declared
+expression, and a join table's. A unique index cannot declare `doubleOrder`,
+so an ordering over a unique number member is sorted. An ordering whose leading term places the empty key where such an index
 does not — ascending with `$empty: 'greatest'` (`ASC NULLS LAST`), which the
 index places first, or descending with it (`DESC NULLS FIRST`), which the index
 read backward places last — over a member such an index leads under no

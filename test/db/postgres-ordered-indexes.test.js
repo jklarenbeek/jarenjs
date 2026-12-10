@@ -3,9 +3,10 @@
  * @file The indexes the store creates on PostgreSQL in the order its
  * statements read them. A window, a load's `orderBy` and a keyset page order
  * a member ascending with an empty key first (`NULLS FIRST`), ties broken by
- * the row, which an ascending B-tree (NULL last) does not give: a non-unique
- * index the store creates keys each column `NULLS FIRST` and the row identity
- * after them, and beside one over a number (whose column holds the digits a
+ * the row, which an ascending B-tree (NULL last) does not give: an index the
+ * store creates keys each column `NULLS FIRST`, a non-unique one the row
+ * identity after them (a unique one's key is the row's already, and the tie
+ * on the row identity sorts only its rows without one), and beside one over a number (whose column holds the digits a
  * writer spelled, ordered as the double the engine holds) that declares
  * `doubleOrder` an index keys that double (`<index>$double`), which a join's
  * equality of two number columns also reads. A table an earlier release created holds its indexes plain and
@@ -40,11 +41,11 @@ const orderIndexSqlOf = (index, table) => orderIndexSql(dialect, table, index);
 const CREATED = [
   'CREATE INDEX "B_by_y" ON "B" (y)', 'CREATE INDEX "B_by_y$double" ON "B" (DOUBLE(y) NULLS FIRST, rid)',
   'CREATE INDEX "Item_by_n" ON "Item" (n)', 'CREATE INDEX "Item_by_n$double" ON "Item" (DOUBLE(n) NULLS FIRST, rid)',
-  'CREATE INDEX "Item_by_s" ON "Item" (s NULLS FIRST, rid)', 'CREATE UNIQUE INDEX "Item_e" ON "Item" (e)',
-  'CREATE UNIQUE INDEX c_by_k ON c (gx_k)', 'CREATE INDEX c_by_n ON c (gx_n)',
+  'CREATE INDEX "Item_by_s" ON "Item" (s NULLS FIRST, rid)', 'CREATE UNIQUE INDEX "Item_e" ON "Item" (e NULLS FIRST)',
+  'CREATE UNIQUE INDEX c_by_k ON c (gx_k NULLS FIRST)', 'CREATE INDEX c_by_n ON c (gx_n)',
   'CREATE INDEX "c_by_n$double" ON c (DOUBLE(gx_n) NULLS FIRST, rid)', 'CREATE INDEX c_by_s ON c (gx_s NULLS FIRST, rid)'];
 /** The same, as an earlier release created them: plain, and none beside. */
-const EARLIER = CREATED.filter((sql) => !sql.includes('$double')).map((sql) => sql.replace(/ NULLS FIRST, rid\)/, ')'));
+const EARLIER = CREATED.filter((sql) => !sql.includes('$double')).map((sql) => sql.replace(/ NULLS FIRST(, rid)?\)/, ')'));
 
 /** Documents with empty keys (every fifth), and two spellings of one double past 2^53 to pair. */
 async function fill(/** @type {any} */ store) {
@@ -69,6 +70,10 @@ const READS = {
   'c window by n descending': (/** @type {any} */ store, /** @type {any} */ o) => store.collection('c').execute(window('', { $key: '$it.n', $dir: 'desc' }), o),
   'Item window by s': (/** @type {any} */ store, /** @type {any} */ o) => store.execute(window('.Item', '$it.s'), o),
   'Item window by n': (/** @type {any} */ store, /** @type {any} */ o) => store.execute(window('.Item', '$it.n'), o),
+  'c window by k': (/** @type {any} */ store, /** @type {any} */ o) => store.collection('c').execute(window('', '$it.k'), o),
+  'c window by k descending': (/** @type {any} */ store, /** @type {any} */ o) => store.collection('c').execute(window('', { $key: '$it.k', $dir: 'desc' }), o),
+  'Item window by e': (/** @type {any} */ store, /** @type {any} */ o) => store.execute(window('.Item', '$it.e'), o),
+  'Item window by e descending': (/** @type {any} */ store, /** @type {any} */ o) => store.execute(window('.Item', { $key: '$it.e', $dir: 'desc' }), o),
   'A join B on x = y': (/** @type {any} */ store, /** @type {any} */ o) => store.execute(JOIN, o),
 };
 
@@ -133,13 +138,13 @@ async function planOfCall({ pool, schema, sent }, call) {
 }
 
 describe('the indexes the store creates in the order a statement reads', () => {
-  it('keys a non-unique index NULLS FIRST with the row identity, and a double beside a number\'s, on PostgreSQL alone', () => {
+  it('keys an index NULLS FIRST, a non-unique one with the row identity, and a double beside a number\'s, on PostgreSQL alone', () => {
     const plan = planOf(dialect);
     assert.deepEqual(plan.createSql.filter((/** @type {string} */ sql) => sql.startsWith('CREATE ') && sql.includes(' INDEX ')), [
       'CREATE INDEX "c_by_s" ON "c" ("gx_s" NULLS FIRST, "rid")', 'CREATE INDEX "c_by_n" ON "c" ("gx_n")',
-      'CREATE UNIQUE INDEX "c_by_k" ON "c" ("gx_k")', `CREATE INDEX "c_by_n$double" ON "c" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+      'CREATE UNIQUE INDEX "c_by_k" ON "c" ("gx_k" NULLS FIRST)', `CREATE INDEX "c_by_n$double" ON "c" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
     assert.deepEqual(plan.orderIndexes.map((/** @type {any} */ index) => [index.name, index.of]), [['c_by_n$double', 'c_by_n']]);
-    assert.deepEqual(plan.expected.indexes.map((/** @type {any} */ index) => [index.name, index.ordered === true]), [['c_by_k', false], ['c_by_n', false], ['c_by_s', true]]);
+    assert.deepEqual(plan.expected.indexes.map((/** @type {any} */ index) => [index.name, index.ordered === true]), [['c_by_k', true], ['c_by_n', false], ['c_by_s', true]]);
     // SQLite places an empty key first ascending, as a statement orders it: its plan is as it was
     const sqlite = planOf(sqliteDialect);
     const indexes = sqlite.createSql.filter((/** @type {string} */ sql) => sql.includes(' INDEX '));
@@ -160,6 +165,7 @@ describe('the indexes the store creates in the order a statement reads', () => {
       assert.ok((await store.execute(JOIN)).some((/** @type {any} */ pair) => pair[0] === 'abig' && pair[1] === 'bbig'));
       const I = store.entity('Item');
       const first = await I.page({ orderBy: '$it.s' }, { limit: 5 });
+      const byE = await I.page({ orderBy: '$it.e' }, { limit: 5 });
       const reads = {
         c_by_s: [() => READS['c window by s'](store, undefined), () => READS['c window by s descending'](store, undefined)],
         'c_by_n$double': [() => READS['c window by n'](store, undefined), () => READS['c window by n descending'](store, undefined)],
@@ -167,6 +173,10 @@ describe('the indexes the store creates in the order a statement reads', () => {
           () => I.page({ orderBy: '$it.s' }, { limit: 5, after: first.continuation })],
         'Item_by_n$double': [() => READS['Item window by n'](store, undefined), () => I.asNoTracking().load({ orderBy: '$it.n', take: 5 })],
         'B_by_y$double': [() => READS['A join B on x = y'](store, undefined)],
+        // a unique member: its index read forward or backward, the rows without one sorted by the row as met
+        c_by_k: [() => READS['c window by k'](store, undefined), () => READS['c window by k descending'](store, undefined)],
+        Item_e: [() => READS['Item window by e'](store, undefined), () => READS['Item window by e descending'](store, undefined),
+          () => I.asNoTracking().load({ orderBy: '$it.e', take: 5 }), () => I.page({ orderBy: '$it.e' }, { limit: 5, after: byE.continuation })],
       };
       for (const [index, calls] of Object.entries(reads)) {
         for (const call of calls) {
@@ -200,9 +210,9 @@ describe('the indexes the store creates in the order a statement reads', () => {
       finally { await connection.close(); }
     };
     const { migration, report } = await upgradeOf();
-    assert.deepEqual(report.upgraded, ['c.c_by_s', 'c.c_by_n$double', 'Item.Item_by_s', 'Item.Item_by_n$double', 'B.B_by_y$double']);
-    assert.deepEqual(migration.steps.slice(0, 3).map((/** @type {any} */ step) => step.sql), ['DROP INDEX "c_by_s"', 'CREATE INDEX "c_by_s" ON "c" ("gx_s" NULLS FIRST, "rid")',
-      `CREATE INDEX "c_by_n$double" ON "c" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    assert.deepEqual(report.upgraded, ['c.c_by_k', 'c.c_by_s', 'c.c_by_n$double', 'Item.Item_by_s', 'Item.Item_e', 'Item.Item_by_n$double', 'B.B_by_y$double']);
+    assert.deepEqual(migration.steps.slice(0, 5).map((/** @type {any} */ step) => step.sql), ['DROP INDEX "c_by_k"', 'CREATE UNIQUE INDEX "c_by_k" ON "c" ("gx_k" NULLS FIRST)',
+      'DROP INDEX "c_by_s"', 'CREATE INDEX "c_by_s" ON "c" ("gx_s" NULLS FIRST, "rid")', `CREATE INDEX "c_by_n$double" ON "c" (${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
     const shadow = `${context.schema}_shadow`;
     await context.pool.query(`CREATE SCHEMA "${shadow}"`);
     try {
@@ -241,7 +251,8 @@ describe('the indexes the store creates in the order a statement reads', () => {
       ['DROP INDEX "c_by_n$double"; CREATE INDEX "c_by_n$double" ON c (gx_n NULLS FIRST, rid)', `DROP INDEX "c_by_n$double"; ${restore}`, /index 'c_by_n\$double' keys \(gx_n, rid\)/],
       ['DROP INDEX c_by_s; CREATE INDEX c_by_s ON c (gx_s DESC, rid)', 'DROP INDEX c_by_s; CREATE INDEX c_by_s ON c (gx_s NULLS FIRST, rid)', /index 'c_by_s' covers \(gx_s, rid\)/],
       ['DROP INDEX c_by_s; CREATE INDEX c_by_s ON c (gx_s NULLS FIRST)', 'DROP INDEX c_by_s; CREATE INDEX c_by_s ON c (gx_s NULLS FIRST, rid)', /index 'c_by_s' is not the plain/],
-      ['DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k NULLS FIRST)', 'DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k)', /index 'c_by_k' is not the plain/],
+      ['DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k DESC)', 'DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k NULLS FIRST)', /index 'c_by_k' is not the plain/],
+      ['DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k NULLS FIRST, rid)', 'DROP INDEX c_by_k; CREATE UNIQUE INDEX c_by_k ON c (gx_k NULLS FIRST)', /index 'c_by_k' covers \(gx_k, rid\)/],
     ]) {
       await context.pool.query(`SET search_path TO "${context.schema}"; ${drift}`);
       // a store that opens is closed, so the schema drops

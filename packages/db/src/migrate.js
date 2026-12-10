@@ -2505,7 +2505,7 @@ function heldOrderSpellings(connection, plans) {
               if (have === undefined || Number(have.plain) !== 1) continue;
               found.push({ table: plan.table, index: index.name, drop: dialect.ddl.dropIndex(index.name),
                 sql: dialect.ddl.createIndex({ ...index, table: plan.table }),
-                note: `create the index '${index.name}' on '${plan.table}' again with each column NULLS FIRST and the row identity after them, as a fresh store creates it` });
+                note: `create the index '${index.name}' on '${plan.table}' again with each column NULLS FIRST${index.unique ? '' : ' and the row identity after them'}, as a fresh store creates it` });
             }
             for (const index of plan.orderIndexes ?? []) {
               if (held.has(index.name)) continue;

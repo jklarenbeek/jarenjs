@@ -611,9 +611,9 @@ that rebuilds exactly the ones that differ:
   with the statement that writes each as the number it reads as; where that
   number keys another row, give the row a key of its own, with the rows
   referencing it, and plan again;
-- on PostgreSQL, a non-unique index the store creates over columns — of a
-  collection or an entity table — held plain, as an earlier release created
-  it, where this release keys each column `NULLS FIRST` and the row identity
+- on PostgreSQL, an index the store creates over columns — of a collection or
+  an entity table — held plain, as an earlier release created it, where this
+  release keys each column `NULLS FIRST`, and a non-unique one the row identity
   after them (POSTGRESQL.md, "Indexes in the order a statement reads"), and a
   table without the index beside one that declares `doubleOrder` (MODEL-FORMAT
   §2), which keys its number's double (`c_by_n$double`) and which no earlier

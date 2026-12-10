@@ -1545,12 +1545,15 @@ export function kindIndexDropSql(dialect, name) {
 /**
  * Whether a planned index may be created `ordered` (`dialect.ddl.createIndex`):
  * on an engine that orders an empty key first only where an index says so
- * (`capabilities.orderedIndexes`), a non-unique index over columns alone keys
- * each `NULLS FIRST` and the row identity after them — the order a window, a
- * load's `orderBy` and a keyset page read a member by (ascending, the empty
- * key least; descending, the index read backward), ties broken by the row.
- * A unique index keeps its plain spelling: the row identity would key its
- * columns apart. So does one no statement orders by: led by a number column
+ * (`capabilities.orderedIndexes`), an index over columns alone keys each
+ * `NULLS FIRST` — the order a window, a load's `orderBy` and a keyset page
+ * read a member by (ascending, the empty key least; descending, the index read
+ * backward). A non-unique one keys the row identity after them, which breaks
+ * the ties; a unique one does not, since the row identity would key its
+ * columns apart, so the statement's tie on the row identity sorts each run of
+ * equal keys (the rows without the key, where a unique index holds several)
+ * as it reads them. An index no statement orders by keeps its plain spelling: a
+ * unique one under a condition, one led by a number column
  * (ordered as its double, {@link orderIndexesOf}), over a column that holds no
  * NULL, or over a calendar member's key columns, a derived column or a
  * declared expression; the plans decide those.
@@ -1559,7 +1562,7 @@ export function kindIndexDropSql(dialect, name) {
  */
 export function ordersIndex(dialect, index) {
   return dialect.capabilities.orderedIndexes === true && dialect.identityColumn !== undefined
-    && index.unique !== true && (index.terms ?? []).length === 0;
+    && (index.terms ?? []).length === 0 && !(index.unique === true && index.where !== undefined);
 }
 
 /**
@@ -2085,25 +2088,27 @@ export function heldPlainOf(plan) {
 }
 
 /** The per-key flags of an `ordered` index over `count` columns: each column
- * ascending `NULLS FIRST` (2), the row identity ascending (0).
- * @param {number} count @returns {string} */
-const orderedOptions = (count) => [...Array(count).fill('2'), '0'].join(',');
+ * ascending `NULLS FIRST` (2), and for a non-unique one the row identity
+ * ascending (0) after them.
+ * @param {number} count @param {boolean} [unique] @returns {string} */
+const orderedOptions = (count, unique = false) => [...Array(count).fill('2'), ...(unique ? [] : ['0'])].join(',');
 
 /**
  * Whether a table holds a planned `ordered` index ({@link ordersIndex}) as
  * this release creates it: of its shape, its columns `NULLS FIRST` in their
- * declared order and the row identity after them.
+ * declared order, and a non-unique one's row identity after them.
  * @param {any} dialect
  * @param {{ shaped?: boolean, options?: string }} have - the catalog's index ({@link keyOrderOf})
  * @param {(string | null)[]} columns - the columns it keys, in order
- * @param {{ columns: string[], ordered?: boolean }} want - the planned index
+ * @param {{ columns: string[], ordered?: boolean, unique?: boolean }} want - the planned index
  * @returns {boolean}
  */
 export function heldOrdered(dialect, have, columns, want) {
   if (want.ordered !== true || have.shaped !== true) return false;
-  const keys = [...want.columns, dialect.identityColumn?.name];
+  const unique = want.unique === true;
+  const keys = unique ? want.columns : [...want.columns, dialect.identityColumn?.name];
   return columns.length === keys.length && columns.every((column, at) => column === keys[at])
-    && have.options === orderedOptions(want.columns.length);
+    && have.options === orderedOptions(want.columns.length, unique);
 }
 
 /**
@@ -2125,9 +2130,9 @@ export function readOrderedIndexes(dialect, indexes) {
   if (dialect.capabilities.orderedIndexes !== true) return indexes;
   const identity = dialect.identityColumn?.name;
   const read = indexes.map((index) => {
-    const columns = index.columns.slice(0, -1);
-    return !index.unique && columns.length > 0 && columns.every((column) => column !== null)
-      && heldOrdered(dialect, index, index.columns, { columns: /** @type {string[]} */ (columns), ordered: true })
+    const columns = index.unique ? index.columns : index.columns.slice(0, -1);
+    return columns.length > 0 && columns.every((column) => column !== null)
+      && heldOrdered(dialect, index, index.columns, { columns: /** @type {string[]} */ (columns), ordered: true, unique: index.unique })
       ? { ...index, columns, plain: true, ordered: true } : index;
   });
   /** The indexes an index beside keys the double of, by name. @type {Set<string>} */

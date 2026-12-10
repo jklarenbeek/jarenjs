@@ -65,7 +65,7 @@ describe('the generated column of a member held as jsonb', () => {
     const unique = modelOf({ q: {} }, SHAPES.single);
     const ddl = (/** @type {any} */ from, /** @type {any} */ to) => planMigration(from, to, { dialect }).migration.steps
       .filter((/** @type {any} */ step) => step.kind === 'ddl').map((/** @type {any} */ step) => step.sql);
-    assert.deepEqual(ddl(plain, unique), ['DROP INDEX "c_by_q"', 'CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q")']);
+    assert.deepEqual(ddl(plain, unique), ['DROP INDEX "c_by_q"', 'CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q" NULLS FIRST)']);
     assert.deepEqual(ddl(unique, unique), []);
   });
 });
@@ -221,7 +221,7 @@ describe('a table an earlier release created over a member held as jsonb', { ski
     const { migration, report } = await upgradeOf(context, model);
     assert.deepEqual([report.upgraded, migration.steps.map((/** @type {any} */ step) => step.sql)], [['c.gx_u_0'], ['DROP INDEX "c_by_u"',
       'ALTER TABLE "c" DROP COLUMN "gx_u_0"', `ALTER TABLE "c" ADD COLUMN "gx_u_0" jsonb GENERATED ALWAYS AS (${nullFree(AT_U)}) STORED`,
-      'CREATE UNIQUE INDEX "c_by_u" ON "c" ("gx_u_0")']]);
+      'CREATE UNIQUE INDEX "c_by_u" ON "c" ("gx_u_0" NULLS FIRST)']]);
   }));
 
   it('opens a column the earlier release read under the other spelling of the guard', () => withPostgres(async (context) => {

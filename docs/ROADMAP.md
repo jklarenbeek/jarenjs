@@ -568,23 +568,19 @@ delete it or fix it.
   keys a bounded image of the value (a hash index, or an expression over a
   digest, with the comparison spelled to read it) so no write is refused, read
   back by `introspect()`.
-- [ ] **On PostgreSQL an ordering over a unique member is sorted, and a
-  descending page deep into its order walks the index.** A non-unique index
-  the store creates over a column a statement orders bare keys it `NULLS
-  FIRST` with the row identity after it, and an index over a number column
-  that declares `doubleOrder` has one beside it over the double (after the
-  members before the number, which a page of one group reads), so a window,
-  a load's `orderBy` and a keyset page read them — an ordering with `$empty:
-  'greatest'` in two ordered, limited branches under one sort of their rows —
-  and an ascending page past a value seeks the index from it; a table an
-  earlier release created, whose indexes the open reads as plain, is read as
-  that release read it until `planColumnUpgrade` respells it. But an ordering
-  over a unique member, whose index keeps its plain spelling, and over a
-  number member whose index declares no `doubleOrder`, sorts as before; and a
-  descending page with its empty keys last (the default) reads the index
-  backward from its start, its continuation a filter, since its empty keys
-  follow every value and no one bound holds of them. Wanted: an ordering over
-  a unique member read in index order, and a descending page that seeks.
+- [ ] **On PostgreSQL a descending page deep into its order walks the index,
+  and an ordering over a unique number member is sorted.** An index the store
+  creates over a column a statement orders bare keys it `NULLS FIRST` (a
+  non-unique one with the row identity after it, a unique one alone), and an
+  index over a number column that declares `doubleOrder` has one beside it
+  over the double, so a window, a load's `orderBy` and a keyset page read
+  them, and an ascending page past a value seeks the index from it. But a
+  unique index cannot declare `doubleOrder`, so an ordering over a unique
+  number member sorts as before; and a descending page with its empty keys
+  last (the default) reads the index backward from its start, its
+  continuation a filter, since its empty keys follow every value and no one
+  bound holds of them. Wanted: a descending page that seeks, and a unique
+  number member read in its double's order.
 - [ ] **On PostgreSQL a load's scalar `after` over a `numeric` key without the
   store's key CHECK, and such a key at or past 2^53, still compare bare.** A
   table an earlier release created holds a writer's digits until

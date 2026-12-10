@@ -4940,6 +4940,22 @@ value, where SQLite keys any length.
 - Such a key is now a `note` in `review`, naming the column. `complete` is
   unchanged: the draft still writes it.
 
+## 113. On PostgreSQL an ordering over a unique member reads its index
+
+A unique index the store created on PostgreSQL kept its plain spelling (NULL
+last), so a window, a load's `orderBy` and a keyset page over a unique member
+sorted every row: 18 ms for the first page of 200,000 rows, 27 ms descending.
+
+- A unique index under no condition is created with each column `NULLS
+  FIRST`, without the row identity, which would key its columns apart. The
+  same first pages read the index: about 1 ms ascending, 0.03 ms descending.
+- A table an earlier release created holds the plain index. It opens and
+  answers as before, and `planColumnUpgrade` drops it and creates it again
+  under its name (`report.upgraded` names it, `c.c_by_k`); its uniqueness
+  holds throughout, since both run in the link's transaction.
+- A unique index under a condition, and one led by a number column, keep the
+  plain spelling.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

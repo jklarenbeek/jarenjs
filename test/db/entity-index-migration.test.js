@@ -43,6 +43,8 @@ const DIALECTS = /** @type {const} */ ([['sqlite', sqliteDialect], ['postgres', 
 const planned = (from, to, dialect) => planModelMigration(from, to, { dialect, id: 'm' }).migration.steps.map((step) => step.sql ?? step.kind);
 /** The key SQLite's unique index adds after the text column of `member`. @param {string} engine @param {string} member */
 const kinded = (engine, member) => (engine === 'sqlite' ? `, ${kindKey(member, 'TEXT')}` : '');
+/** How PostgreSQL keys each column of a unique index under no condition: NULLS FIRST, as a statement reads it. @param {string} engine */
+const first = (engine) => (engine === 'postgres' ? ' NULLS FIRST' : '');
 
 describe('planning an index change', () => {
   for (const [engine, dialect] of DIALECTS) {
@@ -52,7 +54,7 @@ describe('planning an index change', () => {
         `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId", "day") WHERE "status" = 'active'`]);
       assert.deepEqual(planned(shiftModel([UNCONDITIONAL]), shiftModel(), dialect), ['DROP INDEX "Shift_one_active"', ACTIVE]);
       assert.deepEqual(planned(shiftModel(), shiftModel([UNCONDITIONAL]), dialect), ['DROP INDEX "Shift_one_active"',
-        'CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId", "day")']);
+        `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId"${first(engine)}, "day"${first(engine)})`]);
       assert.deepEqual(planned(shiftModel(), shiftModel([]), dialect), ['DROP INDEX "Shift_one_active"']);
       assert.deepEqual(planned(shiftModel(), shiftModel(), dialect), []);
       assert.deepEqual(planned(shiftModel([ONLY_ACTIVE]), shiftModel([ONLY_ACTIVE]), dialect), []);
@@ -64,7 +66,7 @@ describe('planning an index change', () => {
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel({ $eq: ['$.s', 'x'] }), dialect), ['DROP INDEX "c_by_s"',
         `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${kinded(engine, 's')}) WHERE "gx_s" = 'x'`]);
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel(), dialect), ['DROP INDEX "c_by_s"',
-        `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${kinded(engine, 's')})`]);
+        `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${first(engine)}${kinded(engine, 's')})`]);
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel(IN_XY), dialect), []);
     });
 

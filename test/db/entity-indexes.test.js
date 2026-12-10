@@ -262,9 +262,10 @@ describe('the stored boolean: one spelling for an index condition and an enum CH
 
   it('renders a boolean operand as the stored 1 on both dialects', () => {
     const mapping = explainMapping(flagged);
-    for (const dialect of [sqliteDialect, postgresDialect()])
+    // PostgreSQL keys the column NULLS FIRST, the order a statement reads it in
+    for (const [dialect, key] of /** @type {[any, string][]} */ ([[sqliteDialect, '"employeeId"'], [postgresDialect(), '"employeeId" NULLS FIRST']]))
       assert.ok(planEntity('Flagged', mapping.entities.Flagged, mapping, dialect).createSql
-        .includes('CREATE UNIQUE INDEX "Flagged_one_flagged" ON "Flagged" ("employeeId") WHERE "flag" = 1'), dialect.name);
+        .includes(`CREATE UNIQUE INDEX "Flagged_one_flagged" ON "Flagged" (${key}) WHERE "flag" = 1`), dialect.name);
   });
 
   it('enforces it on SQLite: one flagged row per employee, any number unflagged or without the flag', async () => {

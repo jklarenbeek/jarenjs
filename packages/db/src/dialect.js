@@ -494,16 +494,16 @@ export function createDialect(spec) {
      * lowering renders with every literal inlined (an engine keeps no
      * parameter in a schema object). `terms` are expressions keyed after
      * the columns ({@link kindKeyTerm}). An `ordered` index keys each column
-     * `NULLS FIRST` and the row identity after them: the order a statement
-     * reads a member by, an empty key least and the row identity breaking
-     * ties (`ddl.js` `ordersIndex`).
+     * `NULLS FIRST`, and a non-unique one the row identity after them: the
+     * order a statement reads a member by, an empty key least and the row
+     * identity breaking ties (`ddl.js` `ordersIndex`).
      * @param {{ name: string, table: string, columns: string[],
      *   unique: boolean, where?: string, terms?: string[], ordered?: boolean }} shape
      * @returns {string}
      */
     createIndex({ name, table, columns, unique, where, terms, ordered }) {
       const keys = ordered === true && spec.identityColumn !== undefined
-        ? [...columns.map((column) => `${q(column)} NULLS FIRST`), q(spec.identityColumn.name)] : columns.map(q);
+        ? [...columns.map((column) => `${q(column)} NULLS FIRST`), ...(unique ? [] : [q(spec.identityColumn.name)])] : columns.map(q);
       return `CREATE ${unique ? 'UNIQUE ' : ''}INDEX ${q(name)} `
         + `ON ${q(table)} (${[...keys, ...(terms ?? [])].join(', ')})${where === undefined ? '' : ` WHERE ${where}`}`;
     },

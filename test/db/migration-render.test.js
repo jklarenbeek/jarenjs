@@ -99,7 +99,8 @@ describe('a chain planned for SQLite, rendered for PostgreSQL', () => {
     // the first link plans no draft: a statement added there is no draft's settlement
     edited[0].steps.push({ kind: 'sql', sql: 'UPDATE "items" SET "doc" = json_set("doc", \'$.n\', 0)' });
     const out = renderMigrationChain(edited, { source: sqliteDialect, target: postgres });
-    assert.deepEqual([out.documents, out.differs], [chain.documents.postgres, [{ id: '0001-collections', steps: [edited[0].steps.length - 1] }]]);
+    assert.deepEqual([out.documents.map((/** @type {any} */ document, /** @type {number} */ i) => spelledBefore(document, chain.models[i + 1], postgres)), out.differs],
+      [chain.documents.postgres, [{ id: '0001-collections', steps: [edited[0].steps.length - 1] }]]);
     const own = structuredClone(chain.documents.postgres[0]);
     own.steps.push({ kind: 'sql', sql: 'UPDATE "items" SET "doc" = jsonb_set("doc", \'{n}\', \'0\')' });
     const mixed = renderMigrationChain(edited, { source: sqliteDialect, target: postgres, supplied: [own] });
