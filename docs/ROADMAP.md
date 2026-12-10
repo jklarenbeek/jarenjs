@@ -612,26 +612,19 @@ delete it or fix it.
   statement — after a first write, under the lock it took — so the store's own
   read starts no snapshot of its own, without making a reading transaction
   take the write lock.
-- [ ] **Two stores of one file on one thread wait for each other for the whole
-  busy timeout.** Two stores a process opens over the same file with an
-  in-thread driver, Node's or Bun's (two namespaces, say), each hold a
-  connection of their own. While one runs a transaction across an `await`, a
-  write of the other waits for the file's lock on the same thread,
-  synchronously, as every in-thread wait does (MODEL-FORMAT §4): the
-  transaction cannot go on to commit, so the write waits out `busyTimeout` (5
-  s by default), the process runs nothing meanwhile, and the write is refused
-  (`JD2005`) before the transaction commits (measured on both drivers with a 1
-  s wait: refused at 1016-1020 ms, the loop turning twice). A read, a write
-  outside any transaction, and a second write on the store that holds the
-  transaction (queued behind it) are not affected; with the worker driver each
-  store's wait holds a worker and both writes land. Wanted: a write outside a
-  transaction that finds a transaction open on the same file in its own thread
-  waits for that transaction's end without holding the thread, as a store
-  queues its own writers; failing that, a refusal at once, naming the
-  transaction it would wait for. The owner lease's renewal is such a write:
-  it runs on a timer every third of the lease, so a host that holds its
-  lease in a store of its own while a migration's step stores on the same
-  thread hold a transaction can freeze the same way (read, not measured).
+- [ ] **A transaction begun beside another store's of one file on one thread
+  meets its write lock at its first write.** Two stores a thread opened over
+  one file with Node's or Bun's driver wait for each other's commit without
+  holding the thread (MODEL-FORMAT §4), but a deferred transaction of one
+  that began before the other's transaction took the write lock meets the
+  lock at its first write as it always did: refused `JD2005` at once when it
+  read first, else after its busy timeout with the thread held (read, not
+  measured). So does a
+  store's write beside a `migrate()` run's link in the same thread, whose
+  transaction runs on a connection of the run's own and is not recorded among
+  the thread's open transactions. Wanted: such a first write, too, waits for
+  the other's end without holding the thread, or is refused at once naming
+  it.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

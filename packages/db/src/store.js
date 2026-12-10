@@ -58,6 +58,7 @@ import { createLogicalRows } from './logical-rows.js';
 import { createCascadeClosure } from './cascade.js';
 import { shapeHash } from './migrate.js';
 import { createLiveRegistry, classifyLiveQuery, LIVE_DEFAULTS } from './live.js';
+import { afterThreadWriters, openThreadTransaction } from './thread-writers.js';
 import { ASYNC_LIVE_DEFAULTS } from './live-options.js';
 import { classifyEntityLive } from './live-join.js';
 import { normalizeEventTime } from './live-time.js';
@@ -2932,6 +2933,79 @@ export function openStore(model, options) {
         }
       };
       /**
+       * The file this store writes, by its device and inode, when its
+       * connection waits for a busy file on this thread (one that answers
+       * values: Node's, Bun's) and the store may write; `null` otherwise,
+       * and until the open read it. Under it the store records each of its
+       * own top-level extents that goes on across an `await`, and a write of
+       * this store waits there for another store's transaction that holds the
+       * file's write lock (`afterThreadWrites`).
+       * @type {string | null}
+       */
+      let threadFile = null;
+      /** What another store's refusal calls this store's transactions and calls. */
+      const threadName = bookkeeping.namespace === undefined ? 'another store' : `the store of namespace '${bookkeeping.namespace}'`;
+      /** Whether a root transaction of the synchronous surface is beginning:
+       * it answers values, so it never waits for another store's writer. */
+      let onSynchronousSurface = false;
+      /** Begin a synchronous surface's root transaction (see `onSynchronousSurface`).
+       * @template T @param {() => T} fn @returns {T} */
+      const onSurface = (fn) => {
+        onSynchronousSurface = true;
+        try { return fn(); }
+        finally { onSynchronousSurface = false; }
+      };
+      /**
+       * Whether the file's write lock is free right now, asked on `scope` —
+       * this store's connection, nothing open on it — without a busy wait:
+       * a `BEGIN IMMEDIATE` under a zero timeout, rolled back at once. Only
+       * a busy file answers no: a begin refused for any other reason (a
+       * handle lent to two stores, already inside the other's transaction)
+       * leaves the write to meet that reason as it always did.
+       * @param {any} scope @returns {boolean}
+       */
+      const writeLockFree = (scope) => {
+        scope.exec(dialect.pragma.set('busy_timeout', 0));
+        try {
+          try {
+            scope.exec(dialect.tx.beginImmediate);
+          }
+          catch (error) {
+            return classifyDriverError(error).class !== 'busy';
+          }
+          scope.exec(dialect.tx.rollback);
+          return true;
+        }
+        finally {
+          scope.exec(dialect.pragma.set('busy_timeout', effectivePragmas.busyTimeout));
+        }
+      };
+      /**
+       * Refuse a write that waited the store's busy timeout for another
+       * store's transaction on the same file in this thread: `JD2005`,
+       * `class: 'busy'`, retryable, as a busy file's refusal is.
+       * @param {string[]} names - the transactions it waited for
+       * @returns {never}
+       */
+      const waitedForThreadWriters = (names) => {
+        const error = new DbRuntimeError('JD2005', 'the database is busy or locked: this write waited '
+          + `${effectivePragmas.busyTimeout} ms for ${names.join(' and ')} on the same file in this thread, which `
+          + 'held the write lock all that time — a transaction that awaits this write waits for itself');
+        Object.assign(error, { class: 'busy', retryable: true });
+        throw error;
+      };
+      /**
+       * Run `then` on `scope` — this store's connection, held and nothing
+       * open — once no other store of this thread holds the file's write
+       * lock in a transaction: at once when none does, else after its end,
+       * without holding the thread (see `afterThreadWriters`); past the busy
+       * timeout `expired` answers instead. A store with no `threadFile`, and
+       * a call run inline in this store's own transaction, run `then` at once.
+       * @param {any} scope @param {() => any} then @param {(names: string[]) => any} expired
+       */
+      const afterThreadWrites = (scope, then, expired) => (threadFile === null || scope.inline === true ? then()
+        : afterThreadWriters(threadFile, opened, () => writeLockFree(scope), effectivePragmas.busyTimeout, then, expired));
+      /**
        * Set by `close()` once its job workers have stopped: every later
        * admission refuses `JD2063` by name, rather than queue behind the
        * lease's release and run after the store gave its lease back.
@@ -3229,80 +3303,115 @@ export function openStore(model, options) {
        *   - a ROOT transaction's record; an inner scope inherits the one in force
        */
       function withScope(open, fn, ownWork, root, internalOf) {
-        return open((inner) => {
-          const outer = ctx().scope;
-          const outerWork = ctx().work;
-          const outerIdentity = ctx().currentScope;
-          const outerRoot = ctx().currentRoot;
-          const outermost = ctx().settlements === null;
-          if (outermost) ctx().settlements = [];
-          const list = /** @type {any[]} */ (ctx().settlements);
-          // where this scope's own effects begin: a rollback takes back
-          // from here, and everything before it belongs to a scope that
-          // is still open
-          const mark = list.length;
-          /** @type {{ root?: any, cursors?: Set<() => Promise<unknown>>, context?: any, internalOf?: any }} */
-          const identity = { context: ctx() };
-          if (internalOf !== undefined) identity.internalOf = internalOf;
-          ctx().scope = inner;
-          ctx().currentScope = identity;
-          if (root !== undefined) {
-            ctx().currentRoot = { mode: root.mode, attempt: root.attempt ?? 1, isolation: root.isolation,
-              hold: root.holdTimeoutMs, expired: null, inFlight: 0, onIdle: null };
-          }
-          if (ctx().currentRoot !== null) identity.root = ctx().currentRoot;
-          if (ownWork !== undefined) ctx().work = ownWork;
-          const kept = () => {
-            if (outermost) flushSettlements();
-          };
-          const undone = () => {
-            const mine = list.splice(mark);
-            for (let i = mine.length - 1; i >= 0; i--) mine[i].rollback?.();
-          };
-          const restore = (settled) => {
-            // a scope nested in a transaction that already settled around
-            // it — a hold limit rolled the root back while this body still
-            // ran — restores nothing: the root put the store back when it
-            // settled, and another owner may be current by now
-            if (!outermost && ctx().currentScope !== identity) return;
-            if (settled) kept();
-            else undone();
-            ctx().scope = outer;
-            ctx().work = outerWork;
-            ctx().currentScope = outerIdentity;
-            ctx().currentRoot = outerRoot;
-            if (outermost) ctx().settlements = null;
-          };
-          let out;
-          try {
-            out = fn(inner, identity);
-          }
-          catch (error) {
-            restore(false);
-            throw error;
-          }
-          if (!isThenable(out)) {
-            restore(true);
-            return out;
-          }
-          if (inner?.inline === true && !outermost) {
-            // a call run inline on its owner's synchronous extent is part of
-            // the owner's work: the owner's slots come back as soon as the
-            // call returns, so the body's own handle stays current while the
-            // call's promise is pending, and the call's later statements run
-            // through the owner's scope; its effects stay on the owner's list
-            ctx().scope = outer;
-            ctx().work = outerWork;
-            ctx().currentScope = outerIdentity;
-            ctx().currentRoot = outerRoot;
-            return out.then((value) => chain(closeCursorsOf(identity), () => value),
-              (error) => chain(closeCursorsOf(identity), () => { throw error; }));
-          }
-          // the scope's cursors close inside it, before it settles
-          return out.then(
-            (value) => chain(closeCursorsOf(identity), () => { restore(true); return value; }),
-            (error) => chain(closeCursorsOf(identity), () => { restore(false); throw error; }));
-        });
+        /** Ends this extent's record among the thread's open transactions:
+         * set as a root transaction begins, or once a call's body went on
+         * across an `await` (see `threadFile`).
+         * @type {(() => void) | null} */
+        let ended = null;
+        let ran = false;
+        /** Record this extent among the thread's open transactions. */
+        const record = () => {
+          ended = openThreadTransaction(/** @type {string} */ (threadFile), opened,
+            `${root === undefined ? 'a call' : 'a transaction'} of ${threadName}`);
+        };
+        let opening;
+        try {
+          opening = open((inner) => {
+            ran = true;
+            const outer = ctx().scope;
+            const outerWork = ctx().work;
+            const outerIdentity = ctx().currentScope;
+            const outerRoot = ctx().currentRoot;
+            const outermost = ctx().settlements === null;
+            if (outermost) ctx().settlements = [];
+            const list = /** @type {any[]} */ (ctx().settlements);
+            // where this scope's own effects begin: a rollback takes back
+            // from here, and everything before it belongs to a scope that
+            // is still open
+            const mark = list.length;
+            /** @type {{ root?: any, cursors?: Set<() => Promise<unknown>>, context?: any, internalOf?: any }} */
+            const identity = { context: ctx() };
+            if (internalOf !== undefined) identity.internalOf = internalOf;
+            ctx().scope = inner;
+            ctx().currentScope = identity;
+            if (root !== undefined) {
+              ctx().currentRoot = { mode: root.mode, attempt: root.attempt ?? 1, isolation: root.isolation,
+                hold: root.holdTimeoutMs, expired: null, inFlight: 0, onIdle: null };
+            }
+            if (ctx().currentRoot !== null) identity.root = ctx().currentRoot;
+            if (ownWork !== undefined) ctx().work = ownWork;
+            const kept = () => {
+              if (outermost) flushSettlements();
+            };
+            const undone = () => {
+              const mine = list.splice(mark);
+              for (let i = mine.length - 1; i >= 0; i--) mine[i].rollback?.();
+            };
+            const restore = (settled) => {
+              // a scope nested in a transaction that already settled around
+              // it — a hold limit rolled the root back while this body still
+              // ran — restores nothing: the root put the store back when it
+              // settled, and another owner may be current by now
+              if (!outermost && ctx().currentScope !== identity) return;
+              if (settled) kept();
+              else undone();
+              ctx().scope = outer;
+              ctx().work = outerWork;
+              ctx().currentScope = outerIdentity;
+              ctx().currentRoot = outerRoot;
+              if (outermost) ctx().settlements = null;
+            };
+            // another store of this thread over the file waits for the end of an
+            // extent that holds its write lock across an await: a root
+            // transaction is recorded as it begins, since a call its body makes
+            // before its first await may write to that file through another store
+            const recorded = outermost && threadFile !== null;
+            if (recorded && root !== undefined) record();
+            let out;
+            try {
+              out = fn(inner, identity);
+            }
+            catch (error) {
+              restore(false);
+              throw error;
+            }
+            if (!isThenable(out)) {
+              restore(true);
+              return out;
+            }
+            if (recorded && ended === null) record();
+            if (inner?.inline === true && !outermost) {
+              // a call run inline on its owner's synchronous extent is part of
+              // the owner's work: the owner's slots come back as soon as the
+              // call returns, so the body's own handle stays current while the
+              // call's promise is pending, and the call's later statements run
+              // through the owner's scope; its effects stay on the owner's list
+              ctx().scope = outer;
+              ctx().work = outerWork;
+              ctx().currentScope = outerIdentity;
+              ctx().currentRoot = outerRoot;
+              return out.then((value) => chain(closeCursorsOf(identity), () => value),
+                (error) => chain(closeCursorsOf(identity), () => { throw error; }));
+            }
+            // the scope's cursors close inside it, before it settles
+            return out.then(
+              (value) => chain(closeCursorsOf(identity), () => { restore(true); return value; }),
+              (error) => chain(closeCursorsOf(identity), () => { restore(false); throw error; }));
+          });
+        }
+        catch (error) {
+          ended?.();
+          throw error;
+        }
+        // the record ends once the extent settled — committed or rolled back,
+        // its connection handed on — never before, or a waiter would meet the lock
+        if (threadFile === null) return opening;
+        if (!isThenable(opening)) {
+          ended?.();
+          return opening;
+        }
+        if (ran && ended === null) return opening;
+        return opening.then((value) => { ended?.(); return value; }, (error) => { ended?.(); throw error; });
       }
 
       /** Set once the store object exists: builds the transaction
@@ -3331,11 +3440,18 @@ export function openStore(model, options) {
       // `begin` carries the isolation level to spell and the writer lock.
       // `via` is where it begins: any session, or the first one for a write
       // on the store's own unit of work (`gatedWork`)
+      // An asynchronous root on a `threadFile` begins once no other store of
+      // the thread holds the file's write lock: an immediate one is refused
+      // past the busy timeout, as its `BEGIN IMMEDIATE` would have been, and
+      // a deferred one begins then, as it always did.
       const beginTransaction = (inner, signal, mode, begin, via = opened) =>
         attempt(() => {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
-            chain(ownerAdmitted(scope, true), () => inner(scope)), signal, mode, begin));
+            chain(ownerAdmitted(scope, true), () => inner(scope)), signal, mode, begin,
+          threadFile === null || onSynchronousSurface ? undefined
+            : (/** @type {any} */ scope, /** @type {() => any} */ start) =>
+              afterThreadWrites(scope, start, mode === 'immediate' ? waitedForThreadWriters : start)));
         }, (error) => wrapDriverError(error, { docPath: '/transaction' }));
       /** Gives the capture engine up for an expired transaction; set once
        * capture exists (a store without capture has nothing to give up). */
@@ -3514,20 +3630,27 @@ export function openStore(model, options) {
        * an unrelated enqueue, claim, renewal or settlement waits for the
        * open transaction instead of joining its fate, and a `signal`
        * (a worker winding down) abandons a call still in the queue.
+       * A call that WRITES (`writes`) on a `threadFile` runs once no other
+       * store of the thread holds the file's write lock, refused past the
+       * busy timeout; a read never waits for one.
        * @param {() => any} fn
        * @param {string} [what] - what is waiting, for the timeout message
        * @param {AbortSignal} [signal]
        */
-      const gatedOn = (/** @type {any} */ gate) => (/** @type {() => any} */ fn, /** @type {string | undefined} */ what,
+      const gatedOn = (/** @type {any} */ gate, writes = false) => (/** @type {() => any} */ fn, /** @type {string | undefined} */ what,
         /** @type {AbortSignal | undefined} */ signal) => {
         refuseClosed();
         if (inParallelRead()) return refuseInParallelRead();
         if (strictTransactions && (gate.wouldWait ?? gate.mustQueue))
           throw contended("{ transactions: 'strict' } refuses to queue behind it");
-        return chain(ownerGuard(false), () => withScope((inner) => gate.exclusively((/** @type {any} */ admitted) =>
-          chain(ownerAdmitted(admitted), () => inner(admitted)), what, signal), fn));
+        return chain(ownerGuard(false), () => withScope((inner) => gate.exclusively((/** @type {any} */ admitted) => {
+          const admit = () => chain(ownerAdmitted(admitted), () => inner(admitted));
+          return writes ? afterThreadWrites(admitted, admit, waitedForThreadWriters) : admit();
+        }, what, signal), fn));
       };
       const gated = gatedOn(opened);
+      /** A store-level call that writes (see `gatedOn`). */
+      const gatedWrite = gatedOn(opened, true);
       /**
        * A root call on the store's OWN unit of work — a root entity handle,
        * a tracked read, `saveChanges`, a root relational write: the gate
@@ -3537,6 +3660,8 @@ export function openStore(model, options) {
       const gatedWork = severalSessions ? ((pinned) => (/** @type {() => any} */ fn, /** @type {string | undefined} */ what,
         /** @type {AbortSignal | undefined} */ signal) => { refuseInsideTransaction(); return pinned(fn, what, signal); })(gatedOn(opened.pinned))
         : gated;
+      /** A write on the store's own unit of work: a store with several sessions has no `threadFile`. */
+      const gatedWorkWrite = severalSessions ? gatedWork : gatedWrite;
 
       /**
        * On a store with several sessions, a call on the store's own unit of
@@ -3833,9 +3958,12 @@ export function openStore(model, options) {
           // is the store's own write, never a caller's, and may take the
           // gate's next turn and wait for the holder however long it holds
           // on a store with several sessions, the first: the lock is its session's
+          // the timer's renewal (`unbounded`) is a write: on a `threadFile` it
+          // waits for another store's writer of the thread as a write does
           exclusively: severalSessions ? (fn, what, options) => opened.pinned.exclusively(fn, what, options?.signal)
-            : (fn, what, options) => opened.exclusively(fn, what, options?.signal,
-              options?.first === true, options?.unbounded === true),
+            : (fn, what, options) => opened.exclusively(options?.unbounded === true
+              ? (/** @type {any} */ scope) => afterThreadWrites(scope, () => fn(scope), waitedForThreadWriters) : fn,
+            what, options?.signal, options?.first === true, options?.unbounded === true),
           // never from inside a transaction's own synchronous body
           renewsInline: () => ctx().currentRoot === null || opened.mustQueue,
           // the session the lock lives on — on a store with several, the
@@ -3857,11 +3985,16 @@ export function openStore(model, options) {
           && Number(opened.capabilities.poolReaders) > 0)) return;
         throw parallelReadsError(options.driver.name, opened.capabilities.pooling === true ? ' opened no reader' : ' has no readers');
       };
+      // the file a connection that waits for a busy file on this thread writes
+      // (see `threadFile`): a read-only store writes nothing
+      const identifyThreadFile = () => (readOnly || opened.synchronous !== true
+        || typeof options.driver.databaseIdentity !== 'function' ? null
+        : chain(options.driver.databaseIdentity(opened), (/** @type {string | null} */ file) => { threadFile = file; }));
       const opening = () => {
         refuseParallelReadsHere();
         return chain(databaseTarget(connection, path, options.driver.name), (target) => {
           if (target !== null) storeIdentity = target;
-          return openSequence();
+          return chain(identifyThreadFile(), openSequence);
         });
       };
       // every native text comparison, order and page assumes SQLite's BINARY
@@ -4111,7 +4244,7 @@ export function openStore(model, options) {
             // the store gate, so it can never join an open application
             // transaction; `tx.jobs` bypasses this by running as the
             // exact scope, which is the transactional-outbox spelling
-            gate: (fn, what, signal) => gated(fn, what, signal),
+            gate: (fn, what, signal) => gatedWrite(fn, what, signal),
             now: typeof options.jobs === 'object' ? options.jobs.now : undefined,
             random: typeof options.jobs === 'object' ? options.jobs.random : undefined,
             schedules: typeof options.jobs === 'object' ? options.jobs.schedules : undefined,
@@ -5104,8 +5237,8 @@ export function openStore(model, options) {
 
           /** A finite root job call: same admission and diagnostic for every method.
            * @param {string} member @param {string} what */
-          const rootJobCall = (member, what) => lift((...args) =>
-            gated(() => jobsEngine[member](...args), what));
+          const rootJobCall = (member, what, gate = gatedWrite) => lift((...args) =>
+            gate(() => jobsEngine[member](...args), what));
 
           const store = {
             capabilities,
@@ -5138,7 +5271,7 @@ export function openStore(model, options) {
                 // store that reads in parallel the reads take a reader
                 // instead, and a cursor holds one read across its pulls
                 handle = Object.freeze({
-                  ...gatedMembers(gatedMembers(inner, ['insert', 'put', 'patch', 'delete', 'live']),
+                  ...gatedMembers(gatedMembers(gatedMembers(inner, ['insert', 'put', 'patch', 'delete'], [], gatedWrite), ['live']),
                     ['get', 'all', 'list', 'explain'], ['execute'], gatedRead),
                   query: (document, queryOptions) => admitReadCursor(inner.query(document, queryOptions),
                     queryOptions?.signal, 'a root collection cursor pull', queryOptions?.yieldEvery),
@@ -5161,8 +5294,8 @@ export function openStore(model, options) {
                 // registers what it read in the unit of work and keeps the
                 // gate on a store that reads in parallel; the untracked
                 // reads and the document queries take a reader there
-                handle = gatedMembers(gatedMembers(inner, ['create', 'get', 'update', 'mutate', 'delete', 'load'], [], gatedWork),
-                  ['explain'], ['execute'], gatedRead);
+                handle = gatedMembers(gatedMembers(gatedMembers(inner, ['create', 'update', 'mutate', 'delete'], [], gatedWorkWrite),
+                  ['get', 'load'], [], gatedWork), ['explain'], ['execute'], gatedRead);
                 const untracked = gatedMembers(inner.asNoTracking(), ['get', 'load'], [], gatedRead);
                 handle = Object.freeze({
                   ...handle,
@@ -5181,7 +5314,7 @@ export function openStore(model, options) {
               return handle;
             },
             saveChanges: entities.size === 0 ? undefined
-              : lift(() => gatedWork(() => guard(() => rootWork.tracker.saveChanges()))),
+              : lift(() => gatedWorkWrite(() => guard(() => rootWork.tracker.saveChanges()))),
             // entity DOCUMENTS query the multi-entity root at the store;
             // `roots` names the entity arrays this provider serves, so a
             // chain asked to iterate the store itself can refuse by name
@@ -5298,10 +5431,10 @@ export function openStore(model, options) {
             // transaction callback receives.
             jobs: jobsEngine === null ? undefined : Object.freeze({
               enqueue: rootJobCall('enqueue', 'a root job enqueue'),
-              get: rootJobCall('get', 'a root job read'),
+              get: rootJobCall('get', 'a root job read', gated),
               counts: lift((countsOptions) => gated(() => jobsEngine.counts(countsOptions), 'a root job read')),
               claim: rootJobCall('claim', 'a root job claim'),
-              assertLease: rootJobCall('assertLease', 'a root lease check'),
+              assertLease: rootJobCall('assertLease', 'a root lease check', gated),
               renew: rootJobCall('renew', 'a root lease renewal'),
               complete: rootJobCall('complete', 'a root job settlement'),
               fail: rootJobCall('fail', 'a root job settlement'),
@@ -5315,9 +5448,9 @@ export function openStore(model, options) {
                   inspect: (runId, nodeId) => gated(() => inner.inspect(runId, nodeId), 'a root checkpoint identity read'),
                   load: (runId) => gated(() => inner.load(runId), 'a root checkpoint read'),
                   save: (runId, nodeId, value) =>
-                    gated(() => inner.save(runId, nodeId, value), 'a root checkpoint save'),
+                    gatedWrite(() => inner.save(runId, nodeId, value), 'a root checkpoint save'),
                   complete: (runId, result) =>
-                    gated(() => inner.complete(runId, result), 'a root checkpoint settlement'),
+                    gatedWrite(() => inner.complete(runId, result), 'a root checkpoint settlement'),
                 });
               },
               createWorker: jobsEngine.createWorker,
@@ -5330,7 +5463,7 @@ export function openStore(model, options) {
               page: (pageOptions) => admitRootCursor(jobsEngine.page(pageOptions),
                 pageOptions?.signal, 'a root job page pull', pageOptions?.yieldEvery),
               cancel: lift((id, cancelOptions) => chain(
-                gated(() => jobsEngine.cancel(id, cancelOptions), 'a root job cancellation'),
+                gatedWrite(() => jobsEngine.cancel(id, cancelOptions), 'a root job cancellation'),
                 (outcome) => chain(jobsEngine.settledLocally(id), () => outcome))),
               requeue: rootJobCall('requeue', 'a root job requeue'),
               reset: rootJobCall('reset', 'a root job reset'),
@@ -6111,7 +6244,7 @@ export function openStore(model, options) {
                   throw contended('the synchronous surface answers values, so it cannot '
                     + 'wait for the commit');
                 }
-                return topLevelTransaction(() => run(connection), undefined, undefined, 'immediate');
+                return onSurface(() => topLevelTransaction(() => run(connection), undefined, undefined, 'immediate'));
               },
               beforeWrite: (table) => beforeSqlWrite(table, [rootWork]),
               afterWrite: () => afterSqlWrite([rootWork]),
@@ -6147,9 +6280,9 @@ export function openStore(model, options) {
                 }
                 // it never queues, so a signal can only refuse it up front
                 if (signal?.aborted === true) throw abortReason(signal);
-                return topLevelTransaction((tx) => synchronousBody(fn, tx), undefined,
+                return onSurface(() => topLevelTransaction((tx) => synchronousBody(fn, tx), undefined,
                   unitOfWork === 'own' ? createUnitOfWork() : undefined, mode, undefined, undefined,
-                  beginFor(isolation ?? options.isolation, mode));
+                  beginFor(isolation ?? options.isolation, mode)));
               },
               entity(name) {
                 let handle = gatedSyncEntities.get(name);

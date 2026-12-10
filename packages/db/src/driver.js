@@ -1136,8 +1136,13 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
      * @param {{ isolation?: string, writerLock?: boolean }} [begin] - the
      *   store transaction's isolation level and writer lock (see
      *   `blockAround`); a nested call ignores it, as it ignores `mode`
+     * @param {(scope: any, start: () => any) => any} [before] - what runs
+     *   once the transaction holds the connection and before it begins: it
+     *   receives a scope on the connection, nothing open, and `start`, which
+     *   begins the transaction and answers what it answers; a value or a
+     *   promise of one. A nested call ignores it too
      */
-    transaction(fn, signal, mode = 'deferred', begin = undefined) {
+    transaction(fn, signal, mode = 'deferred', begin = undefined, before = undefined) {
       requireOpen();
       if (onStack) return savepointAround(fn, ALWAYS_LIVE);
       return whenFree(() => {
@@ -1146,16 +1151,17 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
         // settled, they refuse every statement (see requireLive)
         const life = { alive: true };
         const end = () => { life.alive = false; release(); };
+        // A top-level transaction is one CHECKPOINT where a savepoint
+        // opens a transaction of its own, and a BLOCK where it does
+        // not: an engine that refuses `SAVEPOINT` outside a
+        // transaction has to be told one is starting.
+        const start = () => (mode === 'immediate' || dialect.capabilities.savepointStartsTransaction !== true
+          || (begin?.isolation !== undefined && dialect.tx.beginAt !== undefined)
+          ? blockAround(fn, mode, life, begin)
+          : savepointAround(fn, life));
         let out;
         try {
-          // A top-level transaction is one CHECKPOINT where a savepoint
-          // opens a transaction of its own, and a BLOCK where it does
-          // not: an engine that refuses `SAVEPOINT` outside a
-          // transaction has to be told one is starting.
-          out = mode === 'immediate' || dialect.capabilities.savepointStartsTransaction !== true
-            || (begin?.isolation !== undefined && dialect.tx.beginAt !== undefined)
-            ? blockAround(fn, mode, life, begin)
-            : savepointAround(fn, life);
+          out = before === undefined ? start() : before(scopeFor(life), start);
         }
         catch (error) {
           end();

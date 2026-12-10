@@ -5126,6 +5126,38 @@ column of that name is in scope beside the target's.
   name, as SQLite reads it; a subquery there reads its own tables.
 - A `CASE` that mixes a number with a text result stays text on PostgreSQL.
 
+## 124. Two stores of one file on one thread wait for each other's commit
+
+Two stores a thread opened over one SQLite file with the Node or Bun driver
+(two namespaces, say) each hold a connection that waits for a busy file on
+that thread. A write of one beside a transaction of the other that held the
+write lock across an `await` waited out its whole busy timeout, the process
+running nothing, and was refused `JD2005` before the transaction could
+commit.
+
+- A store-level write (a collection's `insert`, `put`, `patch`, `delete`, an
+  entity's `create`, `update`, `mutate`, `delete`, `saveChanges`, the job
+  queue's writes), a root transaction's begin and the owner lease's timer
+  renewal now wait for that transaction's end without holding the thread, and
+  run once it has committed. A transaction that only read holds no write lock,
+  and a write beside it runs at once, as before. The waiting write holds its
+  own store's connection, so a later call of that store, a read too, queues
+  behind it under `queueTimeout` (5 s by default, as `busyTimeout`).
+- Measured with a 1 s busy timeout beside a transaction that writes and then
+  awaits 300 ms: the write was refused at 1,000 ms with the event loop
+  stopped, and the transaction committed at 1,302 ms; now the write lands at
+  301 ms, after the commit, while the loop turns. A transaction of the other
+  store begun there was refused at once; it now commits after it, at 300 ms.
+- A write the transaction itself awaits would wait for itself: it is refused
+  `JD2005` (`class: 'busy'`, retryable) after the waiting store's busy timeout
+  (1,000 ms, as before), now with the loop turning and naming the transaction
+  it waited for, and the transaction goes on to commit. An immediate root
+  transaction is refused so too.
+- A deferred root transaction of the waiting store, one that only reads
+  among them, now begins after such a transaction ends, or at the busy
+  timeout, where it began at once. The synchronous surface (`store.sync`),
+  the worker, pool and process drivers and PostgreSQL wait as before.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

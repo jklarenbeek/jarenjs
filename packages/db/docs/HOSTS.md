@@ -295,6 +295,15 @@ copies must both carry this link; an older copy keeps its own and follows
 nothing). A held Store opened with no lease of its id in its thread is
 unchanged.
 
+**Stores of one file in one thread wait for each other's commit.** The lease
+Store and the held Stores beside it each hold a connection of their own to
+the file. Over `nodeDriver` or `bunDriver` a write of one beside a
+transaction of another that holds the write lock across an `await` — the
+lease Store's timer renewal among them — waits for that transaction's end
+without holding the thread, and runs after it commits; a write that
+transaction awaits is refused `JD2005` (retryable) past the waiting Store's
+busy timeout, naming it (MODEL-FORMAT §4).
+
 **A held store in another thread or process reads the lease.** `owner: {
 held: true, id, check: 'lease' }` reads the lease row (`_jaren_owner`) on the
 connection each call was admitted on, before the call runs: a store-level

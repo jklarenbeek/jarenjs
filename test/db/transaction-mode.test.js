@@ -41,7 +41,7 @@ const defer = () => {
 async function pair() {
   const { dbPath, cleanup } = tempDbPath();
   const a = await openStore(MODEL, { driver: nodeDriver(), path: dbPath, busyTimeout: 2000 });
-  const b = await openStore(MODEL, { driver: nodeDriver(), path: dbPath, busyTimeout: 100 });
+  const b = await openStore(MODEL, { driver: nodeDriver(), path: dbPath, busyTimeout: 500 });
   return {
     a,
     b,
@@ -190,9 +190,11 @@ describe("store.transaction(fn, { mode: 'immediate' })", () => {
 
       const immediate = await race('immediate');
       assert.strictEqual(immediate[0].status, 'fulfilled', 'the immediate body holds the lock through its read');
-      assert.strictEqual(immediate[1].status, 'rejected', "`b` gave up inside its 100 ms busy timeout — it waited, it was not refused outright");
-      assert.ok(busy(/** @type {any} */ (immediate[1]).reason));
+      // `b` is a store of the same thread: its BEGIN IMMEDIATE waits for `a`'s
+      // commit without holding the thread, and then commits after it
+      assert.strictEqual(immediate[1].status, 'fulfilled', "`b` waited its turn behind `a`'s lock");
       assert.strictEqual((await a.collection('docs').get('k'))?.n, 1, 'exactly one increment landed');
+      assert.strictEqual((await a.collection('docs').get('other-immediate'))?.n, 1, "`b`'s write landed after `a`'s commit");
     }
     finally {
       await close();

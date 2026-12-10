@@ -1100,6 +1100,34 @@ does: a process that must keep answering while one of its writes waits
 opens the store with the worker, pool or process driver, whose wait
 holds their worker instead.
 
+**Two stores of one file on one thread wait for each other without
+holding it.** Two stores a thread opened over one file with the Node or
+Bun driver (two namespaces, say) each hold a connection of their own,
+and the wait above would hold the very thread the other store's
+transaction needs to commit. So a store records each of its root
+transactions, and each store-level call that goes on across an `await`,
+among its thread's open transactions on the file (by device and inode;
+the registry is the thread's, shared by every copy of the package), until
+it has committed or rolled back. A write of another store of that thread
+— a store-level write (a collection's `insert`, `put`, `patch`, `delete`,
+an entity's `create`, `update`, `mutate`, `delete`, `saveChanges`, the job
+queue's writes), a root transaction's begin, the owner lease's timer
+renewal — that finds one open asks the file's write lock without waiting
+(a `BEGIN IMMEDIATE` under a zero timeout, rolled back). Free — the open
+transaction only read — the write runs at once. Taken, the write waits
+without holding the thread, as a store queues its own writers: it asks
+again when one of those transactions ends — the writes waiting for one
+ask in the order they came to it — and every 20 ms (the lock may be
+another process's), then runs in the turn that found the lock free. It
+waits holding its own store's connection, so a call of that store made
+meanwhile, a read too, queues behind it as behind any call in flight. A write the transaction itself awaits
+would wait for itself, so past the waiting store's `busyTimeout` it is
+refused `JD2005` (`class: 'busy'`, retryable), naming the transaction it
+waited for; an immediate root transaction is refused so too, and a
+deferred one begins then, as it did before. A transaction that began
+before the other took the lock meets it at its first write as before. The
+synchronous surface (`store.sync`) answers values and waits as before.
+
 **A SQLite file's text encoding is checked at open.** Every native text
 comparison, order and page assumes SQLite's `BINARY` collation is code point
 order, which only a UTF-8 file makes true: a UTF-16 file compares the bytes of
