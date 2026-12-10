@@ -207,6 +207,14 @@ describe('a deferred SQLite transaction of a store that heeds the notice reads i
           await tx.collection('docs').get('none');
         }), movedForGood);
       }));
+
+      it(`answers a first statement that failed with nothing migrated with its own failure (${host}, ${warm ? 'prepared before' : 'prepared there'})`, () => heedingBeside(driver, async ({ store, other }) => {
+        if (warm) assert.equal(await store.collection('docs').get('none'), undefined);
+        await assert.rejects(store.transaction(async (/** @type {any} */ tx) => {
+          other.exec('ALTER TABLE docs RENAME TO docs_before');
+          await tx.collection('docs').get('none');
+        }), (/** @type {any} */ error) => !movedForGood(error) && /no such table/.test(String(error?.message)));
+      }));
     }
   }
 

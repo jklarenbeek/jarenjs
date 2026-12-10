@@ -1541,7 +1541,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         return balancedJoin(foldPairs(dialect, pred.items, (item) => pairShape(dialect, item, (slots) => { shaping = slots; },
           (leaf) => (dialect.typedExtract !== true || beyondSafeInteger(leaf.operand.lit)
             || (typeof leaf.operand.lit === 'number' && comparesAsJson(leaf.ref)) ? null : emitPred(leaf)),
-          (leaf) => comparedValue(leaf.ref, 'text', false), () => null), emitPred, param) ?? pred.items.map(emitPred), 'OR');
+          (leaf) => comparedValue(leaf.ref, 'text', false)), emitPred, param) ?? pred.items.map(emitPred), 'OR');
       case 'not':
         return `NOT ${emitPred(pred.item)}`;
       case 'const':
@@ -2014,9 +2014,10 @@ function foldPairs(dialect, items, shapeOf, emitItem, param) {
  *   pushed into `slots`, and binds them again given `null`
  * @param {(leaf: any) => string | null} emitLeaf
  * @param {(leaf: any) => string} seekColumn - the read a string equality compares
- * @param {(leaf: any) => { table: string, outer: string, name: string } | null} seekRange - a number
+ * @param {(leaf: any) => { table: string, outer: string, name: string } | null} [seekRange] - a number
  *   equality's table, and its column as the statement reads it (`outer`) and by its quoted name, or
- *   `null` where no index the membership seeks leads it
+ *   `null` where no index the membership seeks leads it; none where the membership seeks by no
+ *   number (a collection's members)
  * @returns {PairShape | null}
  */
 function pairShape(dialect, item, capture, emitLeaf, seekColumn, seekRange) {
@@ -2040,7 +2041,8 @@ function pairShape(dialect, item, capture, emitLeaf, seekColumn, seekRange) {
       for (let at = from; at < slots.length; at++) kinds.push(kind);
       if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1) seek = { column: seekColumn(leaf), at: from };
       // a number's equality binds its interval's two edges
-      const column = range === undefined && kind === 'number' && leaf.op === 'eq' && slots.length === from + 2 ? seekRange(leaf) : null;
+      const column = range === undefined && seekRange !== undefined && kind === 'number' && leaf.op === 'eq' && slots.length === from + 2
+        ? seekRange(leaf) : null;
       if (column !== null && sql.includes(column.outer)) {
         const alias = dialect.quoteIdentifier('pair_row');
         const inner = `${alias}.${column.name}`;
