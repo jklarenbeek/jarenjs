@@ -4930,6 +4930,16 @@ table lowered.
   an ordered grouping, a window over groups, a floating sum or average, a
   binding nothing joins, and a group past an integer sum's bound.
 
+## 112. A PostgreSQL draft names a key over a column of any length
+
+`draftPostgresTable` drafted a primary key, unique constraint or index over a
+`text`, `bytea` or `jsonb` column without a word. PostgreSQL's B-tree refuses
+an entry past about 2,700 bytes, and the table only fails at its first long
+value, where SQLite keys any length.
+
+- Such a key is now a `note` in `review`, naming the column. `complete` is
+  unchanged: the draft still writes it.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

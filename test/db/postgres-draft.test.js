@@ -57,6 +57,15 @@ describe('a PostgreSQL draft of a table definition', () => {
     constraints: [{ kind: 'foreignKey', columns: ['a'], table: 'q', references: ['id'] }] })).foreignKeys, [
       'ALTER TABLE "u" ADD CONSTRAINT "u_a_fkey" FOREIGN KEY ("a") REFERENCES "p" ("id")',
       'ALTER TABLE "u" ADD CONSTRAINT "u_a_fkey1" FOREIGN KEY ("a") REFERENCES "q" ("id")']);
+    // a B-tree key over a column of any length is named: PostgreSQL refuses a long entry only when it is written
+    const keyed = (/** @type {any} */ found) => found.review.filter((/** @type {any} */ entry) => /B-tree/.test(entry.reason))
+      .map((/** @type {any} */ entry) => [entry.at, entry.kind, /'(\w+)'/.exec(entry.reason)?.[1]]);
+    assert.deepEqual(keyed(draftPostgresTable(SUPPLIERS, { codecs: { profile: 'json' } })),
+      [['constraint suppliers_code', 'note', 'code'], ['index suppliers_name_folded', 'note', 'name']]);
+    assert.deepEqual(keyed(draftPostgresTable(defineTable({ name: 'k', primaryKey: ['k'], columns: [
+      { name: 'k', type: 'TEXT', nullable: false }, { name: 'b', type: 'BLOB' }, { name: 'j', type: 'TEXT' }, { name: 'n', type: 'INTEGER' }],
+    indexes: [{ name: 'k_b', terms: [{ by: c('b') }, { by: c('n') }] }, { name: 'k_n', terms: [{ by: c('n') }] }, { name: 'k_j', terms: [{ by: c('j') }] }] }),
+    { codecs: { j: 'json' } })), [['primary key', 'note', 'k'], ['index k_b', 'note', 'b'], ['index k_j', 'note', 'j']]);
     assert.throws(() => draftPostgresTable(SUPPLIERS, { codecs: { nope: 'text' } }), { code: 'JD0005' });
     assert.throws(() => draftPostgresTable(SUPPLIERS, { codecs: { code: 'varchar' } }), { code: 'JD0005' });
   });
@@ -95,6 +104,9 @@ describe('a PostgreSQL draft of a table definition', () => {
         assert.deepEqual([Number(row.rating), Number(row.qty)], [0, 1]);
         await store.entity('suppliers').delete(supplier.id);
         assert.deepEqual(await fixture.all('SELECT count(*)::int AS n FROM lines'), [{ n: 0 }]);
+        // what the note names: a code of a few kilobytes is refused at its first write, by the unique key's B-tree
+        await assert.rejects(fixture.all("INSERT INTO suppliers (code, name) SELECT string_agg(md5(g::text), ''), 'long' FROM generate_series(1, 200) g"),
+          /index row size/);
       }
       finally { await store.close(); }
     }
