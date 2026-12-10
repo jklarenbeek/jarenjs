@@ -39,10 +39,10 @@ const not = (value) => ({ $sql: 'not', value });
 const cast = (value, type) => ({ $sql: 'cast', value, type });
 
 const TABLE = 'CREATE TABLE t(id integer PRIMARY KEY, s text, v varchar(10), n integer, sm smallint, bi bigint, '
-  + 'm numeric, d double precision, b boolean, dt date, u uuid, ts timestamp, "Mx" text)';
+  + 'm numeric, d double precision, b boolean, dt date, u uuid, ts timestamp, tz timestamptz, "Mx" text)';
 /** The catalog type of each column of `t`, as the open reads it. @type {Record<string, string>} */
 const TYPES = { id: 'integer', s: 'text', v: 'character varying(10)', n: 'integer', sm: 'smallint', bi: 'bigint',
-  m: 'numeric', d: 'double precision', b: 'boolean', dt: 'date', u: 'uuid', ts: 'timestamp without time zone', Mx: 'text' };
+  m: 'numeric', d: 'double precision', b: 'boolean', dt: 'date', u: 'uuid', ts: 'timestamp without time zone', tz: 'timestamp with time zone', Mx: 'text' };
 /** @param {string} column */
 const typeOf = (column) => TYPES[column];
 const emitter = relationalEmitter({ inline: true, dialect: postgresDialect({ searchPath: 'public' }) });
@@ -107,6 +107,10 @@ const SAME = [
   ['TRIM as the server writes it', bin('=', call('trim', col('s')), val('a')), "TRIM(BOTH FROM s) = 'a'"],
   ['a date literal the server writes by its type', bin('>', col('dt'), val('2024-01-01')), "dt > '2024-01-01'::date"],
   ['a uuid literal in another case', bin('=', col('u'), val('A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11')), "u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'"],
+  // a timestamp the server writes by its type, under the ISO DateStyle: its instant, however spelled
+  ['a timestamp literal the server writes by its type', bin('>', col('ts'), val('2024-01-01 10:00:00')), "ts > '2024-01-01T10:00'"],
+  ['a timestamp literal cast, with its fraction', bin('>', col('ts'), val('2024-01-01 10:00:00')), "ts > '2024-01-01 10:00:00.000'::timestamp"],
+  ['a time zone\'s instant under another offset', bin('>', col('tz'), val('2024-01-01 10:00:00Z')), "tz > '2024-01-01 12:00:00+02:00'"],
   ['a quantified comparison of one item', N5, 'n > ANY (ARRAY[5])'],
   ['a quantified comparison, an OR of its items', bin('OR', N5, bin('>', col('n'), val(7))), 'n > ANY (ARRAY[5, 7])'],
   ['IS NOT TRUE, the null-safe comparison with true', bin('IS NOT', col('b'), val('t')), 'b IS NOT TRUE'],
@@ -157,13 +161,17 @@ const DRIFT = [
   ['TRIM, which the server writes TRIM(BOTH FROM ...)', bin('=', call('trim', col('s')), val('a')), "trim(s) = 'b'"],
   ['a date literal, which the server writes by its type', bin('>', col('dt'), val('2024-01-01')), "dt > '2025-01-01'"],
   ['a uuid literal, which the server writes by its type', bin('=', col('u'), val('A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11')), "u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'"],
+  ['a timestamp literal, which the server writes by its type', bin('>', col('ts'), val('2024-01-01 10:00:00')), "ts > '2025-01-01 10:00'"],
+  ['a timestamp a microsecond later', bin('>', col('ts'), val('2024-01-01 10:00:00')), "ts > '2024-01-01 10:00:00.000001'"],
+  ['a time zone\'s instant an hour later', bin('>', col('tz'), val('2024-01-01 10:00:00Z')), "tz > '2024-01-01 10:00:00-01'"],
   ['IS NOT TRUE for the boolean', col('b'), 'b IS NOT TRUE'],
   ['IS NOT FALSE for the boolean negated', not(col('b')), 'b IS NOT FALSE'],
   ['a quantified comparison other than = ANY', N5, 'n > ANY (ARRAY[6, 7])'],
 ];
 /** A declared condition the reader cannot read back on one side: not compared, so it opens as it did. */
 const UNREAD = [
-  ['a timestamp literal', bin('>', col('ts'), val('2024-01-01 10:00:00')), "ts > '2025-01-01 10:00'"],
+  // a time zone's timestamp with no offset: the session's zone decides its instant
+  ['a time zone\'s timestamp with no offset', bin('>', col('tz'), val('2024-01-01 10:00:00')), "tz > '2025-01-01 10:00'"],
   ['a table-qualified column, which the server never writes', bin('>', { $sql: 'column', name: 'n', table: 't' }, val(5)), 'n > 6'],
 ];
 

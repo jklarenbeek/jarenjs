@@ -198,7 +198,7 @@ describe("reading a generated column's expression back", () => {
 describe("comparing a layout index's condition read back", () => {
   /** @type {Record<string, string>} */
   const TYPES = { s: 'text', v: 'character varying(10)', n: 'integer', sm: 'smallint', bi: 'bigint', m: 'numeric', d: 'double precision', b: 'boolean', dt: 'date',
-    u: 'uuid', ts: 'timestamp without time zone' };
+    u: 'uuid', ts: 'timestamp without time zone', tz: 'timestamp with time zone' };
   /** @param {string} column */
   const typeOf = (column) => TYPES[column];
   /** @param {string} stored @param {string} planned @param {boolean} [conforming] */
@@ -280,6 +280,8 @@ describe("comparing a layout index's condition read back", () => {
       ["(TRIM(BOTH FROM s) = 'a'::text)", "(TRIM(\"s\") = 'b')"], ["(TRIM(LEADING FROM s) = 'a'::text)", "(TRIM(\"s\") = 'a')"],
       ["(dt > '2025-01-01'::date)", "(\"dt\" > '2024-01-01')"],
       ["(u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'::uuid)", "(\"u\" = 'A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11')"],
+      ["(ts > '2025-01-01 10:00:00'::timestamp without time zone)", "(\"ts\" > '2024-01-01 10:00:00')"],
+      ["(tz > '2024-01-01 11:00:00+01'::timestamp with time zone)", "(\"tz\" > '2024-01-01 10:00:00.000001Z')"],
       ['(b IS NOT TRUE)', '"b"'], ['(b IS NOT TRUE)', '(NOT "b")'], ['(b IS TRUE)', '(b IS NOT FALSE)'], ['(NOT (b IS TRUE))', '(NOT "b")'],
       ['(n > ANY (ARRAY[6, 7]))', '("n" > 5)'], ['(n > ANY (ARRAY[6, 7]))', '("n" > ALL (ARRAY[6, 7]))'], ['(n > ANY (ARRAY[6, 7]))', '("n" >= ANY (ARRAY[6, 7]))'],
     ]) assert.equal(differs(stored, planned), true, `${stored} beside ${planned}`);
@@ -290,10 +292,12 @@ describe("comparing a layout index's condition read back", () => {
 
   it('compares nothing it cannot read: a literal in another spelling of its type, an unknown type or function, a list that is no literals', () => {
     for (const [stored, planned] of [
-      // a date a session under another DateStyle writes, one that is no day, a timestamp, a uuid in braces
+      // a date or a timestamp a session under another DateStyle writes, a date that is no day, a time
+      // zone's timestamp with no offset (the session's zone decides it), a uuid in braces
       ["(dt > '01-01-2025'::date)", "(\"dt\" > '2024-01-01')"],
       ["(dt > '2025-01-01'::date)", "(\"dt\" > '2024-02-30')"],
-      ["(ts > '2025-01-01 10:00:00'::timestamp without time zone)", "(\"ts\" > '2024-01-01 10:00:00')"],
+      ["(ts > '01/01/2025 10:00:00'::timestamp without time zone)", "(\"ts\" > '2024-01-01 10:00:00')"],
+      ["(tz > '2025-01-01 10:00:00+00'::timestamp with time zone)", "(\"tz\" > '2024-01-01 10:00:00')"],
       ["(u = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'::uuid)", "(\"u\" = '{A0EEBC99-9C0B-4EF8-BB6D-6BB9BD380A11}')"],
       // a quantified comparison over no list of literals, a truth test of a literal
       ['(n > ANY (ARRAY[s, 7]))', '("n" > 5)'], ['(n > ANY (ARRAY[NULL::integer, 7]))', '("n" > 5)'],

@@ -25,7 +25,10 @@ const STRING_TYPES = new Set(['text', 'character varying', 'varchar', 'character
 /** The type names a deparse writes in two words, by their first. */
 const TWO_WORD_TYPES = new Map([['double', 'PRECISION'], ['character', 'VARYING']]);
 /** The type names a planned text spells by an alias the server deparses by its name. */
-const TYPE_ALIASES = new Map([['float8', 'double precision']]);
+const TYPE_ALIASES = new Map([['float8', 'double precision'], ['timestamp', 'timestamp without time zone'],
+  ['timestamptz', 'timestamp with time zone']]);
+/** The type names a deparse follows with a time zone clause (`timestamp without time zone`). */
+const ZONED_TYPES = new Set(['timestamp', 'time']);
 /** The numeric types a literal keeps its value under. */
 const NUMBER_TYPES = new Set(['integer', 'bigint', 'smallint', 'numeric', 'real', 'double precision']);
 
@@ -115,7 +118,8 @@ export function expressionForm(sql, conforming, condition = false) {
     return parts.join('.');
   };
   /** A type name — one word, or `double precision` and `character varying`,
-   * the two-word names a deparse writes — possibly an array of it. */
+   * the two-word names a deparse writes, or `timestamp` and `time` with their
+   * time zone clause — possibly an array of it. */
   const typeName = () => {
     const first = tokens[at];
     if (first?.kind !== 'word' && first?.kind !== 'identifier') return undefined;
@@ -123,6 +127,13 @@ export function expressionForm(sql, conforming, condition = false) {
     const words = [first.kind === 'word' ? first.value.toLowerCase() : first.value];
     const second = first.kind === 'word' ? TWO_WORD_TYPES.get(words[0]) : undefined;
     if (second !== undefined && take(second)) words.push(second.toLowerCase());
+    if (first.kind === 'word' && ZONED_TYPES.has(words[0])) {
+      const zone = take('WITHOUT') ? 'without' : take('WITH') ? 'with' : undefined;
+      if (zone !== undefined) {
+        if (!take('TIME') || !take('ZONE')) return undefined;
+        words.push(zone, 'time', 'zone');
+      }
+    }
     if (take('[')) { if (!take(']')) return undefined; words.push('[]'); }
     const type = words.join(' ');
     return TYPE_ALIASES.get(type) ?? type;
@@ -328,11 +339,53 @@ export function expressionForm(sql, conforming, condition = false) {
 
 /** What a value of each type compares as: a literal beside it is read as one. */
 const CATEGORIES = new Map([...[...STRING_TYPES].map((type) => [type, 'string']), ...[...NUMBER_TYPES].map((type) => [type, 'number']),
-  ['boolean', 'boolean'], ['date', 'date'], ['uuid', 'uuid']]);
+  ['boolean', 'boolean'], ['date', 'date'], ['uuid', 'uuid'],
+  ['timestamp without time zone', 'timestamp'], ['timestamp with time zone', 'timestamptz']]);
 /** A date as the server writes one under the ISO `DateStyle` (a session under another writes it otherwise, which is not read). */
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** A uuid as the server writes one, in either case. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A timestamp as the server reads one in ISO form: a day, then a time of day (after a space or a
+ * `T`) of hours and minutes, perhaps seconds and up to six digits of their fraction, then a zone
+ * (`Z`, or an offset of hours, perhaps minutes and seconds), each part after the day optional. */
+const ISO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?)?(?:\s*(Z|[+-]\d{2}(?::?\d{2}(?::?\d{2})?)?))?$/i;
+/**
+ * The instant a timestamp's text names, as one text for every spelling of
+ * it, which reads as itself again: the day and the time to the microsecond,
+ * and for a time zone's (`zoned`) the instant in UTC, marked `Z` — or `null`
+ * for a text the server reads otherwise or not at all: a day or time no
+ * calendar holds, another `DateStyle`'s order, `infinity`, an era, a fraction
+ * past the microsecond (which the server rounds), a zone named by its name, a
+ * timestamp of a time zone with no offset (which the session's zone decides),
+ * and an offset beside one without (which the server drops).
+ * @param {string} text @param {boolean} zoned @returns {string | null}
+ */
+function timestampText(text, zoned) {
+  const parts = ISO_TIMESTAMP.exec(text.trim());
+  if (parts === null || (parts[8] === undefined) === zoned) return null;
+  const [year, month, day, hour, minute, second] = parts.slice(1, 7).map((part) => Number(part ?? 0));
+  if (typedText(`${parts[1]}-${parts[2]}-${parts[3]}`, 'date') === null || hour > 23 || minute > 59 || second > 59) return null;
+  // the day set by its year as written: `Date.UTC` reads a year below 100 as one of the 1900s
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, 0);
+  let micros = BigInt(date.getTime()) * 1000n + BigInt((parts[7] ?? '').padEnd(6, '0'));
+  if (zoned && parts[8].toUpperCase() !== 'Z') {
+    const offset = /^([+-])(\d{2}):?(\d{2})?:?(\d{2})?$/.exec(parts[8]);
+    if (offset === null) return null;
+    const [hours, minutes, seconds] = offset.slice(2).map((part) => Number(part ?? 0));
+    if (minutes > 59 || seconds > 59) return null;
+    micros -= (offset[1] === '-' ? -1n : 1n) * BigInt(((hours * 60 + minutes) * 60 + seconds) * 1000000);
+  }
+  let ms = micros / 1000n, fraction = micros % 1000n;
+  if (fraction < 0n) { ms -= 1n; fraction += 1000n; }
+  const at = new Date(Number(ms));
+  if (at.getUTCFullYear() < 1 || at.getUTCFullYear() > 9999) return null;
+  const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  return `${String(at.getUTCFullYear()).padStart(4, '0')}-${two(at.getUTCMonth() + 1)}-${two(at.getUTCDate())} `
+    + `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}:${two(at.getUTCSeconds())}.`
+    + `${String(at.getUTCMilliseconds() * 1000 + Number(fraction)).padStart(6, '0')}${zoned ? 'Z' : ''}`;
+}
 /** The text of a date or uuid literal as the server reads and writes it back — a date in ISO
  * form that is a day of the calendar, a uuid in lower case — or `null` for one it is not.
  * @param {string} text @param {'date' | 'uuid'} as @returns {string | null} */
@@ -435,6 +488,10 @@ export function conditionForm(sql, conforming, typeOf, condition = false) {
     if (as === 'number') { const n = decimalText(node.s); return n === null ? unread() : { n }; }
     if (as === 'boolean') { const b = BOOLEAN_TEXT.get(node.s.toLowerCase()); return b === undefined ? unread() : { b }; }
     if (as === 'date' || as === 'uuid') { const text = typedText(node.s, as); return text === null ? unread() : { s: text }; }
+    if (as === 'timestamp' || as === 'timestamptz') {
+      const text = timestampText(node.s, as === 'timestamptz');
+      return text === null ? unread() : { s: text };
+    }
     return unread();
   };
   /** Values that compare alike: each quoted literal read beside the rest. @param {any[]} nodes */

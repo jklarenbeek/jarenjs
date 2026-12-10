@@ -5287,7 +5287,10 @@ is `JD0002`. It would verify against an index that tells apart the keys the
 model declares equal. Key such a term by `sql.foldCase(column)`, and create
 the index over `lower(column COLLATE "C")`.
 A date literal the server writes in ISO form and a uuid in either case
-read as their literal, `TRIM([BOTH | LEADING | TRAILING] … FROM …)` as
+read as their literal, a timestamp in ISO form (a space or `T` before its
+time, to the microsecond) as the instant it names, and a time zone's
+timestamp, which carries its offset or `Z`, as that instant in UTC, so
+`'2024-01-01 12:00+02'` and `'2024-01-01 10:00Z'` are one literal; `TRIM([BOTH | LEADING | TRAILING] … FROM …)` as
 `trim`, `ltrim` or `rtrim` (and `btrim` as `trim`), `IS [NOT] TRUE` and
 `IS [NOT] FALSE` as the null-safe comparison with the constant (`IS NOT
 TRUE` is `IS DISTINCT FROM 't'`; in a condition, where a NULL and false
@@ -5296,8 +5299,9 @@ an expression term they are other keys), and a quantified comparison over
 a list of non-NULL literals as the `OR` (`ANY`) or `AND` (`ALL`) of its
 comparisons. A condition or key either side does not read is not compared
 and verifies by the index's shape alone: a literal of a type the reader
-does not compare (a timestamp) or a date a session under another
-`DateStyle` writes, a function outside the relational vocabulary, a
+does not compare, a date or timestamp a session under another `DateStyle`
+writes, a time zone's timestamp with no offset (the session's zone decides
+its instant), a function outside the relational vocabulary, a
 quantified comparison over anything but a list of literals, a
 table-qualified column (which the server never writes), and a declaration
 PostgreSQL has no rendering of (`GLOB`); `introspect()` reports an index

@@ -5006,6 +5006,22 @@ profile's mandatory predicate of them demoted every document it applied to.
   of several kinds, or with no string equality, count per comparison as
   before.
 
+## 117. On PostgreSQL a layout index's timestamp literal is compared
+
+A layout index whose condition or expression key holds a timestamp literal
+(`ts > '2024-01-01 10:00'`) was verified by its shape alone, so an index
+recreated under another timestamp opened as the declared one.
+
+- A timestamp in ISO form now reads as the instant it names, and a time
+  zone's timestamp, which carries its offset or `Z`, as that instant in UTC:
+  `'2024-01-01T10:00'` and `'2024-01-01 10:00:00.000'::timestamp` are one
+  literal, and `'2024-01-01 12:00+02'` is `'2024-01-01 10:00Z'`.
+- An index whose stored timestamp differs from the declared one now refuses
+  the open (`JD0002`), as any other changed condition does; recreate it under
+  the declared condition, or declare the one it holds.
+- A time zone's timestamp with no offset, whose instant the session's zone
+  decides, and a timestamp another `DateStyle` writes are still not compared.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

@@ -32,9 +32,9 @@ const cast = (value, type) => ({ $sql: 'cast', value, type });
 /** @param {any} value @param {string} collation */
 const collate = (value, collation) => ({ $sql: 'collate', value, collation });
 
-const TABLE = 'CREATE TABLE t(id integer PRIMARY KEY, s text, v varchar(10), n integer, m numeric, dt date, ts timestamp)';
+const TABLE = 'CREATE TABLE t(id integer PRIMARY KEY, s text, v varchar(10), n integer, m numeric, dt date, ts timestamp, tz timestamptz)';
 /** The catalog type of each column of `t`, as the open reads it. @type {Record<string, string>} */
-const TYPES = { id: 'integer', s: 'text', v: 'character varying(10)', n: 'integer', m: 'numeric', dt: 'date', ts: 'timestamp without time zone' };
+const TYPES = { id: 'integer', s: 'text', v: 'character varying(10)', n: 'integer', m: 'numeric', dt: 'date', ts: 'timestamp without time zone', tz: 'timestamp with time zone' };
 /** @param {string} name */
 const typeOf = (name) => TYPES[name];
 const emitter = relationalEmitter({ inline: true, dialect: postgresDialect({ searchPath: 'public' }) });
@@ -61,6 +61,7 @@ const SAME = [
   ['TRIM, which the server writes TRIM(BOTH FROM ...)', call('trim', col('s')), 'trim(s)'],
   ['btrim, the function TRIM calls', call('trim', col('s')), 'btrim(s)'],
   ['a date literal, which the server writes by its type', call('coalesce', col('dt'), val('2024-01-01')), "COALESCE(dt, '2024-01-01')"],
+  ['a timestamp literal, which the server writes by its type', call('coalesce', col('ts'), val('2024-01-01 10:00:00')), "COALESCE(ts, '2024-01-01T10:00')"],
 ];
 /** Declared expression terms beyond the pairs, each reopened in the PostgreSQL rendering's own spelling. */
 const RENDERED = [
@@ -83,10 +84,12 @@ const DRIFT = [
   ['another function under a collation', collate(LOWER, 'NOCASE'), 'upper(s)'],
   ['TRIM of another side', call('trim', col('s')), 'TRIM(LEADING FROM s)'],
   ['another date literal', call('coalesce', col('dt'), val('2024-01-01')), "COALESCE(dt, '2025-01-01'::date)"],
+  ['another timestamp literal', call('coalesce', col('ts'), val('2024-01-01 10:00:00')), "COALESCE(ts, '2025-01-01 10:00:00')"],
 ];
 /** A declared expression term the reader cannot read back on one side: not compared, so it opens as it did. */
 const UNREAD = [
-  ['a timestamp literal', call('coalesce', col('ts'), val('2024-01-01 10:00:00')), "COALESCE(ts, '2025-01-01 10:00:00')"],
+  // a time zone's timestamp with no offset: the session's zone decides its instant
+  ['a time zone\'s timestamp with no offset', call('coalesce', col('tz'), val('2024-01-01 10:00:00')), "COALESCE(tz, '2025-01-01 10:00:00')"],
 ];
 
 describe('the expression terms a layout declares, as the mapping reports them', () => {
