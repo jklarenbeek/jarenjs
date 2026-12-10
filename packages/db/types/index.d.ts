@@ -1902,10 +1902,12 @@ export interface MigrateOptions {
    * declarations `openStore` is given, resolved into the planned DDL. */
   expressions?: Record<string, ExpressionFunction>;
   /** The driver the shadow replay opens through (default the target's).
-   * A file engine's shadow is another file; managed SERVER replay can use
-   * another schema. Native physical artifacts require an independent database
-   * with the same schema name, roles and extensions. The baseline shape the
-   * replay creates would otherwise collide with the real store's. */
+   * A file engine's shadow is another file. On PostgreSQL, without one, the
+   * replay runs in a disposable namespace of the store's own schema, inside a
+   * transaction rolled back when it ends; with one, in that driver's schema,
+   * never the store's own. A chain with a physical link or a host step needs
+   * one: native physical artifacts require an independent database with the
+   * same schema name, roles and extensions. */
   shadowDriver?: Driver;
   /** Passed shadow replays this host remembers (`createShadowCache`): a run
    * whose replay would receive exactly what a remembered one received does

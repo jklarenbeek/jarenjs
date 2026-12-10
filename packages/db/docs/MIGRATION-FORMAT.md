@@ -874,15 +874,36 @@ disposable database, matching roles, extensions and database locale settings.
 This identity check assumes the host's injected sources identify their actual
 servers; it does not establish isolation across arbitrary proxy aliases.
 
-The runner never empties a PostgreSQL shadow. It refuses one that holds
-migration history (`JD0022`), and a replay that succeeds leaves the chain's
-tables and history in it, so the host drops the shadow's objects before the
-next run with pending work. A shadow schema needs `USAGE` and `CREATE` for the
-role. A store namespace in the primary's own schema is not a shadow: the replay
-runs under the primary's namespace, and the check compares schemas. A host that
-grants a tenant one schema runs `migrate(…, { shadow: false, atomic: true })`.
-Every check before a write still runs, and the whole chain commits or none of
-it does. What it gives up is the proof on a copy before the store is touched.
+Given no `shadowDriver`, a run on PostgreSQL replays in the store's own
+schema. It takes a second connection from the store's driver, chooses a
+disposable store namespace — `shadow`, or the first of `shadow_1`,
+`shadow_2`, … that no table, index or sequence of the schema is named
+behind — and replays inside one transaction that always ends rolled back.
+The baseline is created in that namespace and every link runs there with
+each object behind its prefix, as a namespace's run executes it (§6.2): a
+statement whose objects cannot be moved behind the prefix is refused
+(`JD0021`), and a step over a table the baseline does not create fails, as
+it would in an empty shadow schema. Whatever the replay created is gone
+when it ends, whether it passed, failed or lost its connection, so the host
+empties nothing, and the role's `USAGE` and `CREATE` on the store's one
+schema are enough. The replay's names are longer than the store's by the
+namespace's prefix. It holds the schema's migration lock until it rolls
+back, so the store's own links begin after it. A store namespace replays the
+same way, in a disposable namespace beside its own. Before either
+connection writes, the run refuses (`JD0021`) what such a replay cannot
+move behind a prefix: a link with a physical plan, whose native SQL names
+the schema's objects as they are; a host step, whose statements are the
+host's own; and a `shadowFixture`, which seeds a shadow by its own names.
+Such a chain names a `shadowDriver`, or runs with `shadow: false`.
+
+A `shadowDriver` is a schema or database of its own: the store's own schema
+given as one is refused (`JD0021`). The runner never empties such a shadow.
+It refuses one that holds migration history (`JD0022`), and a replay that
+succeeds leaves the chain's tables and history in it, so the host drops the
+shadow's objects before the next run with pending work. A shadow schema
+needs `USAGE` and `CREATE` for the role. `{ shadow: false }` skips the proof
+on a copy: every check before a write still runs, and with `atomic: true`
+the whole chain commits or none of it does.
 `migrationStatus` on PostgreSQL opens no shadow: it compares the catalog with
 the model, so the store's own driver is enough.
 
@@ -2708,21 +2729,23 @@ jaren-db render   --migrations <dir> --twins <dir>
   PostgreSQL driver (exit 1). The command ends when it is done, though the
   module's pool still holds idle clients: once standard output and standard
   error have flushed, the process exits with the command's code.
-- **`--shadow-driver <module>` is where `apply` replays pending work on
+- **`--shadow-driver <module>` names where `apply` replays pending work on
   PostgreSQL.** A real `apply` with pending work replays the chain on a
-  shadow before it touches the store (§4); on SQLite the shadow is the
-  runner's own private database, and on PostgreSQL it is the driver this
-  second module exports, under `--driver`'s rules (the `driver` export, else
-  the default one; the same `JD0003` refusals, naming `--shadow-driver`),
-  handed to the runner as `shadowDriver`. A shadow is a disposable schema
-  the host provisions, owned apart from the store: another schema, or
-  another database, never the store's own, which the runner refuses
-  (`JD0021: shadow replay requires independent database ownership`), as it
-  refuses pending work given no shadow at all. It is empty when the replay
-  begins: the replay leaves the chain behind in it, and a shadow that holds
-  a history is refused (`JD0022`), so the host empties or recreates it
-  before the next `apply` with pending work. Nothing is applied when the
-  shadow is refused. `--shadow-driver` needs `--driver` (`JD0003`, exit 1),
+  shadow before it touches the store (§4). On SQLite the shadow is the
+  runner's own private database. On PostgreSQL, without `--shadow-driver`,
+  it is a disposable namespace of the store's own schema, rolled back when
+  the replay ends; with it, it is the driver this second module exports,
+  under `--driver`'s rules (the `driver` export, else the default one; the
+  same `JD0003` refusals, naming `--shadow-driver`), handed to the runner
+  as `shadowDriver`. That shadow is a disposable schema the host
+  provisions, owned apart from the store: another schema, or another
+  database, never the store's own, which the runner refuses
+  (`JD0021: shadow replay requires independent database ownership`). It is
+  empty when the replay begins: the replay leaves the chain behind in it,
+  and a shadow that holds a history is refused (`JD0022`), so the host
+  empties or recreates it before the next `apply` with pending work. A
+  chain with a physical link or a host step names one (§4). Nothing is
+  applied when the shadow is refused. `--shadow-driver` needs `--driver` (`JD0003`, exit 1),
   and only `apply` takes it; `apply --dry-run`, and `apply` with nothing
   pending, replay nothing.
 - **A model or a migration is a `.json` file or a MODULE.** `--model`,

@@ -5585,7 +5585,7 @@ export function adoptMigrationHistory(target, migrations, options) {
  * @param {import('./engine-metadata.js').EngineNames} names - the primary's history tables, which the shadow keeps too
  * @returns {any} value-or-promise
  */
-function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model, options, replay, names) {
+function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model, options, replay, names, inSchema = false) {
   const independent = { ...driver, open: (...args) => chain(driver.open(...args), (shadow) => {
     // An injected opener returning the borrowed primary never transfers its
     // ownership: reject before the cleanup bracket could close that handle.
@@ -5593,26 +5593,94 @@ function replayOnShadow(primary, driver, shadowPath, baseline, migrations, model
       throw refuse('JD0021', 'shadow replay needs a different, exclusively available connection from the primary');
     return shadow;
   }) };
+  /** The replay's run over `shadow`, in `namespace`. @param {any} shadow @param {string | undefined} namespace */
+  const replayed = (shadow, namespace) => runMigration({ connection: shadow, namespace }, migrations, {
+    batchSize: options.batchSize, assertionBounds: options.assertionBounds,
+    onProgress: options.onProgress, onAssertionPlan: options.onAssertionPlan,
+    expressions: options.expressions, compileSchema: options.compileSchema,
+    physicalTarget: options.physicalTarget, signal: options.signal,
+    deadline: options.deadline, runtime: options.runtime,
+    baseline, model, shadow: false, shadowDriver: driver,
+    shadowFixture: undefined, hosts: shadowHosts(options.hosts), shadowCache: options.shadowCache,
+    registerFunctions: options.registerFunctions === undefined ? undefined
+      : (reference) => reference === shadow ? null : options.registerFunctions(reference),
+  }, replay, true);
+  // the baseline as the earliest release created it: a join table
+  // without the index over its second key column, and a collection without
+  // the indexes beside its declared ones over a member of several kinds,
+  // which a link an earlier release planned does not create, rename or drop
+  // (a link this release plans creates them, and acceptance takes the table
+  // either way)
+  const holding = { columns: new Map(), bareJoins: 'all', bareKinds: true };
+  // in the store's own schema: a namespace no relation of the schema is named
+  // behind, inside one transaction that ends rolled back, so what the replay
+  // created is gone however it ends — its connection lost included
+  if (inSchema) {
+    return withMigrationConnection({ driver: independent, path: shadowPath }, (shadow) =>
+      chain(shadowNamespace(shadow), (namespace) => rolledBack(shadow, options.signal, (scope) =>
+        chain(emptyShadowHistory(scope, engineNames(namespace)), () => chain(options.registerFunctions?.(scope), () =>
+          chain(createShapeHolding(scope, inNamespace(baseline, namespace), options.expressions, holding), () => replayed(scope, namespace)))))));
+  }
   return withMigrationConnection({ driver: independent, path: shadowPath }, (shadow) =>
     chain(verifyShadowOwnership(primary, shadow, driver, migrations.some((migration) => migration.physical?.dialect === 'postgres')), () => chain(emptyShadowHistory(shadow, names), () => chain(registerDeriveFunctions(shadow), () => chain(options.registerFunctions?.(shadow), () =>
-      // the baseline as the earliest release created it: a join table
-      // without the index over its second key column, and a collection without
-      // the indexes beside its declared ones over a member of several kinds,
-      // which a link an earlier release planned does not create, rename or drop
-      // (a link this release plans creates them, and acceptance takes the table
-      // either way)
-      chain(options.shadowFixture === undefined ? createShapeHolding(shadow, baseline, options.expressions, { columns: new Map(), bareJoins: 'all', bareKinds: true })
-        : options.shadowFixture(shadow), () => chain(emptyShadowHistory(shadow, names), () => runMigration({ connection: shadow, namespace: names.namespace }, migrations, {
-        batchSize: options.batchSize, assertionBounds: options.assertionBounds,
-        onProgress: options.onProgress, onAssertionPlan: options.onAssertionPlan,
-        expressions: options.expressions, compileSchema: options.compileSchema,
-        physicalTarget: options.physicalTarget, signal: options.signal,
-        deadline: options.deadline, runtime: options.runtime,
-        baseline, model, shadow: false, shadowDriver: driver,
-        shadowFixture: undefined, hosts: shadowHosts(options.hosts), shadowCache: options.shadowCache,
-        registerFunctions: options.registerFunctions === undefined ? undefined
-          : (reference) => reference === shadow ? null : options.registerFunctions(reference),
-      }, replay, true))))))));
+      chain(options.shadowFixture === undefined ? createShapeHolding(shadow, baseline, options.expressions, holding)
+        : options.shadowFixture(shadow), () => chain(emptyShadowHistory(shadow, names), () => replayed(shadow, names.namespace))))))));
+}
+
+/**
+ * Refuse a chain a replay in a disposable namespace of the store's own schema
+ * cannot run as the store runs it: text it cannot move behind the namespace's
+ * prefix (a physical plan's native SQL, a host step's own statements), and a
+ * fixture, which seeds a shadow of its own by its own names.
+ * @param {any[]} migrations @param {any} options
+ */
+function refuseSchemaShadow(migrations, options) {
+  const where = "a replay in a disposable namespace of the store's schema";
+  const elsewhere = 'give shadowDriver a disposable schema, or run with shadow:false';
+  if (options.shadowFixture !== undefined)
+    throw refuse('JD0021', `a shadowFixture seeds a shadow of its own, which ${where} is not: ${elsewhere}`);
+  for (const migration of migrations) {
+    if (migration.physical !== undefined)
+      throw refuse('JD0021', `migration '${migration.id}' holds a physical plan, whose native SQL ${where} cannot move behind its prefix: ${elsewhere}`);
+    const at = migration.steps.findIndex((/** @type {any} */ step) => step?.kind === 'host');
+    if (at >= 0)
+      throw refuse('JD0021', `migration '${migration.id}' step ${at} is a host step, whose statements ${where} cannot move behind its prefix: ${elsewhere}`);
+  }
+}
+
+/** The disposable namespace a replay in the store's own schema runs in:
+ * `shadow`, or the first of `shadow_1`, `shadow_2`, … no relation of the
+ * schema is named behind. @param {any} connection @returns {any} value-or-promise of string */
+function shadowNamespace(connection) {
+  return useStatementOnce(connection, connection.dialect.migration.relationsStarting, (statement) =>
+    chain(statement.all(['shadow']), (rows) => {
+      const held = rows.map((/** @type {any} */ row) => String(row.relname));
+      for (let n = 0; ; n++) {
+        const namespace = n === 0 ? 'shadow' : `shadow_${n}`;
+        if (!held.some((name) => name.startsWith(`${namespace}__`))) return namespace;
+      }
+    }));
+}
+
+/** `body` in one transaction on `connection` that always ends rolled back,
+ * with what `body` returned. @param {any} connection @param {AbortSignal | undefined} signal
+ * @param {(scope: any) => any} body @returns {any} value-or-promise */
+function rolledBack(connection, signal, body) {
+  const discard = new Error('the replay ends rolled back');
+  let result;
+  const ended = (/** @type {any} */ error) => {
+    if (error !== discard) throw error;
+    return result;
+  };
+  try {
+    const out = connection.transaction((/** @type {any} */ scope) => chain(body(scope), (value) => {
+      result = value;
+      throw discard;
+    }), signal, 'immediate');
+    // the transaction never commits: it settles with the discard, or with its own failure
+    return isThenable(out) ? out.then(undefined, ended) : result;
+  }
+  catch (error) { return ended(error); }
 }
 
 /** A fixture can seed application data, never receipts that skip replay.
@@ -6095,8 +6163,10 @@ function linkStatements(migration, dialect, namespace) {
  * starting shape); `model` is the target model the code now carries.
  * Each pending migration runs in ONE exclusive transaction with a
  * savepoint per step; a failing step rolls the whole migration back.
- * The whole chain replays on a `:memory:` shadow before the real
- * store is touched. A target's `namespace` names the history the run
+ * The whole chain replays on a shadow before the real store is
+ * touched: a `:memory:` database on SQLite, and on PostgreSQL, given no
+ * `shadowDriver`, a disposable namespace of the store's own schema inside a
+ * transaction that ends rolled back. A target's `namespace` names the history the run
  * reads and writes (`<namespace>___jaren_migrations` and its identity
  * table), so each namespace on one file migrates its own chain; without
  * one, the default history tables.
@@ -6398,6 +6468,10 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           throw refuse('JD0026', `migration '${rebuilding.id}' rebuilds a table, which changes the connection's `
             + 'foreign-key setting outside any transaction — an atomic run cannot hold it; run the chain without atomic');
         }
+        // on PostgreSQL a run given no shadow driver replays in a disposable
+        // namespace of the store's own schema, rolled back when it ends
+        const inSchema = !shadowReplay && options.shadow !== false && options.shadowDriver === undefined && dialect.name === 'postgres';
+        if (inSchema) refuseSchemaShadow(migrations, options);
         if (pending.some((m) => m.physical) && options.shadow !== false && options.shadowFixture === undefined)
           throw refuse('JD0021', 'physical preservation plans require shadow:false or an explicit shadowFixture initializer');
         if (options.shadow !== false && (typeof referenceDriver?.open !== 'function'
@@ -6426,7 +6500,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
         const reported = shadowState === null ? {} : { shadowRemembered: remembered };
         const shadowRun = chain(baselineHeld, () => options.shadow === false || remembered ? null : chain(replayOnShadow(connection, referenceDriver,
           options.shadowPath ?? ':memory:', options.baseline, migrations, options.model, runOptions,
-          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names),
+          header.legacyCount === 0 ? undefined : { header, documents: migrations.slice(0, header.legacyCount).map(canonicalizeJson) }, names, inSchema),
         () => { if (memo !== null) rememberShadow(/** @type {any} */ (shadowState), memo); }));
         return chain(shadowRun, () => {
           if (options.dryRun === true) {

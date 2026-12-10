@@ -100,7 +100,7 @@ describe('jaren-db over PostgreSQL through --driver', { skip: !url && 'JAREN_PG_
   /** The planned link with its draft transform deleted, as its author does for a pure widening. @param {string} text */
   const reviewed = (text) => { const migration = JSON.parse(text); migration.steps = migration.steps.filter((/** @type {any} */ step) => !step.draft); return migration; };
 
-  it('plan renders for the store\'s dialect; status, check, apply, history and introspect read it and change nothing', () => withSchema(async ({ schema, file, run, driver, state }) => {
+  it('plan renders for the store\'s dialect; status, check, a dry apply, history and introspect read it and change nothing, and apply proves it in the store\'s own schema', () => withSchema(async ({ schema, file, run, driver, state }) => {
     const expected = planModelMigration(V1, V2, { dialect: driver().dialect, id: '0001-kind' }).migration;
     const planned = run(['plan', '--from', file('v1.json'), '--to', file('v2.json'), '--store', schema, '--id', '0001-kind']);
     assert.equal(planned.status, 0, planned.stderr);
@@ -123,10 +123,6 @@ describe('jaren-db over PostgreSQL through --driver', { skip: !url && 'JAREN_PG_
     const apply = ['apply', '--store', schema, '--baseline', file('v1.json'), ...chain, '--model', file('v2.json')];
     assert.deepEqual(run([...apply, '--dry-run']), { status: 0, stderr: '',
       stdout: `pending: 0001-kind\n-- 0001-kind (${migration.from.slice(0, 8)} → ${migration.to.slice(0, 8)})\n  ${expected.steps[0].sql}\n` });
-    // pending work replays on a shadow first, and the store's own schema is not one
-    const applied = run([...apply, '--yes']);
-    assert.equal(applied.status, 1);
-    assert.equal(applied.stderr, 'jaren-db: JD0021: shadow replay requires independent database ownership\n');
 
     const history = run(['history', '--store', schema]);
     assert.equal(history.status, 0, history.stderr);
@@ -141,6 +137,14 @@ describe('jaren-db over PostgreSQL through --driver', { skip: !url && 'JAREN_PG_
     assert.deepEqual({ status: introspected.status, stdout: introspected.stdout }, { status: 0, stdout: `${JSON.stringify(derived.model, null, 2)}\n` });
     assert.equal(introspected.stderr, derived.report.map((/** @type {any} */ row) => `${row.code} ${row.object}: ${row.detail}\n`).join(''));
     assert.deepEqual(await state(), held);
+
+    // given no shadow, pending work replays first in a disposable namespace of
+    // the store's own schema, which keeps nothing of it
+    const applied = run([...apply, '--yes']);
+    assert.equal(applied.status, 0, applied.stderr);
+    const after = await state();
+    assert.deepEqual(after.history?.map((/** @type {any} */ row) => row.id), ['0001-kind']);
+    assert.deepEqual(after.catalog.filter((/** @type {string} */ entry) => entry.includes('shadow')), []);
   }));
 
   it('an applied store is in sync, an undeclared CHECK reads back as what it states, and plan --store verifies the from-model', () => withSchema(async ({ schema, file, run, driver, state }) => {

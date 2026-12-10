@@ -4898,6 +4898,23 @@ physical model was written by hand.
   drafts a table definition's PostgreSQL DDL for review. What it cannot draft
   it names (POSTGRESQL.md).
 
+## 110. A migration on PostgreSQL proves its chain in the store's own schema
+
+A run on PostgreSQL with pending work and no `shadowDriver` was refused
+(`JD0021: shadow replay requires independent database ownership`): its proof
+needed a second schema, emptied by the host before each run. A host that
+granted one schema ran `{ shadow: false }` and gave up the proof.
+
+- Given no `shadowDriver`, the run replays the chain in a disposable
+  namespace of the store's own schema, on a second connection, inside one
+  transaction that ends rolled back (MIGRATION-FORMAT §4). Such a run needs
+  one more connection from its driver while the replay lasts.
+- A chain with a physical link or a host step, and a run with a
+  `shadowFixture`, is refused there (`JD0021`) before anything is written;
+  name a `shadowDriver`, or run with `shadow: false`, as before.
+- `jaren-db apply` on PostgreSQL needs no `--shadow-driver` for such a chain.
+- A run with `shadow: false` and a run with a `shadowDriver` are unchanged.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

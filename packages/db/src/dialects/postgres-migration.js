@@ -53,6 +53,11 @@ export function postgresMigration() {
       + 'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
       + "WHERE n.nspname = current_schema() AND c.relname IN ($1, $2) AND r.rulename <> '_RETURN'",
     identity: "SELECT current_database() AS database, inet_server_addr()::text AS address, inet_server_port() AS port, current_schema() AS schema",
+    // the relations of the store's schema whose names begin with $1: a shadow
+    // namespace is one no table, index or sequence of the schema is named behind
+    relationsStarting: 'SELECT c.relname FROM pg_catalog.pg_class c '
+      + 'JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace '
+      + 'WHERE n.nspname = current_schema() AND left(c.relname, length($1)) = $1',
     sequence: (object) => `SELECT last_value::text AS value, is_called::text AS called FROM ${quote(object.schema)}.${quote(object.name)}`,
   });
 }
