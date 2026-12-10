@@ -4167,8 +4167,9 @@ groups in that order lower: an ordered grouping, a window over groups, the
 nullable form of a sum and a return that reads a whole binding stay in the
 engine, as do a floating sum or average, a date-codec key or aggregate, and a
 sum, mean, extreme or ordering over a column that reads a NULL as a `null` or
-stores a boolean (§10.6); such a column as a group KEY lowers. On PostgreSQL the
-engine groups a join of any layout (`bind.entityGrouping`).
+stores a boolean (§10.6); such a column as a group KEY lowers. PostgreSQL lowers
+the same groupings, numbering the rows by each binding's row identity (`rid`), or
+an adopted table's key columns.
 
 An entity `$distinct` is a grouping whose keys are the leaves of its return: one
 mapped column, or an object constructor of columns and literals (nested objects
@@ -4182,9 +4183,8 @@ derived table above), so a compound physical key whose first appearance is a key
 tuple stays in the engine as a grouping's does (`entity.groupOrder`). A bare
 column excludes the rows where it is absent; a constructor yields an item for
 every row. A literal window applies to the distinct items. An ordering of its
-own (`$orderby`) stays in the engine. The guards of an entity grouping are
-qualified on PostgreSQL over one table, so a join is the engine's there
-(`bind.entityGrouping`).
+own (`$orderby`) stays in the engine. PostgreSQL lowers it the same way, over one
+table or a join.
 
 A navigation hop (§10.1) is a join's correlated cousin: it never multiplies
 the outer rows, only filters, counts or decorates the row it hangs from, so
@@ -4541,8 +4541,7 @@ a number appears only where `capabilities.rowEstimates` is filled):
   PostgreSQL, over any column of that policy), over a
   join that is ordered, windowed, returns the nullable form of a sum or reads
   a whole binding, or over one binding's compound physical key whose order
-  leaves two groups tied (`entity.groupOrder`), and, on PostgreSQL, over any
-  join (`bind.entityGrouping`); aggregates over
+  leaves two groups tied (`entity.groupOrder`); aggregates over
   groups beyond a count of singleton constructors containing keys, literals
   and row counts; windows over group returns that may omit an item, and over
   groups ordered by an integer sum or average (`plan.windowedAccumulation`);

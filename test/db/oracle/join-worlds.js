@@ -335,7 +335,7 @@ function absentWorlds(indexed) {
       queries: [
         { name: 'the member first', query: pairs('$p.ref', '$u.id'), mode: 'native' },
         { name: 'the key first', query: pairs('$u.id', '$p.ref'), mode: 'native' },
-        { name: 'grouped by the key', mode: { sqlite: 'native', postgres: 'set' }, query: { $for: { u: '$.U[*]', p: '$.P[*]' }, $where: eq('$p.ref', '$u.id'),
+        { name: 'grouped by the key', mode: 'native', query: { $for: { u: '$.U[*]', p: '$.P[*]' }, $where: eq('$p.ref', '$u.id'),
           $groupby: { k: '$u.id' }, $return: { k: '$k', n: { $count: '$p' } } } },
       ],
     },
@@ -474,8 +474,8 @@ function identityWorld(members, spelled) {
   /** @type {{ sqlite: Mode, postgres: Mode }} */
   const alone = { sqlite: spelled ? 'native' : 'set', postgres: 'native' };
   /** @type {{ sqlite: Mode, postgres: Mode }} */
-  const grouped = { sqlite: spelled ? 'native' : 'set', postgres: 'set' };
-  const reason = spelled ? {} : { reason: { sqlite: 'bind.identity', postgres: 'bind.entityGrouping' } };
+  const grouped = { sqlite: spelled ? 'native' : 'set', postgres: 'native' };
+  const reason = spelled ? {} : { reason: { sqlite: 'bind.identity' } };
   const answered = (/** @type {any} */ answer) => (spelled ? { answer } : {});
   return {
     name: `a table with ${members.length === 1 ? `a member named ${members[0]}` : `members named ${members.join(', ')}`}`,

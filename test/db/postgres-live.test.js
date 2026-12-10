@@ -23,7 +23,7 @@
 import { describe, it, before, after } from 'node:test';
 import * as assert from 'node:assert';
 
-import { openStore, planMigration, planModelMigration, migrate, reasonId } from '@jarenjs/db';
+import { openStore, planMigration, planModelMigration, migrate } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDriver, postgresDialect, POSTGRES_FLOOR } from '@jarenjs/db/postgres';
 
@@ -373,10 +373,10 @@ describe('PostgreSQL, live', { skip: SKIP }, () => {
   });
 
   describe('grouping the rows of a join', () => {
-    // the runtime guards of an entity grouping are qualified for one adopted table alone, so a join of any
-    // layout is grouped by the engine, under a name, and the answer is the one SQLite's statement gives
+    // a join of any layout is grouped by the statement, numbered by each binding's row identity, and the
+    // answer is the engine's, under strict mode too
     for (const side of /** @type {const} */ (['indexed', 'unindexed'])) {
-      it(`plans the engine's grouping of a join under the unqualified guards — ${side}`, async () => {
+      it(`plans the grouping of a join native, answering as the engine under strict mode — ${side}`, async () => {
         for (const [name, cases] of /** @type {[string, string[]][]} */ ([
           ['12 joins', ['grouping a join counts related rows per parent', 'aggregates over the grouped join']],
           ['34 entity group joins', ['count per parent, the parent bound first', 'every aggregate side by side']],
@@ -389,9 +389,9 @@ describe('PostgreSQL, live', { skip: SKIP }, () => {
             for (const kase of group.cases.filter((entry) => cases.includes(entry.name))) {
               const label = `${name}/${kase.name} [${side}]`;
               const explained = await store.explain(kase.query);
-              assert.strictEqual(explained.mode, 'set', label);
-              assert.strictEqual(reasonId(explained.residual.reasons[0].reason), 'bind.entityGrouping', label);
+              assert.strictEqual(explained.mode, 'native', label);
               assert.strictEqual(await runEntityCase(store, group.documents, kase, 'native'), null, label);
+              await store.execute(kase.query, { strict: true });
             }
           }
           finally {
@@ -414,15 +414,8 @@ describe('PostgreSQL, live', { skip: SKIP }, () => {
           for (const kase of group.cases.filter((entry) => !entry.name.endsWith('stays in the engine'))) {
             const label = `${kase.name} [${side}]`;
             const explained = await store.explain(kase.query);
-            // a join is the engine's on PostgreSQL: the guards are qualified over one table
-            if ((JSON.stringify(kase.query).match(/"\$\.\w+\[\*\]"/g) ?? []).length > 1) {
-              assert.strictEqual(explained.mode, 'set', label);
-              assert.strictEqual(reasonId(explained.residual.reasons[0].reason), 'bind.entityGrouping', label);
-            }
-            else {
-              assert.strictEqual(explained.mode, 'native', label);
-              await store.execute(kase.query, { strict: true });
-            }
+            assert.strictEqual(explained.mode, 'native', label);
+            await store.execute(kase.query, { strict: true });
             assert.strictEqual(await runEntityCase(store, group.documents, kase, 'native'), null, label);
           }
         }

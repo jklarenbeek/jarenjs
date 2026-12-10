@@ -4915,6 +4915,21 @@ granted one schema ran `{ shadow: false }` and gave up the proof.
 - `jaren-db apply` on PostgreSQL needs no `--shadow-driver` for such a chain.
 - A run with `shadow: false` and a run with a `shadowDriver` are unchanged.
 
+## 111. A grouping or a count over a join lowers on PostgreSQL
+
+On PostgreSQL an entity `$groupby`, `$distinct`, `$count` or other aggregate
+whose `$for` binds more than one entity ran in the engine
+(`bind.entityGrouping`), and `strict: true` refused it (`JD0010`). Only one
+table lowered.
+
+- Such a query over a connected join now lowers to one statement, as on
+  SQLite: the rows are numbered by each binding's row identity (`rid`), or an
+  adopted table's key columns, and the groups come out in the engine's order
+  of first appearance. The answers are the engine's; `strict: true` runs them.
+- What stays in the engine stays there on both engines, under its own reason:
+  an ordered grouping, a window over groups, a floating sum or average, a
+  binding nothing joins, and a group past an integer sum's bound.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

@@ -365,8 +365,8 @@ no continuation to emit.
   and not both able to read a NULL as a present `null`, so the database pairs
   the rows as the engine does; any other equality is the engine's. On SQLite
   an unordered `$groupby` over a connected join lowers to one statement too,
-  its groups in the engine's order of first appearance; PostgreSQL leaves a
-  join to the engine (`bind.entityGrouping`). `explain()` lists the join
+  its groups in the engine's order of first appearance, and so does a count
+  of its rows; PostgreSQL lowers both the same way. `explain()` lists the join
   order with the equalities that attached each binding and the order the
   rows or groups come out in; a collection's also lists the group's keys and
   aggregates.

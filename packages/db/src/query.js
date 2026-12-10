@@ -3549,12 +3549,13 @@ export function createEntityQueryEngine(context) {
       planned = { ...planned, mode: 'set', plan: null,
         reasons: [pushdown === false ? { construct: 'pushdown', reason: BIND_REASONS.pushdown } : ROW_PICKED] };
     }
-    // the runtime guards of a grouping are qualified on PostgreSQL for one
-    // table — an adopted one, or a store's, whose number columns hold a
-    // writer's digits and are grouped as the doubles the engine reads — and
-    // for no join
+    // the runtime guards of a grouping are qualified on SQLite and on
+    // PostgreSQL, over one table or a join: an adopted table's columns, or a
+    // store's, whose number columns hold a writer's digits and are grouped as
+    // the doubles the engine reads; a dialect that reads no physical value
+    // type leaves a grouping to the engine
     if ((planned.plan?.group || planned.plan?.scalarAggregate) && dialect.name !== 'sqlite'
-      && !(planned.plan.bindings.length === 1 && dialect.physicalValueType)) {
+      && !dialect.physicalValueType) {
       planned = { ...planned, mode: 'set', plan: null,
         reasons: [{ construct: '$groupby', reason: BIND_REASONS.entityGrouping }] };
     }

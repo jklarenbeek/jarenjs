@@ -5,11 +5,11 @@
  * rows in the engine's nested-loop order (each binding's row identity, in
  * binding order), and the groups come out by the number of their first row,
  * which is the engine's order of first appearance. Keys and aggregates read
- * either binding. On PostgreSQL the runtime guards of an entity grouping are
- * qualified for one adopted table alone, so a join of any layout is grouped
- * by the engine, under a name. The answer is the engine's whichever host
- * computes it; a grouping the proof does not reach stays in the engine under
- * the reason it always had.
+ * either binding. PostgreSQL groups a join in the same statement, numbering
+ * the rows by each binding's row identity (`rid`) or, over adopted tables, by
+ * their key columns. The answer is the engine's whichever host computes it; a
+ * grouping the proof does not reach stays in the engine under the reason it
+ * always had.
  */
 
 import { describe, it } from 'node:test';
@@ -115,17 +115,12 @@ describe('a grouping over a join of entity arrays', () => {
         const label = `${host}: ${name}`;
         const query = caseOf(group, name).query;
         const explained = await store.explain(query);
-        if (host === 'sqlite') {
-          assert.equal(explained.mode, 'native', label);
-          assert.ok(explained.sql.includes('ROW_NUMBER() OVER (ORDER BY "t0"."rowid", "t1"."rowid") AS "_rn"'), `${label}: ${explained.sql}`);
-          assert.ok(explained.sql.endsWith('GROUP BY "vk0", "tk0" ORDER BY MIN("_rn")'), `${label}: ${explained.sql}`);
-          assert.deepEqual(await store.execute(query, { strict: true }), answer, label);
-        }
-        else {
-          assert.equal(explained.mode, 'set', label);
-          assert.equal(reasonOf(explained), 'bind.entityGrouping', label);
-          assert.deepEqual(await store.execute(query), answer, label);
-        }
+        // each binding's row identity, in binding order: the engine's nested-loop order
+        const identity = host === 'sqlite' ? 'rowid' : 'rid';
+        assert.equal(explained.mode, 'native', label);
+        assert.ok(explained.sql.includes(`ROW_NUMBER() OVER (ORDER BY "t0"."${identity}", "t1"."${identity}") AS "_rn"`), `${label}: ${explained.sql}`);
+        assert.ok(explained.sql.endsWith('GROUP BY "vk0", "tk0" ORDER BY MIN("_rn")'), `${label}: ${explained.sql}`);
+        assert.deepEqual(await store.execute(query, { strict: true }), answer, label);
         assert.deepEqual(await store.execute(query, { pushdown: false }), answer, `${label} (engine)`);
       }
     });
@@ -141,7 +136,7 @@ describe('a grouping over a join of entity arrays', () => {
           try {
             for (const kase of group.cases) {
               const label = `${host} ${side}: ${kase.name}`;
-              const kept = KEPT.get(kase.name) ?? (host === 'postgres' ? 'bind.entityGrouping' : undefined);
+              const kept = KEPT.get(kase.name);
               const explained = await store.explain(kase.query, { externals: kase.externals });
               if (kept === undefined) assert.equal(explained.mode, 'native', label);
               else {
@@ -150,7 +145,7 @@ describe('a grouping over a join of entity arrays', () => {
               }
               assert.equal(await runEntityCase(store, root, kase, 'native'), null, label);
               assert.equal(await runEntityCase(store, root, kase, 'residual'), null, `${label} (engine)`);
-              if (host === 'sqlite' && PAST_THE_BOUND.has(kase.name)) {
+              if (PAST_THE_BOUND.has(kase.name)) {
                 const after = await store.explain(kase.query, { externals: kase.externals });
                 assert.equal(after.mode, 'set', label);
                 assert.equal(reasonOf(after), 'bind.accumulation', label);
@@ -222,17 +217,10 @@ describe('a grouping over a join of adopted tables', () => {
         $groupby: { g: '$a.g' }, $return: { g: '$g', n: { $count: '$b' }, w: { $sum: '$b.w' } } };
       const answer = [{ g: 'B', n: 2, w: 70 }, { g: 'A', n: 3, w: 80 }];
       const explained = await store.explain(query);
-      if (host === 'sqlite') {
-        assert.equal(explained.mode, 'native', host);
-        assert.ok(explained.sql.includes('ROW_NUMBER() OVER (ORDER BY "t0"."k1", "t0"."k2", "t1"."j1", "t1"."j2")'), explained.sql);
-        assert.ok(explained.sql.includes('ORDER BY MIN("_rn")'), explained.sql);
-        assert.deepEqual(await store.execute(query, { strict: true }), answer, host);
-      }
-      else {
-        assert.equal(explained.mode, 'set', host);
-        assert.equal(reasonOf(explained), 'bind.entityGrouping', host);
-        assert.deepEqual(await store.execute(query), answer, host);
-      }
+      assert.equal(explained.mode, 'native', host);
+      assert.ok(explained.sql.includes('ROW_NUMBER() OVER (ORDER BY "t0"."k1", "t0"."k2", "t1"."j1", "t1"."j2")'), explained.sql);
+      assert.ok(explained.sql.includes('ORDER BY MIN("_rn")'), explained.sql);
+      assert.deepEqual(await store.execute(query, { strict: true }), answer, host);
       assert.deepEqual(await store.execute(query, { pushdown: false }), answer, `${host} (engine)`);
     });
   });
@@ -254,19 +242,13 @@ const PER_AUTHOR = { $for: { a: '$.Author[*]', p: '$.Post[*]' }, $where: { $eq: 
   $groupby: { who: '$a.name' }, $return: { who: '$who', n: { $count: '$p' }, stars: { $sum: '$p.stars' } } };
 
 describe('a grouping over a join whose foreign key no property declares', () => {
-  it('groups the rows of the key it references, natively on SQLite', async () => {
+  it('groups the rows of the key it references, natively on both engines', async () => {
     await onBothEngines(FOREIGN_KEY_MODEL, async (store, host) => {
       await seed(store, FOREIGN_KEY_DOCUMENTS);
       const answer = [{ who: 'two', n: 2, stars: 5 }, { who: 'one', n: 2, stars: 5 }];
       const explained = await store.explain(PER_AUTHOR);
-      if (host === 'sqlite') {
-        assert.equal(explained.mode, 'native', host);
-        assert.deepEqual(await store.execute(PER_AUTHOR, { strict: true }), answer, host);
-      }
-      else {
-        assert.equal(explained.mode, 'set', host);
-        assert.equal(reasonOf(explained), 'bind.entityGrouping', host);
-      }
+      assert.equal(explained.mode, 'native', host);
+      assert.deepEqual(await store.execute(PER_AUTHOR, { strict: true }), answer, host);
       assert.deepEqual(await store.execute(PER_AUTHOR), answer, host);
       assert.deepEqual(await store.execute(PER_AUTHOR, { pushdown: false }), answer, `${host} (engine)`);
     });
@@ -274,7 +256,7 @@ describe('a grouping over a join whose foreign key no property declares', () => 
 });
 
 describe('a grouping over a join whose undeclared foreign key references an integer key', () => {
-  it('groups natively on SQLite, and refuses the key against a column of another family', async () => {
+  it('groups natively on both engines, and refuses the key against a column of another family', async () => {
     const model = { $model: '0.1', entities: {
       Author: { schema: { type: 'object', required: ['id'], properties: {
         id: { type: 'integer', 'x-entity': { key: true } }, name: { type: 'string' },
@@ -289,11 +271,8 @@ describe('a grouping over a join whose undeclared foreign key references an inte
         $groupby: { who: '$a.name' }, $return: { who: '$who', stars: { $sum: '$p.stars' } } };
       const answer = [{ who: 'one', stars: 5 }, { who: '2', stars: 5 }];
       const explained = await store.explain(keyed);
-      if (host === 'sqlite') {
-        assert.equal(explained.mode, 'native', host);
-        assert.deepEqual(await store.execute(keyed, { strict: true }), answer, host);
-      }
-      else assert.equal(reasonOf(explained), 'bind.entityGrouping', host);
+      assert.equal(explained.mode, 'native', host);
+      assert.deepEqual(await store.execute(keyed, { strict: true }), answer, host);
       assert.deepEqual(await store.execute(keyed, { pushdown: false }), answer, `${host} (engine)`);
       // the key is the number 2 and the name the string '2': the engine pairs them with nothing
       const across = { ...keyed, $where: { $eq: ['$p.authorId', '$a.name'] } };
@@ -488,10 +467,9 @@ describe('a profile with mandatory predicates', () => {
         const query = caseOf(group, name).query;
         const label = `${host}: ${name}`;
         const explained = await store.explain(query, options);
-        if (host === 'sqlite') assert.equal(explained.mode, 'native', label);
-        else assert.equal(reasonOf(explained), 'bind.entityGrouping', label);
+        assert.equal(explained.mode, 'native', label);
         const answer = await store.execute(query, { ...options, pushdown: false });
-        assert.deepEqual(await store.execute(query, options), answer, label);
+        assert.deepEqual(await store.execute(query, { ...options, strict: true }), answer, label);
       }
       // users above three: u1 and u4; posts of two stars or more: 1, 3, 4, 7 - so u1 holds posts 1 and 4
       assert.deepEqual(await store.execute(caseOf(group, 'count per parent, the parent bound first').query, options),
@@ -501,7 +479,7 @@ describe('a profile with mandatory predicates', () => {
 });
 
 describe('the groupings of the joins corpus', () => {
-  it('lower on SQLite, indexed or not, and run in the engine on PostgreSQL; a key that is an instant stays there on both', async () => {
+  it('lower on both engines, indexed or not; a key that is an instant stays in the engine on both', async () => {
     const group = groupNamed('12 joins');
     const counted = ['grouping a join counts related rows per parent', 'aggregates over the grouped join'];
     /** @param {any} groupby @param {any} ret */
@@ -515,11 +493,7 @@ describe('the groupings of the joins corpus', () => {
             const kase = caseOf(group, name);
             const label = `${host} ${side}: ${name}`;
             const explained = await store.explain(kase.query);
-            if (host === 'sqlite') assert.equal(explained.mode, 'native', label);
-            else {
-              assert.equal(explained.mode, 'set', label);
-              assert.equal(reasonOf(explained), 'bind.entityGrouping', label);
-            }
+            assert.equal(explained.mode, 'native', label);
             assert.equal(await runEntityCase(store, group.documents, kase, 'native'), null, label);
           }
           // a key that is an instant reads its epoch column beside the document string: the engine's
@@ -531,6 +505,30 @@ describe('the groupings of the joins corpus', () => {
             assert.equal(explained.mode, 'set', `${host} ${side}: ${name}`);
             assert.equal(reasonOf(explained), 'entity.projection', `${host} ${side}: ${name}`);
             assert.deepEqual(await store.execute(query), await store.execute(query, { pushdown: false }), `${host} ${side}: ${name}`);
+          }
+        }
+        finally { await store.close(); }
+      }
+    });
+  });
+});
+
+describe('a count over the rows of a join', () => {
+  // a scalar aggregate over joined rows is the same statement as a grouping's, one group:
+  // a permission check counts the entries of a head, a membership count its lifecycle rows
+  it('counts in one statement on both engines, under strict mode, as the engine counts', async () => {
+    const group = groupNamed('12 joins');
+    await onHosts(async (host, driverOf) => {
+      for (const side of /** @type {const} */ (['indexed', 'unindexed'])) {
+        const { store } = await storeForEntityGroup(group, await driverOf(), side);
+        try {
+          for (const name of ['join count', 'join count with a filter', 'three bindings are residual']) {
+            const kase = caseOf(group, name);
+            const label = `${host} ${side}: ${name}`;
+            const explained = await store.explain(kase.query);
+            assert.equal(explained.mode, 'native', `${label}: ${JSON.stringify(explained.residual?.reasons)}`);
+            assert.deepEqual(await store.execute(kase.query, { strict: true }), await store.execute(kase.query, { pushdown: false }), label);
+            assert.equal(await runEntityCase(store, group.documents, kase, 'native'), null, label);
           }
         }
         finally { await store.close(); }
