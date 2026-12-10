@@ -193,7 +193,8 @@ export function relationalEmitter(options = {}) {
   /**
    * A number value where nothing beside it gives it a type: a projected
    * column, a `CASE` whose every result is a number or NULL, an operand of
-   * arithmetic over two numbers. PostgreSQL reads a bound parameter there as
+   * arithmetic over two numbers, an argument of `coalesce` or `nullif` whose
+   * every argument is a number, NULL or a parameter. PostgreSQL reads a bound parameter there as
    * text, so it is cast to the number's type; anywhere else the server takes
    * the type of what it meets, as SQLite's affinity does.
    * @param {any} value @param {number} depth
@@ -271,7 +272,15 @@ export function relationalEmitter(options = {}) {
         if (value.distinct && value.args.length !== 1) fail('DISTINCT functions require one argument');
         if (!value.args.length && value.name !== 'count') fail('SQL function requires arguments');
         if (value.name === 'json_type' && value.args.length > 2) fail('json_type requires one or two arguments');
-        return `${strategy?.functionName(value.name) ?? value.name.toUpperCase()}(${value.distinct ? 'DISTINCT ' : ''}${value.args.length ? value.args.map(next).join(', ') : '*'})`;
+        // `coalesce` and `nullif` answer their arguments' common type: where
+        // each is a number, NULL or a parameter, nothing gives one a type, so
+        // the numbers are typed as a CASE of numbers types them, and the
+        // server types the parameters beside them by those
+        const typed = (value.name === 'coalesce' || value.name === 'nullif')
+          && value.args.some((arg) => numberOf(arg) !== undefined)
+          && value.args.every((arg) => numberOf(arg) !== undefined || isNull(arg) || (isJsonObject(arg) && arg.$sql === 'param'));
+        const argument = (/** @type {any} */ arg) => (typed && numberOf(arg) !== undefined ? typedNumber(arg, depth + 1) : next(arg));
+        return `${strategy?.functionName(value.name) ?? value.name.toUpperCase()}(${value.distinct ? 'DISTINCT ' : ''}${value.args.length ? value.args.map(argument).join(', ') : '*'})`;
       }
       case 'cast':
         check(value, ['$sql', 'value', 'type'], 'cast');

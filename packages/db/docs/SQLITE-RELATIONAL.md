@@ -227,7 +227,8 @@ SQLite can match its index. No read-then-write emulation occurs.
 A number value is bound as a parameter. PostgreSQL types a parameter by what
 it meets (`"runs" + 1` adds to the column's type), and reads one it cannot type
 as text; where nothing beside a number types it — a projected column, a
-`CASE` whose every result is a number or NULL, arithmetic over two numbers —
+`CASE` whose every result is a number or NULL, arithmetic over two numbers, a
+`coalesce` or `nullif` whose every argument is a number, NULL or a parameter —
 the statement casts it on PostgreSQL to `bigint` (an integer the column holds as
 one) or `numeric`, so `sum(CASE WHEN … THEN 1 ELSE 0 END)` and a number
 projected answer as numbers on both engines. A `CASE` that mixes a number with

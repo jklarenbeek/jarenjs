@@ -5465,6 +5465,20 @@ store then shared with the engine.
   wrote; give the collection, entity or join table another name.
 - Another name with the `_jaren_` prefix stays the model's own.
 
+## 136. A parameter defaulted to a number in `coalesce` answers on PostgreSQL
+
+`sql.call('coalesce', [sql.param('v'), 0])` compared with a number column was
+refused on PostgreSQL (`operator does not exist: bigint = text`): nothing in
+the call typed the parameter or the number, so the server read both as text.
+
+- A `coalesce` or `nullif` whose every argument is a number, NULL or a
+  parameter now casts its numbers on PostgreSQL as a `CASE` of numbers does
+  (§123), and the server types the parameters beside them by those:
+  `COALESCE($2, CAST($3 AS bigint))`.
+- Beside a column or another value (`coalesce("runs", 0)`,
+  `coalesce($1, 'x', 0)`) the call is the same SQL as before, typed by what it
+  holds. SQLite's statement text is unchanged.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
