@@ -5089,6 +5089,22 @@ leaf, and past 64 of them a query ran in the engine.
   having fewer pairs may now carry more. Pairs over a column no index leads,
   a key, or a collection's member count per comparison as before.
 
+## 122. A namespace runs a PostgreSQL draft's checks as they are drafted
+
+A statement a store namespace runs moves each object it names behind the
+namespace's prefix, and refuses `JD0021` a bare word where an object is named.
+It read every `FROM` as the start of the relations a statement reads.
+
+- `IS [NOT] DISTINCT FROM`, the comparison `draftPostgresTable` writes for
+  SQLite's `IS` and `IS NOT` (a check `"q" IS NULL OR "q" >= 0` among them), no
+  longer reads the operand after it as a relation: a namespace refused such a
+  check over `NULL` and renamed a quoted column there as a table, which
+  PostgreSQL then refused as an unknown column. The `FROM` inside
+  `EXTRACT`, `SUBSTRING`, `TRIM` and `OVERLAY` is read the same way.
+- A draft's tables, indexes and foreign keys (`ON DELETE SET NULL` included)
+  run in a namespace as drafted, their objects behind its prefix. A subquery
+  inside such a call or beside such a comparison still reads its relations.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

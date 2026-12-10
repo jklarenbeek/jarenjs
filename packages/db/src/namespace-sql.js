@@ -24,6 +24,32 @@ const NAMING = new Set(['TABLE', 'INDEX', 'TRIGGER', 'VIEW', 'INTO', 'FROM', 'JO
 /** @param {any} token @param {string} word */
 const isWord = (token, word) => token?.kind === 'word' && token.value.toUpperCase() === word;
 
+/** The calls whose arguments a `FROM` separates, naming no relation: `EXTRACT(field FROM v)`,
+ * `SUBSTRING(v FROM n)`, `TRIM(BOTH c FROM v)`, `OVERLAY(v PLACING s FROM n)`. */
+const FROM_CALLS = new Set(['EXTRACT', 'SUBSTRING', 'TRIM', 'OVERLAY']);
+
+/**
+ * Whether the `FROM` at `at` opens a list of the relations rows are read
+ * from: not the `FROM` of a comparison (`IS [NOT] DISTINCT FROM`), nor one
+ * between the arguments of a call that takes it ({@link FROM_CALLS}).
+ * @param {{ kind: string, value: string }[]} tokens @param {number} at
+ * @returns {boolean}
+ */
+function readsRelations(tokens, at) {
+  if (isWord(tokens[at - 1], 'DISTINCT')) return false;
+  for (let k = at - 1, depth = 0; k >= 0; k--) {
+    const token = tokens[k];
+    if (token.kind !== 'symbol') continue;
+    if (token.value === ')') depth++;
+    else if (token.value === '(' && depth > 0) depth--;
+    else if (token.value === '(') {
+      const callee = tokens[k - 1];
+      return !(callee?.kind === 'word' && FROM_CALLS.has(callee.value.toUpperCase()));
+    }
+  }
+  return true;
+}
+
 /**
  * Whether the identifier at `i` names a schema object.
  * @param {{ kind: string, value: string }[]} tokens @param {number} i
@@ -49,6 +75,7 @@ function namingAt(tokens, i, after) {
   const word = before.value.toUpperCase();
   // `RETURNS trigger` is a function's return type
   if (word === 'TRIGGER' && isWord(tokens[i - 2], 'RETURNS')) return false;
+  if (word === 'FROM') return readsRelations(tokens, i - 1);
   if (NAMING.has(word)) return true;
   if (word === 'EXISTS') return isWord(tokens[i - 2], 'IF') || isWord(tokens[i - 2], 'NOT');
   if (word === 'TO') return isWord(tokens[i - 2], 'RENAME');

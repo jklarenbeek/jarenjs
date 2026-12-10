@@ -9,6 +9,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { physicalSql, logicalSql } from '../../packages/db/src/namespace-sql.js';
+import { sql, defineTable } from '@jarenjs/db/relational';
+import { draftPostgresTable } from '@jarenjs/db/postgres';
 
 describe('the text a namespace runs', () => {
   it('moves each quoted object name behind the prefix, and leaves columns, qualifiers and clauses alone', () => {
@@ -58,6 +60,35 @@ describe('the text a namespace runs', () => {
       ['SELECT 1 FROM "a" JOIN "b" ON "a"."id" = "b"."id"', 'SELECT 1 FROM "a__a" JOIN "a__b" ON "a"."id" = "b"."id"'],
     ];
     for (const [logical, physical] of cases) assert.equal(physicalSql('a', logical), physical, logical);
+  });
+
+  it('reads no relation after the FROM of a comparison or of a call that takes one, as a PostgreSQL draft spells them', () => {
+    const cases = [
+      // the check a draft spells for SQLite's `IS NULL`, and its foreign key's action
+      ['CREATE TABLE "p" ("q" double precision CHECK ((("q" IS NOT DISTINCT FROM NULL) OR ("q" >= 0))))',
+        'CREATE TABLE "a__p" ("q" double precision CHECK ((("q" IS NOT DISTINCT FROM NULL) OR ("q" >= 0))))'],
+      ['ALTER TABLE "p" ADD CONSTRAINT "p_s_fkey" FOREIGN KEY ("s") REFERENCES "s" ("id") ON DELETE SET NULL ON UPDATE SET DEFAULT',
+        'ALTER TABLE "a__p" ADD CONSTRAINT "p_s_fkey" FOREIGN KEY ("s") REFERENCES "a__s" ("id") ON DELETE SET NULL ON UPDATE SET DEFAULT'],
+      // a column after such a FROM is a column, never a table
+      ['CREATE TABLE "x" ("a" text, "b" text, CHECK ("a" IS DISTINCT FROM "b"))', 'CREATE TABLE "a__x" ("a" text, "b" text, CHECK ("a" IS DISTINCT FROM "b"))'],
+      ['CREATE TABLE "x" ("d" timestamptz CHECK (EXTRACT(YEAR FROM "d") > 2000))', 'CREATE TABLE "a__x" ("d" timestamptz CHECK (EXTRACT(YEAR FROM "d") > 2000))'],
+      ['CREATE TABLE "x" ("s" text CHECK (SUBSTRING("s" FROM 1 FOR 2) <> \'\' AND TRIM(BOTH \' \' FROM "s") <> \'\' AND OVERLAY("s" PLACING \'z\' FROM 1) <> \'\'))',
+        'CREATE TABLE "a__x" ("s" text CHECK (SUBSTRING("s" FROM 1 FOR 2) <> \'\' AND TRIM(BOTH \' \' FROM "s") <> \'\' AND OVERLAY("s" PLACING \'z\' FROM 1) <> \'\'))'],
+      // a query inside such a call, or beside such a comparison, still reads its relations
+      ['SELECT 1 FROM "t" WHERE "t"."a" IS DISTINCT FROM (SELECT "b" FROM "u") AND TRIM((SELECT "c" FROM "v")) <> \'\'',
+        'SELECT 1 FROM "a__t" WHERE "t"."a" IS DISTINCT FROM (SELECT "b" FROM "a__u") AND TRIM((SELECT "c" FROM "a__v")) <> \'\''],
+    ];
+    for (const [logical, physical] of cases) {
+      assert.equal(physicalSql('a', logical), physical, logical);
+      assert.equal(logicalSql('a', physical), logical, physical);
+    }
+    // a draft's own text runs in a namespace as it is drafted
+    const draft = draftPostgresTable(defineTable({ name: 'prices', primaryKey: ['id'], columns: [{ name: 'id', type: 'TEXT' },
+      { name: 'qty', type: 'REAL', check: sql.binary('OR', sql.binary('IS', sql.column('qty'), null), sql.binary('>=', sql.column('qty'), 0)) },
+      { name: 'sup', type: 'TEXT', references: { table: 'suppliers', columns: ['id'], onDelete: 'set null' } }] }));
+    for (const statement of [...draft.statements, ...draft.foreignKeys]) {
+      assert.equal(physicalSql('a', statement), statement.replace('"prices"', '"a__prices"').replace('"suppliers"', '"a__suppliers"'), statement);
+    }
   });
 
   it('refuses a bare word where an object is named, and text it cannot read: both would reach the default namespace', () => {

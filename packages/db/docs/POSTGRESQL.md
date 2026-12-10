@@ -1006,7 +1006,15 @@ const draft = draftPostgresTable(suppliers, { codecs: { profile: 'json' } });
   does not spell (`datetime('now')`).
 
 The draft is text for review. It runs nothing, and the store verifies the
-tables a host creates from it as it verifies any column layout.
+tables a host creates from it as it verifies any column layout. A migration
+in a store namespace runs a draft's statements as drafted, each table it names
+behind the namespace's prefix.
+
+A column layout, and a table plan that runs natively, need the driver's
+schema named (`postgresDriver(pool, { schema: 'app' })`): without it a store
+over a column layout refuses at open (`JD0002`, "physical adoption requires
+an explicit driver-owned schema"), and `planTableMigration` refuses
+(`JD0021`, "a complete native target").
 
 ## Select the backend at build time
 
