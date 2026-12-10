@@ -93,6 +93,51 @@ const RESERVED = [...ENGINE_TABLES].map((name) => /** @type {[string, { name: st
   [foldIdentifier(name), { name, what: `the engine's own table '${name}'`, reserved: true }]));
 
 /**
+ * An index as a refusal that names it describes it: `index 'byTitle' over
+ * '$.title'`, the members a declared index keys, or reads when it is over
+ * an expression.
+ * @param {{ name: string, paths?: string[] }} declared
+ * @returns {string}
+ */
+function describedIndex(declared) {
+  const paths = declared.paths ?? [];
+  return `index '${declared.name}'${paths.length === 0 ? '' : ` over '${paths.join("', '")}'`}`;
+}
+
+/**
+ * A collection's indexes by their physical names ({@link describedIndex}):
+ * each declared one, each beside it over a member of several kinds, and
+ * each that keys a number's double, described as the one it stands beside.
+ * @param {{ name: string, declared: any }[]} indexes - the declared and the kind indexes
+ * @param {{ name: string, of: string }[]} orderIndexes
+ * @returns {Map<string, string>}
+ */
+function collectionIndexesByName(indexes, orderIndexes) {
+  const named = new Map();
+  for (const index of indexes) named.set(index.name, describedIndex(index.declared));
+  for (const index of orderIndexes) named.set(index.name, named.get(index.of) ?? `index '${index.of}'`);
+  return named;
+}
+
+/**
+ * An entity table's indexes by their physical names ({@link describedIndex}):
+ * one per indexed or referencing column (`<table>_<column>`) and each
+ * declared one (`<table>_<name>`), as the entity's plan names them.
+ * @param {any} entityMapping
+ * @returns {Map<string, string>}
+ */
+export function entityIndexesByName(entityMapping) {
+  const { table } = entityMapping;
+  const named = new Map();
+  for (const index of entityMapping.indexes) named.set(`${table}_${index.property}`, `the index over '${index.property}'`);
+  for (const fk of entityMapping.foreignKeys) named.set(`${table}_${fk.column}`, `the index over '${fk.column}'`);
+  for (const index of entityMapping.entityIndexes ?? []) {
+    named.set(`${table}_${index.name}`, describedIndex({ name: index.name, paths: index.expression === undefined ? index.columns : index.reads }));
+  }
+  return named;
+}
+
+/**
  * Refuse (`JD0004`) the second of two schema objects a plan gives one name.
  * Every table, index, virtual table and trigger a model plans, and the
  * relations an engine creates for a table unasked (`ownObjects`), share ONE
@@ -1089,6 +1134,9 @@ export function planCollection(name, collection, dialect, options = undefined) {
     virtualTables,
     createSql,
     objects,
+    /** Each index by the name the server gives it, as a refusal that names
+     * one describes it: the declared index and the members it keys. */
+    indexesByName: collectionIndexesByName([...indexes, ...kindIndexes], orderIndexes),
     /** The members an index condition may read, by their generated columns. */
     conditionColumns,
     /** The declared intervals: each one's bound columns and the CHECK it installs. */

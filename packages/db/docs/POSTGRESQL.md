@@ -112,7 +112,7 @@ it opens and answers as before, refusing a second `null` `JD2005`, until
 `planColumnUpgrade` creates the column again (MIGRATION-FORMAT §3). A key PostgreSQL's
 B-tree cannot hold — an entry past its size limit, a long string or a
 large container under any unique index — is refused `JD2005` with the server's
-message. A non-unique composite or conditional index, and a non-unique one over
+message (see below). A non-unique composite or conditional index, and a non-unique one over
 a path whose steps the dialect guards, has none, nor one for a container kind.
 
 The statement is the same with or without them: a table an earlier release
@@ -138,6 +138,17 @@ by an index (`$.q[0]`), which says the container is an array: the union then
 lists no `object`, which would guard that path. Beside a composite such a member is keyed by its
 column, has none, and reads back untyped. A bulk load writes the extra
 indexes; a single write's cost is the round trip it already pays.
+
+SQLite indexes a value of any length; PostgreSQL refuses a B-tree entry past
+about a third of a page (2,704 bytes on the default 8 KiB page) and any index
+row past 8,191 bytes, so a long string under an indexed member is written on
+one engine and refused on the other. The refusal stays `JD2005`, not
+retryable, and leads with what it refused: the collection or entity, and for a
+B-tree entry the index and the members it keys — `the value is longer than an
+entry of index 'byTitle' over '$.title' of 'notes' holds on PostgreSQL (at most
+2704 bytes)` — followed by the server's message. A row past 8,191 bytes names
+no index, since the server names none. A product that writes such values
+bounds the indexed member's length (`maxLength`) or leaves it unindexed.
 
 Indexes in the order a statement reads. A window, a load's `orderBy` and a
 keyset page order a member ascending with an empty key first (`NULLS FIRST`),

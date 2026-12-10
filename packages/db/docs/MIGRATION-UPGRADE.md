@@ -5260,6 +5260,30 @@ at 155 ms.
   drivers, and a script or a cursor that may write on the Node driver
   (MODEL-FORMAT §5.4).
 
+## 128. A PostgreSQL index entry refused for its size names the index
+
+SQLite indexes a value of any length; PostgreSQL refuses a B-tree entry past
+about a third of a page (2,704 bytes on the default page) and any index row
+past 8,191 bytes. Such a write was refused `JD2005` with `the database rejected
+the operation` and the server's message, naming the index by its physical name
+alone.
+
+- The refusal keeps its code, its class (`error`) and its verdict (not
+  retryable). Its message now leads with the collection or entity, and for a
+  B-tree entry with the declared index and the members it keys: `the value is
+  longer than an entry of index 'byTitle' over '$.title' of 'notes' holds on
+  PostgreSQL (at most 2704 bytes), where SQLite indexes a value of any length:
+  bound the indexed member's length, or leave it unindexed`, then the server's
+  message as before. An entity's column index reads `the index over 'bio'`.
+- The index is read from the error's `constraint` and the refusal from the
+  routine that raised it, so a server whose messages are in another language
+  is named too, without the byte limit, which only its message states. A row
+  past 8,191 bytes names no index: the server names none.
+- Code that matched the old message's leading sentence on such a refusal
+  matches the new one; code that branches on `code`, `class` or `retryable`
+  is unchanged. Another `54000`, a statement past one of the server's other
+  limits, keeps the generic sentence.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

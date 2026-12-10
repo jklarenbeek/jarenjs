@@ -1007,11 +1007,55 @@ function classifySqlState(state, error, unique) {
   return { ...FALLBACK };
 }
 
+/** The server routines that refuse an index entry for its size: a B-tree's, and any index row's. */
+const BTREE_ENTRY = '_bt_check_third_page';
+const INDEX_ROW = new Set(['index_form_tuple', 'index_form_tuple_context']);
+
+/**
+ * PostgreSQL's refusal of an index entry for its size (SQLSTATE `54000`): a
+ * B-tree entry past about a third of a page, whose index the server names
+ * as the error's `constraint`, or any index row past 8191 bytes, naming
+ * none. Told apart by the routine that refused, or by the message where a
+ * driver drops the routine; the limit is read off an English message only,
+ * and is `null` otherwise. `null` for another `54000`, a statement past one
+ * of the server's other limits, which keeps the generic reason.
+ * @param {any} error
+ * @returns {{ index: string | null, limit: number | null } | null}
+ */
+function indexEntryRefusal(error) {
+  const message = String(error?.message ?? '');
+  const btree = error?.routine === BTREE_ENTRY || /exceeds (?:btree version \d+ )?maximum \d+ for index/.test(message);
+  if (!btree && !INDEX_ROW.has(error?.routine) && !/^index row requires \d+ bytes/.test(message)) return null;
+  const limit = /maximum (?:size is )?(\d+)/.exec(message)?.[1];
+  const index = !btree ? null
+    : typeof error?.constraint === 'string' ? error.constraint : /for index "([^"]+)"/.exec(message)?.[1] ?? null;
+  return { index, limit: limit === undefined ? null : Number(limit) };
+}
+
+/**
+ * The reason a size refusal ({@link indexEntryRefusal}) leads with: which
+ * index of which collection, by the path's own description of it where it
+ * gives one, and what to do, since SQLite indexes a value of any length.
+ * @param {{ index: string | null, limit: number | null }} entry
+ * @param {WrapDetails} details
+ * @returns {string}
+ */
+function indexEntryReason(entry, details) {
+  const named = entry.index === null ? 'an index entry'
+    : `an entry of ${details.indexes?.(entry.index) ?? `index '${entry.index}'`}`;
+  const of = details.collection === undefined ? '' : ` of '${details.collection}'`;
+  return `the value is longer than ${named}${of} holds on PostgreSQL${entry.limit === null ? '' : ` (at most ${entry.limit} bytes)`}, `
+    + "where SQLite indexes a value of any length: bound the indexed member's length, or leave it unindexed";
+}
+
 /**
  * What a path hands `wrapDriverError` about itself.
  * @typedef {{ docPath?: string, collection?: string, key?: string | number,
  *   unique?: UniqueKey, duplicateReason?: string, code?: string, reason?: string,
- *   always?: boolean }} WrapDetails
+ *   always?: boolean, indexes?: (name: string) => string | undefined }} WrapDetails
+ * `indexes` describes one of the table's indexes by the name the server
+ * gives it (`index 'byTitle' over '$.title'`), `undefined` for a name the
+ * path did not create; a refusal that names an index reads it.
  */
 
 /**
@@ -1121,6 +1165,7 @@ export function wrapHeldKey(error, details) {
  */
 function wrapClassified(error, details, classified) {
   const message = error?.message ?? String(error);
+  const entry = classified.class === 'error' && sqlStateOf(error) === '54000' ? indexEntryRefusal(error) : null;
   /** @type {any} */
   const own = { cause: error };
   if (details.docPath !== undefined) own.docPath = details.docPath;
@@ -1129,7 +1174,7 @@ function wrapClassified(error, details, classified) {
   const wrapped = classified.class === 'duplicate'
     ? new DbRuntimeError('JD2001', details.duplicateReason ?? classified.reason, own)
     : new DbRuntimeError(details.code ?? classified.code ?? 'JD2005',
-      `${details.reason ?? classified.reason}: ${message}`, own);
+      `${details.reason ?? (entry === null ? classified.reason : indexEntryReason(entry, details))}: ${message}`, own);
   wrapped.class = classified.class;
   wrapped.retryable = classified.retryable;
   return wrapped;

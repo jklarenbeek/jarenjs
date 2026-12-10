@@ -22,6 +22,7 @@ import { resolveRuntime } from '@jarenjs/core/runtime';
 import { setObjectMember, isJsonObject } from '@jarenjs/core/object';
 
 import { DbRuntimeError, wrapDriverError, wrapHeldKey, keyUndecided } from './errors.js';
+import { entityIndexesByName } from './ddl.js';
 import { chain, isThenable, attempt, useStatementOnce, releaseStatements as releasePrepared } from './driver.js';
 import { createCursor, createSyncCursor, rowClassOf } from './cursor.js';
 import { checkInvariants, existsRowSql, keyColumnsOnly, probeTarget, recordPath, ruleLiteral } from './invariants.js';
@@ -562,6 +563,10 @@ export function entityCore(connection, entity, entityMapping, validate, runtime 
   /** A key as a sentence names it: the value of a single member, the members of a composite one. @param {any[]} parts */
   const keyText = (parts) => JSON.stringify(keys.length === 1 ? parts[0]
     : Object.fromEntries(keys.map((name, i) => [name, parts[i]])));
+  /** @type {Map<string, string> | undefined} */
+  let indexDescriptions;
+  /** One of the table's indexes as a refusal that names it describes it, read on such a refusal only. @param {string} name */
+  const indexNamed = (name) => (indexDescriptions ??= entityIndexesByName(entityMapping)).get(name);
   /**
    * What a write's failure is classified by: a collision on the key's own
    * constraint is `JD2001` naming the key — or, for a batch the unit of work
@@ -574,7 +579,7 @@ export function entityCore(connection, entity, entityMapping, validate, runtime 
     // see a key written explicitly, and can hand it out again
     const named = carried.filter((parts) => parts.every((part) => part !== undefined));
     return {
-      docPath, collection: entity.name, ...(key === undefined ? undefined : { key }), unique,
+      docPath, collection: entity.name, ...(key === undefined ? undefined : { key }), unique, indexes: indexNamed,
       duplicateReason: named.length === 0
         ? `a '${entity.name}' already exists under the key the database allocated`
         : named.length > 1

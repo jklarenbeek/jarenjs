@@ -815,6 +815,7 @@ function wrapWriteError(error, plan, collection, docPath, key) {
 function writeErrorDetails(plan, collection, docPath, key) {
   return {
     docPath, collection, ...(key === undefined ? undefined : { key }),
+    ...(plan.indexesByName === undefined ? undefined : { indexes: (/** @type {string} */ name) => plan.indexesByName.get(name) }),
     unique: { table: plan.table, column: plan.keyColumn,
       ...(plan.keyConstraint === undefined ? undefined : { constraint: plan.keyConstraint }) },
     duplicateReason: `a document already exists under key '${String(key)}'`,

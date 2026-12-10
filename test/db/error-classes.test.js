@@ -712,6 +712,33 @@ describe('one classifier, two engines: a SQLSTATE lands in the same classes', ()
     assert.strictEqual(unknown.retryable, false);
   });
 
+  it('an index entry the server refuses for its size names the index, its member and the collection', () => {
+    const btree = pgError('54000', { message: 'index row size 3024 exceeds btree version 4 maximum 2704 for index "notes_byTitle"',
+      routine: '_bt_check_third_page', constraint: 'notes_byTitle' });
+    // still the fallback's verdict: a value too long is no retry and no constraint
+    assert.deepStrictEqual(classifyDriverError(btree), { class: 'error', code: 'JD2005', retryable: false, reason: 'the database rejected the operation' });
+    const named = wrapDriverError(btree, { collection: 'notes',
+      indexes: (name) => (name === 'notes_byTitle' ? "index 'byTitle' over '$.title'" : undefined) });
+    assert.strictEqual(named.code, 'JD2005');
+    assert.strictEqual(named.class, 'error');
+    assert.strictEqual(named.retryable, false);
+    assert.match(named.message, /^JD2005: the value is longer than an entry of index 'byTitle' over '\$\.title' of 'notes' holds on PostgreSQL \(at most 2704 bytes\), where SQLite indexes a value of any length: bound the indexed member's length, or leave it unindexed: index row size 3024/);
+    // an index the path did not create keeps the server's name; the routine and the constraint are read in any language
+    const localized = pgError('54000', { message: 'la taille de la ligne index dépasse le maximum', routine: '_bt_check_third_page', constraint: 'other_ix' });
+    assert.match(wrapDriverError(localized, { indexes: () => undefined }).message, /^JD2005: the value is longer than an entry of index 'other_ix' holds on PostgreSQL, where SQLite/);
+    // a driver that drops the routine and the constraint: the message alone
+    assert.match(wrapDriverError(pgError('54000', { message: btree.message })).message, /an entry of index 'notes_byTitle' holds on PostgreSQL \(at most 2704 bytes\)/);
+    // any index row past 8191 bytes: the server names no index
+    const row = pgError('54000', { message: 'index row requires 9024 bytes, maximum size is 8191', routine: 'index_form_tuple_context' });
+    assert.match(wrapDriverError(row, { collection: 'Person' }).message, /^JD2005: the value is longer than an index entry of 'Person' holds on PostgreSQL \(at most 8191 bytes\)/);
+    assert.match(wrapDriverError(pgError('54000', { message: 'la ligne index requiert 9024 octets', routine: 'index_form_tuple' })).message,
+      /^JD2005: the value is longer than an index entry holds on PostgreSQL, where SQLite/);
+    // another limit of the class keeps the generic reason, and so does a size refusal on another class
+    assert.match(wrapDriverError(pgError('54000', { message: 'target lists can have at most 1664 entries' })).message,
+      /^JD2005: the database rejected the operation: target lists/);
+    assert.match(wrapDriverError(pgError('54001', { message: btree.message })).message, /^JD2005: the database rejected the operation: index row size/);
+  });
+
   it('the wrap carries class, retryability and the cause, and leaks no credential', () => {
     const cause = pgError('40P01', {
       message: 'deadlock detected while connecting to postgres://jaren:hunter2@host/db',
