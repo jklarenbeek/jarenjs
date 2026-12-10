@@ -32,6 +32,13 @@ export const postgresRelational = Object.freeze({
     switch (as) {
       case 'text': return `(CASE WHEN ${type} = 'string' THEN ${document} #>> ${path} END)`;
       case 'number': return `(CASE WHEN ${type} = 'number' THEN (${at})::float8 END)`;
+      // a whole number however written, within the integers a double holds
+      // exactly; the inner CASE casts only a number, which `::numeric` reads
+      case 'integer': {
+        const value = `(${at})::numeric`;
+        return `(CASE WHEN ${type} = 'number' THEN (CASE WHEN ${value} BETWEEN -9007199254740991 AND 9007199254740991 `
+          + `AND ${value} = pg_catalog.trunc(${value}) THEN (${value})::int8 END) END)`;
+      }
       case 'boolean': return `(CASE WHEN ${type} = 'boolean' THEN (CASE WHEN (${at})::boolean THEN 1 ELSE 0 END) END)`;
       case 'type': return type;
       default: return `(${at})::text`;

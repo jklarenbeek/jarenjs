@@ -74,11 +74,18 @@ PostgreSQL, where `json_extract` and `json_type` are SQLite's own. `path` is
 
 - `'text'`: a string.
 - `'number'`: a double.
-- `'boolean'`: 1 or 0.
+- `'integer'`: a whole number, however the JSON writes it (`12`, `12.0`,
+  `1e2`), as an integer. A fraction, or a whole number past ±(2^53 − 1),
+  reads as NULL, and so does a string that holds digits (`"12"`).
+- `'boolean'`: 1 or 0, so a JSON `false` reads as 0 and any other member as
+  NULL, where `json_extract` answered 0 for a JSON `0` too. A test that took
+  0 for "not true" reads `sql.call('coalesce', [read, 0])`.
 - `'json'` (the default): the member as JSON text. Parse it before you
   compare it, because each engine spaces it its own way.
 - `'type'`: one of `'string'`, `'number'`, `'boolean'`, `'null'`, `'object'`
-  or `'array'`.
+  or `'array'`. These are JSON's names, not `json_type`'s (`'text'`,
+  `'integer'`, `'real'`, `'true'`, `'false'`): a literal compared with the
+  type changes with the move.
 
 An absent member reads as NULL, and so does a member of another type than `as`.
 An index step reads an array's element and a name step an object's member, on

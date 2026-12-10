@@ -31,7 +31,7 @@ export type SqlExpression =
  * member names and nonnegative array positions. */
 export type SqlJsonPath = string | readonly (string | number)[];
 /** What `sql.json` reads a member as. */
-export type SqlJsonRead = 'text' | 'number' | 'boolean' | 'json' | 'type';
+export type SqlJsonRead = 'text' | 'number' | 'integer' | 'boolean' | 'json' | 'type';
 export interface SqlOrder { readonly by: SqlInput; readonly direction?: 'asc' | 'desc'; readonly nulls?: 'first' | 'last' }
 export type SqlProjection = '*' | Readonly<Record<string, SqlInput>>;
 export type SqlSource = string | { readonly table: string; readonly as?: string } | { readonly query: SqlSelect; readonly as?: string };

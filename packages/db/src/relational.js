@@ -89,12 +89,13 @@ export const sql = Object.freeze({
   /**
    * A member of a JSON document, read alike on every engine: `path` is
    * `'$.a.b[0]'` text or a list of member names and array positions, and
-   * `as` what it reads — `'text'`, `'number'` (a double), `'boolean'` (1 or
-   * 0), `'json'` (the member as JSON text) or `'type'` (its JSON type:
+   * `as` what it reads — `'text'`, `'number'` (a double), `'integer'` (a
+   * whole number within ±(2^53 − 1), as an integer), `'boolean'` (1 or 0),
+   * `'json'` (the member as JSON text) or `'type'` (its JSON type:
    * `'string'`, `'number'`, `'boolean'`, `'null'`, `'object'` or `'array'`).
    * A member that is absent, or of another type than `as` reads, is NULL.
    * @param {any} value @param {string | (string | number)[]} path
-   * @param {'text' | 'number' | 'boolean' | 'json' | 'type'} [as]
+   * @param {'text' | 'number' | 'integer' | 'boolean' | 'json' | 'type'} [as]
    */
   json: (value, path, as = 'json') => node('json', { value, path, as }),
   /**
@@ -107,7 +108,7 @@ export const sql = Object.freeze({
   foldCase: (value) => node('foldCase', { value }),
 });
 
-const JSON_READS = Object.freeze(['text', 'number', 'boolean', 'json', 'type']);
+const JSON_READS = Object.freeze(['text', 'number', 'integer', 'boolean', 'json', 'type']);
 /** A JSON read's path as segments: `$` then `.name`, `."name"` or `[n]`, or a
  * list of names and nonnegative positions. @param {unknown} path */
 function jsonPathSegments(path) {

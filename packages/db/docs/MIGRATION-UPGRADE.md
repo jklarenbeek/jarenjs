@@ -5040,6 +5040,24 @@ index by its shape alone.
   recreated under another date refuses the open (`JD0002`); recreate it under
   the declared condition, or declare the one it holds.
 
+## 119. `sql.json` reads a whole number as an integer
+
+`sql.json(document, path, as)` read a number only as a double (`'number'`),
+so a member a host read by `json_extract` as an integer, an id or a count,
+came back as SQLite's `REAL`.
+
+- `'integer'` reads a whole number, however the JSON writes it (`12`,
+  `12.0`, `1e2`), as an integer on both engines. A fraction, a whole number
+  past ±(2^53 − 1), a string of digits (`"12"`), or a member of another type
+  reads as NULL.
+- Two differences from `json_extract` a move to `sql.json` meets:
+  `'boolean'` reads a JSON `false` as 0 and every other member, a JSON `0`
+  among them, as NULL, so a test that took 0 for "not true" reads
+  `sql.call('coalesce', [read, 0])`; and `'type'` answers JSON's names
+  (`'string'`, `'number'`, `'boolean'`), not `json_type`'s (`'text'`,
+  `'integer'`, `'real'`, `'true'`, `'false'`), so a literal compared with it
+  changes.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

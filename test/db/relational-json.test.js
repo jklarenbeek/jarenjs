@@ -3,8 +3,9 @@
  * @file `sql.json`: a member of a JSON document read alike on SQLite and on
  * PostgreSQL through the relational builder, where `json_extract` and
  * `json_type` are SQLite's own and refused on PostgreSQL. Each read answers
- * the same on both engines: a text, a number as a double, a boolean as 1 or
- * 0, a member as JSON text, or its JSON type by one set of names; an absent
+ * the same on both engines: a text, a number as a double, a whole number as
+ * an integer, a boolean as 1 or 0, a member as JSON text, or its JSON type
+ * by one set of names; an absent
  * member, or one of another type than the read, is NULL.
  */
 import { after, before, describe, it } from 'node:test';
@@ -21,7 +22,9 @@ const document = { price: 12.5, name: 'Ünï "q"', ok: true, no: false, nil: nul
   big: 2 ** 60, 'odd key': 7, 'back\\slash': 8, numbered: { 0: 'zero' },
   // a supplier's shapes: a code that is a string in some rows and a number in
   // others, a decimal price as a string, tags as an array
-  codes: ['A-12', 12345, 1.5, 2 ** 60], listPrice: '19.90' };
+  codes: ['A-12', 12345, 1.5, 2 ** 60], listPrice: '19.90', id: '12' };
+/** The document as stored, with two whole numbers `JSON.stringify` writes otherwise. */
+const BODY = `${JSON.stringify(document).slice(0, -1)},"realWhole":12.0,"exponent":1e2}`;
 /** Each read, and what every engine answers. @type {[string, any, any, any][]} */
 const READS = [
   ['price', '$.price', 'number', 12.5],
@@ -54,13 +57,23 @@ const READS = [
   ['tagsType', '$.tags', 'type', 'array'],
   ['dimType', '$.dim', 'type', 'object'],
   ['missingType', '$.missing', 'type', null],
+  // a whole number however written, within the integers a double holds exactly
+  ['widthInteger', '$.dim.w', 'integer', 3],
+  ['codeInteger', '$.codes[1]', 'integer', 12345],
+  ['realWholeInteger', '$.realWhole', 'integer', 12],
+  ['exponentInteger', '$.exponent', 'integer', 100],
+  ['priceInteger', '$.price', 'integer', null],
+  ['bigInteger', '$.big', 'integer', null],
+  ['digitsInteger', '$.id', 'integer', null],
+  ['okInteger', '$.ok', 'integer', null],
+  ['missingInteger', '$.missing', 'integer', null],
 ];
 /** Read as JSON text: parsed, since each engine spaces it its own way. */
-const CONTAINERS = [['tags', '$.tags', ['a', 'b']], ['dim', '$.dim', { w: 3, h: 4 }], ['whole', [], document]];
+const CONTAINERS = [['tags', '$.tags', ['a', 'b']], ['dim', '$.dim', { w: 3, h: 4 }], ['whole', [], { ...document, realWhole: 12, exponent: 100 }]];
 
 /** @param {any} store */
 const readsAlike = async (store) => {
-  await store.relational.execute({ op: 'insert', table: 'items', values: { id: 1, body: JSON.stringify(document) } });
+  await store.relational.execute({ op: 'insert', table: 'items', values: { id: 1, body: BODY } });
   const columns = Object.fromEntries(READS.map(([name, path, as]) => [name, sql.json(c('body'), path, as)]));
   assert.deepEqual({ ...(await store.relational.get({ from: 'items', columns })) },
     Object.fromEntries(READS.map(([name, , , expected]) => [name, expected])));
