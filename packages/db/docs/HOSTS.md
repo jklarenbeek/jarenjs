@@ -32,12 +32,14 @@ the host owns role grants and row-level policies.
 The driver sets no connection options of its own: TLS, credentials and the
 server's address are the source's, as the host configures its pool or client.
 A pool that verifies the server's certificate (`sslmode=verify-full`, or `ssl`
-with `rejectUnauthorized`) and connects to a host written as an IP address
-names the certificate's server itself: node-postgres (8.23) sends a server
-name only for a host written as a name, so for a numeric host the check runs
-against a name the certificate does not hold. Its `ssl` options reach the TLS
-connection as given, so `ssl: { servername: '<name on the certificate>' }`
-(or `host`) settles it.
+with `rejectUnauthorized`) and reaches its server at an IP address passes
+`ssl.host` itself. node-postgres (8.23) names the server for TLS only when the
+host is written as a name, and Node then checks the certificate for
+`localhost`: measured against a server reached at its loopback address with
+node-postgres 8.23.0 and Node 24, a certificate for `localhost` alone was
+accepted, and with `ssl: { ca, host: '<that address>' }` the same certificate
+was refused (`ERR_TLS_CERT_ALTNAME_INVALID`). `ssl.servername` cannot carry an IP address,
+so `host` is the option to pass.
 
 Close drains owned prepared statements and rolls back an outstanding owned
 transaction. Failed rollback, deallocation or setting restoration makes the
