@@ -1,7 +1,7 @@
 {
-  "version": "0.273.0",
-  "commit": "1617e5c6e18d26311f5e5ffbd3cebe53990ac092",
-  "built": "2026-12-09T22:22:26+01:00",
+  "version": "0.274.0",
+  "commit": "b898a7a28cd7ee76e5f60fc38672fb1a6ebffb70",
+  "built": "2026-12-10T03:54:51+01:00",
   "reproducible": false,
   "node": "v24.22.1",
   "platform": "linux x64"
