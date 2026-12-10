@@ -1075,18 +1075,6 @@ export function constantOf(node) {
 }
 
 /**
- * The derived columns one `(member, derivation)` pair maps to, or
- * `null` when the collection declares no such index. The identity is
- * the same one the physical mapping keys its column set by — path,
- * kind AND precision — so a query at a different precision finds no
- * column rather than the wrong one.
- * @param {any} shape
- * @param {string} canonical
- * @param {'geohash' | 'bbox'} derive
- * @param {number} [precision]
- * @returns {string | { w: string, s: string, e: string, n: string } | null}
- */
-/**
  * The R\*Tree virtual table a `bbox` column set is realized as, or
  * `null` when it is realized as four columns under a B-tree — which is
  * also the answer on a driver whose build carries no R\*Tree module,
@@ -1127,6 +1115,18 @@ function boxConjunct(columns, virtual, probe) {
     via: 'rtree', columns: [...virtual.columns], inexact: true };
 }
 
+/**
+ * The derived columns one `(member, derivation)` pair maps to, or
+ * `null` when the collection declares no such index. The identity is
+ * the same one the physical mapping keys its column set by — path,
+ * kind AND precision — so a query at a different precision finds no
+ * column rather than the wrong one.
+ * @param {any} shape
+ * @param {string} canonical
+ * @param {'geohash' | 'bbox'} derive
+ * @param {number} [precision]
+ * @returns {string | { w: string, s: string, e: string, n: string } | null}
+ */
 function derivedColumnsOf(shape, canonical, derive, precision) {
   // `precision` is the identity's third component: a geohash column's
   // precision, a vector column's `dims`
@@ -3760,30 +3760,6 @@ function composeWindows(windows) {
 }
 
 /**
- * Plan a whole document against one collection.
- * @param {any} document - The raw query document (kept beside the AST
- *   for residual construction — the AST has no unparser)
- * @param {any} shape - { collection, schema, columnByCanonical }
- * @param {{ udf?: (fragment: any, binding: string) => { name: string, key: string } | null }} [options]
- * @returns {{
- *   analysis: any,
- *   plan: import('./algebra.js').Plan | null,
- *   mode: 'native' | 'row' | 'set' | 'knn',
- *   reasons: { construct: string, reason: string }[],
- *   rowReturn: any,
- *   udfs: string[],
- *   prefilters: { construct: string, via: 'columns' | 'rtree',
- *     columns: string[], exact: boolean }[],
- *   series: any,
- *   rowRaises: boolean,
- * }}
- *   `series` is the temporal record (`series.js`) when the document
- *   asked a §8.16 question, and `null` when it did not. `rowRaises` is
- *   set for a row residual whose return can raise on a row: the engine
- *   evaluates it on every row before its first item, so a cursor over
- *   it reads the statement whole first.
- */
-/**
  * The whole-collection scan a bare root wildcard means: the degenerate
  * query of every pen (`'$[*]'`, LINQ-FORMAT's "the degenerate query is a
  * JSONPath string") is planned as the `$for` phrase over the collection
@@ -4300,6 +4276,11 @@ function underSetMode(series) {
  *   series: any,
  *   rowRaises: boolean,
  * }}
+ *   `series` is the temporal record (`series.js`) when the document
+ *   asked a §8.16 question, and `null` when it did not. `rowRaises` is
+ *   set for a row residual whose return can raise on a row: the engine
+ *   evaluates it on every row before its first item, so a cursor over
+ *   it reads the statement whole first.
  */
 export function planQuery(document, shape, options = undefined) {
   const peeled = peelWrappedResult(document);

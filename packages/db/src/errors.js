@@ -1015,26 +1015,6 @@ function classifySqlState(state, error, unique) {
  */
 
 /**
- * Wrap a driver failure as the coded runtime error its class calls
- * for, with `class` and `retryable` as own members and the original as
- * `cause`. Anything that is not a driver's own error — a coded refusal
- * of this package or of the query engine (a `JQ` error thrown inside a
- * pushed user function), an API-misuse `TypeError` (a canonicalization
- * refusal is one, its `JO` code notwithstanding) — is the error, and
- * passes through untouched.
- * @param {any} error
- * @param {WrapDetails} details - `duplicateReason` is the `JD2001`
- *   sentence the calling path composes (it names the key); `code` and
- *   `reason` let a lifecycle that owns its failure code (a maintenance
- *   operation's `JD2078`) keep its code and leading sentence while the
- *   class and the verdict still come from the one table; `always`
- *   wraps even a failure that is not a driver's (a closed handle's
- *   state error, a file-system refusal) under that lifecycle code, with
- *   `class: 'error'` — a lifecycle that promises a coded failure keeps
- *   the promise for every uncoded error it meets
- * @returns {Error}
- */
-/**
  * Whether a SQLite statement was refused because the file was busy
  * (`SQLITE_BUSY`, any extended code): the one result code a driver's own
  * busy wait reads.
@@ -1061,6 +1041,26 @@ export function uniqueViolationOf(cause) {
   return null;
 }
 
+/**
+ * Wrap a driver failure as the coded runtime error its class calls
+ * for, with `class` and `retryable` as own members and the original as
+ * `cause`. Anything that is not a driver's own error — a coded refusal
+ * of this package or of the query engine (a `JQ` error thrown inside a
+ * pushed user function), an API-misuse `TypeError` (a canonicalization
+ * refusal is one, its `JO` code notwithstanding) — is the error, and
+ * passes through untouched.
+ * @param {any} error
+ * @param {WrapDetails} details - `duplicateReason` is the `JD2001`
+ *   sentence the calling path composes (it names the key); `code` and
+ *   `reason` let a lifecycle that owns its failure code (a maintenance
+ *   operation's `JD2078`) keep its code and leading sentence while the
+ *   class and the verdict still come from the one table; `always`
+ *   wraps even a failure that is not a driver's (a closed handle's
+ *   state error, a file-system refusal) under that lifecycle code, with
+ *   `class: 'error'` — a lifecycle that promises a coded failure keeps
+ *   the promise for every uncoded error it meets
+ * @returns {Error}
+ */
 export function wrapDriverError(error, details = {}) {
   if (error instanceof TransactionFailure) {
     let first = error;

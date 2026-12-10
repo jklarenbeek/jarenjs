@@ -432,14 +432,6 @@ export function planOrder(plan) {
 }
 
 /**
- * The one value family two compared paths hold when each can hold that
- * family and no other — `'number'` or `'text'`. Such a comparison is the
- * plain `left op right` over two present values; every other pair of
- * families is decided one family at a time.
- * @param {{ left: PlanRef, right: PlanRef }} comparison - a `refCmp` node
- * @returns {'number' | 'text' | null}
- */
-/**
  * The shape of a disjunct of an `$or` that a dialect bounding a statement's
  * terms spells, with every other disjunct of its shape, as ONE table-driven
  * membership (emit.js `foldPairs`, which the planner counts as one term:
@@ -510,6 +502,14 @@ export function inequalityKey(pred, holds) {
   return JSON.stringify(pred.ref);
 }
 
+/**
+ * The one value family two compared paths hold when each can hold that
+ * family and no other — `'number'` or `'text'`. Such a comparison is the
+ * plain `left op right` over two present values; every other pair of
+ * families is decided one family at a time.
+ * @param {{ left: PlanRef, right: PlanRef }} comparison - a `refCmp` node
+ * @returns {'number' | 'text' | null}
+ */
 export function plainFamily(comparison) {
   const left = comparison.left.families;
   const right = comparison.right.families;

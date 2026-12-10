@@ -788,16 +788,6 @@ function requireKey(key, collection, docPath) {
 }
 
 /**
- * Is this database error a duplicate on the collection's key column?
- * SQLite reports a rowid-alias conflict as SQLITE_CONSTRAINT_PRIMARYKEY
- * (1555) and a declared-PRIMARY-KEY conflict as
- * SQLITE_CONSTRAINT_UNIQUE naming `table.column` in the message.
- * @param {any} error
- * @param {string} table
- * @param {string} keyColumn
- * @returns {boolean}
- */
-/**
  * Wrap a database failure for one collection operation.
  * @param {any} error
  * @param {any} plan
@@ -2576,20 +2566,6 @@ function writeSchemaOf(entity, entityMapping) {
 }
 
 /**
- * Resolve the store's operator seam (Ring 2) to a single
- * `{ functions, extensions }` or `null`. Accepts `options.operators` (a
- * registry from `@jarenjs/json/jslt`'s `createJsltRegistry()`) and/or
- * raw `options.functions` / `options.extensions`. A registered operator
- * becomes engine vocabulary the query planner recognises and the
- * residual evaluates — it runs correctly in JavaScript over the fetched
- * rows, and is never pushed to SQL in this ring (that is Ring 3). Bad
- * input is API misuse (a synchronous `TypeError`), consistent with the
- * driver check. When no registry is threaded the return is `null`, and
- * the whole query engine is byte-identical to before.
- * @param {any} options
- * @returns {{ functions: any, extensions: any } | null}
- */
-/**
  * The declaration rules a registry aggregate must satisfy to be lowered
  * to a SQL aggregate, checked once at open: `kind: 'agg'`, ONE leading
  * sequence operand (the fold's input) and nothing else, and a scalar
@@ -2619,6 +2595,20 @@ function aggregateSpec(name, meta) {
   return { fn: meta.fn };
 }
 
+/**
+ * Resolve the store's operator seam (Ring 2) to a single
+ * `{ functions, extensions }` or `null`. Accepts `options.operators` (a
+ * registry from `@jarenjs/json/jslt`'s `createJsltRegistry()`) and/or
+ * raw `options.functions` / `options.extensions`. A registered operator
+ * becomes engine vocabulary the query planner recognises and the
+ * residual evaluates — it runs correctly in JavaScript over the fetched
+ * rows, and is never pushed to SQL in this ring (that is Ring 3). Bad
+ * input is API misuse (a synchronous `TypeError`), consistent with the
+ * driver check. When no registry is threaded the return is `null`, and
+ * the whole query engine is byte-identical to before.
+ * @param {any} options
+ * @returns {{ functions: any, extensions: any } | null}
+ */
 function resolveOperators(options) {
   const registry = options.operators;
   const hasRegistry = registry !== undefined && registry !== null;
@@ -3112,20 +3102,6 @@ export function openStore(model, options) {
       };
 
       /**
-       * What the cores talk to: the owning transaction's scope while one
-       * is open, the driver connection otherwise. One indirection, so a
-       * core issues its statements wherever the caller that reached it is
-       * — and it is why work inside a transaction callback runs
-       * immediately as the owner rather than waiting for a commit it is
-       * part of.
-       *
-       * It is NOT what separates a store-level caller from the
-       * transaction: that is the gate below, which the store's own
-       * handles take and a scope-bound handle does not. A parallel read
-       * is the one caller that bypasses the scope: it runs on a reader of
-       * its own, outside whatever transaction is open (see `share`).
-       */
-      /**
        * A statement of a store on several sessions: prepared again on the
        * calling context's session at each execution — a core keeps the
        * statements it prepares, and one bound to the session that prepared
@@ -3143,6 +3119,20 @@ export function openStore(model, options) {
           finalize: () => undefined,
         });
       };
+      /**
+       * What the cores talk to: the owning transaction's scope while one
+       * is open, the driver connection otherwise. One indirection, so a
+       * core issues its statements wherever the caller that reached it is
+       * — and it is why work inside a transaction callback runs
+       * immediately as the owner rather than waiting for a commit it is
+       * part of.
+       *
+       * It is NOT what separates a store-level caller from the
+       * transaction: that is the gate below, which the store's own
+       * handles take and a scope-bound handle does not. A parallel read
+       * is the one caller that bypasses the scope: it runs on a reader of
+       * its own, outside whatever transaction is open (see `share`).
+       */
       const connection = Object.freeze({
         get synchronous() { return opened.synchronous; },
         get capabilities() { return opened.capabilities; },
@@ -3196,6 +3186,25 @@ export function openStore(model, options) {
       });
 
       /**
+       * Close the cursors a scope opened and has not seen settle — kept on
+       * its identity (`identity.cursors`, their release functions). A scope
+       * closes them when its body settles, before its COMMIT, RELEASE or
+       * ROLLBACK, so a cursor a body peeked and walked away from never
+       * outlives its transaction: on a worker it held one of `maxCursors`
+       * slots forever, and on PostgreSQL a `CLOSE` sent after the
+       * transaction ended would land in the next owner's. `null` when the
+       * scope left nothing open.
+       * @param {any} identity @returns {Promise<void> | null}
+       */
+      const closeCursorsOf = (identity) => {
+        /** @type {Set<() => Promise<unknown>> | undefined} */
+        const open = identity.cursors;
+        if (open === undefined || open.size === 0) return null;
+        identity.cursors = undefined;
+        return Promise.allSettled([...open].map((release) => release())).then(() => undefined);
+      };
+
+      /**
        * Run `fn` as a transaction opened by `open`, with `scope` bound to
        * it for the callback's whole lifetime and restored afterwards. The
        * scope also settles what was registered against it: commits in
@@ -3219,25 +3228,6 @@ export function openStore(model, options) {
        *   isolation?: string }} [root]
        *   - a ROOT transaction's record; an inner scope inherits the one in force
        */
-      /**
-       * Close the cursors a scope opened and has not seen settle — kept on
-       * its identity (`identity.cursors`, their release functions). A scope
-       * closes them when its body settles, before its COMMIT, RELEASE or
-       * ROLLBACK, so a cursor a body peeked and walked away from never
-       * outlives its transaction: on a worker it held one of `maxCursors`
-       * slots forever, and on PostgreSQL a `CLOSE` sent after the
-       * transaction ended would land in the next owner's. `null` when the
-       * scope left nothing open.
-       * @param {any} identity @returns {Promise<void> | null}
-       */
-      const closeCursorsOf = (identity) => {
-        /** @type {Set<() => Promise<unknown>> | undefined} */
-        const open = identity.cursors;
-        if (open === undefined || open.size === 0) return null;
-        identity.cursors = undefined;
-        return Promise.allSettled([...open].map((release) => release())).then(() => undefined);
-      };
-
       function withScope(open, fn, ownWork, root, internalOf) {
         return open((inner) => {
           const outer = ctx().scope;
