@@ -5020,7 +5020,25 @@ recreated under another timestamp opened as the declared one.
   the open (`JD0002`), as any other changed condition does; recreate it under
   the declared condition, or declare the one it holds.
 - A time zone's timestamp with no offset, whose instant the session's zone
-  decides, and a timestamp another `DateStyle` writes are still not compared.
+  decides, is still not compared.
+
+## 118. On PostgreSQL the driver's sessions write dates in ISO
+
+The server writes a date or a timestamp, an index condition's literal among
+them, in the session's `DateStyle`. Under another output style (`SQL`,
+`German`, `Postgres`) the open could not read such a literal and verified the
+index by its shape alone.
+
+- `postgresDriver` now sets a session under another output style to `ISO`
+  while it holds the session, keeping its day and month order, and restores
+  the session's own `DateStyle` at close, as it does its timeouts and search
+  path. A session already in `ISO` is left as it is.
+- Text the server writes from a date or a timestamp in a statement the store
+  runs for the application (`store.relational`, trusted SQL, a cast to
+  `text`) is now in ISO form under such a session.
+- A date or timestamp condition the open now reads is compared, so an index
+  recreated under another date refuses the open (`JD0002`); recreate it under
+  the declared condition, or declare the one it holds.
 
 ## Measured costs
 

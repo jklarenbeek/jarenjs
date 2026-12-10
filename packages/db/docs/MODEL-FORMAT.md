@@ -5299,8 +5299,7 @@ an expression term they are other keys), and a quantified comparison over
 a list of non-NULL literals as the `OR` (`ANY`) or `AND` (`ALL`) of its
 comparisons. A condition or key either side does not read is not compared
 and verifies by the index's shape alone: a literal of a type the reader
-does not compare, a date or timestamp a session under another `DateStyle`
-writes, a time zone's timestamp with no offset (the session's zone decides
+does not compare, a time zone's timestamp with no offset (the session's zone decides
 its instant), a function outside the relational vocabulary, a
 quantified comparison over anything but a list of literals, a
 table-qualified column (which the server never writes), and a declaration

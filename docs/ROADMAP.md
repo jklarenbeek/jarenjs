@@ -645,8 +645,7 @@ delete it or fix it.
   run both plans.
 - [ ] **PostgreSQL verifies a layout index condition or expression key it
   cannot read back by shape.** A layout index's condition, or the key under an
-  expression term, that the PostgreSQL read-back does not read — a date or a
-  timestamp a session under another `DateStyle` writes, a time zone's
+  expression term, that the PostgreSQL read-back does not read — a time zone's
   timestamp with no offset, a function outside the relational vocabulary, a
   quantified comparison over anything but a list of non-NULL literals — is not
   compared, so an index recreated under

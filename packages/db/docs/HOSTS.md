@@ -26,7 +26,10 @@ and absent USAGE is readonly/JD2083 (42501). Opening never creates a schema.
 The selected path places the owned schema before explicit `pg_temp`, so a
 temporary relation retained by a pool cannot shadow an existing managed table.
 The adapter preserves the exact original `search_path` and restores it before
-release, including a refused open. This is tenant selection, not authorization;
+release, including a refused open. A session whose `DateStyle` writes another
+output style than `ISO` is set to `ISO`, its day and month order kept, so the
+store reads every date and timestamp the server writes; its own `DateStyle` is
+restored at close. This is tenant selection, not authorization;
 the host owns role grants and row-level policies.
 
 The driver sets no connection options of its own: TLS, credentials and the

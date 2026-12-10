@@ -17,7 +17,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { openStore } from '@jarenjs/db';
-import { postgresDialect } from '@jarenjs/db/postgres';
+import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
 import { relationalEmitter } from '../../packages/db/src/relational.js';
 import { conditionForm } from '../../packages/db/src/dialects/postgres-read-back.js';
 import { postgresEngine, openRefusal, column } from './invariant-oracle.js';
@@ -229,6 +229,30 @@ describe('a layout index condition on PostgreSQL', { skip }, () => {
       assert.equal(error?.message, "JD0002: physical 't': index 't_cond' is declared as\n  WHERE (n > 6)\nand the model declares\n  WHERE (\"n\" > 5)");
     }
     finally { await fixture.dispose(); }
+  });
+
+  it('reads a date and a timestamp a session under another DateStyle would write, and gives the session its own back', async () => {
+    const fixture = await postgresEngine().fixture({ postgres: TABLE });
+    const { default: pg } = await import('pg');
+    const [{ schema }] = await fixture.all('SELECT current_schema() AS schema');
+    const pool = new pg.Pool({ connectionString: process.env.JAREN_PG_URL, max: 1, options: '-c DateStyle=SQL,DMY' });
+    try {
+      const driver = postgresDriver(pool, { schema });
+      const opens = async (/** @type {any} */ where, /** @type {string} */ text) => {
+        await fixture.exec(`DROP INDEX IF EXISTS t_cond; CREATE INDEX t_cond ON t(id) WHERE ${text}`);
+        return openRefusal(layout(where), { driver });
+      };
+      const dt = bin('>', col('dt'), val('2024-01-02')), ts = bin('>', col('ts'), val('2024-01-02 10:00:00'));
+      assert.equal(await opens(dt, "dt > '2024-01-02'"), null);
+      assert.equal(await opens(ts, "ts > '2024-01-02 10:00'"), null);
+      // compared, not passed over: another day is the drift it is
+      assert.equal((await opens(dt, "dt > '2024-02-01'"))?.code, 'JD0002');
+      assert.equal((await opens(ts, "ts > '2024-01-02 11:00'"))?.code, 'JD0002');
+      const session = await pool.connect();
+      try { assert.equal((await session.query('SHOW DateStyle')).rows[0].DateStyle, 'SQL, DMY'); }
+      finally { session.release(); }
+    }
+    finally { await pool.end(); await fixture.dispose(); }
   });
 
   it('keeps opening a condition the reader cannot read back, as before', async () => {

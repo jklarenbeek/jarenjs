@@ -32,7 +32,7 @@ import {
  * pattern the statement text satisfies wins, and `answer` is a result,
  * a function of the values, or an Error to reject with.
  * @param {[RegExp, any][]} handlers
- * @param {{ failRelease?: boolean }} [options]
+ * @param {{ failRelease?: boolean, dateStyle?: string }} [options]
  */
 function scriptedClient(handlers, options = undefined) {
   /** @type {{ text: string, name: string | undefined, values: any[] }[]} */
@@ -40,7 +40,7 @@ function scriptedClient(handlers, options = undefined) {
   let releases = 0;
   const discarded = [];
   const cursors = new Map();
-  const settings = new Map([['statement_timeout', '0'], ['lock_timeout', '0']]);
+  const settings = new Map([['statement_timeout', '0'], ['lock_timeout', '0'], ['DateStyle', options?.dateStyle ?? 'ISO, MDY']]);
   const client = {
     calls, discarded,
     get releases() { return releases; },
@@ -367,7 +367,7 @@ describe('the injected PostgreSQL driver', () => {
       'SELECT pg_catalog.set_config($1, $2, false)',
       'SHOW lock_timeout',
       'SELECT pg_catalog.set_config($1, $2, false)',
-      "SELECT name, setting::text AS value, unit FROM pg_catalog.pg_settings WHERE name IN ('statement_timeout', 'lock_timeout')",
+      "SELECT name, setting::text AS value, unit FROM pg_catalog.pg_settings WHERE name IN ('statement_timeout', 'lock_timeout', 'DateStyle')",
       'SHOW search_path',
       "SELECT n.oid::text AS oid, pg_catalog.has_schema_privilege(n.oid, 'USAGE')::text AS usage "
       + 'FROM pg_catalog.pg_namespace n WHERE n.nspname = $1',
@@ -378,6 +378,19 @@ describe('the injected PostgreSQL driver', () => {
     ]);
     assert.strictEqual(connection.capabilities.version, '17.5');
     await connection.close();
+  });
+
+  it('a session under another DateStyle reads ISO while open and gets its own back at close', async () => {
+    const injected = source([VERSION], { dateStyle: 'SQL, DMY' });
+    const connection = await Promise.resolve(postgresDriver(injected).open());
+    const sets = () => injected.client.calls.filter((call) => call.values[0] === 'DateStyle').map((call) => call.values[1]);
+    assert.deepStrictEqual(sets(), ['ISO']);
+    await connection.close();
+    assert.deepStrictEqual(sets(), ['ISO', 'SQL, DMY']);
+    // a session already writing ISO is left as it is
+    const iso = source([VERSION]);
+    await (await Promise.resolve(postgresDriver(iso).open())).close();
+    assert.ok(!iso.client.calls.some((call) => call.values[0] === 'DateStyle'));
   });
 
   it('missing schemas and absent USAGE refuse before any DDL and restore the path', async () => {

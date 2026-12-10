@@ -830,11 +830,23 @@ export function postgresDriver(source, options = undefined) {
             await initialQuery('SELECT pg_catalog.set_config($1, $2, false)', [name, String(value)]);
           }
           const effective = (await initialQuery("SELECT name, setting::text AS value, unit FROM pg_catalog.pg_settings "
-            + "WHERE name IN ('statement_timeout', 'lock_timeout')")).rows;
+            + "WHERE name IN ('statement_timeout', 'lock_timeout', 'DateStyle')")).rows;
           for (const [name, value] of [['statement_timeout', limits.statementTimeoutMs], ['lock_timeout', limits.lockTimeoutMs]]) {
             const setting = effective.find((row) => row.name === name);
             if (setting?.unit !== 'ms' || Number(setting?.value) !== value)
               throw new DbRuntimeError('JD2005', `the PostgreSQL source did not apply ${name}`);
+          }
+          // the server writes a date or a timestamp in the session's
+          // DateStyle, an index condition's literal among them: the store
+          // reads ISO, so a session under another output style is set to ISO
+          // — its day and month order kept, the setting restored at close
+          const dateStyle = effective.find((row) => row.name === 'DateStyle')?.value;
+          if (typeof dateStyle !== 'string') throw new DbRuntimeError('JD2005', 'the PostgreSQL source did not return DateStyle');
+          if (!dateStyle.startsWith('ISO,')) {
+            savedSettings.set('DateStyle', dateStyle);
+            const applied = (await initialQuery('SELECT pg_catalog.set_config($1, $2, false)', ['DateStyle', 'ISO'])).rows[0]?.set_config;
+            if (typeof applied !== 'string' || !applied.startsWith('ISO'))
+              throw new DbRuntimeError('JD2005', 'the PostgreSQL source did not apply DateStyle');
           }
           // a read-only open is read-only at the SESSION: every transaction
           // it runs is READ ONLY, so the server refuses a write whatever path
