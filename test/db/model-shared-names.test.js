@@ -61,20 +61,23 @@ describe('the engine\'s own table names are not a model\'s', () => {
   const ENGINE = ['_jaren_migrations', '_jaren_migration_identity', '_jaren_changes', '_jaren_changes_state', '_jaren_jobs',
     '_jaren_job_checkpoints', '_jaren_owner'];
 
-  for (const name of ENGINE) {
-    it(`${name}: a collection, an entity and a join table of that name are refused JD0004 at open`, async () => {
+  for (const name of [...ENGINE, '_jaren_number_text']) {
+    const what = name === '_jaren_number_text' ? 'function' : 'table';
+    it(`${name}: a collection, an entity and a join table of that name are refused JD0004 at open, in a namespace too`, async () => {
       const models = [
         { $model: '0.1', collections: { [name]: { key: '/id', schema: { type: 'object' } } } },
         model({ [name]: ent() }),
         model({ Post: ent({ tags: many('Tag', name) }), Tag: ent() }),
       ];
-      for (const candidate of models) {
-        await assert.rejects(openStore(candidate, { driver: nodeDriver() }), (error) => {
-          assert.strictEqual(/** @type {any} */ (error).code, 'JD0004');
-          assert.match(/** @type {Error} */ (error).message, new RegExp(`would be named '${name}', the name of the engine's own table '${name}'`));
-          return true;
-        });
-      }
+      // in a namespace the name would be the namespace's own table, behind its prefix
+      for (const namespace of [undefined, 'tenant'])
+        for (const candidate of models) {
+          await assert.rejects(openStore(candidate, { driver: nodeDriver(), ...(namespace === undefined ? {} : { namespace }) }), (error) => {
+            assert.strictEqual(/** @type {any} */ (error).code, 'JD0004');
+            assert.match(/** @type {Error} */ (error).message, new RegExp(`'${name}' is named as the engine's own ${what} '${name}'`));
+            return true;
+          });
+        }
     });
   }
 

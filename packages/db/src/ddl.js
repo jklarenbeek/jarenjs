@@ -17,7 +17,7 @@
 
 import { explainMapping } from './model.js';
 import { hashContent, utf8ByteLength } from '@jarenjs/core/string';
-import { IDENTIFIER, ENGINE_TABLES, boundedName, clipToBytes, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
+import { IDENTIFIER, ENGINE_TABLES, NUMBER_TEXT_FUNCTION, boundedName, clipToBytes, physicalName, logicalName, namespaceOfName } from './engine-metadata.js';
 
 export { clipToBytes };
 import { physicalSql } from './namespace-sql.js';
@@ -90,9 +90,14 @@ function ownObjects(dialect, table, columns, docPath) {
       what: `the ${dialect.name} engine's own relation '${name}' of table '${table}' (its primary key's index, or a serial column's sequence)` }));
 }
 
-/** The engine's own tables (migration history, change ledger, job queue, owner lease): names no object of a model may take. */
-const RESERVED = [...ENGINE_TABLES].map((name) => /** @type {[string, { name: string, what: string, reserved: true }]} */ (
-  [foldIdentifier(name), { name, what: `the engine's own table '${name}'`, reserved: true }]));
+/** The engine's own tables (migration history, change ledger, job queue, owner lease), and the function a
+ * PostgreSQL retype into text calls, which a namespace's text names unprefixed: names no object of a model may take. */
+const RESERVED = [...[...ENGINE_TABLES].map((name) => /** @type {[string, { name: string, what: string, reserved: true }]} */ (
+  [foldIdentifier(name), { name, what: `the engine's own table '${name}'`, reserved: true }])),
+/** @type {[string, { name: string, what: string, reserved: true }]} */ ([foldIdentifier(NUMBER_TEXT_FUNCTION),
+  { name: NUMBER_TEXT_FUNCTION, what: `the engine's own function '${NUMBER_TEXT_FUNCTION}'`, reserved: true }])];
+/** {@link RESERVED} by the name, ASCII case folded. */
+const RESERVED_NAMES = new Map(RESERVED);
 
 /**
  * An index as a refusal that names it describes it: `index 'byTitle' over
@@ -167,7 +172,9 @@ export function refuseNameCollisions(objects) {
 }
 
 /**
- * Refuse (`JD0004`) a collection, entity or join table named in a
+ * Refuse (`JD0004`) a collection, entity or join table named like one of
+ * the engine's own tables or functions ({@link RESERVED}), which in a
+ * namespace would be the namespace's own, or named in a
  * namespace's form, `<namespace>__<name>` ({@link namespaceOfName}): that is
  * the physical name a namespace gives its own objects, so a logical name of
  * that form, in any namespace's model or the default one's, could meet
@@ -177,6 +184,12 @@ export function refuseNameCollisions(objects) {
  */
 export function refuseNamespacedNames(declared) {
   for (const { name, what, docPath } of declared) {
+    // in a namespace the reserved name takes its prefix, so it meets the
+    // namespace's own table there rather than the default one's
+    const reserved = RESERVED_NAMES.get(foldIdentifier(name));
+    if (reserved !== undefined)
+      throw new DbCompileError('JD0004', `${what} '${name}' is named as ${reserved.what}, a name no model of any namespace `
+        + 'may take — rename it', docPath);
     const namespace = namespaceOfName(name);
     if (namespace === undefined) continue;
     throw new DbCompileError('JD0004', `${what} '${name}' is named as the namespace '${namespace}' names its own `

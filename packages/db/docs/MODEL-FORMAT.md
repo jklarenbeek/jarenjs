@@ -2380,7 +2380,7 @@ undefined`, as on every coded error.*
 | `JD0001` | the SQLite library is below the supported floor |
 | `JD0002` | the existing database disagrees with the declared model (a SQLite file whose text encoding is not UTF-8 included), or the open failed in the driver |
 | `JD0003` | the driver binding is unavailable on this runtime |
-| `JD0004` | a declared index cannot be mapped to a column, or a planned table or column name is longer than the engine holds (PostgreSQL: 63 bytes, refused when the model is planned; an index name is shortened instead; §3), or an index would take a name PostgreSQL gives one of the table's own objects (`<table>_pkey`, `<table>_<column>_seq`; §3), or a store-owned entity's member would take the name of the table's own document column (`doc`), of its row identity column on PostgreSQL (`rid`), or of another member's column as the engine compares names (SQLite folds ASCII case; §9.2), or a collection, entity or join table named like one of the engine's own tables (`_jaren_migrations`, `_jaren_jobs`, `_jaren_changes`, `_jaren_owner`, …; §9.4) or in the form a store namespace gives its own tables (`<namespace>__<name>`, a lower-case namespace id before the first `__`), or a store namespace too long for the engine to name its own tables behind (PostgreSQL: 36 bytes with a migration history, 37 with the job queue or replication, 41 with the change log, 49 with the notice; POSTGRESQL) |
+| `JD0004` | a declared index cannot be mapped to a column, or a planned table or column name is longer than the engine holds (PostgreSQL: 63 bytes, refused when the model is planned; an index name is shortened instead; §3), or an index would take a name PostgreSQL gives one of the table's own objects (`<table>_pkey`, `<table>_<column>_seq`; §3), or a store-owned entity's member would take the name of the table's own document column (`doc`), of its row identity column on PostgreSQL (`rid`), or of another member's column as the engine compares names (SQLite folds ASCII case; §9.2), or a collection, entity or join table named like one of the engine's own tables or functions (`_jaren_migrations`, `_jaren_jobs`, `_jaren_changes`, `_jaren_owner`, `_jaren_number_text`, …; §9.4), in any namespace or in the form a store namespace gives its own tables (`<namespace>__<name>`, a lower-case namespace id before the first `__`), or a store namespace too long for the engine to name its own tables behind (PostgreSQL: 36 bytes with a migration history, 37 with the job queue or replication, 41 with the change log, 49 with the notice; POSTGRESQL) |
 | `JD0005` | the model document is invalid |
 | `JD0006` | an open option named a pragma this store does not configure |
 | `JD0007` | the pragma cannot be applied on this driver or store |
@@ -3689,8 +3689,11 @@ edge is `JD0031` (children share their parent).
   join table is never one of the engine's own tables (`_jaren_migrations`,
   `_jaren_migration_identity`, `_jaren_changes`, `_jaren_changes_state`,
   `_jaren_jobs`, `_jaren_job_checkpoints`, `_jaren_job_schedules`,
-  `_jaren_owner` and the replication tables), compared with ASCII case
-  folded: `JD0004`.
+  `_jaren_owner`, `_jaren_fence` and the replication tables) or the
+  function a PostgreSQL retype into text calls (`_jaren_number_text`), in
+  the default namespace and in every store namespace alike, where the name
+  behind the prefix would be the namespace's own table; compared with ASCII
+  case folded: `JD0004`.
 
 `onDelete` is REQUIRED wherever a foreign-key column is created —
 `"cascade"`, `"restrict"` or `"setNull"` — never defaulted silently.

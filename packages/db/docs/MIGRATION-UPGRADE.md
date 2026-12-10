@@ -5449,6 +5449,22 @@ each value with a select that `ALTER COLUMN … TYPE … USING` cannot hold.
   the steps it holds, unchanged. A view over the table, or another object
   the server keeps on it, still refuses the rebuild at the drop (`JD0023`).
 
+## 135. The engine's table names are refused in a namespace too
+
+A collection, an entity or a join table named like one of the engine's own
+tables (`_jaren_migrations`, `_jaren_jobs`, …) was refused `JD0004` in the
+default namespace only. In a store namespace the name took the prefix and
+became that namespace's own table (`tenant___jaren_migrations`), which the
+store then shared with the engine.
+
+- Such a name is now refused `JD0004` at open in every namespace, naming the
+  engine's table it would take. The function a PostgreSQL retype into text
+  calls (`_jaren_number_text`, §134) is reserved alike.
+- A model that names one in a namespace no longer opens. Such a store kept
+  the model's rows and the engine's in one table, which neither reads as it
+  wrote; give the collection, entity or join table another name.
+- Another name with the `_jaren_` prefix stays the model's own.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
