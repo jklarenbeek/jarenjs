@@ -307,7 +307,8 @@ busy timeout, naming it (MODEL-FORMAT §4).
 **A held store in another thread or process reads the lease.** `owner: {
 held: true, id, check: 'lease' }` reads the lease row (`_jaren_owner`) on the
 connection each call was admitted on, before the call runs: a store-level
-read or write, a transaction's begin, a parallel read, each pull of a
+read or write, a transaction (an immediate one at its begin, a deferred one
+once its first statement ran, below), a parallel read, each pull of a
 parallel cursor, and the synchronous surface. It needs nothing from the lease
 holder but the same `id` and the same file — no message, no shared memory —
 so a product's process, a worker thread or a supervised child of the suite
@@ -329,16 +330,24 @@ row's holder token is not read: one owner `id` is one owner, as the host
 vouches.
 
 A takeover cannot land inside a call it admitted: on SQLite, a transaction
-begun `mode: 'immediate'` holds the database's write lock from its begin, and
-a deferred one from its first write; taking the lease is a write, so a holder
-that would take it over waits for that transaction to commit (or for its busy
-timeout); the transaction commits under the lease it began under, and the
-store's next call refuses. A deferred transaction reads the lease at its begin,
-so another connection's commit before its first write — the lease's own
-renewal included — refuses that write busy (`JD2005`, retryable), as it does
-any deferred transaction that read before it wrote; a write transaction begun
-`mode: 'immediate'` does not meet that, and one given `retry` runs again. A read is
-checked when it begins, as a snapshot is. The check is one single-row read per
+begun `mode: 'immediate'` holds the database's write lock from its begin and
+reads the lease there. A deferred one (the default) reads the lease once its
+first statement ran, before that statement's answer reaches the body (a
+cursor's, before it opens): after a first write, under the write lock that
+write took; after a first read, in the snapshot that read took, so a
+transaction that only reads takes no write lock. A body that ran no statement
+reads it at its end, and one that caught that statement's refusal, or did not
+wait for it, ends refused all the same. Taking the lease is a write, so a holder that would take
+it over waits for a writing transaction to commit (or for its busy timeout);
+the transaction commits under the lease it read, and the store's next call
+refuses. The store's own read starts no snapshot of its own: another
+connection's commit before a deferred transaction's first write — the lease's
+own renewal included — does not refuse that write, though a transaction that
+read before it wrote meets `JD2005` (busy, retryable) as any deferred SQLite
+transaction does, and one given `retry` runs again. A store opened with
+`notice` reads the notice as a transaction begins (MODEL-FORMAT §5.4), which
+takes the snapshot there, so its deferred write transactions meet that too.
+A store-level read is checked when it begins, as a snapshot is. The check is one single-row read per
 call: about 18 µs on this host's Node 24 and ext4, a store-level `get` going
 from 11 µs to 29 µs and an insert, which waits for its commit to reach the
 disk, from 0.45 ms to 0.50 ms.

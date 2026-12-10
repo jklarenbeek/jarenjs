@@ -1699,8 +1699,10 @@ a held store of another thread or process follows nothing. The thread is
 the one a store was opened in, whichever driver runs its SQL (a worker
 thread, a pool, a supervised process) and whichever copy of the package
 opened it. A held store with `check: 'lease'` reads the lease row
-itself before each call, from any thread or process, and follows the lease of
-its id that way: refused (retryable) while that lease is lapsed or absent, and
+itself before each call, from any thread or process — a deferred SQLite
+transaction once its first statement ran, in that statement's snapshot or
+under the write lock its first write took, so its read starts no snapshot of
+its own — and follows the lease of its id that way: refused (retryable) while that lease is lapsed or absent, and
 for good once another id holds it ([HOSTS.md](HOSTS.md#the-owner-lease)). On
 PostgreSQL, whose owner lock names no id, it reads the schema's owner lock
 instead: the backend that held it at open must still hold it — refused

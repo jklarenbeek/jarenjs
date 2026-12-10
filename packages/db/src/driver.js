@@ -118,11 +118,15 @@ export function lazyOpen(specifier, reason, use, args) {
  * rows in the same order.
  * @param {{ run: Function, get: Function, all: Function,
  *   iterate?: Function }} statement
+ * @param {(out: any) => any} [settled] - what a call's answer passes through
+ *   once it ran (a `run`, `get` or `all`), and what runs, with nothing, before
+ *   a cursor opens: a connection's check due at a transaction's first statement
  * @returns {{ run: Function, get: Function, all: Function,
  *   iterate: Function }}
  */
-export function wrapStatement(statement, guard = undefined, active = undefined) {
+export function wrapStatement(statement, guard = undefined, active = undefined, settled = undefined) {
   const before = guard ?? (() => {});
+  const after = settled ?? ((/** @type {any} */ out) => out);
   const track = (source) => {
     if (active === undefined) return source;
     let done = false;
@@ -148,13 +152,14 @@ export function wrapStatement(statement, guard = undefined, active = undefined) 
     return iterator;
   };
   return {
-    run: (params = []) => { before(); return statement.run(params); },
-    get: (params = []) => { before(); return statement.get(params); },
-    all: (params = []) => { before(); return statement.all(params); },
+    run: (params = []) => { before(); return after(statement.run(params)); },
+    get: (params = []) => { before(); return after(statement.get(params)); },
+    all: (params = []) => { before(); return after(statement.all(params)); },
+    // a cursor has not stepped when it is handed back: what is due runs first
     iterate: typeof statement.iterate === 'function'
-      ? (params = []) => { before(); return chain(/** @type {Function} */ (statement.iterate)(params), track); }
-      : (params = []) => { before(); return chain(statement.all(params),
-        (rows) => track(rows[Symbol.iterator]())); },
+      ? (params = []) => { before(); return chain(after(undefined), () => chain(/** @type {Function} */ (statement.iterate)(params), track)); }
+      : (params = []) => { before(); return chain(after(undefined), () => chain(statement.all(params),
+        (rows) => track(rows[Symbol.iterator]()))); },
     // release what the binding keeps for the statement (a worker's slot);
     // a binding that keeps nothing answers nothing
     finalize: () => (typeof statement.finalize === 'function' ? statement.finalize() : undefined),
@@ -693,6 +698,64 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
   let onStack = false;
   /** @type {Array<() => void>} FIFO of work waiting for the owner. */
   const waiting = [];
+  /**
+   * A check the owning transaction runs once its first statement has run
+   * (`scope.afterFirstStatement`), or `null`. A deferred SQLite transaction
+   * takes its snapshot at its first statement and its write lock at its
+   * first write: a check that reads, run before them, would start a snapshot
+   * of its own that another connection's commit then makes stale for the
+   * transaction's first write. Run after that statement it reads in the
+   * transaction's own snapshot, under the lock a first write took. Only a
+   * prepared statement's run counts: what `exec` runs (a pragma, a DDL
+   * script) may take no snapshot, and the body's end runs what is still due.
+   * A statement that fails leaves it due; handing the connection on drops it.
+   * @type {(() => any) | null}
+   */
+  let atFirstStatement = null;
+  /**
+   * What that check answered once a statement ran it, kept to its
+   * transaction's end: a refusal raised again there, or the promise of an
+   * answer still to come; `null` once it answered a value. A body that
+   * caught the statement's refusal, or never waited for it, still ends
+   * refused (`firstStatementDue`).
+   * @type {{ error: unknown } | { pending: Promise<unknown> } | null}
+   */
+  let firstStatementChecked = null;
+  /** Run the check that is due, once, keeping what it answered. */
+  const runFirstStatementCheck = () => {
+    const check = atFirstStatement;
+    atFirstStatement = null;
+    if (check === null) return undefined;
+    let out;
+    try { out = check(); }
+    catch (error) {
+      firstStatementChecked = { error };
+      throw error;
+    }
+    if (!isThenable(out)) return out;
+    const pending = Promise.resolve(out);
+    pending.catch(() => undefined);
+    firstStatementChecked = { pending };
+    return pending;
+  };
+  /** The check due at a body's end: run now if no statement ran it, else
+   * what it answered — its refusal raised again, its answer waited for. */
+  const firstStatementDue = () => {
+    if (atFirstStatement !== null) return runFirstStatementCheck();
+    const checked = firstStatementChecked;
+    firstStatementChecked = null;
+    if (checked === null) return undefined;
+    if ('error' in checked) throw checked.error;
+    return checked.pending;
+  };
+  /**
+   * A statement's answer once it ran: passed on, or passed on after the check
+   * due at the transaction's first statement. A parallel read runs on a
+   * reader of its own, never as the owning transaction's statement.
+   * @param {any} out
+   */
+  const afterStatement = (out) => (atFirstStatement === null || raw.inParallelRead?.() === true ? out
+    : chain(out, (value) => chain(runFirstStatementCheck(), () => value)));
   /** Set by `close()`: every later call is refused by name rather than
    * leaking the binding's own error (or, on a build that tolerates it,
    * running against a closed handle). */
@@ -714,6 +777,8 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
   /** Hand the connection to the next waiter, in arrival order. */
   const release = () => {
     owned = false;
+    atFirstStatement = null;
+    firstStatementChecked = null;
     structured = 0;
     ownership += 1;
     const next = waiting.shift();
@@ -1047,7 +1112,17 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     /** @param {string} sql */
     exec: (sql) => { requireStatementOpen(); requireLive(life); return raw.exec(sql); },
     /** @param {string} sql */
-    prepare: (sql, metadata) => { requireStatementOpen(); requireLive(life); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators)); },
+    prepare: (sql, metadata) => { requireStatementOpen(); requireLive(life); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators, afterStatement)); },
+    /** Run `check` once the transaction's first prepared statement has run,
+     * before its answer is handed back (a cursor's, before it opens): a
+     * refusal there is that statement's, and is raised again at the body's
+     * end (`firstStatementDue`); a body that runs none runs it there.
+     * @param {() => any} check */
+    afterFirstStatement: (check) => { requireLive(life); atFirstStatement = check; },
+    /** At the body's end: the check `afterFirstStatement` left due, run now,
+     * or what it answered when a statement ran it — a value or a promise,
+     * `undefined` when none is due; a refusal throws. */
+    firstStatementDue: () => { requireLive(life); return firstStatementDue(); },
     /** A nested savepoint inside this transaction — or, inside a scope
      * that opened none yet (a gated call), a transaction of its own:
      * `'immediate'` then takes the writer lock before the first statement.
@@ -1091,7 +1166,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     // report failure.
     exec: (sql) => { requireStatementOpen(); return raw.exec(sql); },
     /** @param {string} sql */
-    prepare: (sql, metadata) => { requireStatementOpen(); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators)); },
+    prepare: (sql, metadata) => { requireStatementOpen(); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators, afterStatement)); },
     /** Whether a transaction issued NOW would have to queue: an owner
      * holds the connection and no owning callback is on the stack (a
      * synchronous call from inside the callback nests instead). What a

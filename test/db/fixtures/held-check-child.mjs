@@ -26,9 +26,8 @@ const calls = {
   // a cursor over the collection, pulled to its end
   list: async () => { let n = 0; for await (const doc of store.collection('items').query('$[*]')) n += doc ? 1 : 0; return n; },
   syncInsert: async (key) => { store.sync.collection('items').insert({ id: key }); },
-  // a write transaction that inserts, then waits for the parent before it commits;
-  // immediate, so it holds the write lock from its begin: a deferred one reads the
-  // lease first, and a renewal committed before its insert refuses that insert busy
+  // a deferred write transaction that inserts, then waits for the parent before it
+  // commits: its insert takes the write lock, and the lease is read under it
   begin: async (key) => {
     let began;
     const started = new Promise((resolve) => { began = resolve; });
@@ -36,7 +35,7 @@ const calls = {
       await tx.collection('items').insert({ id: key });
       began();
       await new Promise((resolve) => { commit = resolve; });
-    }, { mode: 'immediate' });
+    });
     calls.ended = () => done;
     await Promise.race([started, done]);
   },

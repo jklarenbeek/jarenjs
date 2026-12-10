@@ -2922,6 +2922,39 @@ export function openStore(model, options) {
         const leased = ownerLease === null ? undefined : ownerLease.admitted(scope);
         return noticeWatch === null ? leased : chain(leased, () => noticeWatch.admitted(scope, inTransaction));
       };
+      /**
+       * Whether a root transaction in `mode` reads the lease row once its first
+       * statement ran rather than as it begins: a deferred one of a held store
+       * that reads the lease (`check: 'lease'`) on SQLite. Read at the begin,
+       * the row started a snapshot of the transaction's own, and another
+       * connection's commit before its first write — the lease's renewal
+       * among them — refused that write busy where nothing conflicted. Read
+       * after a first write it is read under the write lock that write took;
+       * after a first read, in the snapshot that read took, as before.
+       * @param {'deferred' | 'immediate' | undefined} mode
+       */
+      const leaseRowAtFirstStatement = (mode) => mode !== 'immediate' && ownerOption !== undefined
+        && 'held' in ownerOption && /** @type {any} */ (ownerOption).check === 'lease' && opened.dialect.name === 'sqlite';
+      /**
+       * A root transaction's admission once it began (`scope`): the lease and
+       * the migration notice, read there — or, where the lease row is read at
+       * the first statement, the lease's own state now (a refusal for good,
+       * the thread's lease it follows) and its row once that statement ran.
+       * @param {any} scope @param {'deferred' | 'immediate' | undefined} mode
+       */
+      const transactionAdmitted = (scope, mode) => {
+        if (!leaseRowAtFirstStatement(mode) || typeof scope.afterFirstStatement !== 'function') return ownerAdmitted(scope, true);
+        return chain(ownerLease.admitted(), () => chain(noticeWatch === null ? undefined : noticeWatch.admitted(scope, true),
+          () => { scope.afterFirstStatement(() => ownerLease.admitted(scope)); }));
+      };
+      /**
+       * A root body of a transaction that reads the lease row at its first
+       * statement, and that ran none: the row is read at the body's end,
+       * before the transaction keeps anything.
+       * @param {any} scope @param {'deferred' | 'immediate' | undefined} mode @param {() => any} body
+       */
+      const thenLeaseRowDue = (scope, mode, body) => (!leaseRowAtFirstStatement(mode) || typeof scope.firstStatementDue !== 'function'
+        ? body() : chain(body(), (value) => chain(scope.firstStatementDue(), () => value)));
       /** The synchronous surface's admission: a check that would wait refuses, as a renewal that would. */
       const ownerAdmittedSync = (/** @type {any} */ scope) => {
         const out = ownerAdmitted(scope);
@@ -3448,7 +3481,7 @@ export function openStore(model, options) {
         attempt(() => {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
-            chain(ownerAdmitted(scope, true), () => inner(scope)), signal, mode, begin,
+            chain(transactionAdmitted(scope, mode), () => inner(scope)), signal, mode, begin,
           threadFile === null || onSynchronousSurface ? undefined
             : (/** @type {any} */ scope, /** @type {() => any} */ start) =>
               afterThreadWrites(scope, start, mode === 'immediate' ? waitedForThreadWriters : start)));
@@ -3558,7 +3591,7 @@ export function openStore(model, options) {
        */
       let topLevelTransaction = (fn, signal, ownWork, mode, attempt, holdTimeoutMs, begin = undefined, via = opened) =>
         withScope((inner) => beginTransaction(inner, signal, mode, begin, via),
-          (inner, identity) => holdAround(ctx().currentRoot, () => fn(scopedStore(inner, identity))), ownWork,
+          (inner, identity) => holdAround(ctx().currentRoot, () => thenLeaseRowDue(inner, mode, () => fn(scopedStore(inner, identity)))), ownWork,
           { mode: mode ?? 'deferred', attempt, holdTimeoutMs, isolation: begin?.level });
 
       /**
@@ -4208,7 +4241,7 @@ export function openStore(model, options) {
             topLevelTransaction = (fn, signal, ownWork, mode, attempt, holdTimeoutMs, begin = undefined, via = opened) =>
               withScope((inner) => beginTransaction(inner, signal, mode, begin, via),
                 () => capture.nest((innerScope, identity) =>
-                  holdAround(ctx().currentRoot, () => fn(scopedStore(innerScope, identity)))),
+                  holdAround(ctx().currentRoot, () => thenLeaseRowDue(innerScope, mode, () => fn(scopedStore(innerScope, identity))))),
                 ownWork, { mode: mode ?? 'deferred', attempt, holdTimeoutMs, isolation: begin?.level });
             abandonCapture = () => capture.abandon();
           }

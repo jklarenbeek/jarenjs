@@ -5165,6 +5165,34 @@ commit.
   timeout, where it began at once. The synchronous surface (`store.sync`),
   the worker, pool and process drivers and PostgreSQL wait as before.
 
+## 125. A held store's deferred transaction reads the lease after its first statement
+
+A held store with `check: 'lease'` on SQLite read the lease row as a
+transaction began. A deferred transaction's snapshot was that read's, so a
+commit of another connection before its first write, the lease holder's
+renewal among them, refused that write `JD2005` (retryable) where nothing
+conflicted with it.
+
+- A deferred root transaction, on the asynchronous and the synchronous
+  surface, now reads the lease once its first statement ran: after a first
+  write under the write lock that write took, after a first read in that
+  read's snapshot. A transaction that only reads takes no write lock, as
+  before. A body that ran no statement reads the lease at its end.
+- Measured with eight processes, each running 30 deferred transactions that
+  insert at once beside a 1 s lease on two CPUs: 52 and 45 of 240 were
+  refused before, none in three runs now; without `check`, none either way.
+- A takeover the row shows refuses the transaction `JD2061` for good at that
+  first statement, before its answer reaches the body, and nothing it wrote
+  lands: a body that caught that refusal, or did not wait for it, ends
+  refused all the same. Before, a write after a takeover that landed before it was refused
+  `JD2005` (retryable), and a transaction that only read, or ran nothing,
+  committed.
+- `mode: 'immediate'` (which reads the lease at its begin), store-level calls
+  and PostgreSQL, where `check: 'lease'` reads the schema's session lock, are
+  unchanged. A store opened with `notice` still meets the refusal, with or
+  without `check`: it reads the notice as a transaction begins, which takes
+  the snapshot there (35 of 240 in the same runs).
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so
