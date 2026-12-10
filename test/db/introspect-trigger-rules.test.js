@@ -162,6 +162,50 @@ describe('SQLite triggers read back as database rules', () => {
     finally { source.connection.close(); }
   });
 
+  it('finds a bump\'s row by the old key where a trigger keeps the key, and by the new one only otherwise', async () => {
+    const bump = 'CREATE TRIGGER counters_bump AFTER UPDATE ON counters WHEN NEW.revision = OLD.revision '
+      + 'BEGIN UPDATE counters SET revision = OLD.revision + 1 WHERE id = OLD.id; END';
+    const fixture = { name: 'old key', sqlite: 'CREATE TABLE counters(id INTEGER PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+      triggers: [bump, "CREATE TRIGGER counters_key BEFORE UPDATE OF id ON counters BEGIN SELECT RAISE(ABORT, 'the key stays'); END"],
+      tables: { counters: { key: ['id'], values: { id: [1, 2], label: ['a', 'b'], revision: [0, 4] } } } };
+    const source = await original(fixture);
+    try {
+      const read = source.report.find((row) => row.object === 'counters_bump');
+      assert.equal(read.code, 'trigger-rule');
+      assert.match(read.detail, /the trigger finds its row by the old key, which is the new one because 'counters_key' refuses a change of the key/);
+      assert.deepEqual(ruleOf(source.model, 'counters', 'counters_bump').effects, [{ increment: 'revision' }]);
+    }
+    finally { source.connection.close(); }
+    const writes = ["INSERT INTO counters VALUES (1, 'a', 0)", "UPDATE counters SET label = 'b' WHERE id = 1", 'UPDATE counters SET id = 5 WHERE id = 1',
+      'UPDATE counters SET revision = 9 WHERE id = 1', "UPDATE counters SET label = 'c' WHERE id = 1"];
+    const result = await differential(fixture, sqliteEngine(), writes);
+    assert.equal(result.divergence, null, JSON.stringify(result.divergence));
+    // a guard on a change of the key keeps it where the key holds no NULL; one OF another column, or none, keeps nothing
+    const reasons = [];
+    for (const [table, guard] of [
+      ['CREATE TABLE counters(id INTEGER PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+        "CREATE TRIGGER counters_key BEFORE UPDATE OF id ON counters WHEN NEW.id <> OLD.id BEGIN SELECT RAISE(ABORT, 'k'); END"],
+      ['CREATE TABLE counters(id TEXT NOT NULL PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+        "CREATE TRIGGER counters_key BEFORE UPDATE OF id ON counters WHEN NEW.id IS NOT OLD.id BEGIN SELECT RAISE(ABORT, 'k'); END"],
+      ['CREATE TABLE counters(id TEXT PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+        "CREATE TRIGGER counters_key BEFORE UPDATE OF id ON counters WHEN NEW.id <> OLD.id BEGIN SELECT RAISE(ABORT, 'k'); END"],
+      ['CREATE TABLE counters(id INTEGER PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+        "CREATE TRIGGER counters_key BEFORE UPDATE OF label ON counters WHEN NEW.id IS NOT OLD.id BEGIN SELECT RAISE(ABORT, 'k'); END"],
+      ['CREATE TABLE counters(id INTEGER PRIMARY KEY, label TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0)',
+        "CREATE TRIGGER counters_key BEFORE UPDATE OF id ON counters BEGIN SELECT RAISE(ABORT, 'k') WHERE NEW.label = 'x'; END"],
+    ]) {
+      const connection = await nodeDriver().open(':memory:');
+      try {
+        connection.exec(table); connection.exec(bump); connection.exec(guard);
+        const { report } = await introspectModel(connection, { triggers: sqliteTriggers });
+        reasons.push(report.find((row) => row.object === 'counters_bump')?.reason ?? 'mapped');
+      }
+      finally { connection.close(); }
+    }
+    const unkept = "an UPDATE of the row by its old key 'id', which a write that changes the key moves, where no trigger of the table keeps the key (BEFORE UPDATE OF id … RAISE(ABORT, …))";
+    assert.deepEqual(reasons, ['mapped', 'mapped', unkept, unkept, unkept]);
+  });
+
   it('reads a column of any name back through the bracket spelling of its path', async () => {
     const fixture = { name: 'quoted', sqlite: 'CREATE TABLE tasks(id INTEGER PRIMARY KEY, "due date" TEXT, [owner\'s] INTEGER NOT NULL)',
       triggers: ['CREATE TRIGGER tasks_due BEFORE UPDATE ON tasks WHEN NEW."due date" IS NULL OR NEW.[owner\'s] < OLD."owner\'s" BEGIN SELECT RAISE(ABORT, \'kept\'); END'],

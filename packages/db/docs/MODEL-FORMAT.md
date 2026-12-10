@@ -6183,7 +6183,14 @@ type by the column's affinity first, and the reader leaves such a trigger
 unmapped. An update guard judges every assignment, as the trigger does, so it
 is read back `when: "assigned"`, or with `columns` for an `UPDATE OF`. A
 bump updates the row it fired on, by its whole key, when the writer left the
-revision alone; the column is a non-key `NOT NULL INTEGER` (§13.5).
+revision alone; the column is a non-key `NOT NULL INTEGER` (§13.5). It may
+name a key column by the old row (`WHERE id = OLD.id`) where another trigger
+of the table refuses a change of that column — a `BEFORE UPDATE OF id` whose
+one statement is an unconditional `RAISE(ABORT, …)`, under no condition or
+under `NEW.id IS NOT OLD.id` (`NEW.id <> OLD.id` for a key that holds no
+NULL) — so the old key is the new one; without one, a write that changes the
+key moves the row, the trigger's `OLD.id` names none, and the rule's increment
+would reach the moved row, so the bump stays unmapped.
 `NEW` and `OLD` may be quoted (`"NEW"."status"`), a subquery's column may carry
 an alias (`SELECT "status" AS "status"`), a key equality may name the row's
 value first (`NEW.id = id`), and any equality or group of them may sit in

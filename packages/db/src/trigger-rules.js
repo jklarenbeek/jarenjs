@@ -14,7 +14,7 @@ import { DbCompileError } from './errors.js';
 import { DOC_COLUMN, SCALAR_CODECS, MANAGED_SQL_OPTIONS, planEntity, planInvariants } from './ddl.js';
 import { explainMapping } from './model.js';
 import { sqlTokens } from './dialects/check-read.js';
-import { sqliteTriggerRule, triggerTableFacts, triggerEventOf, storeRuleProgram } from './dialects/sqlite-trigger-rules.js';
+import { sqliteTriggerRule, triggerTableFacts, triggerEventOf, columnsKeptBy, storeRuleProgram } from './dialects/sqlite-trigger-rules.js';
 import { postgresStoreProgram } from './dialects/store-rule-read.js';
 import { earlierSpellings, heldPrograms } from './physical.js';
 import { chain, useStatementOnce } from './driver.js';
@@ -127,9 +127,10 @@ function readTriggerRules(dialect, schema, joinTables) {
     if (!layouts.has(name)) layouts.set(name, columnLayoutOf(dialect, schema.tables.find((/** @type {any} */ t) => t.name === name), joinTables));
     return layouts.get(name);
   };
-  // the event each trigger fires on, on the table the catalog names; one the reader cannot read fires on every UPDATE
+  // the event each trigger fires on, on the table the catalog names; one the reader cannot read fires on every UPDATE;
+  // and the columns it keeps unchanged, by which a revision bump may find its row by the old key
   const siblings = triggers.map((/** @type {any} */ trigger) => ({ name: trigger.name, op: 'update', of: null,
-    ...triggerEventOf(String(trigger.sql)), table: foldIdentifier(String(trigger.owner)) }));
+    ...triggerEventOf(String(trigger.sql)), table: foldIdentifier(String(trigger.owner)), keeps: columnsKeptBy(String(trigger.sql)) }));
   /** The rules each table took, in the order they were taken. @type {Map<string, { rule: any, targets: string[] }[]>} */
   const taken = new Map();
   for (const trigger of triggers) {
@@ -162,6 +163,8 @@ function readTriggerRules(dialect, schema, joinTables) {
     mapped.set(trigger.name, {
       ...loss('trigger-rule', trigger.name, `read back as the database rule '${name}' of the entity '${read.owner}'; `
         + (read.message === null ? 'its effect is the rule\'s increment' : `its refusal is 'jaren invariant:${name}' (JD2096) where the trigger raised '${read.message}'`)
+        + (read.keptBy?.length ? `; the trigger finds its row by the old key, which is the new one because `
+          + `${read.keptBy.map((/** @type {string} */ kept) => `'${kept}'`).join(' and ')} refuse${read.keptBy.length > 1 ? '' : 's'} a change of the key` : '')
         + (read.timing === 'before' && read.rule.on[0] !== 'delete'
           ? '; the trigger judges a row before conflict resolution and the rule\'s program after it, so a row a conflict clause '
             + 'skips (OR IGNORE, ON CONFLICT DO NOTHING) or turns into an update (ON CONFLICT DO UPDATE), which the trigger refused, '

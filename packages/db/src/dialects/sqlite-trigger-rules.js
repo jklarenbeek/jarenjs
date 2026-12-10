@@ -571,6 +571,35 @@ export function triggerEventOf(sql) {
   return null;
 }
 
+/**
+ * The columns a trigger keeps unchanged on every UPDATE of its table: a
+ * BEFORE UPDATE whose one statement is an unconditional RAISE(ABORT), on
+ * `UPDATE OF` those columns (a write that assigns one is refused), or under
+ * `WHEN NEW.c IS NOT OLD.c` or `NEW.c <> OLD.c` on every UPDATE or one OF the
+ * column (a write that changes it is refused; `<>` passes a change to or from
+ * NULL, so it keeps only a column that holds none: `nulls` false) — or none.
+ * A revision bump may then find its row by the old key, which is the new.
+ * @param {string} sql @returns {{ column: string, nulls: boolean }[]}
+ */
+export function columnsKeptBy(sql) {
+  let parsed;
+  try { parsed = parseTrigger(sql); }
+  catch (error) {
+    if (error instanceof Unmapped) return [];
+    throw error;
+  }
+  if (parsed.timing !== 'before' || parsed.op !== 'update' || parsed.statement.kind !== 'raise' || parsed.statement.where !== null) return [];
+  const when = parsed.when;
+  if (when === null) return (parsed.of ?? []).map((column) => ({ column: fold(column), nulls: true }));
+  const changed = (when.kind === 'is' && when.not) || (when.kind === 'compare' && when.op === '$ne');
+  if (!changed || when.left.kind !== 'ref' || when.right.kind !== 'ref' || fold(when.left.column) !== fold(when.right.column)
+    || new Set([when.left.record, when.right.record]).size !== 2) return [];
+  const column = fold(when.left.column);
+  // under UPDATE OF other columns a change of this one alone does not fire it
+  if (parsed.of !== null && !parsed.of.map(fold).includes(column)) return [];
+  return [{ column, nulls: when.kind === 'is' }];
+}
+
 /** @param {any} parsed @param {(table: string) => any} factsOf @param {any[]} siblings @param {string} ownerName */
 function translate(parsed, factsOf, siblings, ownerName) {
   if (fold(parsed.table) !== fold(ownerName)) unmapped('a trigger whose table the catalog names otherwise');
@@ -766,6 +795,9 @@ function translate(parsed, factsOf, siblings, ownerName) {
 }
 
 /** A revision bump: `AFTER UPDATE … WHEN NEW.c = OLD.c BEGIN UPDATE t SET c = OLD.c + 1 WHERE <key> = NEW.<key>; END`.
+ * A key column read as `OLD.<key>` names the same row where another trigger of the table keeps that column
+ * unchanged ({@link columnsKeptBy}); without one, a write that changes the key moves the row, and the old key
+ * names none, where the rule's increment would reach the moved row.
  * @param {any} parsed @param {any} owner @param {any[]} siblings @param {any} base */
 function bump(parsed, owner, siblings, base) {
   const statement = parsed.statement;
@@ -779,10 +811,21 @@ function bump(parsed, owner, siblings, base) {
     unmapped(`a bump of '${column.name}', which is no non-key NOT NULL INTEGER column`);
   // the row: every key column equal to the new row's, and nothing else
   const keyed = new Set();
+  /** The triggers that keep a key column the bump reads as OLD. @type {Set<string>} */
+  const keepers = new Set();
   for (const term of statement.where) {
     const key = owner.columns.get(fold(term.column));
-    if (term.ref.record !== 'new' || key === undefined || fold(term.ref.column) !== fold(key.name) || !owner.keys.includes(key.name) || keyed.has(key.name))
+    if (key === undefined || fold(term.ref.column) !== fold(key.name) || !owner.keys.includes(key.name) || keyed.has(key.name)
+      || (term.ref.record !== 'new' && term.ref.record !== 'old'))
       unmapped('an UPDATE of rows other than the new row by its key');
+    if (term.ref.record === 'old') {
+      const keeper = siblings.find((other) => other.name !== parsed.name && other.table === fold(owner.name)
+        && (other.keeps ?? []).some((/** @type {any} */ kept) => kept.column === fold(key.name) && (kept.nulls || !key.nullable)));
+      if (keeper === undefined)
+        unmapped(`an UPDATE of the row by its old key '${key.name}', which a write that changes the key moves, where no trigger `
+          + `of the table keeps the key (BEFORE UPDATE OF ${key.name} … RAISE(ABORT, …))`);
+      keepers.add(keeper.name);
+    }
     keyed.add(key.name);
   }
   if (keyed.size !== owner.keys.length) unmapped('an UPDATE of rows other than the new row by its key');
@@ -799,7 +842,7 @@ function bump(parsed, owner, siblings, base) {
     && (other.of === null || other.of.includes(fold(column.name))));
   if (again !== undefined) unmapped(`a bump whose own UPDATE fires the table's trigger '${again.name}' again, which the rule's program does not`);
   return { rule: { ...base, enforcement: 'database', assert: true, effects: [{ increment: column.name }] }, owner: owner.name, targets: [],
-    timing: parsed.timing, message: null };
+    timing: parsed.timing, message: null, keptBy: [...keepers].sort() };
 }
 
 /**

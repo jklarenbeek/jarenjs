@@ -5498,6 +5498,21 @@ passed on SQLite.
   and is refused so on both engines: use the store the callback received
   (`tx.collection`, `tx.entity`), which is right in either place.
 
+## 138. A revision bump by the old key reads back where the key is kept
+
+The trigger reader (MODEL-FORMAT §13.6) read a revision bump only where its
+`UPDATE` found the row by `NEW.<key>`; one by `OLD.<key>` stayed unmapped as
+"an UPDATE of rows other than the new row by its key".
+
+- It now reads back where another trigger of the table refuses a change of
+  each key column it names by the old row: a `BEFORE UPDATE OF <key>` whose
+  one statement is an unconditional `RAISE(ABORT, …)`, under no condition or
+  under `NEW.<key> IS NOT OLD.<key>` (`<>` for a key that holds no NULL). The
+  report names that trigger.
+- Without such a trigger it stays unmapped, and the reason now says why: a
+  write that changes the key moves the row, which the trigger's old key no
+  longer names and the rule's increment would reach.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

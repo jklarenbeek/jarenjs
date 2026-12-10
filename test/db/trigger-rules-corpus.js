@@ -58,7 +58,7 @@ export const NEGATIVE_TRIGGERS = [
   ['a bump of another column', 'CREATE TRIGGER t AFTER UPDATE ON notes WHEN NEW.revision = OLD.revision BEGIN UPDATE notes SET id = OLD.revision + 1 WHERE id = NEW.id; END',
     'an UPDATE that does not set a column to its old value plus one'],
   ['a bump of another row', 'CREATE TRIGGER t AFTER UPDATE ON notes WHEN NEW.revision = OLD.revision BEGIN UPDATE notes SET revision = OLD.revision + 1 WHERE id = OLD.id; END',
-    'an UPDATE of rows other than the new row by its key'],
+    "an UPDATE of the row by its old key 'id', which a write that changes the key moves, where no trigger of the table keeps the key (BEFORE UPDATE OF id … RAISE(ABORT, …))"],
   ['an unqualified column', `CREATE TRIGGER t BEFORE INSERT ON lines WHEN qty < 0 ${raise}`, 'a column outside NEW and OLD'],
   ['arithmetic', `CREATE TRIGGER t BEFORE INSERT ON lines WHEN NEW.qty + 1 > 5 ${raise}`, 'arithmetic'],
   ['an ordered comparison of another row', `CREATE TRIGGER t BEFORE INSERT ON lines WHEN (SELECT open FROM rooms WHERE id = NEW.order_id) > 0 ${raise}`,
