@@ -96,7 +96,13 @@ export function busyWaiter(handle, initial, beforeRetry) {
       held++;
       settle();
       try { return await fn(); }
-      finally { held--; settle(); }
+      finally {
+        held--;
+        // closed meanwhile, the handle has no wait to hand back, and the
+        // call's own outcome stands
+        try { settle(); }
+        catch { /* the next call settles it, or there is none */ }
+      }
     },
     /** How a statement over `sql` runs: under the binding's retry, or a
      * checkpoint under the engine's wait. @param {string} sql */
