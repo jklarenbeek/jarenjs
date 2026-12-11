@@ -158,7 +158,8 @@ it('brackets native journal lock and empty notification inside the shared commit
     }),
     transaction: async (fn) => {
       inTransaction = true;
-      try { const value = await fn(); calls.push('COMMIT'); return value; }
+      // the scope a connection's transaction gives its body, whose own extent the capture starts the body on
+      try { const value = await fn({ startBody: (run) => run() }); calls.push('COMMIT'); return value; }
       finally { inTransaction = false; }
     },
   };
