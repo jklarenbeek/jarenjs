@@ -381,19 +381,19 @@ delete it or fix it.
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 
-- [ ] **A backlog read from the tick backwards is not counted where the rule's
-  occurrences are not one step apart.** A tick whose backlog is longer than
-  one search reads under the limits counts the occurrences before the span it
-  reads backwards where the rule places them one step apart
-  (packages/db/docs/JOBS-FORMAT.md §11, A backlog of any length: "counted
-  without being read where the rule places them one step apart"). A rule with
-  a BYxxx part, a series with RDATEs, EXDATEs or overrides, a sub-daily rule
-  in a zone (a slot in a gap binds after the slots that follow it) and
-  `reject` still pass them uncounted (`counts.uncounted`). Wanted: those
-  counted too, without enumerating them: the period a rule's BY parts repeat
-  over counted once and multiplied, the EXDATEs and RDATEs in the span
-  subtracted and added, and a sub-daily zoned span counted around the zone's
-  offset changes.
+- [ ] **A backlog read from the tick backwards is not counted for a zoned
+  series with an RDATE or EXDATE in another zone, or a zoned UNTIL beside a
+  moved range.** A tick whose backlog is longer than one search reads counts
+  the occurrences before the span it reads backwards by the instants they
+  bind to (packages/db/docs/JOBS-FORMAT.md §11, A backlog of any length).
+  A zoned series with an RDATE or EXDATE given in another zone or utc (an
+  RDATE placed at its instant, an EXDATE removing every slot that starts at
+  its instant), and a zoned rule ending at UNTIL beside a moved
+  THISANDFUTURE range (UNTIL read at a slot's own instant, the range moving
+  it to another), still pass them uncounted (`counts.uncounted`). Wanted:
+  those counted too, each such RDATE and EXDATE placed at its instant
+  through the zone's offset pieces, and the UNTIL read at each run's
+  unshifted wall clock.
 - [ ] **An entity operator projection over a FLWOR the planner rewrites has no
   row residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
   proves runs per fetched row (`row`) over one entity binding or an INNER

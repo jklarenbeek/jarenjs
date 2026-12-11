@@ -842,23 +842,61 @@ until it holds them and the latest due ones. The policy then fires
 exactly what it fires over the whole backlog, the schedule moves past
 everything due, and it stays `active`: downtime never stalls a schedule.
 The occurrences before that span are passed, and counted without being
-read where the rule places them one step apart: a bare rule (no RDATE,
+read. Where the rule places them one step apart — a bare rule (no RDATE,
 EXDATE or override) of a SECONDLY, MINUTELY, HOURLY, DAILY or WEEKLY
-frequency with no BYxxx part, its count the wall-clock distance from the
-first occurrence the tick's first search read to the first one the span
-read, divided by the step. That holds for a utc series at every one of
-those frequencies, and for a date, zoned or floating series at DAILY and
-WEEKLY under a policy that binds every slot (`rfc5545`, `later`): no gap
-or fold is longer than a day, so its slots bind in their order (the day
-Pacific/Apia skipped, 30 December 2011, binds where 31 December does,
-and is counted as its own occurrence, as a whole read counts it). Such a tick's
-`skipped` and `counts.skipped` are those of the whole backlog read at
-once. Any other rule (a BYxxx part, a series with RDATEs, EXDATEs or
-overrides, a sub-daily rule in a zone, whose slot in a gap binds after
-the slots that follow it, or `reject`, which binds no instant to a slot
-in a gap) passes them without counting them: the tick's `skipped` and
-`counts.skipped` hold only those the span read, and `counts.uncounted`
-(absent until it happens) counts the ticks that passed a backlog so. A
+frequency with no BYxxx part — the count is the wall-clock distance from
+the first occurrence the tick's first search read to the first one the
+span read, divided by the step. That holds for a utc series at every one
+of those frequencies, and for a date, zoned or floating series at DAILY
+and WEEKLY under a policy that binds every slot (`rfc5545`, `later`): no
+gap or fold is longer than a day, so its slots bind in their order (the
+day Pacific/Apia skipped, 30 December 2011, binds where 31 December does,
+and is counted as its own occurrence, as a whole read counts it). Every
+other series is counted by the instants its occurrences bind to, from
+where the tick's first search started to where the span starts:
+
+- The base rule's slots are counted on the wall clock. The calendar
+  expands one repeat of the rule — the span over which its INTERVAL and BY
+  parts repeat: its own step without BY parts; whole days with BYHOUR,
+  BYMINUTE or BYSECOND; whole weeks with BYDAY; 400 years (146097 days, a
+  whole number of weeks) with BYMONTH, BYMONTHDAY or BYYEARDAY and at
+  MONTHLY and YEARLY — or the stretch asked for, when that is shorter;
+  the count multiplies the repeat and reads the partial ends from it. The
+  DTSTART is a slot whatever its BY parts say, COUNT counts from it, and
+  UNTIL ends the rule on the wall clock (a zoned series' UNTIL at its
+  instant).
+- A zoned or floating series is counted piece by piece around the zone's
+  offset changes, which its provider lists (`offsetChanges`; the Intl
+  provider and a compiled VTIMEZONE do): each piece of the wall clock binds
+  under one offset, so a sub-daily slot a gap moves past the slots after it
+  is counted at the instant it binds to, and a fold binds its slots at the
+  earlier instant (`rfc5545`) or the later one (`later`). A date series is
+  counted by its days' first instants.
+- Each slot a series' RDATE, EXDATE or override names is placed as the
+  series places it: an EXDATE removes its slot, an override moves or
+  cancels a slot the series makes (and moves nothing where it does not), an
+  RDATE adds a slot, and a THISANDFUTURE range moves or cancels its slot
+  and every later one.
+- Under `reject`, a slot in a gap or fold binds to no instant: a whole
+  read stops at it, so no count of the occurrences past it is right. The
+  backlog is counted where no slot lies in a gap or fold of an offset
+  change within a day of the counted stretch (for a date series: no day
+  that a fold starts twice, its clock taken back across midnight); there
+  `reject` binds every slot as `rfc5545` does.
+
+Such a tick's `skipped` and `counts.skipped` are those of the whole
+backlog read at once. A backlog stays uncounted for a zoned or floating
+series whose provider lists no offset changes (beside the bare DAILY and
+WEEKLY rules above), and a date series' under `reject`; a zoned series
+with an RDATE or EXDATE in another zone or utc; a zoned series ending at
+UNTIL beside a moved THISANDFUTURE range; under `reject`, a slot in a gap
+or fold near the counted stretch; and a rule whose repeat (or the stretch
+asked for) costs more to expand than the schedule's `maxWork` (a SECONDLY
+rule with BYMONTHDAY, whose repeat is 400 years of seconds, over weeks of
+backlog). Such a tick
+passes them without counting them: its `skipped` and `counts.skipped`
+hold only those the span read, and `counts.uncounted` (absent until it
+happens) counts the ticks that passed a backlog so. A
 rule with COUNT walks from its DTSTART, so its
 backward span costs the walk; a span the limits cannot read at any width
 leaves the schedule `stalled`, as a limit always did. A first search that

@@ -1,13 +1,16 @@
 //@ts-check
 /**
  * @file A tick whose backlog is longer than one search reads (JOBS-FORMAT
- * §11, A backlog of any length): where the rule's occurrences are one step
- * apart, the occurrences before the span read from the tick backwards are
- * counted, so the schedule's counts and the tick's `skipped` are those the
- * whole backlog read at once answers; where they are not, the tick still
- * fires what `missed` says and `counts.uncounted` says it passed some
- * uncounted. Each test body runs on SQLite and, where JAREN_PG_URL names a
- * server, on PostgreSQL, answering the same values.
+ * §11, A backlog of any length): the occurrences before the span read from
+ * the tick backwards are counted, by the rule's step where its occurrences
+ * are one step apart and by the instants they bind to otherwise (BY parts,
+ * a series' RDATEs, EXDATEs and overrides, a sub-daily rule in a zone,
+ * `reject` where it binds every slot), so the schedule's counts and the
+ * tick's `skipped` are those the whole backlog read at once answers; where
+ * they are not counted, the tick still fires what `missed` says and
+ * `counts.uncounted` says it passed some uncounted. Each test body runs on
+ * SQLite and, where JAREN_PG_URL names a server, on PostgreSQL, answering
+ * the same values.
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -107,6 +110,31 @@ const COUNTED = [
     Date.UTC(2026, 0, 4, 23), [Date.UTC(2026, 0, 4, 23), Date.UTC(2026, 11, 1)]],
   ['utc MINUTELY;INTERVAL=7', { series: compileRecurrence({ dtstart: utcValue('2026-03-20T12:00:00Z'), rrule: 'FREQ=MINUTELY;INTERVAL=7' }) },
     Date.UTC(2026, 2, 20, 12), [Date.UTC(2026, 2, 20, 12), Date.UTC(2026, 2, 23, 12, 3)]],
+  // the occurrences are not one step apart: counted by the instants they bind to
+  ['zoned DAILY;BYDAY=MO,WE,FR across 29 March', { series: compileRecurrence({ dtstart: zonedValue('2026-03-02', '09:00', ZONE),
+    rrule: 'FREQ=DAILY;BYDAY=MO,WE,FR' }) }, nine(3, 2), [nine(3, 2), nine(6, 1) + MINUTE]],
+  ['utc MONTHLY on the last Friday', { series: compileRecurrence({ dtstart: utcValue('2026-01-30T12:00:00Z'), rrule: 'FREQ=MONTHLY;BYDAY=-1FR' }) },
+    Date.UTC(2026, 0, 30, 12), [Date.UTC(2026, 0, 30, 12), Date.UTC(2028, 5, 1)]],
+  ['date YEARLY on 29 February', { series: compileRecurrence({ dtstart: dateValue('1980-02-29'), rrule: 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29' }), zone: ZONE },
+    Date.UTC(1980, 1, 28, 23), [Date.UTC(1980, 1, 28, 23), Date.UTC(2072, 2, 1)]],
+  // the gap moves 02:00 and 02:30 on 29 March past 03:00
+  ['floating HOURLY;BYMINUTE=0,30 across the spring gap', { series: compileRecurrence({ dtstart: floatingValue('2026-03-27', '00:00'),
+    rrule: 'FREQ=HOURLY;BYMINUTE=0,30' }), zone: ZONE }, Date.UTC(2026, 2, 26, 23), [Date.UTC(2026, 2, 26, 23), Date.UTC(2026, 2, 31, 9, 10)]],
+  ['zoned MINUTELY;INTERVAL=7 across the autumn fold', { series: compileRecurrence({ dtstart: zonedValue('2026-10-24', '00:00', ZONE),
+    rrule: 'FREQ=MINUTELY;INTERVAL=7' }) }, Date.UTC(2026, 9, 23, 22), [Date.UTC(2026, 9, 23, 22), Date.UTC(2026, 9, 26, 3)]],
+  ['zoned DAILY with an RDATE, an EXDATE and overrides', { series: defineSeries({ uid: 'x', base: daily,
+    rdates: [zonedValue('2026-03-14', '15:00', ZONE)], exdates: [zonedValue('2026-03-10', '09:00', ZONE)],
+    overrides: [{ recurrenceId: '2026-03-12T09:00:00', status: 'moved', start: zonedValue('2026-03-13', '18:00', ZONE) },
+      { recurrenceId: '2026-03-20T09:00:00', status: 'cancelled' },
+      { recurrenceId: '2026-04-01T09:00:00', status: 'moved', start: zonedValue('2026-05-03', '09:00', ZONE) }] }) },
+  nine(3, 1), [nine(3, 1), nine(4, 30)]],
+  ['utc DAILY;BYHOUR=6,18 moved two hours from 10 March on', { series: defineSeries({ uid: 'x',
+    base: compileRecurrence({ dtstart: utcValue('2026-03-01T06:00:00Z'), rrule: 'FREQ=DAILY;BYHOUR=6,18' }),
+    overrides: [{ recurrenceId: '2026-03-10T06:00:00Z', status: 'moved', start: utcValue('2026-03-10T08:00:00Z'), range: 'THISANDFUTURE' }] }) },
+  Date.UTC(2026, 2, 1, 6), [Date.UTC(2026, 2, 1, 6), Date.UTC(2026, 3, 2, 9)]],
+  // 09:00 is never in a gap or fold: `reject` binds every slot
+  ['zoned DAILY under reject', { series: compileRecurrence({ dtstart: zonedValue('2026-03-01', '09:00', ZONE), rrule: 'FREQ=DAILY', policy: 'reject' }) },
+    nine(3, 1), [nine(3, 1), nine(4, 30)]],
 ];
 
 for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
@@ -116,6 +144,9 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
         const whole = await transcript(engine, spec, created, ticks);
         const backwards = await transcript(engine, { ...spec, limits: { maxOccurrences: 20 } }, created, ticks);
         assert.deepEqual(backwards, whole);
+        // more were due than the tight limit reads at once: the tick read them backwards
+        const skip = /** @type {any} */ (whole.records.find(([id]) => id === 'skip'));
+        assert.ok(skip[2].fired + skip[2].skipped > 20 + ticks.length, JSON.stringify(skip));
         for (const [, state, counts] of backwards.records) {
           assert.equal(state, 'active');
           assert.equal(counts.uncounted, undefined);
@@ -178,7 +209,7 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
       assert.deepEqual(whole.stalls, Array(6).fill(['JY0002', march(29)]));
     });
 
-    it('passes the backlog uncounted where the rule\'s occurrences are not one step apart', async () => {
+    it('counts the backlogs it once passed uncounted, and passes one with an RDATE in another zone uncounted', async () => {
       for (const series of [
         compileRecurrence({ dtstart: utcValue('2026-03-20T12:00:00Z'), rrule: 'FREQ=HOURLY;BYMINUTE=0,30' }),
         // the hours a BYHOUR leaves out are slots one hour apart that are no occurrences
@@ -194,17 +225,19 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
         const whole = await transcript(engine, { series }, created, ticks);
         // the span a tick reads backwards is 64 hours past the tick for an hourly rule: 100 occurrences hold it
         const backwards = await transcript(engine, { series, limits: { maxOccurrences: 100 } }, created, ticks);
-        // the same occurrences fire, and the schedules stand where they stood
-        assert.deepEqual(backwards.answers.map((answer) => answer.fired), whole.answers.map((answer) => answer.fired));
-        assert.deepEqual(backwards.records.map(([id, state, counts, last, next]) => [id, state, counts.fired, counts.uncounted, last, next]),
-          whole.records.map(([id, state, counts, last, next]) => [id, state, counts.fired, 1, last, next]));
-        assert.ok(backwards.answers[1].skipped < whole.answers[1].skipped);
+        assert.deepEqual(backwards, whole);
+        for (const [, , counts] of backwards.records) assert.equal(counts.uncounted, undefined);
+        assert.ok(whole.answers[1].skipped > 4 * 100);
       }
-      // a slot `reject` binds to no instant is no occurrence either
-      const reject = compileRecurrence({ dtstart: zonedValue('2026-03-01', '09:00', ZONE), rrule: 'FREQ=DAILY', policy: 'reject' });
-      const { records } = await transcript(engine, { series: reject, limits: { maxOccurrences: 20 } }, nine(3, 1), [nine(3, 1), nine(4, 30)]);
-      assert.deepEqual(records.map(([id, state, counts]) => [id, state, counts.uncounted]),
-        [['catchup', 'active', 1], ['late', 'active', 1], ['once', 'active', 1], ['skip', 'active', 1]]);
+      // an RDATE given in utc beside a zoned rule is placed at its instant: such a series' backlog stays uncounted
+      const away = defineSeries({ uid: 'x', base: daily, rdates: [utcValue('2026-03-14T15:00:00Z')] });
+      const whole = await transcript(engine, { series: away }, nine(3, 1), [nine(3, 1), nine(4, 30)]);
+      const backwards = await transcript(engine, { series: away, limits: { maxOccurrences: 20 } }, nine(3, 1), [nine(3, 1), nine(4, 30)]);
+      // the same occurrences fire, and the schedules stand where they stood
+      assert.deepEqual(backwards.answers.map((answer) => answer.fired), whole.answers.map((answer) => answer.fired));
+      assert.deepEqual(backwards.records.map(([id, state, counts, last, next]) => [id, state, counts.fired, counts.uncounted, last, next]),
+        whole.records.map(([id, state, counts, last, next]) => [id, state, counts.fired, 1, last, next]));
+      assert.ok(backwards.answers[1].skipped < whole.answers[1].skipped);
     });
   });
 }

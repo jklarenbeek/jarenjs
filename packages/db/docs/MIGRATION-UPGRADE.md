@@ -5513,6 +5513,33 @@ The trigger reader (MODEL-FORMAT §13.6) read a revision bump only where its
   write that changes the key moves the row, which the trigger's old key no
   longer names and the rule's increment would reach.
 
+## 138. A tick counts the backlog it passes for every rule it can bind
+
+A tick whose backlog is longer than one search reads it from the tick
+backwards, and passes the occurrences before the span it reads (JOBS-FORMAT
+§11, A backlog of any length). Only a bare rule whose occurrences are one
+step apart counted them; a rule with a BYxxx part, a series with RDATEs,
+EXDATEs or overrides, a sub-daily rule in a zone and `reject` passed them
+uncounted: the tick's `skipped` and the schedule's `counts.skipped` held
+only those the span read, and `counts.uncounted` grew by one.
+
+- Those backlogs are now counted by the instants their occurrences bind to,
+  without reading them: the calendar expands one repeat of the rule (a day,
+  a week or 400 years, as its BY parts repeat) and the count multiplies it;
+  a zoned or floating series is counted around the zone's offset changes
+  its provider lists; each RDATE, EXDATE and override (THISANDFUTURE too)
+  is placed as the series places it; `reject` is counted where no slot near
+  the counted stretch falls in a gap or fold. `skipped` and
+  `counts.skipped` are those of the whole backlog read at once, and
+  `counts.uncounted` stays absent.
+- A schedule's `counts.uncounted` from an earlier release stays as it was;
+  nothing is recounted.
+- A backlog stays uncounted for a zoned or floating series whose provider
+  lists no offset changes, a zoned series with an RDATE or EXDATE in another
+  zone or utc, a zoned UNTIL beside a moved THISANDFUTURE range, `reject`
+  with a slot in a gap or fold near the counted stretch, and a repeat that
+  costs more to expand than the schedule's `maxWork`.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

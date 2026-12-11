@@ -23,6 +23,7 @@ import { PAGE_LIMIT_DEFAULT } from './cursor.js';
 import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
 import { scheduleStatements, SCHEDULE_COLUMNS } from './dialects/job-schedules.js';
 import { SCHEDULE_SEAMS } from './job-schedules.js';
+import { occurrencesIn, wallOfId } from './schedule-backlog.js';
 
 const TICK_OPTIONS = Object.freeze(['limit']);
 
@@ -87,14 +88,6 @@ const STEPS = Object.freeze({ ...PERIODS, DAILY: DAY, WEEKLY: 7 * DAY });
 const STEP_MEMBERS = Object.freeze(['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'WKST']);
 
 /**
- * A recurrence id's wall clock as epoch milliseconds of that wall clock
- * read as UTC: the slot the rule placed the occurrence in, whatever instant
- * it bound to.
- * @param {string} id @param {string} kind
- */
-const wallOfId = (id, kind) => Date.parse(kind === 'date' ? `${id}T00:00:00Z` : kind === 'utc' ? id : `${id}Z`);
-
-/**
  * How many occurrences of a schedule lie from `first` up to, not
  * including, `last` (two of its occurrences), counted by arithmetic on
  * their recurrence ids: the rule's slots are one step apart on the wall
@@ -105,7 +98,8 @@ const wallOfId = (id, kind) => Date.parse(kind === 'date' ? `${id}T00:00:00Z` : 
  * floating one at a day or more (a zone's gap moves a sub-daily slot
  * past the next ones; no gap or fold is longer than a day, so a daily slot
  * binds at most where the next one does) under a policy
- * that binds every slot (not `reject`). Elsewhere the answer is null.
+ * that binds every slot (not `reject`). Elsewhere the answer is null, and
+ * {@link occurrencesIn} counts them.
  * @param {ScheduleDefinition} definition
  * @param {{ recurrenceId: string } | undefined} first
  * @param {{ recurrenceId: string } | undefined} last
@@ -454,10 +448,12 @@ function searchSpan(definition, provider, span) {
  * ending at the tick, a few of the rule's cycles wide and widening
  * eightfold, until it holds the `keep` latest missed occurrences and the
  * latest due ones beside them — all that `missed` can fire. The
- * occurrences before that span are passed: counted (`passedBefore`) where
- * the rule's step counts them ({@link occurrencesBetween}), from the first
- * one the whole search read to the first one the span read, and otherwise
- * passed without being counted (`uncounted`). A tick's backlog never stalls
+ * occurrences before that span are passed: counted (`passedBefore`) by the
+ * rule's step where it counts them ({@link occurrencesBetween}), from the
+ * first one the whole search read to the first one the span read; else by
+ * the instants they bind to, from the search's start to the span's
+ * ({@link occurrencesIn}); and where neither counts them, passed without
+ * being counted (`uncounted`). A tick's backlog never stalls
  * a schedule; a span its limits cannot read whatever its width does. A
  * search that met an occurrence its policy refuses, but whose
  * `maxOccurrences` cut it before that one, reads on from the cut until the
@@ -490,7 +486,8 @@ function occurrencesAfter(definition, provider, span, keep = null) {
     const limited = /** @type {any} */ (tail.stall)?.limit !== undefined;
     if (limited) return whole;
     if (new Set(tail.due.map((occurrence) => occurrence.at)).size > keep || tail.stall !== null) {
-      const passedBefore = occurrencesBetween(definition, whole.due[0], tail.due[0]);
+      const passedBefore = occurrencesBetween(definition, whole.due[0], tail.due[0])
+        ?? occurrencesIn(definition, provider, span.inclusive ? span.from : span.from + 1, span.until - width);
       return passedBefore === null ? { ...tail, uncounted: true } : { ...tail, passedBefore };
     }
   }
@@ -714,7 +711,7 @@ function attach(context) {
             const counts = JSON.parse(row.counts);
             counts.fired += fire.length;
             counts.skipped += passed;
-            // ... or passed them without counting them, where the rule's step does not count them
+            // ... or passed them without counting them, where nothing counts them
             if (outcome.uncounted === true) counts.uncounted = (counts.uncounted ?? 0) + 1;
             skipped += passed;
             const latest = outcome.due.length === 0 ? null : outcome.due[outcome.due.length - 1];

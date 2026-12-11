@@ -238,11 +238,15 @@ for (const engine of /** @type {const} */ (['sqlite', 'postgres'])) {
         assert.deepEqual([...back.fired].sort(), ['catchup@2026-03-21T12:59:57', 'catchup@2026-03-21T12:59:58',
           'catchup@2026-03-21T12:59:59', 'catchup@2026-03-21T13:00:00', 'once@2026-03-21T12:59:59',
           'once@2026-03-21T13:00:00', 'skip@2026-03-21T13:00:00']);
-        for (const record of await store.jobs.schedules()) {
-          assert.deepEqual([record.state, record.nextRecurrenceId, record.counts.uncounted], ['active', '2026-03-21T13:00:01', 1],
-            record.id);
-        }
-        // each schedule's first search binds the day until its budget, then the tail binds a few seconds
+        // the seconds before the span the tick read backwards are counted, bound under the one offset the list names there
+        assert.equal(back.skipped, 86396 + 86398 + 86399);
+        assert.deepEqual((await store.jobs.schedules()).map((/** @type {any} */ r) => [r.id, r.state, r.nextRecurrenceId, r.counts]), [
+          ['catchup', 'active', '2026-03-21T13:00:01', { fired: 5, skipped: 86396 }],
+          ['once', 'active', '2026-03-21T13:00:01', { fired: 3, skipped: 86398 }],
+          ['skip', 'active', '2026-03-21T13:00:01', { fired: 2, skipped: 86399 }],
+        ]);
+        // each schedule's first search binds the day until its budget, then the tail binds a few seconds, and the count
+        // asks the list once and the offset no more than a few times
         const backlog = counter.calls;
         assert.ok(backlog <= 3 * (100000 + 1000), `${backlog} provider calls`);
         clock.at += SECOND;
