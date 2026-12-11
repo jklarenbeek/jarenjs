@@ -65,6 +65,12 @@ const WRAPPING_WIDTH = 200;
  *   `lines` of every node and edge label, and the boxes are sized for them
  * @property {number} [wrappingWidth] the widest an HTML label line grows
  *   before it wraps, in px (default 200, Mermaid's)
+ * @property {ReadonlyMap<string, { w: number, h: number }>} [sizes] the size
+ *   of each node the caller measured itself (a class or entity box), in
+ *   place of one sized for its label
+ * @property {number} [rankSep] the gap between two ranks (default 54)
+ * @property {(label: string) => import('../label-text.js').LabelLine[]} [readLines]
+ *   how an SVG label reads into lines, where not as a flowchart's
  */
 
 /**
@@ -139,13 +145,16 @@ function layoutPass(ast, options, rows) {
   const wrapAt = options.wrappingWidth ?? WRAPPING_WIDTH;
   const linesOf = html
     ? (/** @type {string} */ label) => readLabel(label).flatMap((line) => wrapLine(line, wrapAt))
-    : readLabel;
+    : options.readLines ?? readLabel;
+  const rankSep = options.rankSep ?? RANK_SEP;
 
   // 1. Node boxes from label metrics.
   /** @type {Map<string, any>} */
   const boxes = new Map();
   for (const node of ast.nodes) {
-    boxes.set(node.id, sizeNode(node, linesOf(node.label), dir));
+    const size = options.sizes?.get(node.id);
+    boxes.set(node.id, size === undefined ? sizeNode(node, linesOf(node.label), dir)
+      : { x: 0, y: 0, w: size.w, h: size.h, lines: [] });
   }
 
   // 2. Rank assignment (longest path over predecessors).
@@ -251,7 +260,7 @@ function layoutPass(ast, options, rows) {
       const r = Math.min(rank.get(e.from), rank.get(e.to));
       const m = measureLines(linesOf(e.label));
       const along = horizontal ? m.width + LABEL_PAD : m.height + LABEL_PAD / 2;
-      gapAfter[r] = Math.max(gapAfter[r] ?? RANK_SEP, along + 2 * LABEL_PAD);
+      gapAfter[r] = Math.max(gapAfter[r] ?? rankSep, along + 2 * LABEL_PAD);
     });
   }
   const bandStart = []; // cumulative main-axis position per rank
@@ -266,9 +275,9 @@ function layoutPass(ast, options, rows) {
     }
     bandStart[r] = mainCursor;
     bandSize[r] = mainMax;
-    mainCursor += mainMax + (r < maxRank ? gapAfter[r] ?? RANK_SEP : RANK_SEP);
+    mainCursor += mainMax + (r < maxRank ? gapAfter[r] ?? rankSep : rankSep);
   }
-  let mainTotal = mainCursor - RANK_SEP + MARGIN;
+  let mainTotal = mainCursor - rankSep + MARGIN;
   const bandEnd = (/** @type {number} */ r) => bandStart[r] + bandSize[r];
 
   // 5. Place nodes and waypoints: center each rank on the cross axis. Each
@@ -568,7 +577,7 @@ function layoutPass(ast, options, rows) {
         return [stretch, horizontal ? [w, h] : [h, w]];
       }));
       const row = Math.max(...labelled.map((stretch) => size.get(stretch)[0]));
-      const before = gapAfter[r] ?? RANK_SEP;
+      const before = gapAfter[r] ?? rankSep;
       // The labels in `count` rows (each as deep as the deepest label, or as
       // its own `deep`), each in the free row (or the one `given`) whose box
       // runs across the fewest other lines; null where one finds no free row.
@@ -646,9 +655,9 @@ function layoutPass(ast, options, rows) {
       mainCursor = MARGIN;
       for (let r = 0; r <= maxRank; r++) {
         bandStart[r] = mainCursor;
-        mainCursor += bandSize[r] + (r < maxRank ? gapAfter[r] ?? RANK_SEP : RANK_SEP);
+        mainCursor += bandSize[r] + (r < maxRank ? gapAfter[r] ?? rankSep : rankSep);
       }
-      mainTotal = mainCursor - RANK_SEP + MARGIN;
+      mainTotal = mainCursor - rankSep + MARGIN;
       for (const ids of ranks.values()) {
         for (const key of ids) {
           const b = itemBox(key);

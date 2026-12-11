@@ -144,8 +144,10 @@ cuts or merges), so it imports no renderer.
   ROADMAP.
 - Pixel parity with browser-Mermaid is a non-goal; layout is a
   deterministic approximation.
-- Class and ER render as structured panels (not full domain-specific
-  layouts); secondary types render a labeled placeholder.
+- A class or ER diagram is laid out by the flowchart engine over boxes of
+  its own (`src/layout/structure.js`); a namespace and a note are not
+  drawn. Secondary types render a labeled
+  placeholder.
 - A Gantt has no `todayMarker` and no undated first task: nothing in
   this suite reads a clock, so both are refused rather than answered
   from the machine's date (MERMAID-FORMAT §4.4).

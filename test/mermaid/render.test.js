@@ -101,10 +101,6 @@ describe('state diagrams render as laid-out graphs', function () {
     assert.equal(compileMermaid(SRC).toSvgString(), compileMermaid(SRC).toSvgString());
   });
 
-  it('the old structured panel path refuses state loudly', async function () {
-    const { structuredSections } = await import('../../components/mermaid/src/render/misc.js');
-    assert.throws(() => structuredSections('state', {}), /not a structured-panel type/);
-  });
 });
 
 describe('stable identity attributes for editors', function () {

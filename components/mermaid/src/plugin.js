@@ -19,8 +19,7 @@
  * enhances an already finished SVG, so a page that does not opt in never loads
  * either module and its server output is byte-identical. The one difference
  * an opt-in makes to the SVG is `tooltips: true`'s: the render keeps whole
- * the text the drawing cuts or merges (a gantt row's cut name, a relation
- * row's label) in a `<desc>` that draws nothing, for the tooltips to read.
+ * the text the drawing cuts (a gantt row's cut name) in a `<desc>` that draws nothing, for the tooltips to read.
  */
 
 import { diagramToVnode } from './render/index.js';
@@ -35,7 +34,7 @@ import { hashContent } from './utils.js';
  *   `htmlLabels` lets flowchart and state labels be HTML (a fence's own
  *   config cannot); `safe` keeps them SVG text whatever it says;
  *   `tooltips` hydrates the tooltips and has the render keep whole the text
- *   the drawing cuts or merges, for them to read;
+ *   the drawing cuts, for them to read;
  *   `messages`, the reader's compiled catalog, is the language of the words
  *   the render and the interactive viewer add (`mermaidMessagesEn`)
  * @returns {Readonly<{ name: string, fences: string[], node: string, render: (node: any, h: any, ctx: any) => any }>}

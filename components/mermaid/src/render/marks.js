@@ -5,7 +5,7 @@
  * §7). A node is a group with the `mm-node` class and `data-id`, its visible
  * name in the `mm-label` text inside it; an edge is an element with the
  * `mm-edge` class, `data-edge` (its position), `data-from` and `data-to`,
- * its label in an `mm-edge-label` text. A class relation's row whose end is a
+ * its label in an `mm-edge-label` text. A class relation whose end is a
  * lollipop (`foo --() bar`) also carries `data-lollipop` (`from` or `to`): that
  * end names an interface, which is no node, even where a class has its name.
  * An editor's event delegation and the opt-in tooltips key on exactly these,
@@ -29,9 +29,7 @@
  * A render asked for tooltips (`tooltips: true` in its options), and only
  * that render, writes the whole label where the drawing does not show a name
  * or a label whole, as the text of a first child `<desc class="mm-full-label">`:
- * in a gantt row whose name the layout cut, the whole name; in a class or ER
- * relation row, which draws its label inside the row's text, the label
- * alone. The tooltip reads it in place of the drawn label (a `click`'s
+ * in a gantt row whose name the layout cut, the whole name. The tooltip reads it in place of the drawn label (a `click`'s
  * `<desc>`, which has no class, replaces the whole text instead), a text
  * child escaped as that one is, and a render without the option writes none.
  *

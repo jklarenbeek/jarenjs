@@ -86,7 +86,7 @@ describe('the UML label parts flow into the machine (state → workflow)', funct
     ]);
   });
 
-  it('the panel renderer draws the verbatim label, parts and all', function () {
+  it('the renderer draws the verbatim label, parts and all', function () {
     const svg = compileMermaid(src).toSvgString();
     assert.match(svg, /start \[ready\] \/ fetch/);
   });

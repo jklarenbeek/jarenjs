@@ -465,7 +465,7 @@ const RE_ENTITY_CODE = /#\w+;/g;
  * @returns {string}
  */
 function printClass(ast) {
-  const out = ['classDiagram'];
+  const out = ['classDiagram', ...directionLine(ast)];
   // a name only words may spell is written bare; any other in backticks
   const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n) && !RE_INNER_KEYWORD.test(n);
   const name = (/** @type {string} */ n) => (bare(n) ? n : `\`${backtickClassName(n)}\``);
@@ -597,6 +597,9 @@ function transitionLine(t) {
   return t.label ? `${t.from} --> ${t.to} : ${semicolonsCoded(t.label)}` : `${t.from} --> ${t.to}`;
 }
 
+/** The line that says which way a class, ER or state drawing runs, if its tree says. @param {any} ast */
+const directionLine = (ast) => (ast.direction == null ? [] : [`direction ${ast.direction}`]);
+
 /**
  * @param {any} ast
  * @param {boolean} declareAll declare every state at the top level first
@@ -604,7 +607,7 @@ function transitionLine(t) {
  * @returns {string}
  */
 function printStateLines(ast, declareAll, aliases) {
-  const out = ['stateDiagram-v2'];
+  const out = ['stateDiagram-v2', ...directionLine(ast)];
   const nested = ast.states.some((s) => s.parent != null) || ast.transitions.some((t) => t.parent != null);
   const aliased = new Set(aliases.values());
   // an aliased state is declared by its alias line before its first use
@@ -697,7 +700,7 @@ function erLabel(label) {
  * @returns {string}
  */
 function printEr(ast) {
-  const out = ['erDiagram'];
+  const out = ['erDiagram', ...directionLine(ast)];
   // a name with a space must be quoted to read back as one name, and one
   // with a quote is quoted with the quote as its code (a `;` quoted too, so
   // a coded name prints as it did when it held the quote); so is one Mermaid

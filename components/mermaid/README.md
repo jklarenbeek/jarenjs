@@ -160,9 +160,10 @@ flowchart LR
 Fully laid out: **flowchart**, **sequence**, **state** (through the
 flowchart engine via an adapter — states as rounded nodes, `[*]` as a
 filled start dot and an end ring around a dot, verbatim transition labels on the
-edges; composite states stay flattened in v1) and **gantt** (a real time
-axis — see below). Structured panels / chart: **class**, **ER**,
-**pie**. Parse-accepted with an
+edges; composite states stay flattened in v1), **class** and **ER** (boxes of
+compartments joined by their relations, with each end's triangle, diamond,
+arrowhead, lollipop or crow's foot) and **gantt** (a real time
+axis — see below). Chart: **pie**. Parse-accepted with an
 honest "not yet laid out" placeholder: mindmap, gitGraph, journey,
 timeline, quadrantChart, requirement. The benchmark's coverage scorecard reports this
 without hiding gaps.
@@ -386,7 +387,7 @@ panned off its own canvas.
 draws with a tooltip: flowchart, state and jaren-dag nodes and links, sequence
 actors (both boxes), messages, notes, block frames (`loop`, `alt`, `opt`,
 `par`, `critical`, `break`) and their labelled sections, class and ER boxes
-and the rows of their relations box, gantt rows and their dependency
+and relations, gantt rows and their dependency
 connectors. A node's tooltip
 reads its label and id, what flows into it and what it leads to, named by the
 neighbours' labels and the edges' own; an edge's reads its two ends and its
@@ -396,13 +397,11 @@ the same markers — a node group
 with `mm-node` and `data-id`, its name in an `mm-label` text; an edge with
 `mm-edge`, `data-edge`, `data-from` and `data-to`, its label in an
 `mm-edge-label` text — and the tooltip is built from those and the text in the
-DOM, so it needs no type's code. Where the drawing cuts or merges a name, the
+DOM, so it needs no type's code. Where the drawing cuts a name, the
 plugin's render (and `diagramToVnode(source, { tooltips: true })`) also keeps
 it whole in a `<desc class="mm-full-label">` that draws nothing: a gantt name
-cut to its column is shown whole, and a class or ER relation's label, drawn
-inside its row, is part of both ends' tooltips (`Dog` reads `from: Animal
-(extends)`). That `<desc>` is the only difference the opt-in makes to the SVG,
-and it is invisible: it draws nothing and only gives the row an accessible
+cut to its column is shown whole. That `<desc>` is the only difference the
+opt-in makes to the SVG, and it is invisible: it draws nothing and only gives the row an accessible
 description. With tooltips off the SVG is byte-for-byte what it would be if
 the option did not exist. A flowchart or class `click` line's own tooltip text
 (`click A "https://example.test" "Opens the docs"`) is shown instead of the
@@ -927,6 +926,18 @@ what follows now read on as states (`A --> B : x;` declares a state `;`,
 it was refused, and `A --> B :;` is refused, where it read. `toMermaid`
 prints every `;` of a transition label as `#59;`, where it printed one only
 where the line would have split.
+
+A class or an ER diagram is drawn as a diagram, its relations edges between
+its boxes (MERMAID-FORMAT §6), where it was a grid of boxes over a list of
+its relations: that list is the drawing's `<desc>` now. The markers are the
+ones it had — a box's `data-id`, a relation's `data-edge`, `data-from`,
+`data-to` and `data-lollipop` — and a relation's label is its
+`mm-edge-label`; the crow's feet, hollow ends, cardinalities and interfaces
+carry the classes `mm-arrowhead-line`, `mm-end-hollow`, `mm-cardinality` and
+`mm-interface`, which `styles/mermaid.css` themes. `toLayout()` of such a
+diagram is its scene, where it was none. A `direction LR` line (`TB`, `BT`,
+`RL`) in a class, ER or state diagram turns its drawing, and its tree carries
+it as `direction`; it was read and dropped.
 
 ## Exports
 

@@ -28,7 +28,7 @@ const END_ID = '__end';
 
 /**
  * Lay out a state AST through the flowchart engine.
- * @param {any} ast state AST ({ states, transitions })
+ * @param {any} ast state AST ({ direction?, states, transitions })
  * @param {import('./flowchart.js').FlowchartLayoutOptions} [options] how the labels are drawn
  * @returns {any} PositionedDiagram
  */
@@ -63,7 +63,7 @@ export function layoutState(ast, options = {}) {
   }
 
   return layoutFlowchart({
-    direction: 'TB',
+    direction: ast.direction ?? 'TB',
     nodes,
     edges,
     subgraphs: [],

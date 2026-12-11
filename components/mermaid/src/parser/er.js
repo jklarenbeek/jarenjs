@@ -12,7 +12,7 @@
  * tokens are preserved verbatim for a faithful, geometry-free model.
  */
 
-import { RE_ACC_BLOCK, RE_ACC_LINE, RE_LONE_COLON, accBlockEnd, collectBraceBody } from '../utils.js';
+import { RE_ACC_BLOCK, RE_ACC_LINE, RE_LONE_COLON, accBlockEnd, collectBraceBody, directionOf } from '../utils.js';
 import { failWith } from '../errors.js';
 
 /** An entity name: a run of non-space characters, or a quoted name that may hold spaces. */
@@ -285,6 +285,8 @@ export function parseEr(lines, lineOffset = 0) {
   const entityMap = new Map();
   const order = [];
   const relationships = [];
+  /** @type {string | null} the way the drawing runs, where a line says: the last one's, as in Mermaid */
+  let direction = null;
 
   const ensure = (/** @type {string} */ written) => {
     const { name, alias } = entityName(written);
@@ -447,9 +449,10 @@ export function parseEr(lines, lineOffset = 0) {
     else if (RE_LONE_COLON.test(line.replace(RE_QUOTED, '')) && !RE_ER_DIRECTIVE.test(line)) {
       failWith('mermaid/er/relationship', { line: written }, lineOffset + li + 1);
     }
+    else direction = directionOf(line) ?? direction;
   }
 
-  return { entities: order.map((n) => entityMap.get(n)), relationships };
+  return { ...(direction === null ? {} : { direction }), entities: order.map((n) => entityMap.get(n)), relationships };
 }
 
 /**

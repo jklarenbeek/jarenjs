@@ -121,7 +121,9 @@
 .mermaid .mm-edge-line.mm-edge-hidden { stroke: none; }
 .mermaid .mm-arrowhead { fill: var(--mm-line-color); stroke: var(--mm-line-color); }
 .mermaid .mm-arrowhead-line { fill: none; stroke: var(--mm-line-color); }
-.mermaid .mm-edge-label { fill: var(--mm-edge-label-text); }
+.mermaid .mm-end-hollow { fill: var(--mm-edge-label-bg); stroke: var(--mm-line-color); }
+.mermaid .mm-edge-label,
+.mermaid .mm-cardinality { fill: var(--mm-edge-label-text); }
 .mermaid .mm-edge-label-bg { fill: var(--mm-edge-label-bg); }
 /* a pie slice's separator stroke under a host-linked theme only: the
    charts pie renderer stamps it then, so a concrete theme keeps its #fff */

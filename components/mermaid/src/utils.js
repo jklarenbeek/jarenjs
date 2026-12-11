@@ -107,3 +107,13 @@ export function commentStart(line) {
   const colon = RE_LONE_COLON.exec(line);
   return colon !== null && colon.index < at ? -1 : at;
 }
+
+/**
+ * The way a class, ER or state diagram's `direction` line runs its drawing,
+ * or null for a line that is none.
+ * @param {string} line a trimmed line
+ * @returns {string | null}
+ */
+export function directionOf(line) {
+  return /^direction\s+(TB|BT|LR|RL)/.exec(line)?.[1] ?? null;
+}

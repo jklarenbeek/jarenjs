@@ -19,7 +19,7 @@
  * and relations preserve declaration order.
  */
 
-import { collectBraceBody, commentStart } from '../utils.js';
+import { collectBraceBody, commentStart, directionOf } from '../utils.js';
 import { readNodeClick } from './click.js';
 import { failWith } from '../errors.js';
 
@@ -350,6 +350,8 @@ export function parseClass(lines, lineOffset = 0) {
   const classMap = new Map();
   const order = [];
   const relations = [];
+  /** @type {string | null} the way the drawing runs, where a line says: the last one's, as in Mermaid */
+  let direction = null;
   /** @type {import('./click.js').NodeClick[]} */
   const clicks = [];
   /** @type {{ name: string, lineNo: number }[]} the namespaces still open, where each opened */
@@ -442,7 +444,10 @@ export function parseClass(lines, lineOffset = 0) {
     const space = RE_NAMESPACE_OPEN.exec(line);
     if (space !== null) { namespaces.push({ name: space[1], lineNo: lineOffset + li + 1 }); continue; }
     if (line === '}') { namespaces.pop(); continue; }
-    if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) continue;
+    if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) {
+      direction = directionOf(line) ?? direction;
+      continue;
+    }
 
     const rel = relationOf(line, lineOffset + li + 1);
     if (rel !== null) {
@@ -473,7 +478,7 @@ export function parseClass(lines, lineOffset = 0) {
 
   const open = namespaces.at(-1);
   if (open !== undefined) failWith('mermaid/class/body-unclosed', { name: open.name }, open.lineNo);
-  return { classes: order.map((n) => classMap.get(n)), relations, clicks };
+  return { ...(direction === null ? {} : { direction }), classes: order.map((n) => classMap.get(n)), relations, clicks };
 }
 
 /** What may hold a `;` Mermaid reads: a quoted string, a backtick name, an entity code (`#59;`). */

@@ -3,7 +3,7 @@
  * @file The Mermaid engine speaks the reader's language. A pseudo-locale
  * (every mermaid message id rendered as `⟦id⟧`, followed by the words it
  * was handed) renders a source for every parse diagnostic onto the error
- * card, every placeholder, the class and ER panels, a Gantt's accessible
+ * card, every placeholder, the class and ER titles, a Gantt's accessible
  * title and description, and the interactive viewer's controls: none of it
  * may show the English catalog's text, every diagnostic id must reach the
  * card, and every id must be reached. Without a catalog the card, the

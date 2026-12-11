@@ -18,7 +18,7 @@
  */
 
 import { failWith } from '../errors.js';
-import { commentStart, firstToken } from '../utils.js';
+import { commentStart, directionOf, firstToken } from '../utils.js';
 
 /**
  * Read a transition label's UML parts: `event [guard] / effect`, every
@@ -309,6 +309,8 @@ export function parseState(lines, lineOffset = 0, removed = []) {
   const stateMap = new Map();
   const order = [];
   const transitions = [];
+  /** @type {string | null} the way the drawing runs, where a line outside every composite says */
+  let direction = null;
   /** @type {string[]} */
   const parentStack = [];
   /** @type {number[]} the line each composite still open opened on */
@@ -462,6 +464,8 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // dropped without a word (`run-a`, `a{b : c`, `a - b`); a line that opens
     // with a keyword is that keyword's
     if (!KEYWORDS.has(firstToken(line))) failWith('mermaid/state/statement', { line }, lineNo);
+    // a composite's own direction, like its frame, is not drawn
+    if (parentStack.length === 0) direction = directionOf(line) ?? direction;
   };
 
   /**
@@ -603,5 +607,5 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     failWith('mermaid/state/composite-unclosed', { id: /** @type {string} */ (parentStack.at(-1)) }, /** @type {number} */ (openedOn.at(-1)));
   }
 
-  return { states: order.map((id) => stateMap.get(id)), transitions };
+  return { ...(direction === null ? {} : { direction }), states: order.map((id) => stateMap.get(id)), transitions };
 }

@@ -344,7 +344,7 @@ decides how it is drawn, and a state diagram's labels are read the same way
 
 The other types' drawn text reads the same way, without markdown strings: a
 sequence actor, message, note, block heading and section label, and a class
-or ER panel's heading and rows, break at `<br>` and decode their entity codes
+or ER box's heading and rows, break at `<br>` and decode their entity codes
 (`A->>B: I #9829; you #59; ok` draws `I ♥ you ; ok`), and the layout sizes
 each for its lines — a message's extra lines stack above its arrow and push
 what follows down, a block heading's (`loop one<br>two` draws `loop [one` over
@@ -475,7 +475,7 @@ relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end
 names an interface that is no class: the relation keeps the written name as
-that end, and the relations box marks the end (`data-lollipop`, §7), so a
+that end, and the drawing marks the end (`data-lollipop`, §7), so a
 class of the same name is not taken as it. A class is named without its generic
 wherever the generic is written (`class Square~Shape~`, `class Square~Shape~ {`,
 `Square~Shape~ <|-- Rect`, `Square~Shape~ : x` all name `Square`), as Mermaid
@@ -483,7 +483,7 @@ names it, and keeps the generic it is first written with as `generic`
 (`Shape`; `class A` then `class A~T~` keeps none, as in Mermaid), its blanks
 as written while a name's words join (`class A B~T note~` is `AB` of
 `T note`), which `toMermaid` prints after the name (in backticks where it
-holds a blank) and the panel draws as Mermaid does
+holds a blank) and the box draws as Mermaid does
 (`Square<Shape>`, `Map<K,V>`). A bare name reads its `~`s as Mermaid's lexer
 does: each `~` opens a generic the next `~` closes, an empty `~~` is dropped
 (`A~~B~~` is the class `AB`, `A~~B~T~` is `AB` of `T`), and the generic ends
@@ -504,9 +504,9 @@ any name and is refused (`` class `~A` ``, `` `~~` ``,
 `mermaid/class/backtick-lead`). `toMermaid` writes each `~` of a name and such
 a first character as its entity code (`` class `#126;A` ``,
 `` class `#110;ote A` ``), which both readers read as the name with its code
-and the panel draws as the character, and a bare name Mermaid reads as a
+and the box draws as the character, and a bare name Mermaid reads as a
 keyword (`link`, `note`, `click`, `_self`, …) or holding a `#` in backticks so coded. `toMermaid` writes a generic's nesting with the codes `#lt;` and `#gt;`,
-each `~` as the `<` or `>` the panel draws it as (`class Grid~List#lt;int#gt;~`;
+each `~` as the `<` or `>` the box draws it as (`class Grid~List#lt;int#gt;~`;
 a name that is not all words takes its generic inside its backticks,
 `` class `A B~T~` ``), which both readers read as one generic, kept with its
 codes, and both draw as the tree with `List~int~` draws (`Grid<List<int>>`).
@@ -521,7 +521,7 @@ but the class it names (`<<x y>> A`, `class A <<x>> <<y>>`,
 `:::style` (`class A:::c <<x>>` is refused, as Mermaid refuses it; `class A
 <<x>>` and `class A:::c` read), and a statement naming a class no line before it
 writes, on which Mermaid fails, is refused (`<<interface>> A` before `class A`,
-`mermaid/class/annotation-unwritten`): write the class first. The panel draws the first annotation as
+`mermaid/class/annotation-unwritten`): write the class first. The box draws the first annotation as
 `«interface»` above the name, as Mermaid draws it (the box's name, and its
 tooltip's, is still the class name), and `toMermaid` prints every annotation
 as a body line, a `}` in it as `#125;`. `class Name["label"]` sets the label, and
@@ -668,9 +668,13 @@ written (`Dogs [40]`), as Mermaid's does, and without it each share
 (`Dogs (53.3%)`).
 
 Every line of these types reads as a statement, or is skipped as a
-directive this tree does not model (`direction`, `classDef`, `class`,
+directive this tree does not model (`classDef`, `class`,
 `style`, `click` in a state diagram, `accTitle`, `accDescr`, a note), or is
-refused. A `;` ends no statement of a state diagram, as in Mermaid, whose
+refused. A `direction TB`, `BT`, `LR` or `RL` line is the `direction` member of a class,
+ER or state tree, the last one's where there are several, which the drawing
+runs by and `toMermaid` prints after the header; a tree that says none has
+none and runs `TB`, and a composite state's own is skipped, as its frame is
+not drawn. A `;` ends no statement of a state diagram, as in Mermaid, whose
 state lexer reads a `;` as a character of a name wherever a name stands:
 `A --> B; C` is a transition to the state `B;` and a state `C`, `a;b --> c`
 names `a;b`, and `B;`, `;a` and a lone `;` are each a state's name
@@ -1270,6 +1274,20 @@ to border, its label beside it; the canvas grows to hold both. Not routed
 around anything yet: an edge between neighbouring ranks that cuts the
 corner of a node beside its own (a wide fan-out).
 
+**A class or ER diagram is laid out as a flowchart of boxes**, from the top
+down or as its `direction` says, a wider gap between its ranks. A class is a box of compartments: its
+first annotation and its name, then its attributes, then its methods, a
+compartment with nothing in it left out; an entity is its alias or name over
+its attributes, their types, names, keys and comments lined up in columns.
+Each relation is an edge with the mark its operator names at each end — a
+hollow triangle (`<|`), a filled or a hollow diamond (`*`, `o`), an arrowhead
+(`<`), a ring at an interface's name (`()`) — or the crow's foot of its
+cardinality (`||` two bars, `|o` a bar and a ring, `}|` a foot and a bar, `}o`
+a foot and a ring, in words the same); dashed for `..`, its label in the
+middle and a class relation's cardinalities beside its ends, on the side
+with nothing under them. The interface of `foo --() bar` is a name of its
+own at the lollipop's end, whatever class is called `bar`.
+
 **Labels that would overlap stand in rows.** A flowchart (or state chart)
 keeps the layout above unless two of its edge labels overlap there or two
 of its drawn edges run on one line (an invisible link draws none); then it
@@ -1354,15 +1372,16 @@ and `data-id`, its name in an `mm-label` text, and an edge an element with the
 class `mm-edge`, `data-edge`, `data-from` and `data-to`, its label in an
 `mm-edge-label` text. A sequence actor's head and foot boxes are both nodes of
 the participant id and a message an edge (`data-edge` its position among the
-messages); a class's or an entity's box is a node of its name and each row of
-the relations box an edge (its position among the relations); a gantt row is a
+messages); a class's or an entity's box is a node of its name and each
+relation an edge (its position among the relations); a gantt row is a
 node of its task id and a dependency connector an edge from the prerequisite
-to the dependent task (its position among the connectors). A relations row
-whose class relation has a lollipop at one end also carries
+to the dependent task (its position among the connectors). A class relation
+with a lollipop at one end also carries
 `data-lollipop="from"` or `"to"`: that end's `data-from` or `data-to` is the
 interface's written name, which is no node even where a class has the name,
-so a reader keys no node on it. A pie, a
-placeholder and an error draw none. A node a `click` gave tooltip text carries
+so a reader keys no node on it. A class or ER drawing's `<title>` says which
+it is, and its `<desc>` lists its relations as the source words them. A pie, a
+placeholder and an error draw no node. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
 SVG stays well-formed whatever it holds. A sequence note is a group with the
@@ -1373,8 +1392,7 @@ frame. A render asked for tooltips (`tooltips: true` in the render options,
 which `mermaidPlugin({ tooltips: true })` passes) also writes, where the
 drawing does not show a name or label whole, a first child
 `<desc class="mm-full-label">` holding it: in a gantt row whose name the
-layout cut, the whole name; in a class or ER relations row, which draws the
-label inside the row's text, the label alone. A `<desc>` is invisible: it
+layout cut, the whole name. A `<desc>` is invisible: it
 draws nothing and only gives the element an accessible description. A render
 without the option writes none, so its SVG is byte-for-byte what it would be
 if the option did not exist. The opt-in tooltips read exactly these markers.

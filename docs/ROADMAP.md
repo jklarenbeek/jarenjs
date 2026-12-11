@@ -289,7 +289,7 @@ delete it or fix it.
     its alias through `state-to-workflow`, `state-to-statechart` and the
     drawing; `toMermaid` prints an id holding `<br/>` as it stands, which
     Mermaid reads as the id `a<br>b`.
-- [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
+- [ ] **Full layout for the secondary types** — mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard). A class diagram's namespaces and notes are not drawn.
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):
   - an edge between neighbouring ranks is still one straight segment from

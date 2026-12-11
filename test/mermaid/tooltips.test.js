@@ -512,19 +512,19 @@ describe('tooltips — every type that draws something to point at', () => {
     assert.strictEqual(message(0).getAttribute('tabindex'), '0');
   });
 
-  it('names a class and an entity by its box, and its relations by their rows', () => {
+  it('names a class and an entity by its box, and its relations by their ends and label', () => {
     const cls = figure('classDiagram\n  class Animal {\n    +name\n  }\n  Animal <|-- Dog : extends\n  Animal <|-- Cat');
     attachDiagramTooltips(cls.el, { document: cls.document });
-    assert.strictEqual(say(cls, cls.node('Animal')), 'Animal\nto: Dog, Cat');
-    assert.strictEqual(say(cls, cls.node('Dog')), 'Dog\nfrom: Animal');
-    assert.strictEqual(say(cls, all(cls, '.mm-edge', 'data-edge', 0)[0]), 'Animal → Dog');
-    assert.strictEqual(cls.svg.querySelectorAll('.mm-node').length, 3, 'the relations box is not a class');
+    assert.strictEqual(say(cls, cls.node('Animal')), 'Animal\nto: Dog (extends), Cat');
+    assert.strictEqual(say(cls, cls.node('Dog')), 'Dog\nfrom: Animal (extends)');
+    assert.strictEqual(say(cls, all(cls, '.mm-edge', 'data-edge', 0)[0]), 'Animal → Dog (extends)');
+    assert.strictEqual(cls.svg.querySelectorAll('.mm-node').length, 3);
 
     const er = figure('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    string name PK\n  }');
     attachDiagramTooltips(er.el, { document: er.document });
-    assert.strictEqual(say(er, er.node('CUSTOMER')), 'CUSTOMER\nto: ORDER');
-    assert.strictEqual(say(er, er.node('ORDER')), 'ORDER\nfrom: CUSTOMER');
-    assert.strictEqual(say(er, all(er, '.mm-edge', 'data-edge', 0)[0]), 'CUSTOMER → ORDER');
+    assert.strictEqual(say(er, er.node('CUSTOMER')), 'CUSTOMER\nto: ORDER (places)');
+    assert.strictEqual(say(er, er.node('ORDER')), 'ORDER\nfrom: CUSTOMER (places)');
+    assert.strictEqual(say(er, all(er, '.mm-edge', 'data-edge', 0)[0]), 'CUSTOMER → ORDER (places)');
   });
 
   it('names an annotated class by its name, the «annotation» drawn above it no part of its name', () => {
@@ -840,13 +840,13 @@ describe('tooltips — no image role hides another target', () => {
   });
 });
 
-describe('tooltips — the text a relation row merges and a gantt row cuts', () => {
+describe('tooltips — a relation\'s label and the text a gantt row cuts', () => {
   const CLASS = 'classDiagram\n  Animal <|-- Dog : extends\n  Animal <|-- Cat\n  Dog --> Bone : chews<br>daily\n  foo --() bar : lol';
   const LONG = 'A very very very very very long task name that will surely be cut off somewhere';
   const GANTT_FITS = 'gantt\n  dateFormat YYYY-MM-DD\n  section S\n  A task :a1, 2024-01-01, 3d\n  B task :after a1, 2d';
   const GANTT_LONG = `gantt\n  dateFormat YYYY-MM-DD\n  section S\n  ${LONG} :a1, 2024-01-01, 3d\n  Short :after a1, 2d`;
 
-  it('gives a class relation\'s label to its two ends and its row', () => {
+  it('gives a class relation\'s label to its two ends and its line', () => {
     const f = figure(CLASS, { tooltips: true });
     attachDiagramTooltips(f.el, { document: f.document });
     assert.strictEqual(say(f, f.node('Animal')), 'Animal\nto: Dog (extends), Cat');
@@ -859,7 +859,7 @@ describe('tooltips — the text a relation row merges and a gantt row cuts', () 
     assert.strictEqual(row(0).getAttribute('aria-label'), 'Animal → Dog (extends)');
   });
 
-  it('gives an ER relationship\'s label to its two ends and its row', () => {
+  it('gives an ER relationship\'s label to its two ends and its line', () => {
     const f = figure('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER ||--|{ LINE : contains', { tooltips: true });
     attachDiagramTooltips(f.el, { document: f.document });
     assert.strictEqual(say(f, f.node('CUSTOMER')), 'CUSTOMER\nto: ORDER (places)');
@@ -908,22 +908,20 @@ describe('tooltips — the text a relation row merges and a gantt row cuts', () 
     assert.strictEqual(say(f, f.node('Bar')), 'Bar\nfrom: Foo (uses)');
   });
 
-  it('writes the whole text only for a render asked for tooltips, only where the drawing cuts or merges it', () => {
+  it('writes the whole text only for a render asked for tooltips, only where the drawing cuts it', () => {
     const LABELLED = ['erDiagram\n  C ||--o{ O : places', CLASS, GANTT_LONG];
     for (const source of LABELLED) {
       for (const options of [{}, { tooltips: false }, { tooltips: 'yes' }, { interactive: true }])
         assert.deepStrictEqual(fullLabels(diagramToVnode(source, options)), [], `${JSON.stringify(options)}\n${source}`);
     }
     assert.deepStrictEqual(LABELLED.map((s) => fullLabels(diagramToVnode(s, { tooltips: true }))),
-      [['places'], ['extends', 'chews daily', 'lol'], [LONG]]);
-    // a name that fits and a relation without a label carry none
+      [[], [], [LONG]], 'a relation draws its label whole');
+    // a name that fits carries none
     for (const source of [GANTT_FITS, 'classDiagram\n  Animal <|-- Dog', FLOW, 'sequenceDiagram\n  Note over A: n\n  A->>B: hi'])
       assert.deepStrictEqual(fullLabels(diagramToVnode(source, { tooltips: true })), [], source);
   });
 
   it('escapes the whole text as the serializer escapes any text', () => {
-    const svg = renderToString(diagramToVnode('classDiagram\n  A <|-- B : x <&> "q" \'s #59; y', { tooltips: true }));
-    assert.ok(svg.includes('<g class="mm-edge" data-edge="0" data-from="A" data-to="B"><desc class="mm-full-label">x &lt;&amp;&gt; "q" \'s ; y</desc>'), svg);
     const gantt = renderToString(diagramToVnode(`gantt\n  dateFormat YYYY-MM-DD\n  section S\n  ${LONG} <&> #59; :a1, 2024-01-01, 3d`, { tooltips: true }));
     assert.ok(gantt.includes(`<desc class="mm-full-label">${LONG} &lt;&amp;&gt; ;</desc>`), gantt);
   });
