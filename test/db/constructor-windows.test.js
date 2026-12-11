@@ -1108,11 +1108,11 @@ describe('entities: an operator projection runs per fetched row', () => {
       $for: { s: { $for: { p: P }, $return: { k: '$p.id', n: '$p.name' } } },
       $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: { $eq: ['$q.ownerId', '$s.k'] }, $return: '$q' }] },
       $where: { $gt: [{ $count: '$g[*]' }, 0] }, $orderby: [{ $key: '$s.k', $dir: 'desc' }],
-      $return: [{ $count: '$g[*]' }, { $upper: '$s.n' }, { again: { $count: '$g[*]' } }] }, 0, 1] }, 'row'],
+      $return: [{ $count: '$g[*]' }, { $upper: '$s.n' }, { again: { $count: '$g[*]' } }] }, 0, 2] }, 'row'],
     // a group join read otherwise than by its count is the engine's
     ['a constructor over a group join it reads', { $for: { p: P },
       $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' }] }, $orderby: ['$p.id'],
-      $return: { ...upper, g: '$g[*].kind' } }, 'set'],
+      $return: { ...upper, g: ['$g[*].kind'] } }, 'set'],
   ];
 
   it('one binding or a join streams the return over its rows, a hop\'s value fetched beside them, a FLWOR the planner rewrites included', async () => {
@@ -1125,7 +1125,7 @@ describe('entities: an operator projection runs per fetched row', () => {
           const label = `${host}: ${name}`;
           const explained = await store.explain(document);
           assert.equal(explained.mode, mode, label);
-          assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', label);
+          assert.equal(reasonId(explained.residual.reasons[0].reason), name === 'a constructor over a group join it reads' ? 'kind.let' : 'entity.projection', label);
           assert.equal(explained.streaming, mode === 'row' ? 'row' : 'buffered', label);
           assert.equal(explained.sql === null, mode === 'set', label);
           // one binding and no hop is the binding's own selection, its columns under their own names
