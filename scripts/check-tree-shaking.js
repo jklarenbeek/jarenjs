@@ -934,7 +934,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,261,000 (measured 1260273): a JSON member read and an ASCII case fold spelled alike on SQLite and PostgreSQL (relational, the two dialect vocabularies), a unique index term under a collation PostgreSQL has none of refused at open (physical), and a read by the whole key marked one row (store, entity).
 // Raised to 1,275,500 (measured 1275010): two stores of one file on one thread waiting for each other's commit, an owner's lease and the migration notice read at a deferred transaction's first statement, names held to PostgreSQL's 63 bytes (store, thread-writers, ddl, engine-metadata, namespace-sql 6801), an $or of pairs as one membership and a descending page's two branches (emit, algebra, plan 3201), a relational document's numbers, whole-number and lenient JSON reads (relational, sqlite-relational 2312), live queries read again for another process's commits (live, live-poll, live-time 1396), and the refusals these name (errors 930); the rest net +113.
 // Raised to 1,277,000 (measured 1276527): a deferred transaction's first statement waiting for another store of the thread that holds the file's write lock, and its refusal naming that store's transactions (store 1367, thread-writers 112, errors 38).
-if (clientBytes > 1277000)
+// Raised to 1,292,500 (measured 1291742): on PostgreSQL an index keying a string no schema bounds by its prefix, with the comparisons, windows, pages and extremes that seek it, the keys read back and the duplicate it refuses named (emit 6406, ddl 4393, query 2248, text-prefix 737, errors 391, and about 1040 across invariants, relational, jobs, dialect, store, program-spellings, introspect, model and others).
+if (clientBytes > 1292500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
