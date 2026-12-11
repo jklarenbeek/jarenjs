@@ -128,14 +128,16 @@ describe('a subgraph is a frame of its own', () => {
     // two of one name, and a node two list
     const twice = { ...doc, ast: { ...ast, subgraphs: [{ id: 's', label: 's', direction: null, nodes: ['x'] }, { id: 's', label: 's', direction: null, nodes: ['x', 'y'] }] } };
     const pair = layoutDiagram(twice).subgraphs;
-    assert.ok(pair.every((/** @type {any} */ sg) => sg.w > 0) && apart(pair[0], pair[1]));
+    const x = layoutDiagram(twice).nodes[0];
+    assert.deepEqual([x.id, pair.length], ['x', 2]);
+    assert.ok(apart(pair[0], pair[1]) && within(pair[0], x) && apart(pair[1], x));
   });
 });
 
 describe('a link to a subgraph ends at its frame', () => {
   it('as one from a subgraph does, and draws no node for it', () => {
     for (const direction of ['TB', 'BT', 'LR', 'RL']) {
-      const scene = checkFrames(`flowchart ${direction}\n subgraph s [Core]\n A --> B\n A --> B2\n end\n D -->|to| s\n s --> C`);
+      const scene = checkFrames(`flowchart ${direction}\n subgraph s [Core]\n A --> B\n A --> B2\n end\n D -->|goes to what it holds| s\n s --> C`);
       const s = scene.subgraphs[0];
       assert.deepEqual(scene.nodes.map((/** @type {any} */ n) => n.id), ['A', 'B', 'B2', 'D', 'C']);
       const [, , into, out] = scene.edges;
@@ -151,6 +153,13 @@ describe('a link to a subgraph ends at its frame', () => {
     const { nodes } = layoutOf('flowchart TB\n subgraph s\n A\n B --> B2\n end\n D --> s\n s --> C');
     const y = new Map(nodes.map((/** @type {any} */ n) => [n.id, n.y]));
     for (const id of ['A', 'B', 'B2']) assert.ok(y.get('D') < y.get(id) && y.get(id) < y.get('C'), id);
+  });
+
+  it('moves the frame to where its links come from', () => {
+    const { nodes } = layoutOf('flowchart TB\n r --> D\n r --> E\n r --> F\n D --> A\n subgraph s\n A --> B --> C --> X\n end');
+    const middle = new Map(nodes.map((/** @type {any} */ n) => [n.id, n.x + n.w / 2]));
+    for (const id of ['A', 'B', 'C', 'X']) assert.equal(middle.get(id), middle.get('D'), id);
+    assert.equal(middle.get('r'), middle.get('E'));
   });
 
   it('between two frames, one in another too', () => {

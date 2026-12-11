@@ -29,8 +29,8 @@ const COLUMN_GAP = 14;
 const MIN_W = 90;
 /** The gap between two ranks: a mark and a cardinality at each end, and the label between them. */
 const RANK_SEP = 88;
-/** How far from an edge's end its cardinality stands, and how far beside the line. */
-const CARD_ALONG = 22;
+/** How far from an edge's end its cardinality stands, the nearest first, and how far beside the line. */
+const CARD_ALONG = [22, 36, 50];
 const CARD_ASIDE = 6;
 
 /**
@@ -200,25 +200,27 @@ const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h
 /**
  * Where the words beside an edge's end stand: past its mark along the edge,
  * to the right of a line that runs down or above one that runs across, or
- * on its other side where fewer of the things drawn there lie under them.
+ * on its other side, or further along, where fewer of the things drawn there
+ * lie under them.
  * @param {{ x: number, y: number }} tip @param {{ x: number, y: number }} next
  * @param {string} text
  * @param {{ x: number, y: number, w: number, h: number }[]} drawn
  */
 function beside(tip, next, text, drawn) {
   const length = Math.hypot(next.x - tip.x, next.y - tip.y) || 1;
-  const along = Math.min(CARD_ALONG, length / 2);
-  const x = tip.x + ((next.x - tip.x) / length) * along;
-  const y = tip.y + ((next.y - tip.y) / length) * along;
   const lines = readTextLines(text);
   const w = widest(lines);
   const h = lines.length * ROW_H;
   const across = Math.abs(next.x - tip.x) > Math.abs(next.y - tip.y);
-  const sides = (across ? [[x - w / 2, y - CARD_ASIDE - h], [x - w / 2, y + CARD_ASIDE]]
-    : [[x + CARD_ASIDE, y - h / 2], [x - CARD_ASIDE - w, y - h / 2]])
-    .map(([left, top]) => ({ x: left, y: top, w, h }));
-  const under = sides.map((box) => drawn.filter((other) => overlaps(box, other)).length);
-  const box = sides[under[1] < under[0] ? 1 : 0];
+  const places = CARD_ALONG.flatMap((far) => {
+    const along = Math.min(far, length / 2);
+    const x = tip.x + ((next.x - tip.x) / length) * along;
+    const y = tip.y + ((next.y - tip.y) / length) * along;
+    return across ? [[x - w / 2, y - CARD_ASIDE - h], [x - w / 2, y + CARD_ASIDE]]
+      : [[x + CARD_ASIDE, y - h / 2], [x - CARD_ASIDE - w, y - h / 2]];
+  }).map(([left, top]) => ({ x: left, y: top, w, h }));
+  const under = places.map((box) => drawn.filter((other) => overlaps(box, other)).length);
+  const box = places[under.indexOf(Math.min(...under))];
   return { box, x: coord(box.x), y: coord(box.y + 14), lines };
 }
 

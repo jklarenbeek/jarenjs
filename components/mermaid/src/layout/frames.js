@@ -136,39 +136,22 @@ function nodesIn(frame) {
 const MAX_PAIRS = 20000;
 
 /**
- * Each link's ends as nodes, and the pairs of nodes the links rank. A link
- * to a frame goes to a node the frame begins with, one no link in the frame
- * leads to (any, in a cycle), and each of those ranks past the link's other
- * end; a link from a frame leaves one it ends with, likewise.
+ * Each link's ends as nodes, and the pairs of nodes the links rank: a link
+ * to a frame may go to any node in it, and each ranks past the link's other
+ * end; a link from a frame likewise.
  * @param {any} ast flowchart AST @param {Frames} frames
  * @returns {{ ends: { from: string[], to: string[] }[], pairs: { from: string, to: string }[] }}
  */
 export function linkFrames(ast, frames) {
   const frameOf = (/** @type {string} */ id) => frames.home.get(id) ?? null;
-  // how deep the deepest frame is in which a link leads to, or from, a node
-  /** @type {Map<string, number>} */
-  const led = new Map();
-  /** @type {Map<string, number>} */
-  const leads = new Map();
-  for (const e of ast.edges) {
-    if (e.from === e.to) continue;
-    const depth = sharedFrame(frameOf(e.from), frameOf(e.to))?.depth ?? -1;
-    led.set(e.to, Math.max(led.get(e.to) ?? -1, depth));
-    leads.set(e.from, Math.max(leads.get(e.from) ?? -1, depth));
-  }
-  const free = (/** @type {Frame} */ frame, /** @type {Map<string, number>} */ linked) => {
-    const inside = nodesIn(frame);
-    const out = inside.filter((id) => (linked.get(id) ?? -1) < frame.depth);
-    return out.length > 0 ? out : inside;
-  };
   const named = (/** @type {string} */ id) => (frames.named.has(id) ? frames.byId.get(id) : undefined);
   /** @type {{ from: string, to: string }[]} */
   const pairs = [];
   const ends = ast.edges.map((/** @type {any} */ e) => {
     const from = named(e.from);
     const to = named(e.to);
-    let starts = from === undefined ? [e.from] : free(from, leads);
-    let stops = to === undefined ? [e.to] : free(to, led);
+    let starts = from === undefined ? [e.from] : nodesIn(from);
+    let stops = to === undefined ? [e.to] : nodesIn(to);
     // a link between a frame and what it holds joins two nodes in it
     if (from !== undefined && holds(from, to ?? frameOf(e.to))) {
       const inner = new Set(to === undefined ? stops : nodesIn(to));

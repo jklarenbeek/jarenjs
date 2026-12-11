@@ -10,6 +10,7 @@ import * as assert from 'node:assert/strict';
 
 import { compileMermaid, parseMermaid, renderMermaid, toMermaid } from '@jarenjs/mermaid';
 import { renderToString } from '@jarenjs/view';
+import { textWidth } from '@jarenjs/view/helpers';
 
 const layoutOf = (/** @type {string} */ source) => compileMermaid(source).toLayout();
 const svgOf = (/** @type {string} */ source) => renderToString(renderMermaid(source));
@@ -155,7 +156,7 @@ describe('a relation is an edge with the marks its ends name', () => {
     const cards = edges.flatMap((/** @type {any} */ e) => e.cards);
     assert.deepEqual(cards.map((/** @type {any} */ c) => c.lines[0]), ['1', '1..*', 'a very long cardinality', '0..1', 'x', 'y', '0..*', '1']);
     for (const card of cards) {
-      assert.ok(card.x >= 0 && card.x < width, `${card.lines[0]} at ${card.x} of ${width}`);
+      assert.ok(card.x >= 0 && card.x + textWidth(card.lines[0], 13) < width, `${card.lines[0]} at ${card.x} of ${width}`);
       for (const box of boxes) {
         assert.ok(!(card.x >= box.x && card.x < box.x + box.w && card.y - 4 >= box.y && card.y - 4 < box.y + box.h), `${card.lines[0]} in ${box.id}`);
       }
@@ -165,6 +166,30 @@ describe('a relation is an edge with the marks its ends name', () => {
     assert.deepEqual(layoutOf('classDiagram\n  A "" --> B').edges[0].cards, []);
   });
 
+  it('finds the words beside its ends a place of their own where several meet', () => {
+    let seed = 5;
+    const next = (/** @type {number} */ n) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * n);
+    };
+    let words = 0;
+    let covered = 0;
+    for (let run = 0; run < 60; run++) {
+      const count = 3 + next(5);
+      const lines = Array.from({ length: count + next(4) }, () => `  C${next(count)} "${['1', '0..*', 'many of them', 'a'][next(4)]}" --> "${
+        ['1', '0..1', 'some words', '*'][next(4)]}" C${next(count)}${next(2) === 1 ? ' : label' : ''}`);
+      const { edges } = layoutOf('classDiagram\n' + lines.join('\n'));
+      const cards = edges.flatMap((/** @type {any} */ e) => e.cards.map((/** @type {any} */ c) => ({ x: c.x, y: c.y - 14, w: textWidth(c.lines[0], 13), h: 20 })));
+      const labels = edges.flatMap((/** @type {any} */ e) => (e.label === null ? [] : [{ x: e.label.x - e.label.w / 2, y: e.label.y - e.label.h / 2, w: e.label.w, h: e.label.h }]));
+      cards.forEach((/** @type {any} */ card, /** @type {number} */ i) => {
+        words++;
+        if ([...cards.slice(i + 1), ...labels].some((other) => !apart(card, other))) covered++;
+      });
+    }
+    // one in twelve, where one in five would at its first place
+    assert.ok(covered < words / 8, `${covered} of ${words}`);
+  });
+
   it('gives a lollipop an interface of its own, no class of that name', () => {
     const source = 'classDiagram\n  class bar\n  foo --() bar\n  bar ()-- baz';
     const { boxes, interfaces, edges } = layoutOf(source);
@@ -172,6 +197,9 @@ describe('a relation is an edge with the marks its ends name', () => {
     assert.deepEqual(interfaces.map((/** @type {any} */ b) => b.name), ['bar', 'bar']);
     assert.deepEqual(edges.map((/** @type {any} */ e) => [e.from, e.to, e.lollipop, e.marks]),
       [['foo', 'bar', 'to', [null, 'lollipop']], ['bar', 'baz', 'from', ['lollipop', null]]]);
+    // one at each end names two classes
+    const both = layoutOf('classDiagram\n  A ()--() B');
+    assert.deepEqual([both.boxes.length, both.interfaces.length, both.edges[0].lollipop], [2, 0, null]);
     const drawing = renderMermaid(source);
     assert.equal(marked(drawing, 'mm-interface').length, 2);
     assert.equal(marked(drawing, 'mm-node').length, 3);

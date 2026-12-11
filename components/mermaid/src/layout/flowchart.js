@@ -222,8 +222,7 @@ function layoutPass(chart, options, rows) {
   // 2. Rank assignment (longest path, a cycle's closing edges left out).
   const rank = rankNodes(ast.nodes, joined === null ? ast.edges : joined.pairs);
   if (joined !== null) {
-    // of the nodes a frame begins or ends with, the middle one of its first
-    // or its last rank
+    // of the nodes in a frame, the middle one of its first or its last rank
     const pick = (/** @type {string[]} */ ids, /** @type {(...ranks: number[]) => number} */ most) => {
       const at = ids.reduce((r, id) => most(r, rank.get(id) ?? r), rank.get(ids[0]) ?? 0);
       const there = ids.filter((id) => rank.get(id) === at);
