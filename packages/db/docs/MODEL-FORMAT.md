@@ -4678,10 +4678,12 @@ a number appears only where `capabilities.rowEstimates` is filled):
   reaches (§10.1), which the statement reads as a projection does, as a
   correlated subselect beside the rows, and the return reads that value where
   the document writes the hop: no item where the hop reaches no row or the row
-  does not carry the member, as the engine's hop answers. A hop that may reach
-  several rows read as a value and a FLWOR the planner
-  rewrites before it plans it — a source it flattens, a group join's `$let`
-  read only by its count, which it inlines — stay in the engine;
+  does not carry the member, as the engine's hop answers. Where the planner
+  rewrites the FLWOR the return runs as the document writes it: over a nested
+  source it flattens, the source's variable read as the shape the source
+  returns for the row, and over a group join's `$let` read only by its count,
+  the count read as a hop's. A hop that may reach several rows read as a value
+  stays in the engine;
 - a collection's conjunct after one that can raise — one the engine decides,
   or one that runs as a registered function — which runs as a registered function itself
   where the driver registers one, else in the engine (`predicate.afterRaising`):

@@ -394,26 +394,6 @@ delete it or fix it.
   those counted too, each such RDATE and EXDATE placed at its instant
   through the zone's offset pieces, and the UNTIL read at each run's
   unshifted wall clock.
-- [ ] **An entity operator projection over a FLWOR the planner rewrites has no
-  row residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
-  proves runs per fetched row (`row`) over one entity binding or an INNER
-  equijoin of several, windows included, a hop's count or the member a keyed
-  hop reaches fetched beside the rows. Where the planner rewrites the FLWOR
-  before it plans it — a nested `$for` source it flattens into its bindings, a
-  group join's `$let` read only by its count, which it inlines into the
-  return — the return no longer
-  runs as the document writes it, and the document is the set residual
-  (`entity.projection`). Wanted: the return the document writes run over the
-  rows the rewritten FLWOR fetches, each name it binds read from the row or the
-  value that stands for it, so those operator projections and their windows
-  stream as `row` too. Every other shape of
-  the former umbrella (a distinct over an object, an array, an operator or the
-  document — structural equality, not a missing plan —, a distinct with its
-  own ordering, `entity.distinct`; hops chained, ordered inside, correlated
-  across families or by inequalities alone, `entity.hopShape`; a hop that may
-  reach several rows read as a value; operators outside the proven list)
-  answers right in the engine and is the documented
-  boundary (§10.6), where `explain()` names each reason.
 - [ ] **SQLite row estimates.** Wait on a per-statement estimate API in
   `node:sqlite` or `bun:sqlite`; neither exposes one, so `rowEstimates` stays
   absent on SQLite, which also lacks a statement timeout (a server timeout is
@@ -537,33 +517,6 @@ delete it or fix it.
   first 128 characters, which no write outgrows. Wanted: an index that keys a
   bounded image of a number too (the double it reads as, with the comparison
   spelled to read it) so no write is refused, read back by `introspect()`.
-- [ ] **On PostgreSQL a load's scalar `after` over a `numeric` key without the
-  store's key CHECK, and such a key at or past 2^53, still compare bare.** A
-  table an earlier release created holds a writer's digits until
-  `planColumnUpgrade` adds the CHECK: its literals, lists, joins, hops, pairs
-  in one row, a query's, a load's and an include's ordering compare the key as
-  the doubles the engine holds, and a page's keyset continuation carries the
-  digits of a row another writer re-keyed (`"key": "5.99999999999999999999"`),
-  so every row is paged once; but a load's scalar `after` (`load({ orderBy,
-  take, after: 6 })`) positions no row among the keys that round to its
-  number, so a walk by it can step past a row another writer re-keyed, and
-  such a table's load ordered by the key is sorted, not read in the key's
-  index order. At or past 2^53 the CHECK leaves a writer's digits their own,
-  so a pair and an ordering compare such a key exactly where another writer
-  may have spelled it otherwise. Wanted: a scalar `after` that resumes exactly
-  over such a key, and the order of a key past 2^53 read as the double.
-- [ ] **On PostgreSQL, on a store that validates nothing, a list holding both
-  kinds over a member of one type reads every document without the member.**
-  The branch of the other kind reads the member from the document, since a store that validates nothing may
-  hold that kind there, and stands beside the member's column read NULL, which
-  is what the column holds for such a document, so the member's index finds
-  those rows (one run: 20,000 documents, a number member, a mixed list 39 ms
-  before, 2.2 ms now, where a list of numbers takes 2.0 ms). A document without
-  the member, or with a `null` there, is such a row too, so the branch reads
-  each of them (half the documents without the member: 4.8 ms). A store that
-  validates its writes has no such branch (the schema keeps the member's
-  kind). Wanted: an index that keys the member's other kind, so a store that
-  validates nothing seeks it without the documents that lack the member.
 - [ ] **Several processes sharing one store namespace: the notice's reach.**
   A migration that gives notice (`migrate(..., { notice })`)
   fences every store opened with `notice` once it raised the epoch, without a
