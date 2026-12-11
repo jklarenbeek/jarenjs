@@ -3809,9 +3809,13 @@ const PRECISIONS = Object.freeze({
  * themselves, a value beyond the double range as `Infinity`, and one so small
  * that it reads as zero as `0`. SQLite's infinities spell as JavaScript's.
  * @param {any} dialect @param {string} ref - the quoted column
+ * @param {boolean} [argument] - whether `ref` is a function's argument, whose value PostgreSQL 18 plans the
+ *   function's body with: the cast below refuses a number past the double range, and the plan drops it only where
+ *   a condition it may work out itself answers before it, so the range is told by comparisons. A rebuild's copy keeps
+ *   its text, which a link an earlier release planned holds
  * @returns {string}
  */
-function numberTextSql(dialect, ref) {
+function numberTextSql(dialect, ref, argument = false) {
   const postgres = dialect.name === 'postgres';
   const q = dialect.quoteIdentifier;
   const [abs, substr, at, length, rtrim, replace] = postgres
@@ -3861,11 +3865,9 @@ function numberTextSql(dialect, ref) {
     + `FROM (SELECT ${d}, ${length}(${d}) AS ${k}, ${n} FROM (${shortest}) AS ${q('_jaren_shortest')}) AS ${q('_jaren_digits')}`;
   const outside = postgres
     ? `WHEN ${ref} IN ('NaN', 'Infinity', '-Infinity') THEN CAST(${ref} AS TEXT) `
-      // the double range told by comparisons alone: PostgreSQL 18 plans a function's body with its
-      // argument's value, and drops the spelling below, whose cast refuses a number past the
-      // range, only where a condition it may work out then answers before it
-      + `WHEN ${abs}(${ref}) >= ${decimalEdge(Infinity, 'low')} THEN CASE WHEN ${ref} < 0 THEN '-Infinity' ELSE 'Infinity' END `
-      + `WHEN ${abs}(${ref}) <= ${decimalEdge(0, 'high')} THEN '0' `
+      + (argument ? `WHEN ${abs}(${ref}) >= ${decimalEdge(Infinity, 'low')} OR ${abs}(${ref}) <= ${decimalEdge(0, 'high')} `
+        : `WHEN NOT pg_catalog.pg_input_is_valid(CAST(${ref} AS TEXT), 'double precision') `)
+      + `THEN CASE WHEN ${abs}(${ref}) < 1 THEN '0' WHEN ${ref} < 0 THEN '-Infinity' ELSE 'Infinity' END `
     : `WHEN ${ref} = 9e999 THEN 'Infinity' WHEN ${ref} = -9e999 THEN '-Infinity' `;
   return `CASE WHEN ${ref} IS NULL THEN NULL ${outside}WHEN ${ref} = 0 THEN '0' `
     + `ELSE CASE WHEN ${ref} < 0 THEN '-' ELSE '' END || (${spelled}) END`;
@@ -3936,7 +3938,7 @@ function retypedSql(dialect, ref, from, to, type, spelled = (column) => numberTe
 function numberTextFunction(dialect) {
   const name = dialect.quoteIdentifier(NUMBER_TEXT_FUNCTION);
   return {
-    create: `CREATE FUNCTION ${name}(numeric) RETURNS text LANGUAGE sql AS ${dialect.stringLiteral(`SELECT ${numberTextSql(dialect, '$1')}`)}`,
+    create: `CREATE FUNCTION ${name}(numeric) RETURNS text LANGUAGE sql AS ${dialect.stringLiteral(`SELECT ${numberTextSql(dialect, '$1', true)}`)}`,
     drop: `DROP FUNCTION ${name}(numeric)`,
     call: (ref) => `${name}(${ref})`,
   };
