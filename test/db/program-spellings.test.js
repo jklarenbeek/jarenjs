@@ -79,9 +79,9 @@ const shapeModels = () => SHAPES.flatMap((match) => [ownedModel(match), physical
 
 describe('the spellings of an installed program', () => {
   it('are the earlier releases\' and this release\'s, which this release plans', () => {
-    assert.deepEqual(PROGRAM_SPELLINGS, [{ lockedProbe: false, unlockedRecheck: false }, { lockedProbe: true, unlockedRecheck: false },
-      { lockedProbe: true, unlockedRecheck: true }]);
-    assert.equal(CURRENT_SPELLING, 2);
+    assert.deepEqual(PROGRAM_SPELLINGS, [[false, false, false], [true, false, false], [true, true, false], [true, true, true]]
+      .map(([lockedProbe, unlockedRecheck, prefixedProbe]) => ({ lockedProbe, unlockedRecheck, prefixedProbe })));
+    assert.equal(CURRENT_SPELLING, 3);
     assert.ok(Object.isFrozen(PROGRAM_SPELLINGS) && PROGRAM_SPELLINGS.every((spelling) => Object.isFrozen(spelling)));
     for (const model of shapeModels()) for (const dialect of [sqliteDialect, TENANT])
       assert.deepEqual(spelledItems(model, dialect, CURRENT_SPELLING), planInvariants(model, { dialect }));
@@ -115,7 +115,7 @@ describe('the spellings of an installed program', () => {
   it('differ on PostgreSQL then only by the unlocked recheck of a check whose probes lock, before its refusal', () => {
     let rechecked = 0;
     for (const model of shapeModels()) {
-      const earlier = spelledItems(model, TENANT, 1), current = spelledItems(model, TENANT, CURRENT_SPELLING);
+      const earlier = spelledItems(model, TENANT, 1), current = spelledItems(model, TENANT, 2);
       assert.deepEqual(current.map((item) => [item.type, item.name, item.drop]), earlier.map((item) => [item.type, item.name, item.drop]));
       current.forEach((item, i) => {
         // the recheck is one block between a check's THEN and its refusal in the rule's name
@@ -132,6 +132,26 @@ describe('the spellings of an installed program', () => {
     }
     // the functions the lock changed, and no other
     assert.equal(rechecked, 9);
+  });
+
+  it('differ on PostgreSQL last only by the leading characters a probe compares of the unbounded string that keys it', () => {
+    /** Parents keyed by a string, with a unique string `code` of schema `code`, probed by `match`. @param {any} code @param {any} match */
+    const named = (code, match) => ({ $model: '0.1', entities: {
+      Parent: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, code: { ...code, 'x-entity': { unique: true } } } } },
+      Child: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, ref: { type: 'string' } } },
+        invariants: requires(match, 'database', ['insert']) } } });
+    const source = (/** @type {any} */ model, /** @type {any} */ dialect, /** @type {number} */ spelling) => spelledItems(model, dialect, spelling)[0].sql;
+    const text = { type: 'string' };
+    const unprefixed = (/** @type {string} */ sql) => sql.replaceAll('left("_jaren_row"."code", 128) = left(NEW."ref", 128) AND ', '');
+    const model = named(text, { code: '$.new.ref' });
+    const [earlier, current] = [2, 3].map((spelling) => source(model, TENANT, spelling));
+    assert.match(current, /WHERE left\("_jaren_row"\."code", 128\) = left\(NEW\."ref", 128\) AND "_jaren_row"\."code" = NEW\."ref" FOR KEY SHARE\)/);
+    assert.equal(unprefixed(current), earlier);
+    assert.notEqual(current, earlier);
+    // the primary key, a string the schema bounds and SQLite key the string whole
+    for (const [same, dialect] of [[named(text, { id: '$.new.ref' }), TENANT], [named({ ...text, maxLength: 128 }, { code: '$.new.ref' }), TENANT], [model, sqliteDialect]])
+      assert.equal(source(same, dialect, 3), source(same, dialect, 2));
+    for (const shape of shapeModels()) assert.deepEqual(spelledItems(shape, TENANT, 3), spelledItems(shape, TENANT, 2));
   });
 
   it('ask again unlocked each probe that locks, in the order the assertion reads them, never a negated one', () => {

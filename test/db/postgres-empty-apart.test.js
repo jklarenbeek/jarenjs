@@ -12,7 +12,9 @@
  * value seeks that bound alone. Every answer equals the query engine's
  * (`pushdown: false`) or the order the engine defines, across the boundary
  * between the branches; a member no index the store creates leads, and
- * SQLite, keep one statement.
+ * SQLite, keep one statement. An index over a string no schema bounds keys
+ * its leading characters: the branches read them in its order, and the window
+ * sorts the rows it read by the whole string.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,15 +25,18 @@ import { postgresDriver } from '@jarenjs/db/postgres';
 
 import { PG_URL, withPostgres } from './store-core-engines.js';
 
-const MODEL = { $model: '0.1',
-  collections: { c: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, s: { type: 'string' }, n: { type: 'number' }, u: { type: 'string' } } },
+/** The collection and the entities, `s` and `t` strings of schema `text`. @param {any} text */
+const modelOf = (text) => ({ $model: '0.1',
+  collections: { c: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, s: text, n: { type: 'number' }, u: { type: 'string' } } },
     indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }] } },
   entities: {
     P: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } },
       kids: { 'x-entity': { relation: { to: 'Item', many: true, via: 'p', onDelete: 'setNull' } } } } } },
-    Item: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, s: { type: 'string' }, n: { type: 'number' },
-      t: { type: 'string', 'x-entity': { index: true } }, u: { type: 'string' }, p: { type: 'string' } } },
-    indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }] } } };
+    Item: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, s: text, n: { type: 'number' },
+      t: { ...text, 'x-entity': { index: true } }, u: { type: 'string' }, p: { type: 'string' } } },
+    indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }] } } });
+/** Strings the schema bounds, which an index keys whole, and strings of any length. */
+const MODEL = modelOf({ type: 'string', maxLength: 40 }), LONG = modelOf({ type: 'string' });
 
 const ROWS = 60;
 /** The members of row `g`: every fifth holds no `s`, `n`, `t` or `p`; the keys tie in threes. @param {number} g */
@@ -86,8 +91,8 @@ const WINDOWS = {
   'Item by n, empty greatest': [(/** @type {any} */ s, /** @type {any} */ o) => s.execute(window('.Item', { $key: '$it.n', $empty: 'greatest' }), o), 'Item_by_n$double'],
 };
 
-/** A PostgreSQL schema with a pool that records each statement the store sends. @param {(context: any) => Promise<void>} fn */
-const withCapture = (fn) => withPostgres(async (context) => {
+/** A PostgreSQL schema with a pool that records each statement the store sends. @param {(context: any) => Promise<void>} fn @param {any} [model] */
+const withCapture = (fn, model = MODEL) => withPostgres(async (context) => {
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: PG_URL, max: 1 });
   /** @type {{ text: string, values: any[] }[]} */
@@ -104,7 +109,7 @@ const withCapture = (fn) => withPostgres(async (context) => {
   });
   try {
     const driver = () => postgresDriver(pool, { schema: context.schema });
-    const store = await openStore(MODEL, { driver: driver() });
+    const store = await openStore(model, { driver: driver() });
     try {
       await fill(store);
       await context.pool.query(`ANALYZE "${context.schema}".c, "${context.schema}"."Item"`);
@@ -137,16 +142,18 @@ async function planOfCall({ pool, schema, sent }, call) {
  * Assert a statement reads `index` in two branches, the key's and the empty one's: a page's empty rows, ordered by
  * the key, through the key's own index or the empty rows of `index`.
  * @param {{ text: string, plan: string }} read @param {string} index @param {boolean} [page]
+ * @param {number} [sorts] - how many sorts the statement may make
  */
-const readsApart = ({ text, plan }, index, page = false) => {
+const readsApart = ({ text, plan }, index, page = false, sorts = 1) => {
   assert.equal(text.split(' UNION ALL ').length, 2, text);
   const name = index.includes('$') ? `"${index.replace('$', '\\$')}"` : `"?${index}"?`;
   assert.match(plan, new RegExp(`Index Scan (Backward )?using ${name} [^\\n]*\\n\\s*Index Cond: \\(.*IS NOT NULL\\)`), plan);
   assert.match(plan, new RegExp(page ? `Index Scan using ("Item_pkey" [^\\n]*\\n\\s*Filter|${name} [^\\n]*\\n\\s*Index Cond): \\(.*IS NULL\\)`
     : `Index Scan using ${name} [^\\n]*\\n\\s*Index Cond: \\(.*IS NULL\\)`), plan);
   assert.doesNotMatch(plan, /Seq Scan/, plan);
-  // each branch reads its rows in the index's order: one sort at most, of the two branches' rows
-  assert.ok(plan.split('\n').filter((line) => /^\s*(->\s+)?Sort$/.test(line)).length <= 1, plan);
+  // each branch reads its rows in the index's order: one sort at most, of the two branches' rows,
+  // and one by the whole string where the index keys its leading characters
+  assert.ok(plan.split('\n').filter((line) => /^\s*(->\s+)?Sort$/.test(line)).length <= sorts, plan);
 };
 
 /** Every page of a walk, by `orderBy` and `limit`. @param {any} entity @param {any} orderBy @param {number} limit */
@@ -230,6 +237,22 @@ describe('an ordering that places the empty key where the index does not', () =>
     const empty = await planOfCall(context, async () => I.page({ orderBy: [G] }, { limit: 7, after: (await I.page({ orderBy: [G] }, { limit: 50 })).continuation }));
     assert.ok(!empty.text.includes(' UNION ALL '), empty.text);
   }));
+
+  it('reads a string no schema bounds so by its leading characters, and orders what it read by the whole string', { skip: !PG_URL && 'JAREN_PG_URL is not set' }, () => withCapture(async (context) => {
+    const { store } = context;
+    for (const [name, [read, index]] of Object.entries(WINDOWS)) {
+      assert.deepEqual(await read(store, undefined), await read(store, { pushdown: false }), name);
+      readsApart(await planOfCall(context, () => read(store, undefined)), index, false, 2);
+    }
+    const I = store.entity('Item'), s = (/** @type {number} */ g) => member(g).s;
+    for (const [orderBy, expected] of [[[G], ordered(s, { greatest: true })], [[GD], ordered(s, { desc: true, greatest: true })], [[D], ordered(s, { desc: true })], ['$it.s', ordered(s, {})]])
+      assert.deepEqual((await walk(I, orderBy, 7)).flat(), expected, JSON.stringify(orderBy));
+    const read = await planOfCall(context, async () => I.page({ orderBy: [G] }, { limit: 7, after: (await I.page({ orderBy: [G] }, { limit: 7 })).continuation }));
+    readsApart(read, 'Item_by_s', true, 4);
+    assert.match(read.plan, /Index Cond: \(\("left"\(s, 128\) >= '[^']+'::text\) AND \("left"\(s, 128\) IS NOT NULL\)\)/, read.plan);
+    const load = await planOfCall(context, () => I.asNoTracking().load({ where: { $ne: ['$it.u', 'u3'] }, orderBy: [G], take: 9, skip: 36 }));
+    readsApart(load, 'Item_by_s', false, 2);
+  }, LONG));
 
   it('keeps one statement over a member no index the store creates leads', { skip: !PG_URL && 'JAREN_PG_URL is not set' }, () => withCapture(async (context) => {
     const { store } = context;

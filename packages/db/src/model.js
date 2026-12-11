@@ -29,6 +29,7 @@ import { columnCodec, normalizePhysical } from './physical.js';
 import { normalizeInvariants, resolveInvariants } from './invariants.js';
 import { schemaPosition } from './schema-positions.js';
 import { memberNames, modelPath } from './model-path.js';
+import { boundsText } from './text-prefix.js';
 import { expressionMembers, expressionShape } from './expression.js';
 
 /** The closed `x-entity` vocabulary; anything else is `JD0030`. */
@@ -535,6 +536,7 @@ function entitiesOf(model, queryOptions, temporalHooks = null) {
           || (declaredType === undefined && !union && Array.isArray(effective.enum)
             && effective.enum.includes(null)),
         key: entityBlock.key === true,
+        bounded: boundsText(effective),
         unique: entityBlock.unique === true,
         index: entityBlock.index === true,
         version: entityBlock.version === true,
@@ -1014,6 +1016,8 @@ function mappingOf(model, entities, namespace = undefined) {
         // the database allocates it (`default: 'auto'`): on an engine whose
         // allocation is a column property, that property is the column type
         ...(property.default === 'auto' ? { auto: true } : {}),
+        // a string its schema bounds, which an index keys whole
+        ...(property.bounded && property.type === 'string' && !epoch ? { bounded: true } : {}),
       };
       if (property.enum !== undefined) {
         // `null` never fails a CHECK (NULL IN (…) is unknown, which

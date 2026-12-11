@@ -47,7 +47,7 @@ import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
 export { HISTORY_TABLE, ENGINE_TABLES };
-import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS, NATURAL_NAME_MARK } from './ddl.js';
+import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, keysPrefix, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS, NATURAL_NAME_MARK } from './ddl.js';
 import { normalizeEntities as normalizeModelEntities, explainMapping as explainModelMapping, asHistory } from './model.js';
 import { storeTemporals } from './temporals.js';
 import { derivedValue, memberAt, registerDeriveFunctions } from './derive.js';
@@ -66,6 +66,7 @@ import { withNamespaceCatalog } from './namespace-catalog.js';
 import { nonCodePointEncoding, verifyPhysical, namespacePrograms, heldPrograms, earlierSpellings, sameTriggerText } from './physical.js';
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './dialects/program-spellings.js';
 import { STORED_ROW } from './dialects/invariant-sql.js';
+import { PREFIX_CHARACTERS } from './text-prefix.js';
 import { walkPhysicalRows, transformPhysicalRows } from './physical-transform.js';
 import {
   MIGRATION_VERSION, isPerDocumentAssertion, compileDocumentStep, checkMigrationDocument, checkReplacement,
@@ -205,21 +206,22 @@ function isWidening(from, to) {
 /**
  * Whether an index planned under one model must be rebuilt for its
  * declaration under the other: its uniqueness, its column list (with the
- * kind keys a unique index adds after it) or its condition changed. The collection and entity diffs share this one
+ * kind keys a unique index adds after it), the columns it keys by a prefix of
+ * their string or its condition changed. The collection and entity diffs share this one
  * comparison. Columns compare element by element, so a column name containing
  * a comma never equals a split of it (`['a,b']` is not `['a', 'b']`); a
  * condition compares as the plan renders it, the text every open verifies,
  * and neither engine alters one in place. An expression index's expression is
  * its generated column's, compared with the column.
- * @param {{ unique: boolean, columns: readonly string[], terms?: readonly string[], where?: string }} from
- * @param {{ unique: boolean, columns: readonly string[], terms?: readonly string[], where?: string }} to
+ * @param {{ unique: boolean, columns: readonly string[], terms?: readonly string[], prefixed?: readonly string[], where?: string }} from
+ * @param {{ unique: boolean, columns: readonly string[], terms?: readonly string[], prefixed?: readonly string[], where?: string }} to
  * @returns {boolean}
  */
 export function indexChanged(from, to) {
   const differ = (/** @type {readonly string[]} */ a, /** @type {readonly string[]} */ b) =>
     a.length !== b.length || a.some((key, at) => key !== b[at]);
   return from.unique !== to.unique || differ(from.columns, to.columns) || differ(from.terms ?? [], to.terms ?? [])
-    || (from.where ?? null) !== (to.where ?? null);
+    || differ(from.prefixed ?? [], to.prefixed ?? []) || (from.where ?? null) !== (to.where ?? null);
 }
 
 /**
@@ -1288,7 +1290,7 @@ function collectionSteps(name, fromPlan, toPlan, toCollection, dialect, mapping)
         steps.push({
           kind: 'ddl',
           sql: dialect.ddl.createIndex({ name: indexName, table: name, columns: toIndex.columns,
-            unique: toIndex.unique, where: toIndex.where, terms: toIndex.terms, ordered: toIndex.ordered }),
+            unique: toIndex.unique, where: toIndex.where, terms: toIndex.terms, ordered: toIndex.ordered, prefixed: toIndex.prefixed }),
           note: `create index '${indexName}' on '${name}'`,
         });
         steps.push(...naturalNameStep(toPlan, indexName, name));
@@ -1684,12 +1686,13 @@ export function planColumnUpgrade(connection, model, options = undefined) {
         steps.push({ kind: 'ddl', sql, note: `create the ${kind} index '${index}' beside '${of}' on '${table}', as a fresh store creates it` });
       }
       // an index an earlier release created plain, which this release keys `NULLS FIRST`
-      // with the row identity after its columns, and the index beside one over a number
-      // that keys its double, which no earlier release created
+      // with the row identity after its columns, or over whole strings, which this release
+      // keys by their prefixes, and the index beside one over a number that keys its
+      // double, which no earlier release created
       for (const { table, index, drop, sql, note } of spellings) {
         if (planned.has(sql)) continue;
         upgraded.push(`${table}.${index}`);
-        if (drop !== undefined) steps.push({ kind: 'ddl', sql: drop, note: `drop the index '${index}' on '${table}' an earlier release created plain` });
+        if (drop !== undefined) steps.push({ kind: 'ddl', sql: drop, note: `drop the index '${index}' on '${table}' an earlier release created` });
         steps.push({ kind: 'ddl', sql, note });
       }
       for (const { table, column, sql } of unchecked.nan) {
@@ -1704,7 +1707,9 @@ export function planColumnUpgrade(connection, model, options = undefined) {
         if (sql !== undefined)
           steps.push({ kind: 'ddl', sql, note: `hold the key column '${column}' of '${table}' to the digits of a double, as a fresh store creates it` });
       }
-      const created = new Set(steps.map((step) => step.sql));
+      // (an index created again over the prefixes of its strings refuses what it refused)
+      const respelled = new Set(spellings.map((/** @type {any} */ entry) => entry.sql));
+      const created = new Set(steps.map((step) => step.sql).filter((sql) => !respelled.has(sql)));
       const unique = collections.flatMap(({ plan }) => (plan.kindIndexes ?? [])
         .filter((/** @type {any} */ index) => index.unique && created.has(kindIndexSql(dialect, plan.table, index)))
         .map((/** @type {any} */ index) => ({ plan, index })));
@@ -1831,7 +1836,8 @@ export function planProgramUpgrade(connection, model, options = undefined) {
         const replacing = repairing && actual === undefined
           ? to.map((item) => ({ kind: /** @type {const} */ ('ddl'), sql: item.type === 'function' ? item.sql.replace(/^CREATE FUNCTION /, 'CREATE OR REPLACE FUNCTION ') : item.sql,
             note: repairNote(trigger.name, entry.table, wanted) }))
-          : programSteps(from, to, repairing ? repairNote(trigger.name, entry.table, wanted) : programNote(trigger.name, entry.table, spelling, wanted));
+          : programSteps(from, to, repairing ? repairNote(trigger.name, entry.table, wanted) : programNote(trigger.name, entry.table, spelling, wanted,
+            (a, b) => items(a).some((item, i) => item.sql !== items(b)[i].sql)));
         if (repairing && actual === undefined)
           created.push(...to.filter((item) => item.type === 'trigger').map((item) => ({ type: 'trigger', name: item.name, owner: entry.table, sql: item.sql })));
         steps.push(...replacing);
@@ -2150,10 +2156,11 @@ function reviewedPhysicalTarget(connection, steps) {
  * A replacement step's note: the program, and what the spelling the link
  * installs changes in it.
  * @param {string} program @param {string} table @param {number} from @param {number} to
+ * @param {(a: number, b: number) => boolean} differs - whether the program's text differs between two spellings
  * @returns {string}
  */
-function programNote(program, table, from, to) {
-  return `${programNoteHead(program, table, to)}${programChanges(from, to)}`;
+function programNote(program, table, from, to, differs) {
+  return `${programNoteHead(program, table, to)}${programChanges(from, to, differs)}`;
 }
 
 /**
@@ -2172,9 +2179,10 @@ function programNoteHead(program, table, to) {
 
 /**
  * What changes between two spellings' programs, as a note's tail.
- * @param {number} from @param {number} to @returns {string}
+ * @param {number} from @param {number} to @param {(a: number, b: number) => boolean} differs - {@link programNote}'s
+ * @returns {string}
  */
-function programChanges(from, to) {
+function programChanges(from, to, differs) {
   const was = PROGRAM_SPELLINGS[from], will = PROGRAM_SPELLINGS[to];
   const changes = [];
   if (was.lockedProbe !== will.lockedProbe) {
@@ -2186,6 +2194,12 @@ function programChanges(from, to) {
     changes.push(will.unlockedRecheck ? 'a check whose locking probe refuses the write reads it once more unlocked, and where the rule passes on '
       + 'that read refuses JD2099, naming the probed entity: the writer may read the row but not lock it'
       : 'a check whose locking probe refuses the write refuses in the rule\'s name, as releases before the unlocked read planned it');
+  }
+  // most programs' probes are keyed by no such string
+  const prefixes = PROGRAM_SPELLINGS.findIndex((spelling) => spelling.prefixedProbe);
+  if (was.prefixedProbe !== will.prefixedProbe && differs(prefixes - 1, prefixes)) {
+    changes.push(will.prefixedProbe ? 'a probe keyed by a string no schema bounds compares the leading characters its index keys as well as the string'
+      : 'a probe keyed by a string no schema bounds compares the string alone, as releases whose index keyed it whole planned it');
   }
   return changes.length ? `: ${changes.join('; ')}` : '';
 }
@@ -2492,8 +2506,10 @@ function missingKindIndexes(connection, plans) {
 /**
  * The indexes a table the database holds keys otherwise than this release
  * creates them for its plan (`ddl.js` `ordersIndex`, `orderIndexesOf`): an
- * `ordered` index an earlier release created plain, with the statements that
- * drop it and create it again `ordered` under its name, and an index beside
+ * `ordered` index an earlier release created plain, or an index (a declared
+ * one, or one beside it over a kind of its member or a number's double) an earlier release created
+ * over whole strings this release keys by their prefixes (`text-prefix.js`),
+ * with the statements that drop it and create it again under its name, and an index beside
  * one over a number that keys its double that the table lacks, with the
  * statement that creates it. One catalog read per table that plans either.
  * A table the database does not hold has nothing to upgrade.
@@ -2507,26 +2523,39 @@ function heldOrderSpellings(connection, plans) {
   const found = [];
   const next = (/** @type {number} */ i) => {
     const plan = plans[i];
-    const ordered = plan.expected.indexes.filter((/** @type {any} */ index) => index.ordered === true);
-    if (ordered.length === 0 && (plan.orderIndexes ?? []).length === 0) return null;
+    const declared = plan.expected.indexes.filter((/** @type {any} */ index) => index.ordered === true || index.prefixed !== undefined);
+    const short = (plan.kindIndexes ?? []).filter((/** @type {any} */ index) => index.keys.some((/** @type {any} */ key) => key.prefixed === true));
+    const beside = (plan.orderIndexes ?? []).filter((/** @type {any} */ index) => index.keys.some((/** @type {any} */ key) => key.prefixed === true));
+    if (declared.length + short.length === 0 && (plan.orderIndexes ?? []).length === 0) return null;
+    // an index that keys a prefix in this release, held over the whole string
+    const whole = (/** @type {any} */ index) => (!declared.includes(index) || index.prefixed !== undefined
+      ? chain(keysPrefix(connection, index.name), (prefix) => !prefix) : false);
     return chain(connection.prepare(dialect.introspect.tableExists()), (exists) =>
       chain(exists.get([plan.table]), (row) => (row === undefined ? null
         : chain(connection.prepare(dialect.introspect.indexes(plan.table)), (statement) =>
           chain(statement.all([]), (rows) => {
             const held = new Map(rows.map((/** @type {any} */ candidate) => [String(candidate.name), candidate]));
-            for (const index of ordered) {
-              const have = held.get(index.name);
-              if (have === undefined || Number(have.plain) !== 1) continue;
-              found.push({ table: plan.table, index: index.name, drop: dialect.ddl.dropIndex(index.name),
-                sql: dialect.ddl.createIndex({ ...index, table: plan.table }),
-                note: `create the index '${index.name}' on '${plan.table}' again with each column NULLS FIRST${index.unique ? '' : ' and the row identity after them'}, as a fresh store creates it` });
-            }
-            for (const index of plan.orderIndexes ?? []) {
-              if (held.has(index.name)) continue;
-              found.push({ table: plan.table, index: index.name, sql: orderIndexSql(dialect, plan.table, index),
-                note: `create the index '${index.name}' beside '${index.of}' on '${plan.table}', which keys its number's double, as a fresh store creates it` });
-            }
-            return null;
+            const respelled = [...declared, ...short, ...beside].filter((index) => held.has(index.name));
+            return chain(inOrder(respelled.length, (at) => chain(whole(respelled[at]), (long) => {
+              const index = respelled[at];
+              const plain = index.ordered === true && Number(held.get(index.name).plain) === 1;
+              if (!long && !plain) return null;
+              const how = [...(plain ? [`with each column NULLS FIRST${index.unique ? '' : ' and the row identity after them'}`] : []),
+                ...(long ? [`over the first ${PREFIX_CHARACTERS} characters of each string the model does not bound`] : [])].join(', ');
+              found.push({ table: plan.table, index: index.name,
+                drop: declared.includes(index) ? dialect.ddl.dropIndex(index.name) : kindIndexDropSql(dialect, index.name),
+                sql: short.includes(index) ? kindIndexSql(dialect, plan.table, index) : beside.includes(index) ? orderIndexSql(dialect, plan.table, index)
+                  : dialect.ddl.createIndex({ ...index, table: plan.table }),
+                note: `create the index '${index.name}' on '${plan.table}' again ${how}, as a fresh store creates it` });
+              return null;
+            })), () => {
+              for (const index of plan.orderIndexes ?? []) {
+                if (held.has(index.name)) continue;
+                found.push({ table: plan.table, index: index.name, sql: orderIndexSql(dialect, plan.table, index),
+                  note: `create the index '${index.name}' beside '${index.of}' on '${plan.table}', which keys its number's double, as a fresh store creates it` });
+              }
+              return null;
+            });
           })))));
   };
   return chain(inOrder(plans.length, next), () => found);
@@ -3292,7 +3321,7 @@ function planEntityChanges(fromModel, toModel, dialect, steps, report, transform
           createdIndexes.add(index.name);
           steps.push({ kind: 'ddl',
             sql: dialect.ddl.createIndex({ name: index.name, table: name,
-              columns: index.columns, unique: index.unique, where: index.where, terms: index.terms, ordered: index.ordered }),
+              columns: index.columns, unique: index.unique, where: index.where, terms: index.terms, ordered: index.ordered, prefixed: index.prefixed }),
             note: `create index '${index.name}' on '${name}'` });
           steps.push(...naturalNameStep(toPlan, index.name, name));
         }
@@ -4440,8 +4469,9 @@ function createShapeHolding(connection, model, expressions, legacy) {
 
 /**
  * A table's planned statements an earlier release spelled otherwise (`ddl.js`
- * `ordersIndex`, `orderIndexesOf`): each `ordered` index's CREATE beside its
- * plain one, which an earlier release created, and the CREATE of each index
+ * `ordersIndex`, `orderIndexesOf`, `text-prefix.js`): each `ordered` index's
+ * CREATE, and each that keys a prefix of a string, beside its plain one over
+ * the whole string, which an earlier release created, and the CREATE of each index
  * beside one over a number that keys its double, which none created.
  * @param {any} dialect @param {any} plan - from `planCollection` or `planEntity`
  * @returns {{ beside: Set<string>, spelled: [string, string][] }}
@@ -4449,9 +4479,9 @@ function createShapeHolding(connection, model, expressions, legacy) {
 function earlierOrders(dialect, plan) {
   return {
     beside: new Set((plan.orderIndexes ?? []).map((/** @type {any} */ index) => orderIndexSql(dialect, plan.table, index))),
-    spelled: plan.expected.indexes.filter((/** @type {any} */ index) => index.ordered === true)
+    spelled: plan.expected.indexes.filter((/** @type {any} */ index) => index.ordered === true || index.prefixed !== undefined)
       .map((/** @type {any} */ index) => [dialect.ddl.createIndex({ ...index, table: plan.table }),
-        dialect.ddl.createIndex({ ...index, table: plan.table, ordered: false })]),
+        dialect.ddl.createIndex({ ...index, table: plan.table, ordered: false, prefixed: undefined })]),
   };
 }
 
@@ -5313,11 +5343,15 @@ function heldByStore(connection, migration, expressions, namespace = undefined) 
   const optional = new Map();
   for (const plan of plans) {
     for (const sql of plan.createSql ?? []) created.add(sql);
+    // an index over a string nothing bounds, as a link an earlier release planned creates it
+    for (const index of plan.expected?.indexes ?? []) if (index.prefixed !== undefined) created.add(dialect.ddl.createIndex({ ...index, table: plan.table, prefixed: undefined }));
+    for (const index of plan.kindIndexes ?? []) created.add(kindIndexSql(dialect, plan.table, index, { whole: true }));
+    for (const index of plan.orderIndexes ?? []) created.add(orderIndexSql(dialect, plan.table, index, true));
     for (const column of plan.generated ?? []) created.add(dialect.ddl.addGeneratedColumn({ table: plan.table, docColumn: plan.docColumn, column }));
     const beside = [...(plan.expected?.indexes ?? []).filter((/** @type {any} */ index) => index.legacyAbsent === true)
       .map((/** @type {any} */ index) => [dialect.ddl.createIndex({ ...index, table: plan.table }), index.name]),
-    ...(plan.orderIndexes ?? []).map((/** @type {any} */ index) => [orderIndexSql(dialect, plan.table, index), index.name]),
-    ...(plan.kindIndexes ?? []).map((/** @type {any} */ index) => [kindIndexSql(dialect, plan.table, index), index.name])];
+    ...(plan.orderIndexes ?? []).flatMap((/** @type {any} */ index) => [false, true].map((whole) => [orderIndexSql(dialect, plan.table, index, whole), index.name])),
+    ...(plan.kindIndexes ?? []).flatMap((/** @type {any} */ index) => [false, true].map((whole) => [kindIndexSql(dialect, plan.table, index, { whole }), index.name]))];
     for (const [sql, index] of beside) optional.set(sql, { table: plan.table, index });
   }
   // a container key's column and triggers come with a step that adds the column, which no fresh store runs

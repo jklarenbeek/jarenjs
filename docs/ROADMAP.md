@@ -529,14 +529,14 @@ delete it or fix it.
   index over a path whose step the dialect guards (`$.u[0]`), has none, and
   that comparison reads every row. The same index beside those seeks
   (measured: Seq Scan to Index Scan on all three), but it keys the member at
-  its other kind, so a write the declared index stores today — a string past
-  the B-tree entry limit (2,704 bytes), or another writer's number of
-  thousands of digits, which the declared column holds as NULL — would be
-  refused `JD2005`, and `introspect()` reads such an index back beside no
-  non-unique composite, conditional or guarded index. Wanted: an index that
-  keys a bounded image of the value (a hash index, or an expression over a
-  digest, with the comparison spelled to read it) so no write is refused, read
-  back by `introspect()`.
+  its other kind, so a write the declared index stores today — another
+  writer's number of thousands of digits, past the B-tree entry limit (2,704
+  bytes), which the declared column holds as NULL — would be refused
+  `JD2005`, and `introspect()` reads such an index back beside no
+  non-unique composite, conditional or guarded index. A string is keyed by its
+  first 128 characters, which no write outgrows. Wanted: an index that keys a
+  bounded image of a number too (the double it reads as, with the comparison
+  spelled to read it) so no write is refused, read back by `introspect()`.
 - [ ] **On PostgreSQL a load's scalar `after` over a `numeric` key without the
   store's key CHECK, and such a key at or past 2^53, still compare bare.** A
   table an earlier release created holds a writer's digits until

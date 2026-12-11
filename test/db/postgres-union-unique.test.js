@@ -18,6 +18,7 @@ import { openStore, introspectModel, planCollection, planColumnUpgrade, planMigr
 import { postgresDialect } from '@jarenjs/db/postgres';
 
 import { PG_URL, withPostgres, withStore } from './store-core-engines.js';
+import { uniqueKeys } from './text-keys.js';
 
 const dialect = postgresDialect();
 /** @param {Record<string, any>} properties @param {any[]} indexes */
@@ -37,25 +38,27 @@ const planOf = (model) => planCollection('c', normalizeModel(model).get('c'), di
 /** @param {any} model */
 const besides = (model) => planOf(model).createSql.filter((/** @type {string} */ sql) => /^CREATE (UNIQUE )?INDEX "[^"]*\$/.test(sql));
 const TEXT = (/** @type {string} */ member) => `((CASE WHEN jsonb_typeof(("doc" #> '{"${member}"}')) = 'string' THEN "doc" #>> '{"${member}"}' END) COLLATE "C")`;
+/** The keys of a unique index over `keys`, of which the strings `texts` names are keyed by their prefix and a digest. @param {string[]} keys @param {string[]} [texts] */
+const keysOf = (keys, texts = keys) => uniqueKeys(keys, texts).join(', ');
 const BOOLEAN_R = `(CASE WHEN jsonb_typeof(("doc" #> '{"r"}')) = 'boolean' THEN (CASE WHEN (("doc" #> '{"r"}'))::boolean THEN 1 ELSE 0 END) END)`;
 const GUARD = `(CASE WHEN jsonb_typeof(("doc" #> '{"u"}')) = 'array' THEN "doc" END)`;
 
 describe('the indexes beside a unique index over a member of several kinds', () => {
   it('key every other kind of every shape, unique, under the declared condition', () => {
-    assert.deepEqual(besides(SHAPES.single), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${TEXT('q')})`]);
-    assert.deepEqual(besides(SHAPES.composite), [`CREATE UNIQUE INDEX "c_by_qk$text" ON "c" (${TEXT('q')}, "gx_k")`]);
-    assert.deepEqual(besides(SHAPES.conditional), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${TEXT('q')}) WHERE "gx_k" = 'x'`]);
-    assert.deepEqual(besides(GUARDED), [`CREATE UNIQUE INDEX "c_by_u$text" ON "c" (((CASE WHEN jsonb_typeof((${GUARD} #> '{"u","0"}')) = 'string' `
-      + `THEN ${GUARD} #>> '{"u","0"}' END) COLLATE "C"))`]);
+    assert.deepEqual(besides(SHAPES.single), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${keysOf([TEXT('q')])})`]);
+    assert.deepEqual(besides(SHAPES.composite), [`CREATE UNIQUE INDEX "c_by_qk$text" ON "c" (${keysOf([TEXT('q'), '"gx_k"'])})`]);
+    assert.deepEqual(besides(SHAPES.conditional), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${keysOf([TEXT('q')])}) WHERE "gx_k" = 'x'`]);
+    assert.deepEqual(besides(GUARDED), [`CREATE UNIQUE INDEX "c_by_u$text" ON "c" (${keysOf([`((CASE WHEN jsonb_typeof((${GUARD} #> '{"u","0"}')) = 'string' `
+      + `THEN ${GUARD} #>> '{"u","0"}' END) COLLATE "C")`])})`]);
     // every combination of the two members' kinds but their first kinds together
     assert.deepEqual(besides(TWO), [`CREATE UNIQUE INDEX "c_by_qr$number$boolean" ON "c" ("gx_q", ${BOOLEAN_R})`,
-      `CREATE UNIQUE INDEX "c_by_qr$text$text" ON "c" (${TEXT('q')}, "gx_r")`,
-      `CREATE UNIQUE INDEX "c_by_qr$text$boolean" ON "c" (${TEXT('q')}, ${BOOLEAN_R})`]);
+      `CREATE UNIQUE INDEX "c_by_qr$text$text" ON "c" (${keysOf([TEXT('q'), '"gx_r"'])})`,
+      `CREATE UNIQUE INDEX "c_by_qr$text$boolean" ON "c" (${keysOf([TEXT('q'), BOOLEAN_R], [TEXT('q')])})`]);
   });
 
   it('key a member whose union lists a container first by its column, which holds every kind', () => {
     const model = modelOf({ o: { type: ['object', 'string'] }, q: UNION }, [{ name: 'by_oq', path: ['$.o', '$.q'], unique: true }]);
-    assert.deepEqual(besides(model), [`CREATE UNIQUE INDEX "c_by_oq$text" ON "c" ("gx_o", ${TEXT('q')})`]);
+    assert.deepEqual(besides(model), [`CREATE UNIQUE INDEX "c_by_oq$text" ON "c" (${keysOf(['"gx_o"', TEXT('q')], [TEXT('q')])})`]);
   });
 
   it('arrive with a link that gives a kept unique index\'s member another kind, or makes the index unique', () => {
@@ -63,10 +66,10 @@ describe('the indexes beside a unique index over a member of several kinds', () 
     /** @param {any} from @param {any} to */
     const ddl = (from, to) => planMigration(from, to, { dialect }).migration.steps
       .filter((/** @type {any} */ step) => step.kind === 'ddl').map((/** @type {any} */ step) => step.sql);
-    assert.deepEqual(ddl(number, SHAPES.single), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${TEXT('q')})`]);
+    assert.deepEqual(ddl(number, SHAPES.single), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${keysOf([TEXT('q')])})`]);
     const plain = modelOf({ q: UNION, k: { type: 'string' } }, [{ name: 'by_q', path: '$.q' }]);
     assert.deepEqual(ddl(plain, SHAPES.single), ['DROP INDEX "c_by_q"', 'DROP INDEX IF EXISTS "c_by_q$text"',
-      'CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q")', `CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${TEXT('q')})`]);
+      'CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q")', `CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${keysOf([TEXT('q')])})`]);
     assert.deepEqual(ddl(SHAPES.single, SHAPES.single), []);
   });
 });

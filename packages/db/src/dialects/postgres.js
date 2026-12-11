@@ -57,6 +57,7 @@ import { postgresChecks, POSTGRES_PREDICATE, POSTGRES_PREDICATE_ESCAPED } from '
 import { functionNameKey, postgresReadBack } from './postgres-read-back.js';
 import { modelPath, readsAsIndex } from '../model-path.js';
 import { columnKindFor } from '../scalar-types.js';
+import { PREFIX_CHARACTERS } from '../text-prefix.js';
 import { decimalEdge } from '../double-interval.js';
 
 /** PostgreSQL truncates an identifier past this many BYTES, silently
@@ -1012,17 +1013,19 @@ export function postgresDialect(options = undefined) {
       const rows = `jsonb_array_elements((${rowsSql})::jsonb) AS "pair"(e)`;
       const read = (/** @type {number} */ at, /** @type {'text' | 'number'} */ kind) => (kind === 'text'
         ? `(("pair".e ->> ${at}) COLLATE "C")` : `(("pair".e ->> ${at})::numeric)`);
-      const sought = seek.range === undefined ? `SELECT ${read(seek.at, 'text')} FROM ${rows}`
+      const own = read(seek.at, 'text');
+      const sought = seek.range === undefined ? `SELECT ${seek.prefixed === true ? `left(${own}, ${PREFIX_CHARACTERS})` : own} FROM ${rows}`
         : `SELECT DISTINCT ${seek.range.inner} FROM ${rows} JOIN ${seek.range.table} AS ${seek.range.alias} ON ${seek.range.within(read)}`;
       return `(${seek.column} = ANY(ARRAY(${sought})) AND EXISTS (SELECT 1 FROM ${rows} WHERE ${body(read)}))`;
     },
-    inList: (valueSql, listSql, kind, branched = false) => {
+    // (`prefixed`: the value among the prefixes an index keys of the list's strings)
+    inList: (valueSql, listSql, kind, branched = false, prefixed = false) => {
       const list = `((${listSql})::jsonb)`;
       const items = `(SELECT jsonb_array_elements(${list}) WHERE jsonb_typeof(${list}) = 'array' UNION ALL `
         + `SELECT m.value FROM jsonb_each(CASE WHEN jsonb_typeof(${list}) = 'object' THEN ${list} `
         + "ELSE '{}'::jsonb END) AS m)";
       const values = kind === 'text'
-        ? `SELECT (i.e #>> '{}') COLLATE "C" FROM ${items} AS i(e) WHERE jsonb_typeof(i.e) = 'string'`
+        ? `SELECT ${prefixed ? `left((i.e #>> '{}') COLLATE "C", ${PREFIX_CHARACTERS})` : "(i.e #>> '{}') COLLATE \"C\""} FROM ${items} AS i(e) WHERE jsonb_typeof(i.e) = 'string'`
         : `SELECT (i.e #>> '{}')::${kind === 'double' ? 'float8' : 'numeric'} FROM ${items} AS i(e) `
           + "WHERE jsonb_typeof(i.e) = 'number'";
       return branched ? `${valueSql} = ANY(ARRAY(${values}))` : `${valueSql} IN (${values})`;
@@ -1087,6 +1090,21 @@ export function postgresDialect(options = undefined) {
     // database's default collation, the very value and collation a
     // collection's expression reads out of the document (`#>>`), so one
     // declared function answers alike over both
+    // an index entry past 2,704 bytes is refused, so an index over a string no schema bounds
+    // keys its first characters. The digest is of the string's UTF-8 bytes, which an index may
+    // only read through an IMMUTABLE function: `convert_to` is STABLE, and `decode` of the
+    // string with each backslash doubled answers the same bytes
+    textPrefix: {
+      prefix: (sql) => `left(${sql}, ${PREFIX_CHARACTERS})`,
+      digest: (sql) => `(CASE WHEN char_length(${sql}) > ${PREFIX_CHARACTERS} `
+        + `THEN sha256(decode(replace(${sql}, chr(92), repeat(chr(92), 2)), 'escape')) ELSE decode('', 'escape') END)`,
+      length: (sql) => `char_length(${sql})`,
+      of: (term) => (term.startsWith('"left"(') && term.endsWith(`, ${PREFIX_CHARACTERS})`)
+        ? term.slice(7, -`, ${PREFIX_CHARACTERS})`.length) : null),
+      // a string read of the document is prefixed under the collation an index keys it in,
+      // which an index over the string names beside its key
+      keyed: (sql) => sql.replace(/ COLLATE "C"\)$/, ')'),
+    },
     textOperand: (columnSql) => `(${columnSql} COLLATE "default")`,
     // the catalog already answers one row per generated column
     readChecks: postgresChecks,

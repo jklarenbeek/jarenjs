@@ -150,7 +150,10 @@ function jsonPathSegments(path) {
  * namespace's prefix): such a table is written under that name with its own
  * as the alias, so a column the document qualifies by the table still names it.
  * @param {{externals?:Record<string,any>, inline?:boolean, dialect?:any, parameterOffset?:number,
- *   tableName?: (table: string) => string}} [options] */
+ *   tableName?: (table: string) => string,
+ *   conflictKeys?: (table: string, columns: string[]) => string[] | undefined}} [options] - `conflictKeys`
+ *   spells the keys of the unique index a conflict target's columns name, where the index keys them
+ *   otherwise than by name (`text-prefix.js`) */
 export function relationalEmitter(options = {}) {
   const dialect = options.dialect ?? sqliteDialect;
   const stored = options.tableName ?? ((/** @type {string} */ table) => table);
@@ -450,7 +453,8 @@ export function relationalEmitter(options = {}) {
           // Conflict predicates and index expressions must be literal
           // schema expressions, otherwise SQLite cannot match the index.
           const schema = relationalEmitter({ inline: true, dialect });
-          out += ` (${conflict.target.map((term) => typeof term === 'string' ? q(term) : schema.expr(term)).join(', ')})`;
+          const keyed = conflict.target.every((term) => typeof term === 'string') ? options.conflictKeys?.(stored(spec.table), conflict.target) : undefined;
+          out += keyed !== undefined ? ` (${keyed.join(', ')})` : ` (${conflict.target.map((term) => typeof term === 'string' ? q(term) : schema.expr(term)).join(', ')})`;
           if (own(conflict, 'where')) out += ` WHERE ${schema.expr(conflict.where)}`;
         }
         else if (own(conflict, 'where')) fail('a conflict predicate requires a target');
@@ -485,9 +489,11 @@ export function planRelational(document, options) {
   return planDocument(document, options);
 }
 
-/** @param {any} document @param {{ externals?: any, dialect?: any, tableName?: (table: string) => string }} [options] */
+/** @param {any} document @param {{ externals?: any, dialect?: any, tableName?: (table: string) => string,
+ *   conflictKeys?: (table: string, columns: string[]) => string[] | undefined }} [options] */
 function planDocument(document, options) {
-  const emitter = relationalEmitter({ externals: options?.externals, dialect: options?.dialect, tableName: options?.tableName });
+  const emitter = relationalEmitter({ externals: options?.externals, dialect: options?.dialect, tableName: options?.tableName,
+    conflictKeys: options?.conflictKeys });
   const writing = isJsonObject(document) && own(document, 'op');
   return { sql: writing ? emitter.mutation(document) : emitter.select(document),
     params: emitter.params, access: writing ? 'write' : 'read' };
@@ -511,6 +517,9 @@ function planDocument(document, options) {
  *   runs a write inside a transaction (its own, or a savepoint of the one open)
  * @property {(table: string) => string} [tableName] - the name a document's
  *   table is stored under (a store namespace's prefix); its own by default
+ * @property {(table: string, columns: string[]) => string[] | undefined} [conflictKeys] -
+ *   the keys of the unique index a conflict target's columns name on a stored
+ *   table, where the index keys them otherwise than by name
  * @property {(table: string) => void} [beforeWrite] - the write rules,
  *   checked inside the write's transaction before its statement
  * @property {(table: string) => void} [afterWrite] - bookkeeping once the
@@ -567,7 +576,7 @@ export function relationalEngine(policy) {
   const planFor = (document, options, members = CALL_OPTIONS) => {
     readOptions(options, members, 'relational');
     readControls(options, 'relational');
-    return planDocument(document, { externals: options?.externals, dialect, tableName: policy.tableName });
+    return planDocument(document, { externals: options?.externals, dialect, tableName: policy.tableName, conflictKeys: policy.conflictKeys });
   };
   const readPlan = (document, options, members = CALL_OPTIONS) => {
     policy.available();

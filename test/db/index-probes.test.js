@@ -138,8 +138,10 @@ describe('a probe keyed by an index that is not unique', () => {
     assert.doesNotThrow(() => normalizeEntities(ownedModel([BY_OWNER], undefined, 'store')));
     // a layout the store owns: an indexed member and a foreign key's column
     const [sqlite, postgres] = plannedEverywhere(shopModel('database'));
-    for (const [sql, table, share, keyShare] of [[sqlite, '', '', ''], [postgres, '"tenant".', ' FOR SHARE', ' FOR KEY SHARE']]) {
-      assert.ok(sql.includes(`FROM ${table}"Customer" AS "_jaren_row" WHERE "_jaren_row"."segment" = NEW."segment"${share})`), sql);
+    // an index on PostgreSQL keys the leading characters of the segment, a string nothing bounds
+    const leading = 'left("_jaren_row"."segment", 128) = left(NEW."segment", 128) AND ';
+    for (const [sql, table, share, keyShare, prefix] of [[sqlite, '', '', '', ''], [postgres, '"tenant".', ' FOR SHARE', ' FOR KEY SHARE', leading]]) {
+      assert.ok(sql.includes(`FROM ${table}"Customer" AS "_jaren_row" WHERE ${prefix}"_jaren_row"."segment" = NEW."segment"${share})`), sql);
       assert.ok(sql.includes(`FROM ${table}"Doc" AS "_jaren_row" WHERE "_jaren_row"."customer" = NEW."customer"${share})`), sql);
       assert.ok(sql.includes(`FROM ${table}"Customer" AS "_jaren_row" WHERE "_jaren_row"."id" = NEW."customer"${keyShare})`), sql);
     }
@@ -271,7 +273,7 @@ describe('a probe keyed by an index that is not unique', () => {
           const probes = [[/"segment" = NEW\."segment"/, 'Customer_segment', "'retail'"], [/"Doc" AS "_jaren_row" WHERE/, 'Doc_customer', '1']];
           for (const [shape, index, value] of probes) {
             const program = /** @type {string} */ (programs.find((sql) => /** @type {RegExp} */ (shape).test(sql)));
-            const exists = existsOf(program, /** @type {RegExp} */ (shape)).replace(/NEW\."\w+"/, /** @type {string} */ (value));
+            const exists = existsOf(program, /** @type {RegExp} */ (shape)).replace(/NEW\."\w+"/g, /** @type {string} */ (value));
             if (name === 'sqlite') {
               const plan = (await fixture.all(`EXPLAIN QUERY PLAN SELECT ${exists}`)).map((row) => row.detail).join('\n');
               assert.match(plan, new RegExp(`SEARCH _jaren_row USING (COVERING )?INDEX ${index} `), plan);
@@ -279,7 +281,7 @@ describe('a probe keyed by an index that is not unique', () => {
             else {
               await fixture.exec('SET enable_seqscan = off');
               const plan = (await fixture.all(`EXPLAIN SELECT ${exists}`)).map((row) => row['QUERY PLAN']).join('\n');
-              assert.match(plan, new RegExp(`Index (Only )?Scan using "?${index}"?`), plan);
+              assert.match(plan, new RegExp(`Index (Only )?Scan (using|on) "?${index}"?`), plan);
             }
           }
         }

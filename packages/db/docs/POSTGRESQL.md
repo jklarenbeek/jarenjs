@@ -110,9 +110,8 @@ query over the member reads its `null` out of the document, as before. A table
 an earlier release created holds the column that keys a JSON `null` as a value:
 it opens and answers as before, refusing a second `null` `JD2005`, until
 `planColumnUpgrade` creates the column again (MIGRATION-FORMAT §3). A key PostgreSQL's
-B-tree cannot hold — an entry past its size limit, a long string or a
-large container under any unique index — is refused `JD2005` with the server's
-message (see below). A non-unique composite or conditional index, and a non-unique one over
+B-tree cannot hold — an entry past its size limit, a large container under any
+unique index — is refused `JD2005` with the server's message (see below). A non-unique composite or conditional index, and a non-unique one over
 a path whose steps the dialect guards, has none, nor one for a container kind.
 
 The statement is the same with or without them: a table an earlier release
@@ -141,14 +140,69 @@ indexes; a single write's cost is the round trip it already pays.
 
 SQLite indexes a value of any length; PostgreSQL refuses a B-tree entry past
 about a third of a page (2,704 bytes on the default 8 KiB page) and any index
-row past 8,191 bytes, so a long string under an indexed member is written on
-one engine and refused on the other. The refusal stays `JD2005`, not
+row past 8,191 bytes. So an index the store creates over a string the model
+does not bound keys the string's first 128 characters, which are in the order
+the whole strings are (`COLLATE "C"`), and a string of any length is written on
+both engines:
+
+```sql
+CREATE INDEX "c_by_s" ON "c" (left("gx_s", 128) NULLS FIRST, "rid")
+CREATE UNIQUE INDEX "c_by_k" ON "c" (left("gx_k", 128) NULLS FIRST,
+  (CASE WHEN char_length("gx_k") > 128 THEN sha256(<its bytes>) ELSE ''::bytea END))
+```
+
+A unique index keys a digest of each such string after its keys, empty where
+the string is its own prefix, so two strings that differ past their first 128
+characters are two keys, a duplicate of any length is refused `JD2005`, and a
+member without a string is no duplicate, as on SQLite. The same holds for a
+declared index of any number of members, conditional or not, for an entity's
+column and `indexes` entries, for the index beside a declared one over a
+member's strings (`c_by_q$text`), for a string before the number in the index
+`doubleOrder` creates, and for a declared expression's string. What
+the model bounds is keyed whole, as before: a member with an `enum` or a
+`const`, a `maxLength` of at most 128, or the format `date`, `time`,
+`date-time` or `uuid`. So are a primary key, a foreign key's column, a join
+table's and the engine's own tables' keys, a calendar member's key columns,
+and an entity's index over a declared expression.
+
+A statement seeks the prefix and answers by the string. An equality reads
+`left("gx_s", 128) = left($1, 128) AND (char_length($1) < 128 OR "gx_s" =
+$1)`, a literal shorter than 128 characters `left("gx_s", 128) = 'abc'` alone;
+a strict comparison seeks with the inclusive one of the prefix; a list, a pair
+membership, a join and a rule's `$exists-row` seek each prefix and compare each
+string. The planner
+estimates both by the index's own statistics. A limited ordering reads the
+index in the prefix's order and stops after its window: rows that tie in their
+prefix are in order already where that is their whole string, so the statement
+answers with the rows whether one of them holds a longer one, and only then
+asks again, ordered by the prefix and the string (an Incremental Sort of the
+tied rows). A keyset page orders by both. `$min` and `$max` read the prefix's
+extreme and the string among its ties. A statement a host writes itself reads
+the index by the same expression, `left(<column>, 128)`; a relational
+document's `conflict.target` still names a unique member by its column.
+
+What is still refused is a value past the limit under what is keyed whole — a
+bounded member whose value is that long all the same (one written past its
+schema, or within a `maxLength` a validator counts in graphemes, which may
+hold any number of bytes), a primary key, an object or array member — or an index of so many members that their prefixes pass it together:
+a character takes up to four bytes, so six of them, or five under a unique
+index. The refusal stays `JD2005`, not
 retryable, and leads with what it refused: the collection or entity, and for a
 B-tree entry the index and the members it keys — `the value is longer than an
-entry of index 'byTitle' over '$.title' of 'notes' holds on PostgreSQL (at most
+entry of index 'byCode' over '$.code' of 'notes' holds on PostgreSQL (at most
 2704 bytes)` — followed by the server's message. A row past 8,191 bytes names
-no index, since the server names none. A product that writes such values
-bounds the indexed member's length (`maxLength`) or leaves it unindexed.
+no index, since the server names none.
+
+A table an earlier release created keys each string whole, and refuses a long
+one: it opens and answers as before, its statements seeking the whole string,
+until `planColumnUpgrade` creates those indexes again (MIGRATION-FORMAT §3). A
+link whose models bound a member differently, so that an index keys it the
+other way, drops the index and creates it again. `introspect()` reads such an
+index back as the index the model declares over the member. The release before
+this one refuses a table this release creates, `JD0002` naming the first index
+keyed so; the way back is SQL no link plans: `DROP INDEX` each and create it
+again under its name over its whole columns, which the server refuses where a
+stored string is too long for it.
 
 PostgreSQL keeps 63 bytes of an identifier. An index the store names after
 its table (`<table>_<name>`) that passes them — behind a namespace's prefix
@@ -188,7 +242,8 @@ ties broken by the row identity (a keyset page's by the key), and an ascending
 B-tree places NULL last. A non-unique index the store creates over columns a
 statement orders bare — a collection's declared index, an entity's index over
 a column, a reference or a declared `indexes` entry, conditional or not —
-keys each column `NULLS FIRST` and the row identity after them (`CREATE INDEX
+keys each column `NULLS FIRST` (a string the model does not bound by its
+prefix, above) and the row identity after them (`CREATE INDEX
 "c_by_s" ON "c" ("gx_s" NULLS FIRST, "rid")`): ascending, the statement reads
 it forward and stops after its window; descending (`DESC NULLS LAST`) it reads
 it backward, the row identity sorted again within one value. A unique index

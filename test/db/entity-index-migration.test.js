@@ -20,9 +20,13 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect } from '@jarenjs/db/postgres';
 import { kindKey, tempDbPath } from './helpers.js';
 import { PG_URL, withPostgres } from './store-core-engines.js';
+import { uniqueTextKeys } from './text-keys.js';
 import { ONE_ACTIVE, SHIFT_SCHEMA, createVerdicts, shiftModel } from './invariant-oracle.js';
 
-const ACTIVE = `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId", "day") WHERE "status" IN ('active', 'pending')`;
+/** The keys of a unique index over string columns: on PostgreSQL the prefix of each and its digest. @param {string} engine @param {string[]} columns @param {string} [order] */
+const uniqueKeys = (engine, columns, order = '') => (engine === 'postgres' ? uniqueTextKeys(columns, order) : columns.map((column) => `"${column}"${order}`).join(', '));
+/** @param {string} engine */
+const activeOn = (engine) => `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" (${uniqueKeys(engine, ['employeeId', 'day'])}) WHERE "status" IN ('active', 'pending')`;
 const ONLY_ACTIVE = { ...ONE_ACTIVE, where: { $eq: ['$.status', 'active'] } };
 const { where: _where, ...UNCONDITIONAL } = ONE_ACTIVE;
 /** The motivating schema with a member `n` of the given type. @param {string} type */
@@ -48,13 +52,14 @@ const first = (engine) => (engine === 'postgres' ? ' NULLS FIRST' : '');
 
 describe('planning an index change', () => {
   for (const [engine, dialect] of DIALECTS) {
+    const ACTIVE = activeOn(engine);
     it(`${engine}: an entity index is created with its condition, changed by a DROP then a CREATE, and dropped`, () => {
       assert.deepEqual(planned(shiftModel([]), shiftModel(), dialect), [ACTIVE]);
       assert.deepEqual(planned(shiftModel(), shiftModel([ONLY_ACTIVE]), dialect), ['DROP INDEX "Shift_one_active"',
-        `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId", "day") WHERE "status" = 'active'`]);
+        `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" (${uniqueKeys(engine, ['employeeId', 'day'])}) WHERE "status" = 'active'`]);
       assert.deepEqual(planned(shiftModel([UNCONDITIONAL]), shiftModel(), dialect), ['DROP INDEX "Shift_one_active"', ACTIVE]);
       assert.deepEqual(planned(shiftModel(), shiftModel([UNCONDITIONAL]), dialect), ['DROP INDEX "Shift_one_active"',
-        `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId"${first(engine)}, "day"${first(engine)})`]);
+        `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" (${uniqueKeys(engine, ['employeeId', 'day'], first(engine))})`]);
       assert.deepEqual(planned(shiftModel(), shiftModel([]), dialect), ['DROP INDEX "Shift_one_active"']);
       assert.deepEqual(planned(shiftModel(), shiftModel(), dialect), []);
       assert.deepEqual(planned(shiftModel([ONLY_ACTIVE]), shiftModel([ONLY_ACTIVE]), dialect), []);
@@ -62,11 +67,11 @@ describe('planning an index change', () => {
 
     it(`${engine}: a collection index whose condition changed is dropped and recreated`, () => {
       assert.deepEqual(planned(collectionModel(), collectionModel(IN_XY), dialect), ['DROP INDEX "c_by_s"',
-        `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${kinded(engine, 's')}) WHERE "gx_s" IN ('x', 'y')`]);
+        `CREATE UNIQUE INDEX "c_by_s" ON "c" (${uniqueKeys(engine, ['gx_s'])}${kinded(engine, 's')}) WHERE "gx_s" IN ('x', 'y')`]);
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel({ $eq: ['$.s', 'x'] }), dialect), ['DROP INDEX "c_by_s"',
-        `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${kinded(engine, 's')}) WHERE "gx_s" = 'x'`]);
+        `CREATE UNIQUE INDEX "c_by_s" ON "c" (${uniqueKeys(engine, ['gx_s'])}${kinded(engine, 's')}) WHERE "gx_s" = 'x'`]);
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel(), dialect), ['DROP INDEX "c_by_s"',
-        `CREATE UNIQUE INDEX "c_by_s" ON "c" ("gx_s"${first(engine)}${kinded(engine, 's')})`]);
+        `CREATE UNIQUE INDEX "c_by_s" ON "c" (${uniqueKeys(engine, ['gx_s'], first(engine))}${kinded(engine, 's')})`]);
       assert.deepEqual(planned(collectionModel(IN_XY), collectionModel(IN_XY), dialect), []);
     });
 
@@ -75,7 +80,7 @@ describe('planning an index change', () => {
       const dropIndex = steps.indexOf('DROP INDEX "c_one_a"');
       const dropColumn = steps.findIndex((sql) => /DROP COLUMN "gx_s"/.test(sql));
       const addColumn = steps.findIndex((sql) => /ADD COLUMN "gx_s"/.test(sql));
-      const create = steps.indexOf(`CREATE UNIQUE INDEX "c_one_a" ON "c" ("gx_a"${kinded(engine, 'a')}) WHERE "gx_s" IS NOT NULL`);
+      const create = steps.indexOf(`CREATE UNIQUE INDEX "c_one_a" ON "c" (${uniqueKeys(engine, ['gx_a'])}${kinded(engine, 'a')}) WHERE "gx_s" IS NOT NULL`);
       assert.ok(dropIndex >= 0 && dropIndex < dropColumn && dropColumn < addColumn && addColumn < create, JSON.stringify(steps));
     });
 

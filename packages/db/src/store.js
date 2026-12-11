@@ -36,7 +36,7 @@ import { chain, inOrder, toPromise, isThenable, attempt, abortReason, createStat
 import { createSessionRouter } from './sessions.js';
 import { isPlainOptions, refuseUnknownMembers, refuseUnknownModelMembers, readOptions, readControls, refuseYieldEvery } from './options.js';
 import { canonicalKeyText, namesNoNumber, noNumberKeyReason, numericKeyValue } from './key-text.js';
-import { planCollection, planEntity, planJoinTable, refuseNameCollisions, refuseNamespacedNames, verifyShape, indexesAddedInPlace, entityIndexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits } from './ddl.js';
+import { planCollection, planEntity, planJoinTable, refuseNameCollisions, refuseNamespacedNames, verifyShape, indexesAddedInPlace, entityIndexesAddedInPlace, compileIndexPath, canonicalOf, creationOrder, holdsKeyDigits, uniqueKeysOf } from './ddl.js';
 import { guardsByColumn } from './dialects/check-read.js';
 import { translatePatch } from './patch-sql.js';
 import { createQueryEngine, createQueryState, createEntityQueryEngine, createLoadEngine, refuseNonDocument, refuseOpaqueValues, refuseOpaqueExternals, liveComparedExternals, profileComparedExternals } from './query.js';
@@ -5379,9 +5379,20 @@ export function openStore(model, options) {
               held.use((statement) => statement[method](params));
             return { run: use('run'), get: use('get'), all: use('all') };
           };
+          /**
+           * A conflict target names the columns of a unique index, which an
+           * index that keys a prefix of a string ({@link uniqueKeysOf}) is
+           * found by as it keys them.
+           * @param {string} table @param {string[]} columns
+           */
+          const conflictKeys = (table, columns) => {
+            for (const plan of [...plans.values(), ...entityPlans.values()]) if (plan.table === table) return uniqueKeysOf(dialect, plan, columns);
+            return undefined;
+          };
           // a namespace's tables are stored behind its prefix: a document names them by their own names
           const relationalBase = { dialect, connection: opened, prepare: prepareRelational,
-            ...(bookkeeping.namespace === undefined ? {} : { tableName: (/** @type {string} */ table) => physicalName(bookkeeping.namespace, table) }) };
+            ...(bookkeeping.namespace === undefined ? {} : { tableName: (/** @type {string} */ table) => physicalName(bookkeeping.namespace, table) }),
+            ...(dialect.textPrefix === undefined ? {} : { conflictKeys }) };
           // the root: reads under the gate, prepared read-only so a pool
           // reader can serve them; a cursor admitted per pull; a write in a
           // top-level transaction of its own that takes the writer lock

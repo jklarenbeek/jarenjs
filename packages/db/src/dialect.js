@@ -17,6 +17,8 @@
  * form. Those are the connection's, probed once at open.
  */
 
+import { indexKeys } from './text-prefix.js';
+
 /**
  * A typed member path into the JSON document column: name segments for
  * object members, index segments for array positions. Produced by the
@@ -282,6 +284,8 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   memberReadsNumbersFirst?: (expression: string) => boolean,
  *   expressionOf?: (expression: string, byName: Record<string, string>, columns?: readonly string[]) => (any | null),
  *   textOperand?: (columnSql: string) => string,
+ *   textPrefix?: { prefix: (sql: string) => string, digest: (sql: string) => string, length: (sql: string) => string, keyed: (sql: string) => string,
+ *     of: (term: string) => string | null },
  *   readGenerated?: (rows: any[]) => { name: string, expression: string }[],
  *   physicalRead?: (codec: string, sql: string) => string,
  *   physicalCompare?: (codec: string, sql: string, column?: any) => string,
@@ -300,10 +304,10 @@ export const MEMBER_WHEN = Symbol('dialect.memberWhen');
  *   mutationRowGuard?: (count: string, limit: number) => string,
  *   boundMutation?: (sql: string, limit: number) => string,
  *   codepoint?: (value: string) => string,
- *   inList?: (valueSql: string, listSql: string, kind: 'text' | 'number' | 'double', branched?: boolean) => string,
+ *   inList?: (valueSql: string, listSql: string, kind: 'text' | 'number' | 'double', branched?: boolean, prefixed?: boolean) => string,
  *   externalsIn?: (valueSql: string, paramsSql: string[]) => string,
  *   pairsIn?: (rowsSql: string, body: (read: (at: number, kind: 'text' | 'number') => string) => string,
- *     seek: { column: string, at: number, range?: { table: string, alias: string, inner: string,
+ *     seek: { column: string, at: number, prefixed?: boolean, range?: { table: string, alias: string, inner: string,
  *       within: (read: (at: number, kind: 'text' | 'number') => string) => string } }) => string,
  *   intervalIn?: (valueSql: string, tuplesSql: string, tableSql: string, columnSql: string,
  *     within: (memberSql: string, edgeAt: (index: number) => string) => string, json?: boolean, external?: boolean) => string,
@@ -503,14 +507,16 @@ export function createDialect(spec) {
      * the columns ({@link kindKeyTerm}). An `ordered` index keys each column
      * `NULLS FIRST`, and a non-unique one the row identity after them: the
      * order a statement reads a member by, an empty key least and the row
-     * identity breaking ties (`ddl.js` `ordersIndex`).
+     * identity breaking ties (`ddl.js` `ordersIndex`). A `prefixed` column is
+     * keyed by its string's first characters, and by a digest of a longer
+     * one after the keys of a unique index (`text-prefix.js`).
      * @param {{ name: string, table: string, columns: string[],
-     *   unique: boolean, where?: string, terms?: string[], ordered?: boolean }} shape
+     *   unique: boolean, where?: string, terms?: string[], ordered?: boolean, prefixed?: string[] }} shape
      * @returns {string}
      */
-    createIndex({ name, table, columns, unique, where, terms, ordered }) {
-      const keys = ordered === true && spec.identityColumn !== undefined
-        ? [...columns.map((column) => `${q(column)} NULLS FIRST`), ...(unique ? [] : [q(spec.identityColumn.name)])] : columns.map(q);
+    createIndex({ name, table, columns, unique, where, terms, ordered, prefixed }) {
+      const keys = indexKeys({ quoteIdentifier: q, textPrefix: spec.textPrefix, identityColumn: spec.identityColumn }, { columns, unique, ordered, prefixed })
+        .map((key) => `${'column' in key ? q(key.column) : key.expression}${key.nullsFirst ? ' NULLS FIRST' : ''}`);
       return `CREATE ${unique ? 'UNIQUE ' : ''}INDEX ${q(name)} `
         + `ON ${q(table)} (${[...keys, ...(terms ?? [])].join(', ')})${where === undefined ? '' : ` WHERE ${where}`}`;
     },
@@ -1126,6 +1132,17 @@ export function createDialect(spec) {
      * document. Only an engine with `catalogFunctions` has one.
      */
     textOperand: spec.textOperand,
+    /**
+     * The spellings of the bounded key an index keeps of a string no schema
+     * bounds (`text-prefix.js`), on an engine that refuses an index entry
+     * past a size: the string's first characters (`prefix`), in the order
+     * the whole string has; its digest where it is longer (`digest`), empty
+     * where it is not; its length in the characters a prefix counts
+     * (`length`); and what an index key the catalog deparses is the prefix
+     * of (`of`, `null` for any other key), spelled as the catalog deparses an
+     * index key that is the whole string (`keyed`). Absent where an index keys a string of any length.
+     */
+    textPrefix: spec.textPrefix,
     /**
      * The `{ name, expression }` pairs behind `introspect.generated`'s
      * rows. Two engines answer that question with different row shapes

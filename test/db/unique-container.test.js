@@ -28,6 +28,7 @@ import { postgresDialect } from '@jarenjs/db/postgres';
 
 import { ENGINES, PG_URL, skipFor, withPostgres, withStore } from './store-core-engines.js';
 import { tempDbPath } from './helpers.js';
+import { uniqueKeys } from './text-keys.js';
 
 /** @param {Record<string, any>} properties @param {any[]} indexes */
 const modelOf = (properties, indexes) => ({ $model: '0.1', collections: { c: { key: '/id',
@@ -88,14 +89,15 @@ describe('the key a unique index holds for a container', () => {
   it('is, on PostgreSQL, the member read as jsonb at each container kind its column does not hold', () => {
     const dialect = postgresDialect();
     const read = (/** @type {string} */ kind) => `(CASE WHEN jsonb_typeof(("doc" #> '{"q"}')) = '${kind}' THEN ("doc" #> '{"q"}') END)`;
-    const text = `((CASE WHEN jsonb_typeof(("doc" #> '{"q"}')) = 'string' THEN "doc" #>> '{"q"}' END) COLLATE "C")`;
+    // a string of any length by its prefix and a digest
+    const text = uniqueKeys([`((CASE WHEN jsonb_typeof(("doc" #> '{"q"}')) = 'string' THEN "doc" #>> '{"q"}' END) COLLATE "C")`]).join(', ');
     assert.deepEqual(besides(modelOf({ q: { type: ['number', 'string', 'object', 'array'] } }, UNIQUE_Q), dialect), [
       `CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${text})`,
       `CREATE UNIQUE INDEX "c_by_q$object" ON "c" (${read('object')})`,
       `CREATE UNIQUE INDEX "c_by_q$array" ON "c" (${read('array')})`,
     ]);
     assert.deepEqual(besides(modelOf({ q: { type: ['number', 'object'] }, k: { type: 'string' } }, [{ name: 'by_qk', path: ['$.q', '$.k'], unique: true }]), dialect),
-      [`CREATE UNIQUE INDEX "c_by_qk$object" ON "c" (${read('object')}, "gx_k")`]);
+      [`CREATE UNIQUE INDEX "c_by_qk$object" ON "c" (${uniqueKeys([read('object'), '"gx_k"'], ['"gx_k"']).join(', ')})`]);
     // a column that holds a container keeps every kind, and a non-unique index refuses nothing
     assert.deepEqual(besides(modelOf({ q: { type: ['object', 'string'] } }, UNIQUE_Q), dialect), [`CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${text})`]);
     assert.deepEqual(besides(modelOf({ q: { type: ['number', 'object'] } }, [{ name: 'by_q', path: '$.q' }]), dialect), []);

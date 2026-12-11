@@ -8,6 +8,7 @@
  * column read the reader meets names the codec its spelling shows, where it
  * shows one, so the caller can type a member its derivation could not tell
  * apart (a PostgreSQL `numeric` column holds an integer or a number). */
+import { PREFIX_CHARACTERS } from '../text-prefix.js';
 import { postgresStrings, sqlTokens } from './check-read.js';
 
 /** Two-character operators the catalog scanner reads as two symbols. */
@@ -84,6 +85,18 @@ const referenceOf = (run) => (run.length === 3 && (isWordItem(run[0], 'NEW') || 
 /** A column of the probed row, `"_jaren_row"."x"`: its name. @param {any[]} run @returns {string | undefined} */
 const probedColumn = (run) => (run.length === 3 && run[0]?.kind === 'identifier' && run[0].value === '_jaren_row' && isSymbolItem(run[1], '.')
   && run[2]?.kind === 'identifier' ? run[2].value : undefined);
+
+/** A run without its items' places in the text. @param {any[]} run @returns {any[]} */
+const bare = (run) => run.map((item) => (Array.isArray(item) ? bare(item) : [item.kind, item.value]));
+
+/** The comparison of two strings whose leading characters `left(x, n) =
+ * left(y, n)` compares, `x = y`. @param {any[]} run @returns {any[] | undefined} */
+function prefixComparison(run) {
+  if (run.length !== 5 || !isWordItem(run[0], 'LEFT') || !isSymbolItem(run[2], '=') || !isWordItem(run[3], 'LEFT')) return undefined;
+  const sides = [run[1], run[4]].map((group) => (Array.isArray(group) ? splitAt(group, ',') : []));
+  return sides.every((parts) => parts.length === 2 && parts[1].length === 1 && parts[1][0].kind === 'number' && parts[1][0].value === String(PREFIX_CHARACTERS))
+    ? [...sides[0][0], run[2], ...sides[1][0]] : undefined;
+}
 
 /**
  * A column's domain check, `(NEW."x" IS [NOT] NULL …)`: the column, the
@@ -326,7 +339,12 @@ function storeAssertion(items, spelling, member, probed) {
     if (from === undefined) return undefined;
     /** @type {Record<string, any>} */
     const match = {};
-    for (const condition of splitAt(from.where, 'AND')) {
+    const conditions = splitAt(from.where, 'AND');
+    for (let i = 0; i < conditions.length; i++) {
+      // a keyed string's leading characters, which its whole comparison follows (`textPrefix`)
+      const prefix = prefixComparison(conditions[i]);
+      if (prefix !== undefined && JSON.stringify(bare(prefix)) !== JSON.stringify(bare(conditions[++i] ?? []))) return undefined;
+      const condition = conditions[i];
       const keyed = !isWordItem(condition[0], 'NOT');
       const column = keyed ? probedColumn(condition.slice(0, 3)) : undefined;
       const read = keyed ? (column !== undefined && isSymbolItem(condition[3], '=') ? { column, value: condition.slice(4), codec: undefined } : undefined)

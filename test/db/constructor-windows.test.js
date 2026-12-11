@@ -75,13 +75,18 @@ function engineOutcome(/** @type {any} */ query, /** @type {any} */ documents, /
 /** Whether a statement ends in the window a case expects: on SQLite an
  * ordering over an indexed integer column reads its window behind the probe
  * for a number past ±(2^53 − 1), which leaves no row when one is there, as
- * the right side of a join onto the probe's row, ordered again outside it. */
+ * the right side of a join onto the probe's row, ordered again outside it;
+ * PostgreSQL's over a string an index keys by a prefix reads its window in
+ * the prefixes' order, ordered by the strings outside it and flagged where one
+ * of them is longer. */
 function endsWithWindow(/** @type {string} */ host, /** @type {string} */ sql, /** @type {[number | null, number]} */ [limit, offset]) {
   const bound = limit === null ? (host === 'sqlite' ? '-1' : 'ALL') : String(limit);
   const tail = offset > 0 ? ` OFFSET ${offset}` : '';
   return sql.endsWith(`LIMIT ${bound}${tail}`)
     || (host === 'sqlite' && /^WITH "_jaren_wide".+ < -9007199254740991\) SELECT /.test(sql)
-      && sql.includes(` LIMIT CASE WHEN (SELECT "wide" FROM "_jaren_wide") THEN 0 ELSE ${bound} END${tail}) AS "_jaren_window" ON 1 ORDER BY `));
+      && sql.includes(` LIMIT CASE WHEN (SELECT "wide" FROM "_jaren_wide") THEN 0 ELSE ${bound} END${tail}) AS "_jaren_window" ON 1 ORDER BY `))
+    || (host === 'postgres' && /, MAX\(CASE WHEN char_length\("gx_\w+"\) >= 128 THEN 1 ELSE 0 END\) OVER \(\) AS "_jaren_long" FROM \(SELECT /.test(sql)
+      && sql.includes(` LIMIT ${bound}${tail}) AS "rows" ORDER BY `));
 }
 
 // ————— the operators, proven against the engine —————
@@ -1401,7 +1406,8 @@ describe('a conjunct over an operator that cannot raise lets a later conjunct na
         const label = `${host}: ${JSON.stringify(first)}`;
         const explained = await rows.explain(query);
         assert.equal(behind(explained), false, label);
-        assert.match(explained.sql, /"gx_id" = /, label);
+        // an index on PostgreSQL keys a string's leading characters, which this short one is all of
+        assert.match(explained.sql, /(?:"gx_id"|left\("gx_id", 128\)) = /, label);
         assert.deepEqual(await outcome(() => rows.execute(query)), engineOutcome(query, documents), label);
         assert.deepEqual(await outcome(() => rows.execute(query)), { value: 'a' }, label);
       }

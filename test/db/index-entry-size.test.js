@@ -3,7 +3,10 @@
  * @file A value longer than a PostgreSQL index entry holds. SQLite indexes a
  * value of any length, so a long string under an indexed member is written
  * there; PostgreSQL refuses a B-tree entry past about a third of a page and
- * any index row past 8191 bytes. The refusal is `JD2005` naming the
+ * any index row past 8191 bytes. An index the store creates there keys a
+ * prefix of a string the model does not bound, so it is written too; a
+ * member the model bounds is keyed whole, and a value that breaks its bound
+ * (a store that validates nothing takes one) is refused: `JD2005` naming the
  * collection, and for a B-tree entry the index and the member it keys, on
  * a collection's declared index and on an entity's indexed column alike.
  */
@@ -14,12 +17,14 @@ import { openStore } from '@jarenjs/db';
 import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDriver } from '@jarenjs/db/postgres';
 
-const MODEL = { $model: '0.1',
-  collections: { notes: { schema: { type: 'object', properties: { title: { type: 'string' } } }, identity: 'uuid',
+/** @param {any} text - the schema of each string */
+const modelOf = (text) => ({ $model: '0.1',
+  collections: { notes: { schema: { type: 'object', properties: { title: text } }, identity: 'uuid',
     indexes: [{ name: 'byTitle', path: '$.title' }] } },
   entities: { Person: { schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } },
-    bio: { type: 'string', 'x-entity': { index: true } }, motto: { type: 'string' } } },
-  indexes: [{ name: 'byMotto', path: ['$.motto', '$.id'] }] } } };
+    bio: { ...text, 'x-entity': { index: true } }, motto: text } },
+  indexes: [{ name: 'byMotto', path: ['$.motto', '$.id'] }] } } });
+const MODEL = modelOf({ type: 'string' }), BOUNDED = modelOf({ type: 'string', maxLength: 100 });
 /** Random hex, which no compression shortens: 3000 characters pass a B-tree entry, 9000 any index row. @param {number} length */
 const text = (length) => randomBytes(length / 2).toString('hex');
 
@@ -45,7 +50,28 @@ describe('a value longer than a PostgreSQL index entry holds', () => {
   });
 
   const url = process.env.JAREN_PG_URL;
-  it('is refused on PostgreSQL naming the collection, and for a B-tree entry the index and its member', { skip: !url && 'JAREN_PG_URL is not set' }, async () => {
+  it('is written on PostgreSQL under an index over a string the model does not bound', { skip: !url && 'JAREN_PG_URL is not set' }, async () => {
+    const { default: pg } = await import('pg');
+    const pool = new pg.Pool({ connectionString: url, max: 2 });
+    const schema = `jaren_entry_size_long_${process.pid}`;
+    await pool.query(`CREATE SCHEMA "${schema}"`);
+    /** @type {any} */
+    let store;
+    try {
+      store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }) });
+      for (const length of [3000, 9000]) {
+        const [note, person] = await writeLong(store, length);
+        assert.ok(!(note instanceof Error) && !(person instanceof Error), String(note?.message ?? person?.message));
+      }
+      await store.entity('Person').create({ id: 2, motto: text(9000) });
+    } finally {
+      await store?.close();
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pool.end();
+    }
+  });
+
+  it('is refused on PostgreSQL past a bound, naming the collection, and for a B-tree entry the index and its member', { skip: !url && 'JAREN_PG_URL is not set' }, async () => {
     const { default: pg } = await import('pg');
     const pool = new pg.Pool({ connectionString: url, max: 2 });
     const schema = `jaren_entry_size_${process.pid}`;
@@ -53,7 +79,7 @@ describe('a value longer than a PostgreSQL index entry holds', () => {
     /** @type {any} */
     let store;
     try {
-      store = await openStore(MODEL, { driver: postgresDriver(pool, { schema }) });
+      store = await openStore(BOUNDED, { driver: postgresDriver(pool, { schema }) });
       const refused = (/** @type {any} */ error, /** @type {RegExp} */ reason) => {
         assert.ok(error instanceof Error, 'the write was refused');
         assert.equal(error.code, 'JD2005');

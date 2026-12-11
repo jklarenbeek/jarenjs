@@ -58,7 +58,7 @@ import {
 import { emitPlan, emitEntityPlan, createEntityPredicateEmitters, UnrepresentablePath, UnrepresentableIdentity,
   entityTableColumns, entityRowColumns, physicalComparable, bindsAsWritten, bindsUnheldText, UNHELD_TEXT_REFUSAL,
   entityOrderRead, bucketGuards, bucketAbsentGuard, numericEdge, listHolds, readsEmptyApart, orderedLeadsOf,
-  emptyApartFrom, WIDE_FLAG, WIDE_ROW } from './emit.js';
+  emptyApartFrom, prefixReadsOf, prefixOrder, prefixWindow, textComparison, LONG_FLAG, WIDE_ROW } from './emit.js';
 import { modelPath } from './model-path.js';
 import { selectPlan, conjoin, effectiveOrder, planOrder, ordersByColumn } from './algebra.js';
 import {
@@ -213,6 +213,41 @@ function useRead(connection, entry, use, owner = entry) {
     (owner.statements ??= []).push(entry.statement);
   }
   return entry.statement.use(use);
+}
+
+/**
+ * A cursor's own iterator over an entry's statement, or over its fallback's
+ * where the statement read a window by its strings' prefixes and its first
+ * row flags a longer string ({@link LONG_FLAG}).
+ * @param {any} connection @param {any} entry @param {any[]} params
+ * @param {() => any} fallbackParams - what the fallback binds, once it may run
+ * @returns {any} value-or-promise
+ */
+function iterateRead(connection, entry, params, fallbackParams) {
+  const own = (/** @type {string} */ sql, /** @type {any[]} */ bound) =>
+    chain(connection.prepare(sql, { readOnly: true, ephemeral: true }), (statement) => statement.iterate(bound));
+  return chain(own(entry.sql, params), (iterator) => {
+    if (entry.fallback === null) return iterator;
+    return chain(iterator.next(), (first) => {
+      if (first.done !== true && first.value[LONG_FLAG] === 1)
+        return chain(iterator.return?.(undefined), () => chain(fallbackParams(), (bound) => own(entry.fallback.sql, bound)));
+      const unflagged = (/** @type {any} */ step) => {
+        if (step.done !== true) delete step.value[LONG_FLAG];
+        return step;
+      };
+      /** @type {any} */
+      let held = first;
+      return {
+        next: () => {
+          if (held === null) return chain(iterator.next(), unflagged);
+          const step = held;
+          held = null;
+          return unflagged(step);
+        },
+        return: (/** @type {any} */ value) => iterator.return?.(value),
+      };
+    });
+  });
 }
 
 /**
@@ -1997,6 +2032,7 @@ export function createQueryEngine(context) {
       .map((/** @type {any} */ column) => [column.name, { kind: column.kind, pathText: column.pathText }])),
     // read when a statement is planned, after the open verified the table
     get orderedLeads() { return orderedLeadsOf(dialect, physicalPlan); },
+    get prefixReads() { return prefixReadsOf(dialect, physicalPlan); },
   };
   /** The k-nearest counters `stats()` reports: how many rows the
    * fetch scored and how many candidates the cut kept, so a
@@ -2254,8 +2290,10 @@ export function createQueryEngine(context) {
       seeks: (emitted.seeks ?? []).map((seek) => ({ ...seek, statement: null })),
       // the statement that orders by the double, read when the statement
       // above, which orders an integer column bare unless a row it filters
-      // holds a number past ±(2^53 − 1), answers its probe's row; whether the
-      // last run did; and the columns that statement answers beside the window's
+      // holds a number past ±(2^53 − 1), answers its probe's row (and the one
+      // that orders by the string, where a window read by a prefix of it holds
+      // a longer one); whether the last run did; and the columns that
+      // statement answers beside the window's
       fallback: emitted.fallback === undefined ? null : { ...emitted.fallback, statement: null, scanChecked: false },
       wide: emitted.wide ?? null,
       fellBack: false,
@@ -2489,10 +2527,12 @@ export function createQueryEngine(context) {
    * column bare and answers its probe's row alone when a row it filters
    * holds a number past ±(2^53 − 1), two of which can be one double the
    * engine ties, so the fallback, which orders by the double, reads the
-   * window. Noted as the last run's, for its cost.
+   * window; or it orders strings by their prefixes and flags a string
+   * longer than one, so the fallback orders by the strings. Noted as the
+   * last run's, for its cost.
    * @param {any} entry @param {any} first - the statement's first row */
   const readsWide = (entry, first) => {
-    entry.fellBack = entry.wide !== null && first !== undefined && first[WIDE_FLAG] === 1;
+    entry.fellBack = entry.wide !== null && first !== undefined && first[entry.wide[0]] === 1;
     return entry.fellBack;
   };
   /** A probed statement's row as the window holds it, the columns it
@@ -3407,6 +3447,8 @@ export function createEntityQueryEngine(context) {
   const driverWrap = (/** @type {any} */ error) => wrapDriverError(error, { docPath: '/entities' });
   const dialect = connection.dialect;
   const q = dialect.quoteIdentifier;
+  const prefixesOf = (/** @type {string} */ name) => (entities.get(name)?.physical == null
+    ? prefixReadsOf(dialect, context.tablePlans?.get(name)) : new Map());
   const physicalOf = (name) => ({ table: mapping.entities[name].table, schema: mapping.entities[name].schema,
     // a join-table root has no document column of its own (§10.7)
     document: mapping.entities[name].document !== false,
@@ -3416,6 +3458,8 @@ export function createEntityQueryEngine(context) {
     get rowColumns() { return entityRowColumns(mapping.entities[name]); },
     // the columns an ordered index of the table leads, as the open read it ({@link orderedLeadsOf})
     get orderedLeads() { return entities.get(name)?.physical == null ? orderedLeadsOf(dialect, context.tablePlans?.get(name)) : new Map(); },
+    // how the columns an index of the table keys by a prefix are read ({@link prefixReadsOf})
+    get prefixReads() { return prefixesOf(name); },
     ...(entities.get(name)?.physical == null ? {} : {
       mapping: mapping.entities[name],
       keys: mapping.entities[name].keys.map((key) => mapping.entities[name].columns.find((c) => c.name === key).physical),
@@ -3631,6 +3675,8 @@ export function createEntityQueryEngine(context) {
       packedResidual: null,
       rowResidual: null,
       fetchers: null,
+      // the statement that orders a window by its strings, where `sql` orders it by their prefixes ({@link nativeRows})
+      fallback: null,
       mandatory,
       // each mandatory predicate's comparisons of an external, the
       // externals it names, and those the document itself never names
@@ -3674,6 +3720,7 @@ export function createEntityQueryEngine(context) {
         const emitted = emitEntityPlan(plan, dialect, physicalOf);
         entry.sql = emitted.sql;
         entry.slots = emitted.slots;
+        entry.fallback = emitted.fallback === undefined ? null : { ...emitted.fallback, statement: null, scanChecked: false };
       }
       catch (error) {
         if (!(error instanceof UnrepresentablePath || error instanceof UnrepresentableIdentity)) throw error;
@@ -3759,10 +3806,10 @@ export function createEntityQueryEngine(context) {
   };
   /** The plan-shape refusal on a native plan: a full-table SCAN of any
    * referenced root, verified against the database's own plan output. */
-  const guardEntityScan = (entry) => {
-    if (!entry.needsScanCheck || entry.scanChecked) return null;
-    const eqpParams = entry.slots.map((slot) => ('literal' in slot ? slot.literal : null));
-    return useStatementOnce(connection, dialect.explainQuery(entry.sql), (statement) =>
+  const guardEntityScan = (entry, checked = entry) => {
+    if (!entry.needsScanCheck || checked.scanChecked) return null;
+    const eqpParams = checked.slots.map((slot) => ('literal' in slot ? slot.literal : null));
+    return useStatementOnce(connection, dialect.explainQuery(checked.sql), (statement) =>
       chain(statement.all(eqpParams), (rows) => {
         // the entity statement aliases its tables `t0`, `t1`, … and the
         // database's narrative names the alias; a bare table name is
@@ -3774,10 +3821,23 @@ export function createEntityQueryEngine(context) {
             + `${entry.planned.referenced.join(', ')} (${lines.join('; ')})`,
           entities.get(entry.planned.referenced[0])?.docPath);
         }
-        entry.scanChecked = true;
+        checked.scanChecked = true;
         return null;
       }), { readOnly: true });
   };
+  /** The rows of a native statement: where it read a window by its strings'
+   * prefixes and flagged a longer string, those of the statement that orders
+   * by the strings, checked for a scan as the first was.
+   * @param {any} entry @param {any} statement @param {any[]} params @param {any} externals */
+  const nativeRows = (entry, statement, params, externals) => chain(statement.all(params), (rows) => {
+    if (entry.fallback === null) return rows;
+    if (rows[0]?.[LONG_FLAG] === 1) {
+      return chain(guardEntityScan(entry, entry.fallback), () => useRead(connection, entry.fallback, (fallback) =>
+        fallback.all(entry.fallback.slots.map((/** @type {any} */ slot) => slotValue(slot, externals))), entry));
+    }
+    for (const row of rows) delete row[LONG_FLAG];
+    return rows;
+  });
 
   /** Whether the dialect spells a set residual's narrowing of one root
    * (its fetch's WHERE). @param {{ entity: string, filter: any }} narrowed */
@@ -3809,7 +3869,9 @@ export function createEntityQueryEngine(context) {
         const emitters = createEntityPredicateEmitters(dialect, (slot) => {
           slots.push(slot);
           return dialect.parameterRef(slots.length, 'v');
-        }, { tableOf: (entity) => dialect.tableName(mapping.entities[entity].table, mapping.entities[entity].schema) });
+        }, { tableOf: (entity) => dialect.tableName(mapping.entities[entity].table, mapping.entities[entity].schema),
+          prefixesOf: (table) => prefixesOf(entry.planned.referenced.concat(name).find((/** @type {string} */ entity) =>
+            dialect.tableName(mapping.entities[entity].table, mapping.entities[entity].schema) === table) ?? name) });
         // the profile's mandatory predicate, and the document's own implied
         // conjuncts over this root (a zoned key beside its stamp), which
         // narrow the rows the engine then decides
@@ -3955,7 +4017,7 @@ export function createEntityQueryEngine(context) {
           admittedRows(entry, row ? [row] : []);
           return wrapValue(entry, countedValue(entry.planned.plan, row));
         });
-      return chain(statement.all(params), (rows) => {
+      return chain(nativeRows(entry, statement, params, externals), (rows) => {
         admittedRows(entry, rows);
         checkRows(entry, rows, entry.planned.referenced[0]);
         if (entry.planned.plan.group) {
@@ -4173,8 +4235,9 @@ export function createEntityQueryEngine(context) {
     return cursorFactory({ ...classified, signal, deadline, now: state.now, wrap: driverWrap,
       open: () => {
         entry.admitted = { statements: 1, rows: 0, bytes: 2 };
-        return chain(guardEntityScan(entry), () => chain(connection.prepare(entry.sql, { readOnly: true, ephemeral: true }),
-          (statement) => statement.iterate(params)));
+        return chain(guardEntityScan(entry), () => iterateRead(connection, entry, params, () =>
+          chain(guardEntityScan(entry, entry.fallback), () =>
+            entry.fallback.slots.map((/** @type {any} */ slot) => slotValue(slot, externals)))));
       },
       items: (row) => {
         pulledRows++;
@@ -4295,6 +4358,14 @@ export function createLoadEngine(context, entityName) {
   const analyzeOpts = analyzeOptionsFor(state.operators);
   const dialect = connection.dialect;
   const q = dialect.quoteIdentifier;
+
+  /** How the columns of a table are read by their prefixes ({@link prefixReadsOf}), by the table as a load names it.
+   * @param {string} table @returns {Map<string, 'folded' | 'both'>} */
+  const prefixesOfTable = (table) => {
+    const name = [...entities.keys()].find((entity) => entities.get(entity)?.physical == null
+      && dialect.tableName(mapping.entities[entity].table, mapping.entities[entity].schema) === table);
+    return name === undefined ? new Map() : prefixReadsOf(dialect, context.tablePlans?.get(name));
+  };
 
   const refuse = (reason, path) => new DbCompileError('JD0032',
     `${reason} (include path: ${path.join('.') || '<root>'})`,
@@ -4623,7 +4694,8 @@ export function createLoadEngine(context, entityName) {
       conditions.push(`${q(childAlias)}.${q(childKey)} = ${q(parentAlias)}.${q(relation.via)}`);
     }
     if (filter !== null) conditions.push(filter);
-    const orderSql = (child.order ?? []).map((term) => {
+    const childPrefixes = windowClause(child) !== '' ? prefixesOfTable(rendered.tableSql) : new Map();
+    const orderSql = (child.order ?? []).flatMap((term) => {
       // epoch paths order by the document string (codepoint = the
       // engine's order); only plain mapped columns order natively, and
       // any other document member orders as its declared type, a number
@@ -4631,8 +4703,9 @@ export function createLoadEngine(context, entityName) {
       const value = entityOrderRead(dialect, term.ref, term.ref.flavor === 'entity-column'
         ? `${rendered.aliasSql}.${q(term.ref.column)}` : rendered.docSql);
       const nullsFirst = term.emptyGreatest === term.desc;
-      return `${value} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst,
-        term.ref.flavor === 'entity-column' && term.ref.notNull === true)}`;
+      return prefixOrder(dialect, childPrefixes, value, 'full', term.ref.flavor === 'entity-column' ? q(term.ref.column) : undefined)
+        .map((read) => `${read} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst,
+          term.ref.flavor === 'entity-column' && term.ref.notNull === true)}`);
     });
     orderSql.push(`${rendered.aliasSql}.${rowIdentityOf(dialect, child.entityMapping)}`);
     const inner = relation.kind === 'manyToMany'
@@ -4791,7 +4864,7 @@ export function createLoadEngine(context, entityName) {
       slots.push(slot);
       return dialect.parameterRef(slots.length, 'v');
     };
-    const emitters = createEntityPredicateEmitters(dialect, param);
+    const emitters = createEntityPredicateEmitters(dialect, param, { prefixesOf: prefixesOfTable });
     const maxDepth = spec?.maxDepth ?? INCLUDE_DEPTH_DEFAULT;
     if (profile !== null && profile.maxDepth !== null && maxDepth > profile.maxDepth) {
       throw profileEntityRefusal(`the profile caps the include depth at ${profile.maxDepth}; `
@@ -4942,6 +5015,13 @@ export function createLoadEngine(context, entityName) {
       : Math.min(spec?.take ?? Infinity, rowBound + 1);
     /** The columns an ordered index of this table leads, as the open read it ({@link orderedLeadsOf}). */
     const orderedLeads = physicalEntity ? new Map() : orderedLeadsOf(dialect, context.tablePlans?.get(entityName));
+    /** How the columns an index keys by a prefix are read, by their quoted names ({@link prefixReadsOf}). */
+    const prefixReads = physicalEntity ? new Map() : prefixReadsOf(dialect, context.tablePlans?.get(entityName));
+    /** A property's column as `prefixReads` names it. @param {string} property */
+    const readName = (property) => {
+      const column = columnOfProperty(property);
+      return q(column?.physical ?? column?.name ?? property);
+    };
     /** Whether a term orders a column an ordered index leads, read as that index keys it.
      * @param {string} property @param {string} sql - the term's value as the statement orders it */
     const leadsIndex = (property, sql) => {
@@ -4994,7 +5074,10 @@ export function createLoadEngine(context, entityName) {
         const seeks = leadsIndex(lead.column, column(lead));
         const bound = !rowValue && identity.length > 1 && values[0] !== null && dialect.capabilities.orderedIndexes === true && seeks
           && (notNull(lead) || lead.nullsFirst || (take !== undefined && readsEmptyApart(dialect)))
-          ? `${column(lead)} ${lead.desc ? '<=' : '>='} ${param({ continuation: 0 })}` : null;
+          // a string an index keys by its prefix: the prefix's own bound, which holds of every one
+          ? (prefixReads.has(readName(lead.column))
+            ? `${dialect.textPrefix.prefix(column(lead))} ${lead.desc ? '<=' : '>='} ${dialect.textPrefix.prefix(param({ continuation: 0 }))}`
+            : `${column(lead)} ${lead.desc ? '<=' : '>='} ${param({ continuation: 0 })}`) : null;
         if (bound !== null && !notNull(lead) && !lead.nullsFirst) apart = { bound };
         else if (bound !== null) conditions.push(bound);
         if (rowValue) {
@@ -5066,7 +5149,10 @@ export function createLoadEngine(context, entityName) {
       pagination = 'keyset';
       afterValues = (given) => [physicalEntity ? encodeColumn(property, given) : given];
       afterValues(after);
-      conditions.push(`${termSql(property)} ${term.desc ? '<' : '>'} ${param({ continuation: 0 })}`);
+      const mode = prefixReads.get(readName(property));
+      const other = param({ continuation: 0 });
+      conditions.push(mode === undefined ? `${termSql(property)} ${term.desc ? '<' : '>'} ${other}`
+        : textComparison(dialect, mode, term.desc ? 'lt' : 'gt', termSql(property), other));
     }
     else if (spec?.skip !== undefined && spec.skip > 0) {
       pagination = 'offset';
@@ -5075,7 +5161,7 @@ export function createLoadEngine(context, entityName) {
     // the digits of each key a continuation resumes by, as the row stored them
     const digitsFields = identity === null ? [] : projectedDigits.map((key, i) => ({ property: key, field: `__key_digits${i}` }));
     const digitsProjection = digitsFields.map(({ property, field }) => `, CAST(${termSql(property)} AS TEXT) AS ${q(field)}`).join('');
-    let sql = `SELECT ${tree.entity.physical != null ? physicalSelection(tree.entityMapping, dialect, `${rendered.aliasSql}.`)
+    const selection = `${tree.entity.physical != null ? physicalSelection(tree.entityMapping, dialect, `${rendered.aliasSql}.`)
       : `${rendered.aliasSql}.*, ${tree.entityMapping.document === false ? dialect.stringLiteral('{}') : dialect.jsonText(rendered.docSql)} AS ${q('__doc')}`}`
       // a text identity's raw bytes, which every row read proves its key against
       + (textKeys === null ? '' : `, ${textKeys.projection}`)
@@ -5098,9 +5184,11 @@ export function createLoadEngine(context, entityName) {
     const loadOrderSql = (property) => (after === undefined && projectedDigits.includes(property)
       ? entityOrderRead(dialect, { ...columnOfProperty(property), holdsKey: true }, termSql(property))
       : termSql(property));
-    const orderSql = identity !== null
-      ? identity.map((term) => `${termSql(term.column)} `
-        + `${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(term.nullsFirst, notNull(term))}`)
+    /** The order's terms: what each reads (`read`, the column it names), and how it places the rows.
+     * @type {{ value: string, read: string | undefined, placed: string }[]} */
+    const orderTerms = identity !== null
+      ? identity.map((term) => ({ value: termSql(term.column), read: readName(term.column),
+        placed: `${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(term.nullsFirst, notNull(term))}` }))
       : order.map((term) => {
         // a document member orders as its declared type, as an include's
         // and a query's do: a string by code point, a number as the double
@@ -5109,10 +5197,21 @@ export function createLoadEngine(context, entityName) {
           ? loadOrderSql(propertyOfPhysical(term.ref.column))
           : entityOrderRead(dialect, term.ref, rendered.docSql);
         const nullsFirst = term.emptyGreatest === term.desc;
-        return `${value} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst,
-          term.ref.flavor === 'entity-column' && term.ref.notNull === true)}`;
+        return { value, read: term.ref.flavor === 'entity-column' ? q(term.ref.column) : undefined,
+          placed: `${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst,
+            term.ref.flavor === 'entity-column' && term.ref.notNull === true)}` };
       });
-    if (identity === null) orderSql.push(...(physicalEntity ? keyColumns.map((key) => termSql(key)) : [`${rendered.aliasSql}.${rowIdentityOf(dialect, tree.entityMapping)}`]));
+    const tieBreak = identity !== null ? [] : physicalEntity ? keyColumns.map((key) => termSql(key))
+      : [`${rendered.aliasSql}.${rowIdentityOf(dialect, tree.entityMapping)}`];
+    /** One term as the statement spells it. @param {typeof orderTerms[number]} term @param {'plain' | 'short' | 'full'} spelling */
+    const spelledTerm = (term, spelling) => prefixOrder(dialect, prefixReads, term.value, spelling, term.read).map((value) => `${value} ${term.placed}`);
+    /** @param {'plain' | 'short' | 'full'} spelling */
+    const orderAs = (spelling) => [...orderTerms.flatMap((term) => spelledTerm(term, spelling)), ...tieBreak];
+    // a limited read ordered by strings an index keys by their prefix reads
+    // the prefixes' order and is read again by the strings where one of its
+    // rows is flagged ({@link prefixWindow}); a page sorts each tie by its
+    // key whatever it holds, and so by the string before it
+    const longs = take === undefined ? [] : orderTerms.filter((term) => term.read !== undefined && prefixReads.has(term.read)).map((term) => term.value);
     // a limited read whose leading term places the empty key where the index
     // that column leads does not (ascending with it greatest, descending
     // with it greatest) reads that index in two branches; so does a page
@@ -5127,17 +5226,22 @@ export function createLoadEngine(context, entityName) {
       && (identity !== null ? first.nullsFirst === first.desc : first.emptyGreatest === true)
       && leadsIndex(leading.property, leading.value))
       apart = {};
-    if (apart !== null && leading !== undefined) {
-      sql += ` FROM ${emptyApartFrom(dialect, { from: fromSql, alias: rendered.aliasSql, where: conditions, lead: leading.value,
-        desc: first.desc === true, rest: orderSql.slice(1), limit: /** @type {number} */ (take) + (pagination === 'offset' ? spec.skip : 0),
-        ...(apart.bound === undefined ? {} : { bound: apart.bound }), keyed: identity !== null })}`;
-    }
-    else sql += ` FROM ${fromSql}${conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''}`;
-    sql += ` ORDER BY ${orderSql.join(', ')}`;
-    if (take !== undefined || pagination === 'offset') {
-      sql += ` ${dialect.limitClause(take === undefined ? null : take,
-        pagination === 'offset' ? spec.skip : undefined)}`;
-    }
+    const window = take === undefined && pagination !== 'offset' ? '' : dialect.limitClause(take === undefined ? null : take,
+      pagination === 'offset' ? spec.skip : undefined);
+    /** The rows the statement reads, in an order that spells a string so. @param {'plain' | 'short' | 'full'} spelling */
+    const rowsFrom = (spelling) => {
+      if (apart === null || leading === undefined) return `${fromSql}${conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : ''}`;
+      const own = prefixOrder(dialect, prefixReads, leading.value, spelling, readName(leading.property));
+      return emptyApartFrom(dialect, { from: fromSql, alias: rendered.aliasSql, where: conditions, lead: own[0],
+        desc: first.desc === true, rest: orderAs(spelling).slice(1), emptyRest: orderAs(spelling).slice(own.length),
+        limit: /** @type {number} */ (take) + (pagination === 'offset' ? spec.skip : 0),
+        ...(apart.bound === undefined ? {} : { bound: apart.bound }), keyed: identity !== null });
+    };
+    /** @param {'plain' | 'full'} spelling */
+    const statementAs = (spelling) => `SELECT ${selection} FROM ${rowsFrom(spelling)} ORDER BY ${orderAs(spelling).join(', ')}${window === '' ? '' : ` ${window}`}`;
+    const byPrefix = longs.length > 0 && identity === null;
+    const sql = byPrefix ? prefixWindow(dialect, { selection, from: rowsFrom('short'), alias: rendered.aliasSql,
+      short: orderAs('short'), full: orderAs('plain'), long: longs, window }) : statementAs(longs.length > 0 ? 'full' : 'plain');
 
     // the column holding each stored term's text, which a page reads off
     // every row before the entity decodes it
@@ -5148,6 +5252,8 @@ export function createLoadEngine(context, entityName) {
 
     const entry = {
       sql, slots, tree, pagination, statement: null,
+      // the same statement ordered by the strings, where `sql` orders the window by their prefixes
+      fallback: byPrefix ? { sql: statementAs('full'), statement: null } : null,
       afterValues,
       rowBound,
       byteBound: profile === null ? null : profile.maxBytes,
@@ -5282,7 +5388,7 @@ export function createLoadEngine(context, entityName) {
     // over one cached statement invalidate each other at the driver
     return cursorFactory({ ...rowClassOf(connection), signal, deadline, now: state.now, wrap: driverWrap,
       open: () => chain(entry.textKeys === null ? null : decodingOfText(), () =>
-        chain(connection.prepare(entry.sql, { readOnly: true, ephemeral: true }), (statement) => statement.iterate(params))),
+        iterateRead(connection, entry, params, () => params)),
       items: (row) => {
         const item = each(checkRoot(entry, parseGraphRow(entry.tree, provenRow(entry, row), '__doc', dialect.integerDigits), ++pulled));
         if (entry.stored !== null) {
@@ -5323,6 +5429,15 @@ export function createLoadEngine(context, entityName) {
     });
   };
 
+  /** The rows of a load's statement, or its fallback's where a row flags a string longer than the prefix
+   * the window is ordered by ({@link prefixWindow}). @param {any} entry @param {any} statement @param {any[]} params */
+  const loadedRows = (entry, statement, params) => chain(statement.all(params), (rows) => {
+    if (entry.fallback === null) return rows;
+    if (rows[0]?.[LONG_FLAG] === 1) return useRead(connection, entry.fallback, (fallback) => fallback.all(params), entry);
+    for (const row of rows) delete row[LONG_FLAG];
+    return rows;
+  });
+
   const surface = {
     treeFor(spec) {
       return buildLoad(spec).tree;
@@ -5332,7 +5447,7 @@ export function createLoadEngine(context, entityName) {
       requireCallable(options, state.now);
       const { entry, params } = bindLoad(spec, false, profileOf(options));
       return useRead(connection, entry, (statement) => chain(entry.textKeys === null ? null : decodingOfText(), () =>
-        chain(statement.all(params), (rows) =>
+        chain(loadedRows(entry, statement, params), (rows) =>
           rows.map((row, i) => checkRoot(entry, parseGraphRow(entry.tree, provenRow(entry, row), '__doc', dialect.integerDigits), i + 1)))));
     },
     /**

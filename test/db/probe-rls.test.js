@@ -27,10 +27,11 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect } from '@jarenjs/db/postgres';
 import { sqliteTriggers } from '@jarenjs/db/trigger-rules';
 import { planEntity } from '../../packages/db/src/ddl.js';
-import { CURRENT_SPELLING } from '../../packages/db/src/dialects/program-spellings.js';
 import { PG_URL, withPostgres } from './store-core-engines.js';
 
 const skip = !PG_URL && 'JAREN_PG_URL is not set';
+/** The spelling whose locked probe is not asked again unlocked (`PROGRAM_SPELLINGS`). */
+const RECHECKLESS = 1;
 const CHILD = { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } }, ref: { type: 'integer' } } };
 /** A child whose rule of `enforcement` requires its parent by the key, or forbids a blocked parent. @param {string} enforcement @param {boolean} negated */
 const child = (enforcement, negated) => ({ schema: CHILD, invariants: [{ name: 'r', on: ['insert'], enforcement, assert: negated
@@ -230,7 +231,7 @@ describe('a database rule\'s program an earlier release installed, under row-lev
         const mapping = explainMapping(model, namespace === undefined ? undefined : { namespace });
         for (const name of RECHECKED) {
           const plan = /** @type {any} */ (planEntity(name, mapping.entities[name], mapping, postgresDialect({ searchPath: schema })));
-          for (const item of plan.programsAt(CURRENT_SPELLING - 1))
+          for (const item of plan.programsAt(RECHECKLESS))
             if (item.type === 'function') await pool.query(item.sql.replace(/^CREATE FUNCTION /, 'CREATE OR REPLACE FUNCTION '));
         }
         /** The programs the store reports earlier — in a namespace, which names them physically, their spellings — and in
@@ -246,8 +247,8 @@ describe('a database rule\'s program an earlier release installed, under row-lev
           finally { await store.close(); }
         };
         const read = (/** @type {boolean} */ held) => (namespace === undefined
-          ? { earlier: held ? RECHECKED_PROGRAMS.map((name) => `${name}:${CURRENT_SPELLING - 1}`) : [], rules: RECHECKED.map(() => ['r']) }
-          : { earlier: held ? RECHECKED.map(() => CURRENT_SPELLING - 1) : [] });
+          ? { earlier: held ? RECHECKED_PROGRAMS.map((name) => `${name}:${RECHECKLESS}`) : [], rules: RECHECKED.map(() => ['r']) }
+          : { earlier: held ? RECHECKED.map(() => RECHECKLESS) : [] });
         assert.deepEqual(await opened(), read(true));
         let id = 0;
         /** Each write's refusal as the writer meets it. */

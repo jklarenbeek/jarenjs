@@ -667,13 +667,14 @@ describe('PostgreSQL, live', { skip: SKIP }, () => {
 
         // and the server SEEKS through it. The query language has no way
         // to spell `lower(email)`, so the claim is checked where it
-        // lives: the database's own plan for a predicate over the column
+        // lives: the database's own plan for a predicate over the column,
+        // by the leading characters the index keys of a string
         const schema = schemas[schemas.length - 1];
         const client = await pool.connect();
         try {
           await client.query(`SET search_path TO "${schema}"`);
           const plan = await client.query(
-            'EXPLAIN SELECT "key" FROM "accounts" WHERE "gx_lower_email_x" = $1',
+            'EXPLAIN SELECT "key" FROM "accounts" WHERE left("gx_lower_email_x", 128) = left($1, 128) AND "gx_lower_email_x" = $1',
             ['ann@example.com']);
           const lines = driver.dialect.explainLines(plan.rows);
           assert.ok(lines.some((line) =>

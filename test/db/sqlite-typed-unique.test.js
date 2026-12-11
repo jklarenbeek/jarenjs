@@ -26,6 +26,7 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { postgresDialect } from '@jarenjs/db/postgres';
 
 import { kindKey, tempDbPath } from './helpers.js';
+import { uniqueTextKeys } from './text-keys.js';
 
 /** @param {any} q @param {any[]} indexes @param {any} [k] @returns {any} */
 const modelOf = (q, indexes, k = { type: 'string' }) => ({ $model: '0.1', collections: { c: { key: '/id',
@@ -60,9 +61,10 @@ describe('a unique index over a typed column on SQLite', () => {
         `CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q", ${kindKey('q', sql)}) WHERE "gx_k" = 'x'`, type);
       // a non-unique index and PostgreSQL's typed columns key the column alone
       assert.equal(indexSql(modelOf({ type }, [{ name: 'by_q', path: '$.q' }]), 'c_by_q'), 'CREATE INDEX "c_by_q" ON "c" ("gx_q")', type);
-      // PostgreSQL keys a unique one NULLS FIRST, as a statement reads it, but over a number column, ordered as its double
+      // PostgreSQL keys a unique one NULLS FIRST, as a statement reads it, but over a number column, ordered as its double;
+      // a string of any length by its prefix and a digest
       assert.equal(indexSql(modelOf({ type }, SHAPES.single), 'c_by_q', postgresDialect()),
-        `CREATE UNIQUE INDEX "c_by_q" ON "c" ("gx_q"${type === 'number' || type === 'integer' ? '' : ' NULLS FIRST'})`, type);
+        `CREATE UNIQUE INDEX "c_by_q" ON "c" (${type === 'string' ? uniqueTextKeys(['gx_q'], ' NULLS FIRST') : `"gx_q"${type === 'boolean' ? ' NULLS FIRST' : ''}`})`, type);
     }
     // beside an untyped member, the index that keys its container keys the typed column's kind too
     const mixed = modelOf({ type: ['string', 'object'] }, [{ name: 'by_qk', path: ['$.q', '$.k'], unique: true }], { type: 'number' });

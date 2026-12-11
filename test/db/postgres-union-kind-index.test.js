@@ -17,6 +17,7 @@ import { openStore, introspectModel, planCollection, planColumnUpgrade, planMigr
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
 
 import { PG_URL, withPostgres } from './store-core-engines.js';
+import { prefixOf, uniqueKeys } from './text-keys.js';
 
 const dialect = postgresDialect();
 /** @param {Record<string, any>} properties @param {any[]} indexes */
@@ -26,9 +27,10 @@ const MODEL = modelOf({ q: { type: ['number', 'string'] }, r: { type: ['string',
   [{ name: 'by_q', path: '$.q', unique: true }, { name: 'by_r', path: '$.r' }]);
 /** @param {any} model @param {any} [engine] */
 const planOf = (model, engine = dialect) => planCollection('c', normalizeModel(model).get('c'), engine);
-const TEXT_Q = `CREATE UNIQUE INDEX "c_by_q$text" ON "c" (((CASE WHEN jsonb_typeof(("doc" #> '{"q"}')) = 'string' THEN "doc" #>> '{"q"}' END) COLLATE "C"))`;
+const READ_Q = `((CASE WHEN jsonb_typeof(("doc" #> '{"q"}')) = 'string' THEN "doc" #>> '{"q"}' END) COLLATE "C")`;
+const TEXT_Q = `CREATE UNIQUE INDEX "c_by_q$text" ON "c" (${uniqueKeys([READ_Q]).join(', ')})`;
 /** The same index beside a declared index that is not unique. */
-const TEXT_Q_PLAIN = TEXT_Q.replace('CREATE UNIQUE INDEX', 'CREATE INDEX');
+const TEXT_Q_PLAIN = `CREATE INDEX "c_by_q$text" ON "c" (${prefixOf(READ_Q)})`;
 const NUMBER_R = `CREATE INDEX "c_by_r$number" ON "c" ((CASE WHEN jsonb_typeof(("doc" #> '{"r"}')) = 'number' THEN (("doc" #> '{"r"}'))::numeric END))`;
 const BOOLEAN_R = `CREATE INDEX "c_by_r$boolean" ON "c" ((CASE WHEN jsonb_typeof(("doc" #> '{"r"}')) = 'boolean' THEN (CASE WHEN (("doc" #> '{"r"}'))::boolean THEN 1 ELSE 0 END) END))`;
 /** The statements a table an earlier release created for a model: none of the indexes beside. @param {any} model */

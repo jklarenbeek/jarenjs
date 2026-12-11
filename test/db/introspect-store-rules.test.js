@@ -244,6 +244,31 @@ describe('introspect() of a store-owned table\'s own rule programs on PostgreSQL
     });
   });
 
+  it('reads back a probe keyed by a string, which a program compares by the prefix its index keys where nothing bounds it', async () => {
+    const key = { type: 'integer', 'x-entity': { key: true } };
+    /** @param {any} code */
+    const keyed = (code) => ({ $model: '0.1', entities: { Q: { schema: { type: 'object', properties: { id: key, code: { ...code, 'x-entity': { unique: true } }, j: { type: 'integer' } } } },
+      A: { schema: { type: 'object', properties: { id: key, r: { type: 'string' } } }, invariants: [
+        { name: 'parent', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'Q', match: { code: '$.new.r', j: 3 } } } },
+        { name: 'open', on: ['update'], enforcement: 'database', assert: { '$exists-row': { entity: 'Q', match: { code: 'open' } } } }] } } });
+    const model = keyed({ type: 'string' });
+    await onSchema(model, async ({ store, dialect }) => {
+      const { model: derived, report } = await store.introspect({ triggers: sqliteTriggers });
+      assertReadBack(model, derived, report, dialect, false);
+      assert.match(planInvariants(model, { dialect })[0].sql, /left\("_jaren_row"\."code", 128\) = left\(NEW\."r", 128\)/);
+    });
+    // a bounded one reads back as any string, so the rules read are the model's though its programs are an earlier text of theirs
+    const bounded = keyed({ type: 'string', maxLength: 40 });
+    await onSchema(bounded, async ({ store, driver }) => {
+      const { model: derived, report } = await store.introspect({ triggers: sqliteTriggers });
+      assert.deepEqual(unmappedPrograms(report), []);
+      assert.deepEqual(byName(derived.entities.A.invariants), byName(bounded.entities.A.invariants));
+      const reopened = await openStore(derived, { driver: driver() });
+      try { assert.deepEqual(reopened.earlierPrograms.map((/** @type {any} */ program) => program.spelling), [2, 2]); }
+      finally { await reopened.close(); }
+    });
+  });
+
   it('reads back a table whose programs take the hashed name', () => {
     const table = `L${'x'.repeat(55)}`;
     const rules = [{ name: 'pos', on: ['insert', 'update'], enforcement: 'database', assert: { $gt: ['$.new.v', 0] } },

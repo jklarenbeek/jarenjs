@@ -862,7 +862,7 @@ describe('correlated hops: an inequality beside the equality refines the correla
     it(`the refinement rides the hop's subselect beside the equality, ${host.name}`, () =>
       using(host, RANGE(true), RANGE_DOCUMENTS, async (store) => {
         const explained = await store.explain(rows({ $not: { $exists: heads({ $ge: ['$head.revision', '$row.revision'] }) } }));
-        assert.match(explained.sql, /NOT \(?EXISTS \(SELECT 1 FROM .*"h0"\."period" = "t0"\."period" AND .*"h0"\."revision".* >= .*"t0"\."revision"/);
+        assert.match(explained.sql, /NOT \(?EXISTS \(SELECT 1 FROM .*"h0"\."period" = "t0"\."period"\)? AND .*"h0"\."revision".* >= .*"t0"\."revision"/);
         const strings = await store.explain(rows({ $exists: heads({ $lt: ['$head.name', '$row.name'] }) }));
         assert.match(strings.sql, /"h0"\."name".* < .*"t0"\."name"/);
         // code-point order: `Äpfel` sorts after `apple`, where a locale's collation puts it before

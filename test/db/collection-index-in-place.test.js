@@ -232,9 +232,11 @@ describe('a declared index added to a live collection on postgres, under a rival
 
   it('refuses an index the stored rows cannot be indexed under, and leaves the table', { skip }, () => onEngine('postgres', async (db) => {
     const { randomBytes } = await import('node:crypto');
-    // a value past the B-tree's row bound, which no compression shortens
-    await seeded(db, A, [{ id: 'a', name: randomBytes(6000).toString('base64') }]);
-    const byName = modelOf(role({}, [{ name: 'by_name', path: '$.name' }]));
+    // a value past the B-tree's row bound, which no compression shortens, under a member the
+    // model bounds (a longer one's index keys a prefix of it)
+    const bounded = { name: { type: 'string', maxLength: 100 } };
+    await seeded(db, modelOf(role(bounded)), [{ id: 'a', name: randomBytes(6000).toString('base64') }]);
+    const byName = modelOf(role(bounded, [{ name: 'by_name', path: '$.name' }]));
     await assert.rejects(db.open(byName), /index row size \d+ exceeds/);
     assert.deepEqual([await db.indexes(), (await db.columns()).includes('gx_name')], [[], false]);
   }));

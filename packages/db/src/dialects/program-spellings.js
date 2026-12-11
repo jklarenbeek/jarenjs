@@ -23,16 +23,22 @@
  *   unlocked read finds, as the store's own probe does (MODEL-FORMAT §13.3),
  *   and refuses in the rule's name otherwise; a check that locks no row, and
  *   every SQLite program, which spells no lock, keeps its text
+ * @property {boolean} prefixedProbe - on PostgreSQL an `$exists-row` probe
+ *   keyed by a string no schema bounds compares its leading characters as
+ *   well, which are what an index over it keys (`textPrefix`); SQLite's
+ *   indexes key the string whole, so its text is the same
  */
 
 /** @type {readonly Readonly<ProgramSpelling>[]} */
 export const PROGRAM_SPELLINGS = Object.freeze([
   // every release before the probe's lock
-  Object.freeze({ lockedProbe: false, unlockedRecheck: false }),
+  Object.freeze({ lockedProbe: false, unlockedRecheck: false, prefixedProbe: false }),
   // the releases whose locked probe refused in the rule's name a row it could read but not lock
-  Object.freeze({ lockedProbe: true, unlockedRecheck: false }),
+  Object.freeze({ lockedProbe: true, unlockedRecheck: false, prefixedProbe: false }),
+  // the releases whose indexes keyed a string of any length whole
+  Object.freeze({ lockedProbe: true, unlockedRecheck: true, prefixedProbe: false }),
   // this release
-  Object.freeze({ lockedProbe: true, unlockedRecheck: true }),
+  Object.freeze({ lockedProbe: true, unlockedRecheck: true, prefixedProbe: true }),
 ]);
 
 /** The spelling this release plans: the last. */

@@ -21,6 +21,7 @@ import { postgresDialect, IDENTIFIER_BYTES } from '@jarenjs/db/postgres';
 
 import { runDialectConformance, HOSTILE_NAMES } from './dialect-conformance.js';
 import { kindKey } from './helpers.js';
+import { uniqueTextKeys } from './text-keys.js';
 import { POSTGRES_LOCK_CLASSES } from '../../packages/db/src/dialects/postgres-locks.js';
 
 const pg = postgresDialect();
@@ -354,10 +355,12 @@ describe('the PostgreSQL mapping', () => {
     assert.deepStrictEqual(own.slice(2), sqlite.createSql.slice(2).map((/** @type {string} */ sql) =>
       sql.replace(/^(CREATE INDEX "([^"]+)" .*) \((.*)\)$/, (whole, head, name, keys) => (!ordered.has(name) ? whole
         : `${head} (${keys.split(', ').map((/** @type {string} */ key) => `${key} NULLS FIRST`).join(', ')}, "rid")`))));
-    assert.deepStrictEqual([own[1], sqlite.createSql[1]], ['CREATE UNIQUE INDEX "users_by_email" ON "users" ("gx_email" NULLS FIRST)',
+    assert.deepStrictEqual([own[1], sqlite.createSql[1]], [`CREATE UNIQUE INDEX "users_by_email" ON "users" (${uniqueTextKeys(['gx_email'], ' NULLS FIRST')})`,
       `CREATE UNIQUE INDEX "users_by_email" ON "users" ("gx_email", ${kindKey('email', 'TEXT')})`]);
-    // and the same declared indexes, by name and covered columns
-    assert.deepStrictEqual(plan.expected.indexes.map(({ ordered: _ordered, ...index }) => index),
+    // and the same declared indexes, by name and covered columns, of which PostgreSQL's keys the unbounded string's prefix
+    assert.deepStrictEqual(plan.expected.indexes.filter((/** @type {any} */ index) => index.prefixed).map((/** @type {any} */ index) => [index.name, index.prefixed]),
+      [['users_by_email', ['gx_email']]]);
+    assert.deepStrictEqual(plan.expected.indexes.map(({ ordered: _ordered, prefixed: _prefixed, ...index }) => index),
       sqlite.expected.indexes.map(({ terms: _terms, ...index }) => index));
     assert.deepStrictEqual(
       plan.expected.columns.map((column) => column.name).sort(),

@@ -664,7 +664,13 @@ every segment is a plain member or index selection. The collection's
 schema is the type source — the mapping needs no engine-side type
 inference.
 
-Two indexes over the same path share one generated column. On
+Two indexes over the same path share one generated column. A declared
+index holds a string of any length on both engines: on PostgreSQL, whose
+B-tree holds an entry of 2,704 bytes, one over a string the schema does not
+bound (by an `enum`, a `const`, a `maxLength` of at most 128, or the format
+`date`, `time`, `date-time` or `uuid`) keys its first 128 characters, and a
+unique one a digest of a longer string after them
+([POSTGRESQL.md](POSTGRESQL.md)). On
 PostgreSQL, whose generated columns carry a real type, a declared index
 over one member of several scalar kinds also gets one index per kind
 besides its column's, over the member read at that kind and named
@@ -3393,7 +3399,8 @@ verify on every open:
 SQLite creates `CREATE UNIQUE INDEX "Shift_one_active" ON "Shift"
 ("employeeId", "day") WHERE "status" IN ('active', 'pending')` — a
 plain membership, from which the engine proves the index serves a query
-that names the same list — and PostgreSQL the same index. A second
+that names the same list — and PostgreSQL the same index, over a prefix and a
+digest of each string the model does not bound (POSTGRESQL.md). A second
 active or pending shift of one employee-day is refused; a cancelled
 shift and one without a status are not. §13's invariants could not say
 this: a rule reaches another row only through `$exists-row` (§13.2),

@@ -122,7 +122,9 @@ export function probeTarget(entity) {
   const codec = (/** @type {string} */ storage) => STORE_OWNED_CODECS[/** @type {keyof typeof STORE_OWNED_CODECS} */ (storage)];
   return { table: entity.table, keys: entity.keys,
     columns: [...entity.columns.filter((/** @type {any} */ column) => column.source === 'document')
-      .map((/** @type {any} */ column) => ({ name: column.name, physical: column.name, codec: codec(column.storage) })),
+      .map((/** @type {any} */ column) => ({ name: column.name, physical: column.name, codec: codec(column.storage),
+        // a string no schema bounds, which an index of the store keys by its leading characters where the dialect does (`textPrefix`)
+        ...(column.storage === 'string' && column.bounded !== true && !entity.keys.includes(column.name) ? { unbounded: true } : {}) })),
     ...entity.foreignKeys.map((/** @type {any} */ fk) => ({ name: fk.column, physical: fk.column, codec: codec(fk.referencesType) }))],
     indexes: probeIndexes(null,
       entity.indexes.map((/** @type {any} */ index) => ({ column: index.property, unique: index.unique })),
@@ -633,19 +635,25 @@ export function checkInvariants(rules, op, before, after, context = {}) {
  * `null` literal means IS NULL. `value` renders one match value; `lock` is a
  * row-lock suffix the read takes on the row it finds (the store's probe
  * passes one, and so does a database rule's program as this release spells
- * it, `program-spellings.js`).
+ * it, `program-spellings.js`). `prefixed` compares a keyed string no schema
+ * bounds by its leading characters too, the key of an index over it where
+ * the dialect prefixes one (`textPrefix`): whichever spelling the index holds,
+ * its comparison stands.
  * @param {any} probe a resolved probe @param {any} dialect
- * @param {(expression: any, column: any) => string} value @param {string} [lock]
+ * @param {(expression: any, column: any) => string} value @param {string} [lock] @param {boolean} [prefixed]
  * @returns {string}
  */
-export function existsRowSql(probe, dialect, value, lock = '') {
+export function existsRowSql(probe, dialect, value, lock = '', prefixed = true) {
   const q = dialect.quoteIdentifier;
   const alias = q('_jaren_row');
   const conditions = Object.entries(probe.match).map(([member, expression]) => {
     const column = probe.target.columns.find((c) => c.name === member);
     const left = `${alias}.${q(column.physical)}`;
     const right = value(expression, column);
-    if (probe.keys.includes(member)) return `${left} = ${right}`;
+    if (probe.keys.includes(member)) {
+      const key = prefixed && column.unbounded === true ? dialect.textPrefix : undefined;
+      return key === undefined ? `${left} = ${right}` : `${key.prefix(left)} = ${key.prefix(right)} AND ${left} = ${right}`;
+    }
     // SQLite compares text by code point, whatever the column's collation
     const different = dialect.physicalDifferent?.(column.codec, left, right) ?? `${left} IS NOT ${right} COLLATE BINARY`;
     return `NOT (${different})`;

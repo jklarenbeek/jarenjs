@@ -22,6 +22,7 @@ import { nodeDriver } from '@jarenjs/db/node';
 import { kindKey } from './helpers.js';
 import { ONE_ACTIVE, SHIFT_ROWS, SHIFT_SCHEMA, SHIFT_VERDICTS, createVerdicts, openRefusal, shiftModel, uniquenessAgreement,
   uniquenessModel } from './invariant-oracle.js';
+import { uniqueTextKeys } from './text-keys.js';
 
 const SHIFT = SHIFT_SCHEMA;
 const SHIFT_INDEX_SQL = 'CREATE UNIQUE INDEX "Shift_one_active" ON "Shift" ("employeeId", "day") WHERE "status" IN (\'active\', \'pending\')';
@@ -274,7 +275,7 @@ describe('the stored boolean: one spelling for an index condition and an enum CH
     const mapping = explainMapping(flagged);
     for (const dialect of [sqliteDialect, postgresDialect()])
       assert.ok(planEntity('Flagged', mapping.entities.Flagged, mapping, dialect).createSql
-        .includes('CREATE UNIQUE INDEX "Flagged_one_flagged" ON "Flagged" ("employeeId") WHERE "flag" = 1'), dialect.name);
+        .includes(`CREATE UNIQUE INDEX "Flagged_one_flagged" ON "Flagged" (${dialect.name === 'postgres' ? uniqueTextKeys(['employeeId']) : '"employeeId"'}) WHERE "flag" = 1`), dialect.name);
   });
 
   it('enforces it on SQLite: one flagged row per employee, any number unflagged or without the flag', async () => {

@@ -51,18 +51,20 @@ const refuseRule = (why) => { throw new DbCompileError('JD0005', `database invar
  * holds an absence, so it reads unlocked, through the writer's SELECT policy.
  * SQLite spells no lock. Each probe that locks is handed to `locked`, with
  * the same probe read unlocked, so the check can ask it again (`recheckOf`).
- * @param {any} all @param {any} dialect @param {(why: string) => never} fail @param {boolean} locks
+ * `prefixed` compares a keyed unbounded string by its index's key as well
+ * (the spelling's `prefixedProbe`, `program-spellings.js`).
+ * @param {any} all @param {any} dialect @param {(why: string) => never} fail @param {boolean} locks @param {boolean} prefixed
  * @param {(probe: { entity: string, locked: string, unlocked: string }) => void} [locked]
  * @returns {(args: any, value: (expression: any, keyed: boolean) => string, positive: boolean) => string}
  */
-const prober = (all, dialect, fail, locks, locked = undefined) => (args, value, positive) => {
+const prober = (all, dialect, fail, locks, prefixed, locked = undefined) => (args, value, positive) => {
   const target = probeTarget(all.entities[args.entity]);
   const matched = Object.keys(args.match);
   const keys = probeKeys(target.keys, target.indexes, matched, args.entity, fail);
   const lock = !locks || !positive ? ''
     : keyColumnsOnly(target.keys, target.indexes, matched) ? dialect.rowKeyShareLockSuffix : dialect.rowShareLockSuffix;
   const read = (/** @type {string} */ suffix) => existsRowSql({ match: args.match, target, keys }, dialect,
-    (expression, column) => value(expression, keys.includes(column.name)), suffix);
+    (expression, column) => value(expression, keys.includes(column.name)), suffix, prefixed);
   const sql = read(lock);
   if (lock !== '' && locked !== undefined) locked({ entity: args.entity, locked: sql, unlocked: read('') });
   return sql;
@@ -109,7 +111,9 @@ export function storedRowChecks(mapping, all, dialect, flavor) {
   const q = dialect.quoteIdentifier;
   const fail = refuseRule;
   const resolve = rulePaths(mapping.columns, 'insert', q, q(STORED_ROW));
-  const probe = prober(all, dialect, fail, false);
+  // a probe per row of the table, which the string alone lets the engine answer from one read of the table it probes;
+  // a link carries the check's text, so it stays the one every release planned
+  const probe = prober(all, dialect, fail, false, false);
   return (mapping.invariants ?? []).filter((rule) => rule.enforcement === 'database' && rule.on.includes('insert')).map((rule) => {
     const lowering = rowPredicate({ flavor, dialect, resolve, fail, probe, releasedText: true });
     const assertion = lowering.predicate(rule.assert);
@@ -141,8 +145,8 @@ export function compileInvariants(mapping, all, dialect, flavor, spelling = CURR
   const columns = mapping.columns;
   /** The locking probes the assertion being lowered reads, for its recheck. @type {{ entity: string, locked: string, unlocked: string }[]} */
   let locking = [];
-  const probe = prober(all, dialect, fail, spelled.lockedProbe, (found) => { locking.push(found); });
-  const unlockedProbe = prober(all, dialect, fail, false);
+  const probe = prober(all, dialect, fail, spelled.lockedProbe, spelled.prefixedProbe, (found) => { locking.push(found); });
+  const unlockedProbe = prober(all, dialect, fail, false, spelled.prefixedProbe);
   // an incremented member is the database's, like a version: never a change;
   // a store-owned table's document column holds the rest of the row
   const incremented = new Set(rules.flatMap((rule) => rule.enforcement === 'database' ? (rule.effects ?? []).map((e) => e.increment) : []));

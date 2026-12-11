@@ -5574,6 +5574,38 @@ on to commit, and was refused `JD2005`.
   the thread as before. A store alone on its file, the worker, pool and
   process drivers and PostgreSQL are unchanged.
 
+## 141. An index on PostgreSQL holds a string of any length
+
+PostgreSQL refuses a B-tree entry past 2,704 bytes, so a long string under an
+indexed member was written on SQLite and refused `JD2005` on PostgreSQL. An
+index the store creates there over a string the model does not bound now keys
+its first 128 characters, and a unique one a digest of a longer string after
+them (POSTGRESQL.md). SQLite is as it was.
+
+- A member with an `enum`, a `const`, a `maxLength` of at most 128 or the
+  format `date`, `time`, `date-time` or `uuid` keeps the index it had, and so
+  do primary and foreign keys.
+- A table the release before created opens and answers as it did, and refuses
+  what it refused, until `planColumnUpgrade` drops and creates those indexes
+  again under their names (MIGRATION-FORMAT §3): plan it and apply it as the
+  next link of the chain. It takes the table's locks while it builds them.
+- A database rule whose `$exists-row` is keyed by such an indexed member seeks
+  the index once `planProgramUpgrade` has replaced its program, which the
+  release before installed and the store lists in `earlierPrograms`
+  (MIGRATION-FORMAT §3). Plan that link after the one above: between the two
+  the probe answers as before and reads the table.
+- The release before refuses a table this release created or upgraded, and a
+  program it installed (`JD0002`, naming the index or the program).
+  POSTGRESQL.md gives the way back for an index, `planProgramUpgrade` with
+  `{ spelling: 2 }` for a program.
+- SQL a host writes itself over such a column seeks the index by
+  `left(<column>, 128)`; one that compares the bare column answers as before
+  and reads every row. `ON CONFLICT (<column>)` in such SQL finds no unique
+  index: name its keys, or bound the member. A relational document's
+  `conflict.target` names the column as before.
+- A link between two models that bound such a member differently plans the
+  index's drop and create beside its other steps.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

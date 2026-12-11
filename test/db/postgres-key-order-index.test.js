@@ -18,7 +18,7 @@ import { PG_URL, withStore } from './store-core-engines.js';
 const key = { 'x-entity': { key: true } };
 const MODEL = { $model: '0.1', entities: {
   A: { schema: { type: 'object', required: ['id'], properties: { id: { type: 'string', ...key },
-    s: { type: 'string', 'x-entity': { index: true } },
+    s: { type: 'string', maxLength: 40, 'x-entity': { index: true } },
     bs: { 'x-entity': { relation: { to: 'B', many: true, via: 'aId', onDelete: 'cascade' } } } } } },
   B: { schema: { type: 'object', required: ['id', 'aId'], properties: { id: { type: 'string', ...key }, aId: { type: 'string' } } } } } };
 /** @param {any} by @param {'asc' | 'desc'} dir */

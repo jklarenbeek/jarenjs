@@ -484,8 +484,10 @@ function kindIndexesOf(dialect, table, paths, conditions, readable) {
       || (!index.unique && (entries.length !== 1 || entries[0].open || condition !== undefined))) continue;
     /** The kind each member of an index beside this one is keyed at, `null` for its column. */
     const matched = [];
-    for (const beside of table.indexes) {
-      if (beside === index || beside.partial !== index.partial || beside.unique !== index.unique || beside.columns.length !== entries.length
+    for (const held of table.indexes) {
+      // one that keys a string's prefix, read by the strings it keys (`ddl.js` `readOrderedIndexes`)
+      const beside = held.short === undefined ? held : { ...held, columns: held.short.columns, terms: held.short.terms };
+      if (held === index || beside.partial !== index.partial || beside.unique !== index.unique || beside.columns.length !== entries.length
         || condition !== undefined && !holdsCondition(dialect, beside, condition.rendered, readable)) continue;
       const kinds = beside.columns.map((/** @type {string | null} */ column, /** @type {number} */ at) => {
         if (column !== null) return column === index.columns[at] ? null : undefined;

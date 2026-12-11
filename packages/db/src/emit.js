@@ -22,6 +22,7 @@ import { plainFamily, bindsText, ranksGroupsApart, inequalityKey, pairKey } from
 import { physicalSelection, physicalRead, integerParameter } from './physical.js';
 import { columnKindFor } from './scalar-types.js';
 import { isNumericType } from './types.js';
+import { PREFIX_CHARACTERS, shorterThanPrefix } from './text-prefix.js';
 import { decimalEdge, decimalIntervals, INTERVAL_EDGES } from './double-interval.js';
 
 /**
@@ -616,6 +617,155 @@ export function entityOrderRead(dialect, ref, sql) {
 }
 
 /**
+ * How a statement reads each column an index of its table keys by a prefix
+ * of its string (`text-prefix.js`, `ddl.js` `prefixed`), by the read it
+ * spells: a column's quoted name, or the member an index beside a declared
+ * one reads ({@link textComparison}). `'folded'` seeks the prefix and tests
+ * the string where the prefix does not answer; `'both'` always tests the
+ * string itself too, where an index of the table keys it whole (a table an
+ * earlier release created, part of it respelled) or a condition of an index
+ * reads it, which the planner proves from the comparison. A column whose
+ * every such index is held whole (`ddl.js` `heldWholeOf`) is read as that
+ * release read it. Read when a statement is planned, after the open.
+ * @param {any} dialect
+ * @param {any} plan - the table's DDL plan, as the open verified it
+ * @returns {Map<string, 'folded' | 'both'>}
+ */
+export function prefixReadsOf(dialect, plan) {
+  /** @type {Map<string, 'folded' | 'both'>} */
+  const reads = new Map();
+  if (dialect.textPrefix === undefined || plan == null) return reads;
+  /** @type {Set<string>} */
+  const whole = plan.heldWhole ?? new Set();
+  /** @type {Set<string>} */
+  const exact = new Set([...plan.conditionReads ?? []].map((column) => dialect.quoteIdentifier(column)));
+  const keyed = [
+    ...(plan.expected?.indexes ?? []).flatMap((/** @type {any} */ index) =>
+      (index.prefixed ?? []).map((/** @type {string} */ column) => ({ index, sql: dialect.quoteIdentifier(column) }))),
+    ...(plan.kindIndexes ?? []).filter((/** @type {any} */ index) => !plan.heldPlain?.has(index.name)).flatMap((/** @type {any} */ index) =>
+      index.keys.filter((/** @type {any} */ key) => key.prefixed === true)
+        .map((/** @type {any} */ key) => ({ index, sql: 'column' in key ? dialect.quoteIdentifier(key.column) : key.expression }))),
+    ...(plan.orderIndexes ?? []).filter((/** @type {any} */ index) => !plan.heldPlain?.has(index.name)).flatMap((/** @type {any} */ index) =>
+      index.keys.filter((/** @type {any} */ key) => key.prefixed === true)
+        .map((/** @type {any} */ key) => ({ index, sql: dialect.quoteIdentifier(key.column) }))),
+  ];
+  for (const { index, sql } of keyed) {
+    if (whole.has(index.name)) exact.add(sql);
+    else reads.set(sql, 'folded');
+  }
+  for (const sql of reads.keys()) if (exact.has(sql)) reads.set(sql, 'both');
+  return reads;
+}
+
+/** Each comparison as a prefix of the string answers it ({@link textComparison}). */
+const PREFIX_SYMBOLS = Object.freeze({ eq: '=', lt: '<=', le: '<=', gt: '>=', ge: '>=' });
+
+/**
+ * A string compared with another through its prefix, which an index keys
+ * ({@link prefixReadsOf}): the comparison of the prefixes, a bound the index
+ * seeks, and the comparison of the strings. A string shorter than a prefix
+ * is its own, so against one the prefixes' comparison is the strings': a
+ * literal's is spelled alone, and a bound value's leaves the strings'
+ * comparison to a test of its length, a constant of the call, which the
+ * planner folds away — a second condition it would price as independent of
+ * the first hides how many rows the first finds.
+ * @param {any} dialect @param {'folded' | 'both'} mode
+ * @param {string} op - any comparison but a difference
+ * @param {string} value - the read
+ * @param {string} other - what it is compared with, spelled as often as the comparison reads it
+ * @param {string} [literal] - the string `other` binds, where the statement is planned for it
+ * @returns {string}
+ */
+export function textComparison(dialect, mode, op, value, other, literal = undefined) {
+  const { prefix, length } = dialect.textPrefix;
+  const symbol = SYMBOLS[op];
+  const exact = `${value} ${symbol} ${other}`;
+  if (literal !== undefined && shorterThanPrefix(literal)) {
+    const alone = `${prefix(value)} ${symbol} ${other}`;
+    return mode === 'both' ? `${alone} AND ${exact}` : alone;
+  }
+  const bound = `${prefix(value)} ${PREFIX_SYMBOLS[op]} ${prefix(other)}`;
+  if (literal !== undefined || mode === 'both') return `${bound} AND ${exact}`;
+  const short = `${length(other)} < ${PREFIX_CHARACTERS}`;
+  return op === 'lt' || op === 'gt'
+    ? `${bound} AND CASE WHEN ${short} THEN ${prefix(value)} ${symbol} ${other} ELSE ${exact} END`
+    : `${bound} AND (${short} OR ${exact})`;
+}
+
+/**
+ * A string's membership in a list through its prefix ({@link
+ * textComparison}): among the items' prefixes, and where the string may be
+ * longer than one, among the items.
+ * @param {any} dialect @param {'folded' | 'both'} mode
+ * @param {string} value @param {string} listSql - the list's parameter, spelled as often as the membership reads it
+ * @param {boolean} short - whether every item is shorter than a prefix
+ * @param {boolean} branched - as {@link inListSql}'s
+ * @returns {string}
+ */
+function textMembership(dialect, mode, value, listSql, short, branched) {
+  const { prefix, length } = dialect.textPrefix;
+  const among = dialect.inList(prefix(value), listSql, 'text', branched, !short);
+  if (short && mode === 'folded') return among;
+  const exact = inListSql(dialect, value, listSql, 'text', branched);
+  return `${among} AND ${mode === 'both' ? exact : `(${length(value)} < ${PREFIX_CHARACTERS} OR ${exact})`}`;
+}
+
+/**
+ * Whether a value an index may key by a prefix is NULL, which its prefix is
+ * exactly where it is ({@link prefixReadsOf}).
+ * @param {any} dialect @param {'folded' | 'both' | undefined} mode @param {string} value @param {string} [test]
+ * @returns {string}
+ */
+function nullTest(dialect, mode, value, test = 'IS NULL') {
+  const alone = `${value} ${test}`;
+  if (mode === undefined) return alone;
+  const keyed = `${dialect.textPrefix.prefix(value)} ${test}`;
+  return mode === 'folded' ? keyed : `${keyed} AND ${alone}`;
+}
+
+/**
+ * What an order term reads, in order: a value no index keys by a prefix as
+ * it is; one an index does, by the prefix and then the string (`'full'`),
+ * by the prefix alone (`'short'`, {@link prefixWindow}), or as it is
+ * (`'plain'`, a read of every row, which the index's order saves nothing).
+ * @param {any} dialect @param {Map<string, 'folded' | 'both'>} reads - {@link prefixReadsOf}'s
+ * @param {string} value @param {'plain' | 'short' | 'full'} spelling
+ * @param {string} [read] - the value as `reads` names it, where a statement reads it under an alias
+ * @returns {string[]}
+ */
+export function prefixOrder(dialect, reads, value, spelling, read = value) {
+  return spelling === 'plain' || !reads.has(read) ? [value]
+    : [dialect.textPrefix.prefix(value), ...(spelling === 'full' ? [value] : [])];
+}
+
+/** The column of a window read in the order of its strings' prefixes that is
+ * 1 where a row of it holds a string its prefix does not order alone
+ * ({@link prefixWindow}); the statement beside it (`fallback`) answers then. */
+export const LONG_FLAG = '_jaren_long';
+
+/**
+ * A window ordered by strings an index keys by their prefix: the rows the
+ * prefixes' order reads, which the index gives, ordered by the strings and
+ * flagged ({@link LONG_FLAG}) where one of them is as long as a prefix or
+ * longer. The flag clear, they are the window of the strings' order: every
+ * row of a prefix's tie holds the one string, so the terms after it decided
+ * the tie. Set, the strings decide among rows the statement did not read,
+ * and the caller reads the window again by the strings — which sorts a
+ * prefix's every row, the first of them in a column of few values the whole
+ * of its tie, where the index stops at the window's end.
+ * @param {any} dialect
+ * @param {{ selection: string, from: string, alias: string, short: string[], full: string[], long: string[],
+ *   window: string }} spec - the rows (`from`, a FROM item and its WHERE), the name they are read by, both
+ *   orders, the reads by prefix, and the LIMIT
+ * @returns {string}
+ */
+export function prefixWindow(dialect, { selection, from, alias, short, full, long, window }) {
+  const test = long.map((value) => `${dialect.textPrefix.length(value)} >= ${PREFIX_CHARACTERS}`).join(' OR ');
+  return `SELECT ${selection}, MAX(CASE WHEN ${test} THEN 1 ELSE 0 END) OVER () AS ${dialect.quoteIdentifier(LONG_FLAG)} `
+    + `FROM (SELECT * FROM ${from} ORDER BY ${short.join(', ')} ${window}) AS ${alias} ORDER BY ${full.join(', ')}`;
+}
+
+/**
  * Whether a statement may read an ordering's rows in two branches
  * ({@link emptyApartFrom}): the engine's indexes are keyed `NULLS FIRST`
  * with the row identity after (`capabilities.orderedIndexes`), and its
@@ -638,19 +788,24 @@ export function readsEmptyApart(dialect) {
  * (`ddl.js` `heldPlainOf`: a table an earlier release created, not yet
  * respelled), leads nothing: its statements read the table as that release
  * did. An ordering of such a column whose empty key goes where the index does
- * not place it reads it in two branches ({@link emptyApartFrom}).
+ * not place it reads it in two branches ({@link emptyApartFrom}). A column an
+ * index keys by a prefix of its string (`'prefix'`) is ordered by it first.
  * @param {any} dialect
  * @param {any} plan - the table's DDL plan, as the open verified it
- * @returns {Map<string, 'column' | 'double'>}
+ * @returns {Map<string, 'column' | 'double' | 'prefix'>}
  */
 export function orderedLeadsOf(dialect, plan) {
-  /** @type {Map<string, 'column' | 'double'>} */
+  /** @type {Map<string, 'column' | 'double' | 'prefix'>} */
   const leads = new Map();
   if (!readsEmptyApart(dialect) || plan == null) return leads;
   /** @type {Set<string>} */
   const plain = plan.heldPlain ?? new Set();
-  for (const index of plan.expected?.indexes ?? [])
-    if (index.ordered === true && index.where === undefined && !plain.has(index.name)) leads.set(index.columns[0], 'column');
+  for (const index of plan.expected?.indexes ?? []) {
+    if (index.ordered !== true || index.where !== undefined || plain.has(index.name)) continue;
+    const prefixed = (index.prefixed ?? []).includes(index.columns[0]) && plan.heldWhole?.has(index.name) !== true;
+    // of two indexes a column leads, one held whole, the statements read the prefix
+    if (prefixed || leads.get(index.columns[0]) !== 'prefix') leads.set(index.columns[0], prefixed ? 'prefix' : 'column');
+  }
   // an index beside one led by another member keys that member as it stands, not a double
   for (const index of plan.orderIndexes ?? []) if (!plain.has(index.name) && 'expression' in index.keys[0]) leads.set(index.column, 'double');
   return leads;
@@ -675,15 +830,16 @@ export function orderedLeadsOf(dialect, plan) {
  * read them, where the index the term leads holds them by the row.
  * @param {any} dialect
  * @param {{ from: string, alias: string, where: string[], lead: string, desc: boolean, rest: string[],
- *   limit: number, bound?: string, keyed?: boolean }} spec - the table as the statement names it (`from`,
+ *   emptyRest?: string[], limit: number, bound?: string, keyed?: boolean }} spec - the table as the statement names it (`from`,
  *   with its alias), its conditions, the leading term's value and direction, the terms after it as the
- *   statement spells them, and how many rows (its limit plus its offset) the statement can keep
+ *   statement spells them (of a row without the key, `emptyRest`, where the string a leading prefix is of
+ *   orders nothing), and how many rows (its limit plus its offset) the statement can keep
  * @returns {string}
  */
-export function emptyApartFrom(dialect, { from, alias, where, lead, desc, rest, limit, bound, keyed = false }) {
+export function emptyApartFrom(dialect, { from, alias, where, lead, desc, rest, emptyRest = rest, limit, bound, keyed = false }) {
   const branch = (/** @type {boolean} */ empty) => `(SELECT * FROM ${from} WHERE `
     + `${[...where, ...(empty || bound === undefined ? [] : [bound]), `${lead} IS ${empty ? '' : 'NOT '}NULL`].join(' AND ')} `
-    + `ORDER BY ${[...(empty && keyed ? [] : [`${lead} ${desc && !empty ? 'DESC NULLS LAST' : 'ASC NULLS FIRST'}`]), ...rest].join(', ')} `
+    + `ORDER BY ${[...(empty && keyed ? [] : [`${lead} ${desc && !empty ? 'DESC NULLS LAST' : 'ASC NULLS FIRST'}`]), ...(empty ? emptyRest : rest)].join(', ')} `
     + `${dialect.limitClause(limit)})`;
   return `(${branch(false)} UNION ALL ${branch(true)}) AS ${alias}`;
 }
@@ -712,13 +868,21 @@ const numberColumnRead = (dialect, ref, sql) => (dialect.decimalDigits && ref.co
  * against the other's double, through the key's index — and anything else,
  * two key columns among them, as stored.
  * @param {any} dialect @param {string} op
- * @param {{ codec?: string }} left @param {string} leftSql - the column as it compares
- * @param {{ codec?: string }} right @param {string} rightSql
+ * @param {{ codec?: string, indexed?: boolean, holdsKey?: boolean }} left @param {string} leftSql - the column as it compares
+ * @param {{ codec?: string, indexed?: boolean, holdsKey?: boolean }} right @param {string} rightSql
  * @param {boolean} doubles
  * @param {'left' | 'right'} [key] - the side that alone holds a key
+ * @param {{ left?: 'folded' | 'both', right?: 'folded' | 'both' }} [prefixes] - how each side is read by its prefix
+ *   ({@link prefixReadsOf})
  * @returns {string}
  */
-function columnPairComparison(dialect, op, left, leftSql, right, rightSql, doubles, key = undefined) {
+function columnPairComparison(dialect, op, left, leftSql, right, rightSql, doubles, key = undefined, prefixes = {}) {
+  if (!doubles && op !== 'ne' && (prefixes.left !== undefined || prefixes.right !== undefined)) {
+    // the strings' own equality beside the prefixes' where an index keys a side whole, which it seeks
+    const mode = op !== 'eq' || prefixes.left !== 'folded' && left.indexed === true || prefixes.right !== 'folded' && right.indexed === true
+      || prefixes.left === 'both' || prefixes.right === 'both' || left.holdsKey === true || right.holdsKey === true ? 'both' : 'folded';
+    return textComparison(dialect, mode, op, leftSql, rightSql);
+  }
   if (doubles && op === 'eq' && dialect.doubleEqual !== undefined && left.codec === undefined && right.codec === undefined)
     return dialect.doubleEqual(leftSql, rightSql, key);
   const read = (/** @type {{ codec?: string }} */ ref, /** @type {string} */ sql) => (doubles ? numberColumnRead(dialect, ref, sql) : sql);
@@ -902,9 +1066,10 @@ function typedDiffers(presentSql, valueSql, differsSql) {
  * @param {(slot: ParamSlot) => string} param
  * @param {string} valueSql
  * @param {any} pred
+ * @param {'folded' | 'both'} [mode] - how the value is read by its prefix ({@link prefixReadsOf})
  * @returns {string}
  */
-function stropForm(dialect, param, valueSql, pred) {
+function stropForm(dialect, param, valueSql, pred, mode = undefined) {
   const pattern = pred.operand.lit;
   const bind = () => param({ literal: pattern });
   if (pred.kind === 'ends')
@@ -912,9 +1077,23 @@ function stropForm(dialect, param, valueSql, pred) {
   if (pred.kind === 'contains')
     return dialect.strContains(valueSql, bind());
   const upper = codePointPrefixSuccessor(pattern);
-  return upper === null
-    ? dialect.strStartsWithExact(valueSql, bind(), bind())
-    : dialect.strStartsWith(valueSql, bind(), param({ literal: upper }));
+  if (upper === null) return dialect.strStartsWithExact(valueSql, bind(), bind());
+  const lower = bind(), beyond = param({ literal: upper });
+  return mode === undefined ? dialect.strStartsWith(valueSql, lower, beyond)
+    : `(${textComparison(dialect, mode, 'ge', valueSql, lower, pattern)} AND ${textComparison(dialect, mode, 'lt', valueSql, beyond, upper)})`;
+}
+
+/**
+ * {@link literalComparison}, of a value an index keys by a prefix of its
+ * string through that prefix ({@link textComparison}).
+ * @param {any} dialect @param {(slot: any) => string} param
+ * @param {string} op @param {string} value @param {unknown} lit
+ * @param {'folded' | 'both'} [mode]
+ * @returns {string}
+ */
+function scalarComparison(dialect, param, op, value, lit, mode = undefined) {
+  return mode === undefined || op === 'ne' || typeof lit !== 'string' ? literalComparison(dialect, param, op, value, lit)
+    : textComparison(dialect, mode, op, value, param({ literal: lit }), lit);
 }
 
 /**
@@ -961,19 +1140,21 @@ function probeEdge(probe, param, axis) {
  * @param {{ table: string, keyColumn: string, docColumn: string, doubleColumns?: Set<string>,
  *   safeIntegerColumns?: Set<string>, indexedColumns?: Map<string, 'leads' | 'follows'>, kindExpressions?: Set<string>,
  *   typedColumns?: Map<string, { kind: string, pathText: string }>,
- *   orderedLeads?: Map<string, 'column' | 'double'> }} physical - the
+ *   prefixReads?: Map<string, 'folded' | 'both'>, orderedLeads?: Map<string, 'column' | 'double' | 'prefix'> }} physical - the
  *   table's names, the generated columns that hold a number as a double, those whose integers the
  *   schema bounds within ±(2^53 − 1), those a B-tree index keys (leading one that holds every row,
  *   or otherwise), and those an index the store keys `NULLS FIRST` leads over every row, by what
- *   it keys ({@link orderedLeadsOf})
+ *   it keys ({@link orderedLeadsOf}), and the reads an index keys by a prefix ({@link prefixReadsOf})
  * @param {boolean} [probeWide] - whether an ordering may read an integer column bare behind
- *   the dialect's `windowUnlessWide`; `false` emits the statement that orders by the double
+ *   the dialect's `windowUnlessWide`, or a string by its prefix alone ({@link prefixWindow}); `false`
+ *   emits the statement that orders by the double and the string
  * @returns {{ sql: string, slots: ParamSlot[], seeks?: any[], columns: string[],
  *   fallback?: { sql: string, slots: ParamSlot[] }, wide?: string[] }} `columns` are the generated
  *   columns the statements spell; `fallback`, beside a statement that orders an integer column bare
  *   behind the dialect's probe, is the one that answers when the probe finds a number past
  *   ±(2^53 − 1), and `wide` the columns that statement answers beside the window's own: its flag
- *   ({@link WIDE_FLAG}) first, the keys it orders by and the row identity ({@link WIDE_ROW})
+ *   ({@link WIDE_FLAG}) first, the keys it orders by and the row identity ({@link WIDE_ROW}); of a
+ *   window read by its strings' prefixes, its own flag ({@link LONG_FLAG}) alone
  */
 /** The column of a probed window's statement that is 1 when its probe found a
  * number past ±(2^53 − 1), and the row identity its window selects, NULL on
@@ -989,6 +1170,8 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   }
   const q = dialect.quoteIdentifier;
   const docColumn = q(physical.docColumn);
+  /** @type {Map<string, 'folded' | 'both'>} */
+  const prefixReads = physical.prefixReads ?? new Map();
   /** The generated columns the statements spell, which is what an index is
    * read through. @type {Set<string>} */
   const spelled = new Set();
@@ -1265,7 +1448,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       const across = heldAcross(pred.ref, kind);
       const value = across ? comparedAs(dialect, documentRead(pred.ref, kind), beyondSafeInteger(lit))
         : comparedValue(pred.ref, kind, beyondSafeInteger(lit));
-      const compared = () => literalComparison(dialect, param, pred.op, value, lit);
+      const compared = () => scalarComparison(dialect, param, pred.op, value, lit, prefixReads.get(value));
       if (dialect.typedExtract === true) {
         return pred.op === 'ne'
           ? typedDiffers(dialect.jsonExtract(docOf(pred.ref), pathText(pred.ref)), value, compared())
@@ -1332,7 +1515,12 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
      * @param {'low' | 'high' | 'lowExclusive' | 'highExclusive'} edge */
     const numericEdge = (edge) => dialect.externalRef(param({ external: name, json: true, decimal: edge, numeric: true, compared: true }), 'decimal');
     /** @param {string} member */
-    const textTest = (member) => `${member} ${pred.op === 'ne' ? '=' : symbol} ${dialect.externalRef(external(), 'text')}`;
+    const textTest = (member) => {
+      const mode = pred.op === 'ne' ? undefined : prefixReads.get(member);
+      const other = dialect.externalRef(external(), 'text');
+      return mode === undefined ? `${member} ${pred.op === 'ne' ? '=' : symbol} ${other}`
+        : textComparison(dialect, mode, pred.op, member, other);
+    };
     // a string a number column holds converted: an equality at the column's
     // own seek and on the document, a difference on the document alone (no
     // seek serves it), an ordering over the rows that hold a string there,
@@ -1426,14 +1614,20 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
               ? { table: q(physical.table), column: (/** @type {string} */ row) => dialect.jsonExtract(`${row}.${docColumn}`, pathText(pred.ref), 'number'),
                 json: false, branched: 'ext' in pred.operand }
               : null)
+        : prefixReads.has(value)
+          ? textMembership(dialect, /** @type {'folded' | 'both'} */ (prefixReads.get(value)), value, listSql(),
+            'list' in pred.operand && pred.operand.list.every((/** @type {any} */ item) => typeof item !== 'string' || shorterThanPrefix(item)),
+            // a literal list of both kinds is a branch beside the numbers' too
+            dialect.decimalDigits === true && ('ext' in pred.operand || pred.operand.list.some((/** @type {any} */ item) => typeof item === 'number')))
         : inListSql(dialect, value, listSql(), kind, 'ext' in pred.operand && dialect.decimalDigits === true);
-      const beside = seeksKind ? null : otherKindColumn(kind, value);
+      const other = seeksKind ? null : otherKindColumn(kind, value);
+      const beside = other === null ? null : nullTest(dialect, prefixReads.get(other), other);
       // an external's list is typed per branch by its own filter; the
       // member keeps the discriminator beside it, as every external does
       if (dialect.typedExtract === true && !('ext' in pred.operand))
-        return beside === null ? typedTotal(value, membership) : `(${beside} IS NULL AND ${typedTotal(value, membership)})`;
+        return beside === null ? typedTotal(value, membership) : `(${beside} AND ${typedTotal(value, membership)})`;
       const guard = kind === 'number' ? `${jt} IN ${NUMERIC()}` : `${jt} = ${sl('text')}`;
-      return `(${jt} IS NOT NULL AND ${guard}${beside === null ? '' : ` AND ${beside} IS NULL`} AND ${bound}${membership})`;
+      return `(${jt} IS NOT NULL AND ${guard}${beside === null ? '' : ` AND ${beside}`} AND ${bound}${membership})`;
     };
     if ('ext' in pred.operand) {
       const list = { external: pred.operand.ext };
@@ -1541,7 +1735,10 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
         return balancedJoin(foldPairs(dialect, pred.items, (item) => pairShape(dialect, item, (slots) => { shaping = slots; },
           (leaf) => (dialect.typedExtract !== true || beyondSafeInteger(leaf.operand.lit)
             || (typeof leaf.operand.lit === 'number' && comparesAsJson(leaf.ref)) ? null : emitPred(leaf)),
-          (leaf) => comparedValue(leaf.ref, 'text', false)), emitPred, param) ?? pred.items.map(emitPred), 'OR');
+          (leaf) => {
+            const value = comparedValue(leaf.ref, 'text', false);
+            return prefixReads.has(value) ? dialect.textPrefix.prefix(value) : value;
+          }), emitPred, param) ?? pred.items.map(emitPred), 'OR');
       case 'not':
         return `NOT ${emitPred(pred.item)}`;
       case 'const':
@@ -1553,8 +1750,11 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       case 'colCmp': {
         const column = col(pred.column);
         const symbol = { eq: '=', lt: '<', le: '<=', gt: '>', ge: '>=' }[pred.op];
-        return `(${column} IS NOT NULL AND ${column} ${symbol} `
-          + `${param(slotFor(pred.operand))})`;
+        const mode = prefixReads.get(column);
+        const other = param(slotFor(pred.operand));
+        const compared = mode === undefined ? `${column} ${symbol} ${other}`
+          : textComparison(dialect, mode, pred.op, column, other, typeof pred.operand.lit === 'string' ? pred.operand.lit : undefined);
+        return `(${column} IS NOT NULL AND ${compared})`;
       }
       case 'interval': {
         // the declared bounds ARE the values (§8.16's precondition is a
@@ -1605,7 +1805,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       case 'strop': {
         const jt = typeOf(pred.ref);
         const value = valueOf(pred.ref, 'text');
-        const form = stropForm(dialect, param, value, pred);
+        const form = stropForm(dialect, param, value, pred, prefixReads.get(value));
         if (dialect.typedExtract === true) return typedTotal(value, form);
         return `(${jt} IS NOT NULL AND ${jt} = ${sl('text')} AND ${form})`;
       }
@@ -1691,6 +1891,10 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   const bucketGuardNames = plan.bucket === null ? [] : bucketGuards(plan.bucket);
   const bucketAbsentName = plan.bucket === null ? null : bucketAbsentGuard(plan.bucket);
 
+  // a whole extreme of a string an index keys by its prefix: the extreme
+  // prefix, which the index answers, where it is the string's own, else the
+  // extreme of the strings that have it
+  const extremeByPrefix = extremeOf();
   const selection = plan.rank !== null
     // the k-nearest fetch: the row identity and the packed column
     // under the pushed WHERE, and nothing that orders or limits — the
@@ -1746,22 +1950,41 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
           : plan.aggregate.fn === 'registered'
             ? `${plan.aggregate.sql}(${valueOf(plan.aggregate.ref,
               kindOf(plan.aggregate.ref))}) AS ${q('value')}`
+            : extremeByPrefix !== null ? extremeByPrefix.selection
             : `${extremeRead(plan.aggregate.fn, plan.aggregate.ref, `${plan.aggregate.fn.toUpperCase()}(`
               + `${accumulated(plan.aggregate.fn, plan.aggregate.ref)})`)} AS ${q('value')}`
               + (plan.aggregate.fn === 'sum' || plan.aggregate.fn === 'avg'
                 ? `, ${exactSum(dialect, foldValue(plan.aggregate.fn, plan.aggregate.ref))} AS ${q('_safe')}` : '');
 
+  /** {@link extremeByPrefix}: its selection and the FROM item it reads, or `null` for any other plan. */
+  function extremeOf() {
+    const { aggregate } = plan;
+    if (aggregate === null || (aggregate.fn !== 'min' && aggregate.fn !== 'max') || plan.group !== null || plan.rank !== null
+      || plan.bucket !== null || kindOf(aggregate.ref) !== 'text') return null;
+    const value = valueOf(aggregate.ref, 'text');
+    if (!prefixReads.has(value)) return null;
+    const { prefix, length } = dialect.textPrefix;
+    const fold = aggregate.fn.toUpperCase();
+    const [found, best] = [q('_extreme'), q('_prefix')];
+    const inner = plan.filter === null ? '' : ` AND ${emitPred(plan.filter)}`;
+    return { selection: `CASE WHEN ${length(best)} < ${PREFIX_CHARACTERS} THEN ${best} ELSE (SELECT ${fold}(${value}) `
+      + `FROM ${q(physical.table)} WHERE ${prefix(value)} = ${best}${inner}) END AS ${q('value')}`,
+    from: (/** @type {string} */ condition) => `(SELECT ${fold}(${prefix(value)}) AS ${best} FROM ${q(physical.table)}${condition}) AS ${found}` };
+  }
   /** The terms that put the rows in the order the engine meets them: the
    * declared ordering, then the row identity. The collection is a SEQUENCE:
    * its order is insertion (row identity) order, and the engine's sort is
    * stable — the identity tiebreaker reproduces both, and without it the
-   * database is free to answer in index order */
-  const rowOrder = (probed = false) => [...(plan.order ?? []).map((term) => {
+   * database is free to answer in index order.
+   * @param {boolean} [probed] @param {'plain' | 'short' | 'full'} [spelling] - of a string an index keys by its prefix
+   *   ({@link prefixOrder}) */
+  const rowOrder = (probed = false, spelling = 'plain') => [...(plan.order ?? []).flatMap((term) => {
     // Jaren's default sorts an empty key least: NULLS FIRST when
     // ascending, NULLS LAST when descending — and mirrored for
     // $empty: 'greatest' (probed against the engine)
     const nullsFirst = term.emptyGreatest === term.desc;
-    return `${orderValue(term, probed)} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst)}`;
+    return prefixOrder(dialect, prefixReads, orderValue(term, probed), spelling)
+      .map((value) => `${value} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst)}`);
   }), dialect.rowIdentity()];
   /** What an order term sorts by. A number orders as the double the engine
    * holds, so two spellings of one double tie and the next term decides
@@ -1801,7 +2024,7 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   if (plan.aggregate?.fn === 'exists') {
     return { sql: `SELECT COUNT(*) AS ${q('value')} FROM (SELECT 1 AS ${q('_row')} FROM ${q(physical.table)}${where} `
       + `${dialect.limitClause(1, 0)}) AS ${q('_exists')}`, slots,
-    seeks: (plan.seeks ?? []).map((seek) => emitSeek(seek)), columns: [...spelled] };
+    seeks: emitSeeks(), columns: [...spelled] };
   }
   const probes = probeWide && ordered && plan.window !== null && plan.window.limit !== null
     && dialect.windowUnlessWide !== undefined
@@ -1821,15 +2044,31 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
   const lead = plan.order?.[0];
   const apart = ordered && !numbered && probes.length === 0 && plan.window !== null && plan.window.limit !== null
     && lead !== undefined && lead.emptyGreatest === true && readsEmptyApart(dialect)
-    && physical.orderedLeads?.get(lead.ref.column) === (ordersByDouble(lead) ? 'double' : 'column')
+    && (physical.orderedLeads?.get(lead.ref.column) === (ordersByDouble(lead) ? 'double' : 'column')
+      || physical.orderedLeads?.get(lead.ref.column) === 'prefix' && !ordersByDouble(lead))
     && valueOf(lead.ref, ordersByDouble(lead) ? 'number' : kindOf(lead.ref)) === q(lead.ref.column);
+  // a window ordered by strings an index keys by their prefix reads the
+  // prefixes' order, flagged where a string is longer than one, or, the flag
+  // set, that order and the strings' ({@link prefixWindow}). A count of a
+  // window's rows reads no order
+  const windowed = ordered && probes.length === 0 && plan.window !== null && plan.window.limit !== null;
+  const longs = !windowed ? [] : (plan.order ?? []).map((term) => orderValue(term, false)).filter((value) => prefixReads.has(value));
+  /** @type {'plain' | 'short' | 'full'} */
+  const spelling = longs.length === 0 ? 'plain' : probeWide ? 'short' : 'full';
+  /** The terms after the leading one, and after what it reads of a row without it. @param {'plain' | 'short' | 'full'} spelled */
+  const apartRest = (spelled) => {
+    const terms = rowOrder(false, spelled);
+    const own = prefixOrder(dialect, prefixReads, orderValue(lead, false), spelled).length;
+    return { lead: prefixOrder(dialect, prefixReads, orderValue(lead, false), spelled)[0], rest: terms.slice(1), emptyRest: terms.slice(own) };
+  };
   let sql = numbered
     ? `SELECT ${plan.group.keys.flatMap((_, i) => [q(`vk${i}`), q(`tk${i}`)]).join(', ')} FROM ${numberedRows(q, {
       columns: [selection], from: q(physical.table), where, order: rowOrder() })}`
     : apart
       ? `SELECT ${selection} FROM ${emptyApartFrom(dialect, { from: q(physical.table), alias: q(physical.table),
-        where: plan.filter === null ? [] : [where.slice(' WHERE '.length)], lead: orderValue(lead, false), desc: lead.desc === true,
-        rest: rowOrder().slice(1), limit: plan.window.limit + (plan.window.offset ?? 0) })}`
+        where: plan.filter === null ? [] : [where.slice(' WHERE '.length)], desc: lead.desc === true,
+        ...apartRest(spelling), limit: plan.window.limit + (plan.window.offset ?? 0) })}`
+      : extremeByPrefix !== null ? `SELECT ${selection} FROM ${extremeByPrefix.from(where)}`
       : `SELECT ${selection} FROM ${q(physical.table)}${where}`;
   if (plan.group !== null) {
     // BY THE ALIASES the selection named, not by a second spelling of
@@ -1880,16 +2119,29 @@ export function emitPlan(plan, dialect, physical, probeWide = true) {
       outer: keys.map((key) => `${q(key.name)}${key.direction}`) });
     // the probe's text comes first, so its parameters bind first
     slots.unshift(...slots.splice(before));
-    const seeks = (plan.seeks ?? []).map((seek) => emitSeek(seek));
+    const seeks = emitSeeks();
     const fallback = emitPlan(plan, dialect, physical, false);
     return { sql, slots, seeks, columns: [...spelled], fallback: { sql: fallback.sql, slots: fallback.slots },
       wide: [WIDE_FLAG, ...keys.map((key) => key.name)] };
   }
-  if (ordered) sql += ` ORDER BY ${rowOrder().join(', ')}`;
+  if (spelling === 'short') {
+    const seeks = emitSeeks();
+    const fallback = emitPlan(plan, dialect, physical, false);
+    return { sql: prefixWindow(dialect, { selection, from: sql.slice(`SELECT ${selection} FROM `.length), alias: q(physical.table),
+      short: rowOrder(false, 'short'), full: rowOrder(), long: longs,
+      window: dialect.limitClause(plan.window.limit, plan.window.offset) }), slots, seeks, columns: [...spelled],
+    fallback: { sql: fallback.sql, slots: fallback.slots }, wide: [LONG_FLAG] };
+  }
+  if (ordered) sql += ` ORDER BY ${rowOrder(false, spelling).join(', ')}`;
   if (plan.window !== null && plan.aggregate === null)
     sql += ` ${dialect.limitClause(plan.window.limit, plan.window.offset)}`;
-  const seeks = (plan.seeks ?? []).map((seek) => emitSeek(seek));
+  const seeks = emitSeeks();
   return { sql, slots, seeks, columns: [...spelled] };
+
+  /** The statements of the plan's seeks, each {@link emitSeek}'s. */
+  function emitSeeks() {
+    return (plan.seeks ?? []).map((seek) => emitSeek(seek));
+  }
 
   /**
    * One seek statement: the extreme instant each group carries on the
@@ -1993,7 +2245,7 @@ function foldPairs(dialect, items, shapeOf, emitItem, param) {
 
 /**
  * @typedef {{ key: string, template: string, kinds: ('text' | 'number')[],
- *   seek: { column: string, at: number, range?: { table: string, alias: string, inner: string, within: string } },
+ *   seek: { column: string, at: number, prefixed?: boolean, range?: { table: string, alias: string, inner: string, within: string } },
  *   values: unknown[] }} PairShape
  */
 
@@ -2039,7 +2291,11 @@ function pairShape(dialect, item, capture, emitLeaf, seekColumn, seekRange) {
       if (sql === null) return null;
       const kind = typeof leaf.operand.lit === 'string' ? 'text' : 'number';
       for (let at = from; at < slots.length; at++) kinds.push(kind);
-      if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1) seek = { column: seekColumn(leaf), at: from };
+      // a string longer than the prefix an index keys is compared by its own, which the seek reads
+      if (seek === undefined && kind === 'text' && leaf.op === 'eq' && slots.length === from + 1) {
+        seek = { column: seekColumn(leaf), at: from,
+          ...(dialect.textPrefix !== undefined && sql.includes(dialect.textPrefix.prefix(`\u0000${from}\u0000`)) ? { prefixed: true } : {}) };
+      }
       // a number's equality binds its interval's two edges
       const column = range === undefined && seekRange !== undefined && kind === 'number' && leaf.op === 'eq' && slots.length === from + 2
         ? seekRange(leaf) : null;
@@ -2070,12 +2326,15 @@ function pairShape(dialect, item, capture, emitLeaf, seekColumn, seekRange) {
  * related entity through a hop also names where the hop finds it:
  * `related` spells an entity's table and a binding's alias (a statement
  * over one root, whose hops correlate only with the row judged, needs no
- * aliases).
+ * aliases). `prefixesOf` says how the columns of a table are read by their
+ * prefixes ({@link prefixReadsOf}), by the table as a statement names it;
+ * `entityOf`, the entity of a binding a hop's edge names.
  * @param {any} dialect
  * @param {(slot: ParamSlot) => string} bindParam
- * @param {{ tableOf: (entity: string) => string, aliasOf?: (binding: string) => string }} [related]
+ * @param {{ tableOf?: (entity: string) => string, aliasOf?: (binding: string) => string, entityOf?: (binding: string) => string,
+ *   prefixesOf?: (table: string) => Map<string, 'folded' | 'both'> }} [related]
  * @returns {{ emitPred: (aliasSql: string, docSql: string, pred: any, tableSql?: string) => string,
- *   hopFrom: (hop: any, outer?: string) => { alias: string, sql: string },
+ *   hopFrom: (hop: any, outer?: string, outerTable?: string) => { alias: string, sql: string },
  *   foldPairs: (aliasSql: string, docSql: string, items: any[], tableSql: string | undefined, emitItem: (item: any) => string) => string[] | null }}
  */
 export function createEntityPredicateEmitters(dialect, bindParam, related = undefined) {
@@ -2096,6 +2355,11 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
     : { external: name });
 
   const pathText = (ref) => pathTextOf(dialect, ref);
+
+  /** How a column of a table is read by its prefix ({@link prefixReadsOf}), where the caller names the table.
+   * @param {string | undefined} tableSql @param {{ column: string, codec?: string }} ref */
+  const prefixOf = (tableSql, ref) => (tableSql === undefined || ref.codec !== undefined ? undefined
+    : related?.prefixesOf?.(tableSql).get(q(ref.column)));
 
   /** The document a ref's member is read from: the document under the
    * condition an engine whose path text cannot tell a name from an index
@@ -2222,10 +2486,11 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
   const emitColumnPred = (aliasSql, pred, tableSql = undefined) => {
     const column = physicalComparable(pred.ref, `${aliasSql}.${q(pred.ref.column)}`, dialect);
     const presentNull = pred.ref.nullPolicy === 'null';
+    const mode = prefixOf(tableSql, pred.ref);
     const present = presentNull ? dialect.booleanLiteral(true) : `${column} IS NOT NULL`;
     if (pred.p === 'typeIs') {
       if (pred.types.length === 0)
-        return pred.positive ? present : presentNull ? dialect.booleanLiteral(false) : `${column} IS NULL`;
+        return presentNull ? dialect.booleanLiteral(pred.positive) : nullTest(dialect, mode, column, pred.positive ? 'IS NOT NULL' : 'IS NULL');
       if (pred.types[0] === 'null')
         return pred.positive ? presentNull ? `${column} IS NULL` : dialect.booleanLiteral(false) : `${column} IS NOT NULL`;
       if (pred.ref.storage !== 'boolean')
@@ -2237,7 +2502,7 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
           : `(${column} IS NOT NULL AND ${column} <> ${param({ literal: wanted })})`;
     }
     if (pred.p === 'strop') {
-      const form = stropForm(dialect, param, column, pred);
+      const form = stropForm(dialect, param, column, pred, mode);
       return `(${column} IS NOT NULL AND ${form})`;
     }
     if (pred.p === 'in') {
@@ -2257,8 +2522,9 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
           tableSql === undefined ? null : { table: tableSql, column: q(pred.ref.column) })})`;
       }
       if ('ext' in pred.operand) {
-        return `(${column} IS NOT NULL AND ${inListSql(dialect, column,
-          param({ external: pred.operand.ext, json: true, list: true }), kind)})`;
+        const list = param({ external: pred.operand.ext, json: true, list: true });
+        return `(${column} IS NOT NULL AND ${mode === undefined ? inListSql(dialect, column, list, kind)
+          : textMembership(dialect, mode, column, list, false, false)})`;
       }
       // a conjunction's `$ne` externals over one string column, gathered
       // (regroupInequalities): each bound once as the comparison binds it
@@ -2269,8 +2535,9 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
       const values = pred.operand.list.filter((/** @type {any} */ value) =>
         (kind === 'text' ? typeof value === 'string' : typeof value === 'number'));
       if (values.length === 0) return dialect.booleanLiteral(false);
-      const list = kind === 'text' ? textList(dialect, values) : numberList(values);
-      return `(${column} IS NOT NULL AND ${inListSql(dialect, column, param({ literal: list }), kind)})`;
+      const list = param({ literal: kind === 'text' ? textList(dialect, values) : numberList(values) });
+      return `(${column} IS NOT NULL AND ${mode === undefined ? inListSql(dialect, column, list, kind)
+        : textMembership(dialect, mode, column, list, values.every(shorterThanPrefix), false)})`;
     }
     const symbol = SYMBOLS[pred.op];
     if ('ext' in pred.operand) {
@@ -2321,8 +2588,12 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
         : kind === 'text'
           ? `${dialect.valueTypeOf(externalSlot(pred.operand.ext))} = ${sl('text')}`
           : `${dialect.valueTypeOf(externalSlot(pred.operand.ext))} IN ${NUMERIC()}`);
-      const compare = () => `${dialect.externalCompare(column, kind)} ${symbol} `
-        + `${dialect.externalRef(externalSlot(pred.operand.ext), kind)}`;
+      const compare = () => {
+        const value = dialect.externalCompare(column, kind);
+        const other = dialect.externalRef(externalSlot(pred.operand.ext), kind);
+        return mode === undefined || kind !== 'text' || pred.op === 'ne' ? `${value} ${symbol} ${other}`
+          : textComparison(dialect, mode, pred.op, value, other);
+      };
       // `ne` is true for a present value of the external's other type: the
       // cross-type answer
       if (pred.op === 'ne') return withNull(`(${column} IS NOT NULL AND (NOT (${guard()}) OR ${compare()}))`);
@@ -2340,6 +2611,8 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
       // carries a codec, reads a NULL as a present null)
       return `(${column} IS NOT NULL AND ${literalComparison(dialect, param, pred.op, column, lit)})`;
     }
+    if (mode !== undefined && pred.op !== 'ne')
+      return `(${column} IS NOT NULL AND ${scalarComparison(dialect, param, pred.op, column, lit, mode)})`;
     const value = integerColumnLiteral(dialect, pred.ref, lit, param({ literal: lit }));
     if (presentNull && pred.op === 'ne') return dialect.distinct(column, value);
     return `(${column} IS NOT NULL AND ${column} ${symbol} ${value})`;
@@ -2378,14 +2651,21 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
    * of one document.
    * @param {{ entity: string, binding: string, edges: any[], filter: any }} hop
    * @param {string} [outer] - the alias of the row the predicate is judged on
+   * @param {string} [outerTable] - the table it is of, where the caller names it
    */
-  const hopFrom = (hop, outer) => {
+  const hopFrom = (hop, outer, outerTable) => {
     const alias = q(`h${hops++}`);
     const side = (/** @type {{ binding: string | null, ref: any }} */ end) => physicalComparable(end.ref,
       `${end.binding === hop.binding ? alias : end.binding === null ? outer
         : related.aliasOf(end.binding)}.${q(end.ref.column)}`, dialect);
+    /** How an edge's end is read by its prefix. */
+    const prefixed = (/** @type {{ binding: string | null, ref: any }} */ end) => {
+      const entity = end.binding === hop.binding ? hop.entity : end.binding === null ? undefined : related.entityOf?.(end.binding);
+      return prefixOf(end.binding === null ? outerTable : entity === undefined ? undefined : related.tableOf(entity), end.ref);
+    };
     const conditions = hop.edges.map((/** @type {any} */ edge) => columnPairComparison(dialect, edge.op ?? 'eq',
-      edge.left.ref, side(edge.left), edge.right.ref, side(edge.right), edge.doubles === true, edge.key));
+      edge.left.ref, side(edge.left), edge.right.ref, side(edge.right), edge.doubles === true, edge.key,
+      { left: prefixed(edge.left), right: prefixed(edge.right) }));
     if (hop.filter !== null) conditions.push(emitPred(alias, `${alias}.${q('doc')}`, hop.filter, related.tableOf(hop.entity)));
     return { alias, sql: `FROM ${related.tableOf(hop.entity)} AS ${alias} WHERE ${conditions.join(' AND ')}` };
   };
@@ -2395,7 +2675,10 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
    * @param {string | undefined} tableSql @param {(item: any) => string} emitItem @returns {string[] | null} */
   const foldEntityPairs = (aliasSql, docSql, items, tableSql, emitItem) => foldPairs(dialect, items,
     (item) => pairShape(dialect, item, (slots) => { shaping = slots; }, (leaf) => emitPred(aliasSql, docSql, leaf, tableSql),
-      (leaf) => physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect),
+      (leaf) => {
+        const column = physicalComparable(leaf.ref, `${aliasSql}.${q(leaf.ref.column)}`, dialect);
+        return prefixOf(tableSql, leaf.ref) === undefined ? column : dialect.textPrefix.prefix(column);
+      },
       (leaf) => (tableSql === undefined || leaf.ref.indexed !== true ? null
         : { table: tableSql, outer: `${aliasSql}.${q(leaf.ref.column)}`, name: q(leaf.ref.column) })),
     emitItem, param);
@@ -2404,9 +2687,9 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
    * @param {string} [tableSql] - the table `aliasSql` reads, where the caller names it: a membership in its
    *   number column then seeks through the column's index on an engine that reads it by its decimal digits */
   const emitPred = (aliasSql, docSql, pred, tableSql = undefined) => {
-    if (pred.p === 'hop') return `EXISTS (SELECT 1 ${hopFrom(pred.hop, aliasSql).sql})`;
+    if (pred.p === 'hop') return `EXISTS (SELECT 1 ${hopFrom(pred.hop, aliasSql, tableSql).sql})`;
     if (pred.p === 'hopCount') {
-      const { sql } = hopFrom(pred.hop);
+      const { sql } = hopFrom(pred.hop, undefined, tableSql);
       const symbol = SYMBOLS[pred.op];
       return `((SELECT COUNT(*) ${sql}) ${symbol} ${param({ literal: pred.lit })})`;
     }
@@ -2478,14 +2761,17 @@ export function createEntityPredicateEmitters(dialect, bindParam, related = unde
  * @param {(entity: string) => { table: string, schema?: string }} physicalOf - an entity's
  *   table; the engine's also says whether it keeps a document (`document`), an
  *   adopted table's mapping (`mapping`), and the columns a tuple fetches of its
- *   row (`rowColumns`, {@link entityRowColumns})
- * @returns {{ sql: string, slots: ParamSlot[] }}
+ *   row (`rowColumns`, {@link entityRowColumns}), how its columns are read by their prefixes
+ *   (`prefixReads`, {@link prefixReadsOf})
+ * @param {boolean} [short] - whether a window may read a string by its prefix alone ({@link prefixWindow})
+ * @returns {{ sql: string, slots: ParamSlot[], fallback?: { sql: string, slots: ParamSlot[] } }} `fallback`, beside a
+ *   window read so, is the statement that answers where a row of it is flagged ({@link LONG_FLAG})
  */
-export function emitEntityPlan(plan, dialect, physicalOf) {
+export function emitEntityPlan(plan, dialect, physicalOf, short = true) {
   // a count over a window counts the rows the windowed statement selects:
   // the same statement, its selection one constant, under `COUNT(*)`
   if (plan.aggregate === 'count' && plan.window !== null && plan.group === null && plan.quantifier === undefined) {
-    const windowed = emitEntityPlan({ ...plan, aggregate: null, project: { tree: null, leaves: [] } }, dialect, physicalOf);
+    const windowed = emitEntityPlan({ ...plan, aggregate: null, project: { tree: null, leaves: [] } }, dialect, physicalOf, false);
     return { sql: `SELECT COUNT(*) AS ${dialect.quoteIdentifier('value')} FROM (${windowed.sql}) AS ${dialect.quoteIdentifier('w')}`,
       slots: windowed.slots };
   }
@@ -2509,10 +2795,26 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   const pathText = (ref) => pathTextOf(dialect, ref);
 
   const entityOf = new Map(plan.bindings.map((binding) => [binding.name, binding.entity]));
+  const tableNamed = (/** @type {string} */ entity) => dialect.tableName(physicalOf(entity).table, physicalOf(entity).schema);
+  /** How each root's columns are read by their prefixes, by its table as the statement names it.
+   * @type {Map<string, Map<string, 'folded' | 'both'>>} */
+  const prefixes = new Map();
+  const prefixesOf = (/** @type {string} */ entity) => {
+    const table = tableNamed(entity);
+    let reads = prefixes.get(table);
+    if (reads === undefined) prefixes.set(table, reads = physicalOf(entity).prefixReads ?? new Map());
+    return reads;
+  };
   const emitters = createEntityPredicateEmitters(dialect, param, {
     aliasOf,
-    tableOf: (entity) => dialect.tableName(physicalOf(entity).table, physicalOf(entity).schema),
+    tableOf: (entity) => {
+      prefixesOf(entity);
+      return tableNamed(entity);
+    },
+    entityOf: (binding) => /** @type {string} */ (entityOf.get(binding)),
+    prefixesOf: (table) => prefixes.get(table) ?? new Map(),
   });
+  for (const entity of new Set(entityOf.values())) prefixesOf(entity);
   const emitPred = (bindingName, pred) => {
     if (pred.p === 'binding') return emitPred(pred.binding, pred.filter);
     if (pred.p === 'and')
@@ -2711,8 +3013,10 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
     `${dialect.tableName(physicalOf(entityOf.get(name)).table, physicalOf(entityOf.get(name)).schema)} AS ${aliasOf(name)}`;
   const onSql = (edge) => {
     const side = (/** @type {any} */ end) => physicalComparable(end, `${aliasOf(end.binding)}.${q(end.column)}`, dialect);
+    const prefixed = (/** @type {any} */ end) => (end.codec !== undefined ? undefined
+      : prefixesOf(/** @type {string} */ (entityOf.get(end.binding))).get(q(end.column)));
     return columnPairComparison(dialect, edge.op ?? 'eq', edge.left, side(edge.left), edge.right, side(edge.right),
-      edge.doubles === true, edge.key);
+      edge.doubles === true, edge.key, { left: prefixed(edge.left), right: prefixed(edge.right) });
   };
 
   /** What orders one binding's rows as the engine meets them: its physical key columns, else its row identity. */
@@ -2753,6 +3057,12 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
   else sql = `SELECT ${selection} FROM ${fromSql}${whereSql}`;
   /** The values the order terms sort by, and the terms as spelled. @type {string[]} */
   const orderValues = [];
+  /** The values an index keys by their prefix, of a window ({@link prefixWindow}). @type {string[]} */
+  const longs = [];
+  /** Each order term as the window's rows are read: the prefix, and beside it the string (`full`). @type {{ short: string[], full: string[] }[]} */
+  const spelled = [];
+  // a quantifier's window asks whether it holds a row, which no order decides
+  const limited = plan.window !== null && plan.window.limit !== null && plan.quantifier === undefined && !joined;
   const orderTerms = group || plan.aggregate !== null ? [] : (plan.order ?? []).map((term) => {
     // only a plain mapped column orders by its column; an epoch
     // path orders by the document string — codepoint order, exactly
@@ -2774,7 +3084,13 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
     const nullsFirst = term.emptyGreatest === term.desc;
     // a column that holds no NULL places none, which a hop's missing row is
     const notNull = term.hop === undefined && term.ref.flavor === 'entity-column' && term.ref.notNull === true;
-    return `${value} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst, notNull)}`;
+    const reads = limited && term.hop === undefined && term.ref.flavor === 'entity-column' && term.ref.codec === undefined
+      && entityOf.has(term.binding) ? prefixesOf(/** @type {string} */ (entityOf.get(term.binding))) : new Map();
+    const placed = (/** @type {string} */ sql) => `${sql} ${term.desc ? 'DESC' : 'ASC'}${dialect.orderNulls(nullsFirst, notNull)}`;
+    const readBy = (/** @type {'short' | 'full'} */ spelling) => prefixOrder(dialect, reads, value, spelling, q(term.ref.column)).map(placed);
+    spelled.push({ short: readBy('short'), full: readBy('full') });
+    if (spelled[spelled.length - 1].full.length > 1) longs.push(value);
+    return placed(value);
   });
 
   if (group) {
@@ -2784,14 +3100,19 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
     if (plan.window !== null) sql += ` ${dialect.limitClause(plan.window.limit, plan.window.offset)}`;
   }
   else if (plan.aggregate === null) {
-    const terms = [...orderTerms];
+    /** Every binding's row identity, after the order's own terms. @type {string[]} */
+    const identities = [];
     // the engine's nested-loop order: binding-order row identities, each
     // descending where the plan reads the order inverted (a `$reverse`)
     for (const binding of plan.bindings)
-      terms.push(...identityTerms(binding).map((term) => (plan.reverse === true ? `${term} DESC` : term)));
+      identities.push(...identityTerms(binding).map((term) => (plan.reverse === true ? `${term} DESC` : term)));
     // a window over one root whose leading term places the empty key where
     // the index that column leads does not reads that index in two
     // branches ({@link emptyApartFrom})
+    const terms = [...orderTerms, ...identities];
+    /** The terms as the window's rows are read. @type {'short' | 'full'} */
+    const spelling = short && plan.bindings.length === 1 ? 'short' : 'full';
+    const read = longs.length === 0 ? terms : [...spelled.flatMap((term) => term[spelling]), ...identities];
     const lead = plan.order?.[0];
     const keyed = lead === undefined || lead.hop !== undefined || lead.ref.flavor !== 'entity-column' || !entityOf.has(lead.binding)
       ? undefined : physicalOf(entityOf.get(lead.binding)).orderedLeads?.get(lead.ref.column);
@@ -2800,11 +3121,17 @@ export function emitEntityPlan(plan, dialect, physicalOf) {
       const bare = physicalComparable(lead.ref, `${aliasOf(lead.binding)}.${q(lead.ref.column)}`, dialect);
       if (orderValues[0] === (keyed === 'double' ? dialect.doubleRead(bare) : bare)) {
         sql = `SELECT ${selection} FROM ${emptyApartFrom(dialect, { from: fromSql, alias: aliasOf(lead.binding),
-          where: filterSql, lead: orderValues[0], desc: lead.desc === true, rest: terms.slice(1),
+          where: filterSql, lead: keyed === 'prefix' ? dialect.textPrefix.prefix(bare) : orderValues[0], desc: lead.desc === true,
+          rest: read.slice(1), emptyRest: read.slice(longs.length === 0 ? 1 : spelled[0][spelling].length),
           limit: plan.window.limit + (plan.window.offset ?? 0) })}`;
       }
     }
-    sql += ` ORDER BY ${terms.join(', ')}`;
+    if (longs.length > 0 && spelling === 'short') {
+      const fallback = emitEntityPlan(plan, dialect, physicalOf, false);
+      return { sql: prefixWindow(dialect, { selection, from: sql.slice(`SELECT ${selection} FROM `.length), alias: aliasOf(plan.bindings[0].name),
+        short: read, full: terms, long: longs, window: dialect.limitClause(plan.window.limit, plan.window.offset) }), slots, fallback };
+    }
+    sql += ` ORDER BY ${read.join(', ')}`;
     if (plan.window !== null)
       sql += ` ${dialect.limitClause(plan.window.limit, plan.window.offset)}`;
   }

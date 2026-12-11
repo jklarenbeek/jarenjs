@@ -12,6 +12,7 @@
  */
 
 import { CodedError } from '@jarenjs/core/errors';
+import { PREFIX_CHARACTERS } from './text-prefix.js';
 
 /** The driver's own settlement envelope; arbitrary caller aggregates stay opaque. */
 export class TransactionFailure extends AggregateError {
@@ -1090,9 +1091,31 @@ export function uniqueViolationOf(cause) {
   const extended = typeof cause?.errcode === 'number' ? cause.errcode : null;
   const sqlite = extended === 2067 || extended === 1555 ? /constraint failed: (.+)$/.exec(String(cause.message ?? '')) : null;
   if (sqlite !== null) return { engine: 'sqlite', columns: sqlite[1].split(', ') };
-  const postgres = cause?.code === '23505' ? /^Key \((.+?)\)=/.exec(String(cause.detail ?? '')) : null;
-  if (postgres !== null) return { engine: 'postgres', columns: postgres[1].split(', ').map((name) => name.replace(/^"(.*)"$/, '$1')) };
-  return null;
+  const postgres = cause?.code === '23505' ? /^Key \(([\s\S]+?)\)=\(/.exec(String(cause.detail ?? '')) : null;
+  if (postgres === null) return null;
+  // a string an index keys by its prefix is named by its column, and its digest, the key's rest, by nothing
+  const prefix = new RegExp(`^"left"\\(([\\s\\S]+), ${PREFIX_CHARACTERS}\\)$`);
+  const keys = keyTerms(postgres[1]).filter((key) => !/^\(\s*CASE\s+WHEN \(?char_length\([\s\S]+ THEN sha256\(decode\(/.test(key));
+  return { engine: 'postgres', columns: keys.map((key) => (prefix.exec(key)?.[1] ?? key).replace(/^"(.*)"$/, '$1')) };
+}
+
+/** The terms of a key as PostgreSQL lists them, split at the commas between them. @param {string} list @returns {string[]} */
+function keyTerms(list) {
+  /** @type {string[]} */
+  const terms = [];
+  let depth = 0, from = 0, quoted = '';
+  for (let at = 0; at < list.length; at++) {
+    const character = list[at];
+    if (quoted !== '') { if (character === quoted) quoted = ''; }
+    else if (character === '"' || character === "'") quoted = character;
+    else if (character === '(') depth++;
+    else if (character === ')') depth--;
+    else if (character === ',' && depth === 0) {
+      terms.push(list.slice(from, at).trim());
+      from = at + 1;
+    }
+  }
+  return [...terms, list.slice(from).trim()];
 }
 
 /**

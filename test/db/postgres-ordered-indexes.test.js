@@ -23,12 +23,14 @@ import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
 import { PG_URL, withPostgres } from './store-core-engines.js';
 
 const dialect = postgresDialect();
+/** A string the schema bounds, which an index keys whole: one over any other keys its prefix (`postgres-long-text.test.js`). */
+const SHORT = { type: 'string', maxLength: 100 };
 const MODEL = { $model: '0.1',
-  collections: { c: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, s: { type: 'string' }, n: { type: 'number' }, k: { type: 'string' } } },
+  collections: { c: { key: '/id', schema: { type: 'object', properties: { id: { type: 'string' }, s: SHORT, n: { type: 'number' }, k: SHORT } },
     indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }, { name: 'by_k', path: '$.k', unique: true }] } },
   entities: {
-    Item: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, s: { type: 'string' }, n: { type: 'number' },
-      e: { type: 'string', 'x-entity': { unique: true } } } }, indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }] },
+    Item: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, s: SHORT, n: { type: 'number' },
+      e: { ...SHORT, 'x-entity': { unique: true } } } }, indexes: [{ name: 'by_s', path: '$.s' }, { name: 'by_n', path: '$.n', doubleOrder: true }] },
     A: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, x: { type: 'number' } } } },
     B: { schema: { type: 'object', properties: { id: { type: 'string', 'x-entity': { key: true } }, y: { type: 'number' } } }, indexes: [{ name: 'by_y', path: '$.y', doubleOrder: true }] } } };
 /** @param {any} engine */
@@ -314,9 +316,14 @@ const GROUPED = { $model: '0.1',
 const groupPage = (root) => ({ $subsequence: [{ $for: { it: `$${root}[*]` }, $where: { $eq: ['$it.g', 'g3'] }, $orderby: ['$it.n', '$it.id'], $return: '$it.id' }, 0, 5] });
 
 describe('an index beside one whose number follows another member', () => {
-  it('keys the members before the number as they stand, the number as its double, and the row identity', () => {
+  it('keys the members before the number as their index does, the number as its double, and the row identity', () => {
     const plan = planCollection('r', normalizeModel(GROUPED).get('r'), dialect);
     assert.deepEqual(plan.orderIndexes.map((/** @type {any} */ index) => orderIndexSqlOf(index, 'r')),
+      [`CREATE INDEX "r_by_gn$double" ON "r" (left("gx_g", 128) NULLS FIRST, ${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
+    // a string the schema bounds whole
+    const bounded = structuredClone(GROUPED);
+    bounded.collections.r.schema.properties.g = SHORT;
+    assert.deepEqual(planCollection('r', normalizeModel(bounded).get('r'), dialect).orderIndexes.map((/** @type {any} */ index) => orderIndexSqlOf(index, 'r')),
       [`CREATE INDEX "r_by_gn$double" ON "r" ("gx_g" NULLS FIRST, ${DOUBLE('gx_n')} NULLS FIRST, "rid")`]);
     // led by a number, the index beside keys that double alone, as every release has
     const led = structuredClone(GROUPED);
@@ -338,8 +345,8 @@ describe('an index beside one whose number follows another member', () => {
     }
     finally { await store.close(); }
     const indexes = await created(context);
-    assert.ok(indexes.includes('CREATE INDEX "r_by_gn$double" ON r (gx_g NULLS FIRST, DOUBLE(gx_n) NULLS FIRST, rid)'), indexes.join('\n'));
-    assert.ok(indexes.includes('CREATE INDEX "P_by_gn$double" ON "P" (g NULLS FIRST, DOUBLE(n) NULLS FIRST, rid)'), indexes.join('\n'));
+    assert.ok(indexes.includes('CREATE INDEX "r_by_gn$double" ON r ("left"(gx_g, 128) NULLS FIRST, DOUBLE(gx_n) NULLS FIRST, rid)'), indexes.join('\n'));
+    assert.ok(indexes.includes('CREATE INDEX "P_by_gn$double" ON "P" ("left"(g, 128) NULLS FIRST, DOUBLE(n) NULLS FIRST, rid)'), indexes.join('\n'));
     store = await openStore(GROUPED, { driver: context.captured() });
     try {
       /** @type {[string, () => Promise<any>, () => Promise<any>][]} */
@@ -359,6 +366,32 @@ describe('an index beside one whose number follows another member', () => {
       await (await openStore(derived, { driver: context.driver() })).close();
     }
     finally { await store.close(); }
+    // the indexes an earlier release created over the whole string, which planColumnUpgrade respells
+    const spelled = indexes.filter((sql) => sql.includes('left'));
+    assert.equal(spelled.length, 4, indexes.join('\n'));
+    const definitions = (await context.pool.query('SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = $1', [context.schema])).rows
+      .filter((/** @type {any} */ row) => /by_gn/.test(row.indexname));
+    const held = definitions.map((/** @type {any} */ row) => `DROP INDEX "${row.indexname}"; ${row.indexdef.replace(/"left"\((\w+), 128\)/g, '$1')}`).join('; ');
+    await context.pool.query(`SET search_path TO "${context.schema}"; ${held}`);
+    store = await openStore(GROUPED, { driver: context.captured() });
+    try {
+      for (const [root, index, of] of /** @type {const} */ ([['', 'r_by_gn$double', () => store.collection('r')], ['.P', 'P_by_gn$double', () => store]])) {
+        const read = () => of().execute(groupPage(root));
+        assert.deepEqual(await read(), await of().execute(groupPage(root), { pushdown: false }), index);
+        const plan = await planOfCall(context, read);
+        assert.match(plan, new RegExp(`Index Scan using "${index.replace('$', '\\$')}" `), `${index}: ${plan}`);
+        // by the whole string alone, as that release read it
+        assert.ok(!plan.includes('"left"('), plan);
+      }
+    }
+    finally { await store.close(); }
+    const connection = await context.driver().open();
+    let upgrade;
+    try { upgrade = await planColumnUpgrade(connection, GROUPED); }
+    finally { await connection.close(); }
+    assert.deepEqual(upgrade.report.upgraded, ['r.r_by_gn', 'r.r_by_gn$double', 'P.P_by_gn', 'P.P_by_gn$double']);
+    assert.deepEqual((await migrate({ driver: context.driver() }, [upgrade.migration], { baseline: GROUPED, model: GROUPED, shadow: false })).applied, [upgrade.migration.id]);
+    assert.deepEqual(await created(context), indexes);
     // the index beside keyed otherwise is refused by the open
     await context.pool.query(`SET search_path TO "${context.schema}"; DROP INDEX "r_by_gn$double"; CREATE INDEX "r_by_gn$double" ON r ("gx_g" NULLS FIRST, gx_n NULLS FIRST, rid)`);
     const opened = await openStore(GROUPED, { driver: context.driver() }).then(async (/** @type {any} */ s) => { await s.close(); return null; }, (/** @type {any} */ error) => error);

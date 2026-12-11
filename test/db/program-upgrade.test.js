@@ -170,7 +170,7 @@ describe('planProgramUpgrade on SQLite', () => {
       assert.equal((await planned(file, ownedModel, { id: 'mine' })).migration.id, 'mine');
       assert.deepEqual((await planned(file, ownedModel, { spelling: 0 })).migration, { ...NONE(ownedModel).migration, id: `programs-0-${hashOf(ownedModel).slice(0, 8)}` });
       for (const [options, message] of /** @type {[any, RegExp][]} */ ([[{ ids: 'x' }, /planProgramUpgrade\(\)/], [{ id: '' }, /option 'id' is a non-empty string/],
-        [{ spelling: 3 }, /option 'spelling' is a spelling a release planned, 0 to 2, got 3/], [{ spelling: -1 }, /got -1/], [{ spelling: 0.5 }, /got 0.5/],
+        [{ spelling: 4 }, /option 'spelling' is a spelling a release planned, 0 to 3, got 4/], [{ spelling: -1 }, /got -1/], [{ spelling: 0.5 }, /got 0.5/],
         [{ spelling: '1' }, /got "1"/]])) await assert.rejects(planned(file, ownedModel, options), { code: 'JD0013', message }, JSON.stringify(options));
     });
   });

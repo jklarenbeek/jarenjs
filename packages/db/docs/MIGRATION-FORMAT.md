@@ -628,7 +628,17 @@ that rebuilds exactly the ones that differ:
   link. The release before this one refuses a table this release created
   (`JD0002`, an index it does not declare or reads as not plain), and a model
   that declares `doubleOrder` (`JD0005`); no link plans the way back, which is
-  SQL the host runs (POSTGRESQL.md, "Indexes in the order a statement reads").
+  SQL the host runs (POSTGRESQL.md, "Indexes in the order a statement reads");
+- on PostgreSQL, an index the store creates over a string the model does not
+  bound — a declared index of a collection or an entity, or the index beside
+  one over a member's strings (`c_by_q$text`) — held over the whole string, as
+  an earlier release created it, where this release keys the string's first 128
+  characters and a unique one a digest of a longer string after them
+  (POSTGRESQL.md, "SQLite indexes a value of any length"): a string past the
+  index entry's limit is refused `JD2005` until the link drops the index and
+  creates it again under its name, over the same columns. It refuses what it
+  refused, so the link refuses no table, and takes the locks an index step
+  takes; `report.upgraded` names each (`c.c_by_s`, `c.c_by_q$text`).
 
 The steps are the ones a model change plans for the same column: drop the
 indexes over it (and the CHECK that reads it), drop the column, add it as a fresh
@@ -675,7 +685,9 @@ release planned for the model: this release's, an earlier release's, or none.
 A program an earlier release installed opens unchanged and keeps judging writes
 as that release's did — on PostgreSQL its probes lock no row, or, a release
 later, a locking probe's miss of a row the writer may read but not lock
-refuses in the rule's name rather than as `JD2099` (MODEL-FORMAT §13.3) — and the store
+refuses in the rule's name rather than as `JD2099` (MODEL-FORMAT §13.3), or a probe
+keyed by a string the model does not bound compares it without the prefix its
+index keys, so it finds its row by reading the table — and the store
 names it in `store.earlierPrograms`; a text no release planned is refused
 (`JD0002`). Nothing is replaced at open. `planProgramUpgrade(connection, model,
 options?)` reads the catalog and plans the reviewed link that replaces each
@@ -746,8 +758,9 @@ programs need before applying the link (MIGRATION-UPGRADE, §69): on PostgreSQL 
 probe's lock needs the `UPDATE` privilege on a column of the table it probes.
 `{ spelling: 0 }` plans the link back to the programs the releases before the
 probe's lock installed, and `{ spelling: 1 }` to the ones the releases before
-the unlocked recheck installed, after which such a release opens the store
-again: a forward link, recorded like any other (MIGRATION-UPGRADE, §93). At the command line, `jaren-db plan
+the unlocked recheck installed, and `{ spelling: 2 }` to the ones the releases
+whose indexes keyed a string of any length whole installed, after which such a
+release opens the store again: a forward link, recorded like any other (MIGRATION-UPGRADE, §93). At the command line, `jaren-db plan
 --model <model> --store <db> --upgrade-programs` prints or writes the same link
 (§11).
 
