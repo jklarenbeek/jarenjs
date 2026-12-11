@@ -594,6 +594,7 @@ function aliasedStates(ast, aliases) {
       return out;
     }),
     transitions: ast.transitions.map((/** @type {any} */ t) => ({ ...t, from: as(t.from), to: as(t.to), parent: as(t.parent) })),
+    ...(ast.notes === undefined ? {} : { notes: ast.notes.map((/** @type {any} */ note) => ({ ...note, for: as(note.for) })) }),
   };
 }
 
@@ -632,6 +633,18 @@ function stateLabelLine(s) {
 }
 
 /**
+ * A note's lines: one, its every `;` as `#59;`, or a block where its text has
+ * lines, a line of them that ends the block or reads as a comment coded.
+ * @param {{ text: string, for: string, side: string }} note
+ * @returns {string[]}
+ */
+function noteLines(note) {
+  const head = `note ${note.side} of ${note.for}`;
+  if (!note.text.includes('\n')) return [`${head} : ${semicolonsCoded(note.text)}`];
+  return [head, ...note.text.split('\n').map((line) => line.replace(/^e(?=nd note\b)/i, (e) => `#${e.charCodeAt(0)};`).replace(/^%(?=%)/, '#37;')), 'end note'];
+}
+
+/**
  * One transition's line: its label's every `;` as `#59;`, since Mermaid
  * ends a label at a `;` and reads what follows as states.
  * @param {any} t
@@ -654,6 +667,9 @@ function printStateLines(ast, declareAll, aliases) {
   const out = ['stateDiagram-v2', ...directionLine(ast)];
   const nested = ast.states.some((s) => s.parent != null) || ast.transitions.some((t) => t.parent != null);
   const aliased = new Set(aliases.values());
+  // the notes come last: one naming no state before it would declare it
+  const ids = new Set(ast.states.map((/** @type {any} */ s) => s.id));
+  const notes = (ast.notes ?? []).filter((/** @type {any} */ note) => note.text !== '' && ids.has(note.for)).flatMap(noteLines);
   // an aliased state is declared by its alias line before its first use
   const labelLine = (/** @type {any} */ s) => (aliased.has(s.id) ? stateAliasLine(s) : stateLabelLine(s));
   if (declareAll) {
@@ -689,6 +705,7 @@ function printStateLines(ast, declareAll, aliases) {
       out.push('  '.repeat(opened.length) + transitionLine(t));
     }
     scope(null);
+    out.push(...notes);
     return out.join('\n') + '\n';
   }
   if (!declareAll) {
@@ -709,6 +726,7 @@ function printStateLines(ast, declareAll, aliases) {
   for (const t of ast.transitions) {
     out.push(transitionLine(t));
   }
+  out.push(...notes);
   return out.join('\n') + '\n';
 }
 

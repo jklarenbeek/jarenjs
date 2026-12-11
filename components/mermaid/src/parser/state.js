@@ -128,11 +128,11 @@ const RE_DIRECTIVE = /^(?:classDef|class|style|click|accTitle|accDescr)(?=[\s:{]
 /** A note line: `note left of A : text`, a block up to `end note`, or `note "text" as N`. */
 const RE_NOTE_LINE = /^note\s/i;
 /** A note that opens a block: `note left of A` / `note right of A` with no `:`. */
-const RE_NOTE_BLOCK = /^note\s+(?:left|right)\s+of\s+[^:]+$/i;
+const RE_NOTE_BLOCK = /^note\s+(left|right)\s+of\s+([^:]+)$/i;
 /** A one-line note: a `:` text, or a floating `note "text" as N`. */
 const RE_NOTE_ONE_LINE = /^note\s+(?:(?:left|right)\s+of\s+[^:]+:|")/i;
-/** A one-line note's text up to a `;` that ends it, and what follows that `;` (`: n;B` reads the state `;B`). */
-const RE_NOTE_TEXT_END = new RegExp(`^note\\s+(?:left|right)\\s+of\\s+[^:]+:${TEXT}(.*)$`, 'i');
+/** A one-line note: its side, its state, its text up to a `;` that ends it, and what follows that `;` (`: n;B` reads the state `;B`). */
+const RE_NOTE_TEXT_END = new RegExp(`^note\\s+(left|right)\\s+of\\s+([^:]+):(?!:)(${TEXT})(.*)$`, 'i');
 /** What closes a block note; a statement may follow it on the same line (`end note;` a state `;`). */
 const RE_END_NOTE = /^end note\b/i;
 /** `hide empty description`, and what follows it on its line. */
@@ -515,8 +515,18 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     if (after !== '') readText(after, lineNo);
   };
 
-  /** @type {number|null} the line that opened a block note still open */
-  let noteOpenedAt = null;
+  /** @type {{ lineNo: number, side: string, of: string, lines: string[] } | null} the block note still open, and where it opened */
+  let noteOpen = null;
+  /** @type {{ text: string, for: string, side: 'left' | 'right' }[]} */
+  const notes = [];
+  // a note declares the state it names, as Mermaid reads it; one that names
+  // none a line can write (`[*]`, two words) says nothing
+  const note = (/** @type {string} */ side, /** @type {string} */ of, /** @type {string} */ text) => {
+    const id = of.trim();
+    if (id === '[*]' || !RE_NAME.test(id)) return;
+    ensure(id, null);
+    if (text !== '') notes.push({ text, for: id, side: side.toLowerCase() === 'left' ? 'left' : 'right' });
+  };
   let inDescription = false;
 
   /**
@@ -548,12 +558,16 @@ export function parseState(lines, lineOffset = 0, removed = []) {
    */
   const noteOrDescription = (line, lineNo) => {
     if (RE_NOTE_LINE.test(line)) {
-      if (RE_NOTE_BLOCK.test(line)) noteOpenedAt = lineNo;
+      const block = RE_NOTE_BLOCK.exec(line);
+      if (block !== null) noteOpen = { lineNo, side: block[1], of: block[2], lines: [] };
       else if (!RE_NOTE_ONE_LINE.test(line)) {
         failWith('mermaid/state/note', { line }, lineNo);
       }
-      const after = RE_NOTE_TEXT_END.exec(line);
-      if (after !== null && after[1] !== '') readRest(after[1], lineNo);
+      const said = RE_NOTE_TEXT_END.exec(line);
+      if (said !== null) {
+        note(said[1], said[2], said[3].trim());
+        if (said[4] !== '') readRest(said[4], lineNo);
+      }
       return true;
     }
     // a multi-line accessible description: `accDescr {` up to `}`
@@ -578,12 +592,16 @@ export function parseState(lines, lineOffset = 0, removed = []) {
   for (let li = 0; li < lines.length; li++) {
     let line = lines[li].trim();
     const lineNo = lineOffset + li + 1;
-    if (line === '' || line.startsWith('%%')) continue;
     // a note's text is its own: a one-line note ends at its line, a block
     // note at `end note`, and a statement may follow that on its line
-    if (noteOpenedAt !== null) {
-      if (!RE_END_NOTE.test(line)) continue;
-      noteOpenedAt = null;
+    if (noteOpen !== null && !RE_END_NOTE.test(line)) {
+      if (removed[li] !== true) noteOpen.lines.push(line);
+      continue;
+    }
+    if (line === '' || line.startsWith('%%')) continue;
+    if (noteOpen !== null) {
+      note(noteOpen.side, noteOpen.of, noteOpen.lines.join('\n').trim());
+      noteOpen = null;
       line = line.slice('end note'.length).trim();
       if (line === '') continue;
     }
@@ -601,11 +619,12 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     }
     readLine(line, lineOffset + li + 1);
   }
-  if (noteOpenedAt !== null) failWith('mermaid/state/unclosed-note', {}, noteOpenedAt);
+  if (noteOpen !== null) failWith('mermaid/state/unclosed-note', {}, noteOpen.lineNo);
   // a composite no `}` closes is refused, as Mermaid refuses it
   if (parentStack.length > 0) {
     failWith('mermaid/state/composite-unclosed', { id: /** @type {string} */ (parentStack.at(-1)) }, /** @type {number} */ (openedOn.at(-1)));
   }
 
-  return { ...(direction === null ? {} : { direction }), states: order.map((id) => stateMap.get(id)), transitions };
+  return { ...(direction === null ? {} : { direction }), states: order.map((id) => stateMap.get(id)), transitions,
+    ...(notes.length === 0 ? {} : { notes }) };
 }

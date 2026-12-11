@@ -731,7 +731,12 @@ which also reads a `"` past a name's first character (`a"b`). A `:::style` after
 (`note` in any case) is `note left of X : text` or `note right of X : text` on one line, a block from
 `note left of X` / `note right of X` up to a line that starts with
 `end note` (in any case; a statement may follow it there), or a floating
-`note "text" as N`; its text is never read as states or transitions.
+`note "text" as N`; its text is never read as states or transitions. Beside
+a state, it declares that state, and `notes` keeps it (`{ text, for, side }`,
+in the source's order, the lines of a block trimmed and a comment line
+among them left out), the field there only where there is one; a floating
+one, as in Mermaid, one of no text and one that names no state a line can
+write (`[*]`, two words) are not kept. `toMermaid` prints the notes last.
 `state X` (and `state X:::style`) with no `{` or `<<kind>>` after it declares
 no state, as Mermaid reads it; a state it names is declared where another
 statement names it. `toMermaid` declares a state no transition names by its
@@ -1351,7 +1356,11 @@ filled `statedot` and an empty-labeled `doublecircle`, a ring around a
 filled dot — shapes only the adapter produces; flowchart source cannot
 spell them). A composite state is a frame around the states whose `parent` it
 is, as a subgraph is around its nodes, and the `[*]` of the transitions in it
-is a start and an end of its own there (`__start:<id>`, `__end:<id>`).
+is a start and an end of its own there (`__start:<id>`, `__end:<id>`). A
+note is a box of its text (a `statenote`), broken at a line's end, a `<br>` or
+a `\n`, where its state stands: before the state in the flow where it is
+written `left of` it and after it where `right of`, a dashed line between
+the two, which is no transition.
 
 **HTML labels are measured, not asked for.** With HTML labels (§3), every
 node and edge label line wider than `flowchart.wrappingWidth` wraps at its
@@ -1422,8 +1431,8 @@ it is, and its `<desc>` lists its relations as the source words them. A pie, a
 placeholder and an error draw no node. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
-SVG stays well-formed whatever it holds. A sequence or class diagram's note is a group with the
-class `mm-note`, its text the `text` in it; a block frame a group with
+SVG stays well-formed whatever it holds. A sequence, class or state diagram's note is a group with the
+class `mm-note`, its text the `text` in it (an HTML label's the `mm-note-text` element); a block frame a group with
 `mm-block-group`, its heading the `mm-block-label` text; and a section after a
 frame's first, when it has a label, the `mm-block-divider-label` text in the
 frame. A render asked for tooltips (`tooltips: true` in the render options,

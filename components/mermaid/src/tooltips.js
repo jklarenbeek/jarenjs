@@ -71,7 +71,7 @@ const EDGE = '.mm-edge[data-from]';
  * focused at its heading so no image role hides the sections inside it.
  * @type {[string, string | null, boolean][]}
  */
-const PARTS = [['.mm-block-divider-label', null, false], ['.mm-note', 'text', false], ['.mm-block-group', '.mm-block-label', true]];
+const PARTS = [['.mm-block-divider-label', null, false], ['.mm-note', 'text', false], ['.mm-note', '.mm-note-text', false], ['.mm-block-group', '.mm-block-label', true]];
 
 /** Every target's selector, innermost first. */
 const SELECTORS = [NODE, EDGE, ...PARTS.map(([selector]) => selector)];

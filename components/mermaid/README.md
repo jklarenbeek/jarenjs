@@ -160,7 +160,7 @@ flowchart LR
 Fully laid out: **flowchart**, **sequence**, **state** (through the
 flowchart engine via an adapter — states as rounded nodes, `[*]` as a
 filled start dot and an end ring around a dot, verbatim transition labels on the
-edges; a composite state as a frame around its own), **class** and **ER** (boxes of
+edges; a composite state as a frame around its own, a note beside its state), **class** and **ER** (boxes of
 compartments joined by their relations, with each end's triangle, diamond,
 arrowhead, lollipop or crow's foot, a class diagram's namespaces as frames and
 its notes beside them) and **gantt** (a real time
@@ -953,7 +953,9 @@ diagram's namespaces are read, drawn as frames, and its notes as boxes
 `namespaces`, `notes` and a class's `namespace` where it has any, and
 `toMermaid` prints them, where they were read and dropped; a class on the
 line of its namespace's `{` or `}` is read (`namespace N { class A }` read
-none, and `class A }` a class `A}`), and a namespace's name is refused as a
+none, and `class A }` a class `A}`). A state diagram's note beside a state is
+drawn too, its tree carries `notes` where it has any, and it declares the
+state it names, as in Mermaid; it was read and dropped. And a namespace's name is refused as a
 class statement's is (`namespace note {`), as Mermaid refuses it.
 
 ## Exports

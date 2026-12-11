@@ -274,9 +274,8 @@ delete it or fix it.
     function and a custom property; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
-  - state: a note declares no state here, where Mermaid declares the state
-    it names (`note right of A : n` alone gives Mermaid the state `A`), and
-    so does a `class A k` or `style A …` line; `state "x" as y z` declares
+  - state: a `class A k` or `style A …` line declares no state here, where
+    Mermaid declares the state it names; `state "x" as y z` declares
     nothing here, where Mermaid's id runs to the end of the line (the state
     `y z`, and `state "x" as y;A --> B` the state `y;A --> B`); a label
     holding `::` reads here (`A --> B : x::y`), which Mermaid refuses; a name that

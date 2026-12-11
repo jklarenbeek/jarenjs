@@ -18,7 +18,7 @@ import {
 
 import { shapeAttributes, shapeStyle, textColor } from '../styles.js';
 import { readLabel, appendRun } from '../label-text.js';
-import { nodeMark, edgeMark, withTooltip } from './marks.js';
+import { nodeMark, edgeMark, noteMark, withTooltip } from './marks.js';
 
 /**
  * @param {any} scene PositionedDiagram (flowchart or state, via its adapter)
@@ -56,14 +56,25 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
   }
 
   // Edges (behind nodes so the node fill covers endpoints).
+  // A state's note is joined to it by a line that is no transition.
+  const notes = new Set(scene.nodes.filter((/** @type {any} */ node) => node.shape === 'statenote').map((/** @type {any} */ node) => node.id));
   for (let i = 0; i < scene.edges.length; i++) {
     const e = scene.edges[i];
     if (e.points.length < 2) continue;
+    if (notes.has(e.from) || notes.has(e.to)) {
+      children.push(path(e.points.map((/** @type {any} */ p, /** @type {number} */ k) => `${k === 0 ? 'M' : 'L'}${num(p.x)},${num(p.y)}`).join(' '),
+        { class: 'mm-note-line', fill: 'none', stroke: t.noteStroke, 'stroke-width': 1, 'stroke-dasharray': '4 3' }));
+      continue;
+    }
     children.push(renderEdge(e, t, scene.fontSize, i, html));
   }
 
   // Nodes.
   for (const node of scene.nodes) {
+    if (notes.has(node.id)) {
+      children.push(renderNote(node, t, scene.fontSize, html));
+      continue;
+    }
     children.push(renderNode(node, t, scene.fontSize, tooltips.get(node.id), html));
   }
 
@@ -79,6 +90,7 @@ const XHTML_NS = 'http://www.w3.org/1999/xhtml';
  * what the stylesheet's `fill` rules give SVG text, given to HTML as `color`. */
 const NODE_TEXT = 'var(--mm-node-text)';
 const EDGE_LABEL_TEXT = 'var(--mm-edge-label-text)';
+const NOTE_TEXT = 'var(--mm-note-text)';
 
 /** The band at the top of a subgraph frame its HTML title is centered in:
  * its middle is where the SVG title's glyphs sit (baseline 15). */
@@ -187,6 +199,21 @@ const RUN_TAG = { strong: 'strong', em: 'em' };
 function htmlRuns(line) {
   if (typeof line === 'string') return [line];
   return line.map((run) => (run.type === 'normal' ? run.text : [RUN_TAG[run.type], {}, run.text]));
+}
+
+/**
+ * A state's note.
+ * @param {any} node @param {Record<string,string>} t @param {number} fontSize
+ * @param {boolean} html the text is HTML, in the lines the layout measured
+ * @returns {any}
+ */
+function renderNote(node, t, fontSize, html) {
+  const { x, y, w, h } = node;
+  return group(noteMark('n-' + node.id), [
+    rect(x, y, w, h, { fill: t.noteFill, stroke: t.noteStroke, 'stroke-width': 1 }),
+    html ? htmlLabel(x, y, w, h, node.lines, fontSize, 'mm-note-text', NOTE_TEXT)
+      : svgLabel(x + w / 2, y + h / 2, readLabel(node.label), fontSize, { fill: t.noteText }),
+  ]);
 }
 
 /**

@@ -187,6 +187,9 @@
   "components/mermaid/src/theme.js": [
     ["\"trebuchet ms\", verdana, arial, sans-serif", "not-prose"]
   ],
+  "components/mermaid/src/to-mermaid.js": [
+    ["end note", "not-prose"]
+  ],
   "components/play/src/component/view.js": [
     ["jplay-ex active", "not-prose"],
     ["jplay-group active", "not-prose"],

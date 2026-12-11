@@ -13,6 +13,10 @@
  * it ends at the frame. The `[*]` of a composite's own transitions is its
  * own start or end (`__start:<composite>`, `__end:<composite>`).
  *
+ * A note is a node of its text (a `statenote`) where its state stands, joined
+ * to it by a dotted line: before it in the flow where it is written `left of`
+ * it, after it where `right of`, as Mermaid places it.
+ *
  * A state whose id is the alias `toMermaid` spells its name by
  * (`state "run-a" as run_a`) is drawn by that name (`stateNames`): its node's
  * `data-id`, and the `data-from`/`data-to` of its transitions, are `run-a`,
@@ -73,6 +77,19 @@ export function layoutState(ast, options = {}) {
     join(s.parent, named(s.id));
   }
   for (const [id, kind] of dots) if (kind === END_ID) nodes.push({ id, label: '', shape: 'doublecircle' });
+
+  const states = new Map(ast.states.map((/** @type {any} */ s) => [s.id, s]));
+  for (const [i, note] of (ast.notes ?? []).entries()) {
+    const state = states.get(note.for);
+    if (state === undefined) continue;
+    const id = `__note:${i}`;
+    const of = named(state.id);
+    // its lines break where the source's do, and at a `\n` in it
+    nodes.push({ id, label: note.text.replace(/\\n|\n/g, '<br/>'), shape: 'statenote' });
+    join(state.parent, id);
+    const [from, to] = note.side === 'left' ? [id, of] : [of, id];
+    edges.push({ from, to, label: null, stroke: 'dotted', head: 'none', tail: 'none', length: 2 });
+  }
 
   // a composite is a frame around its members, as a subgraph is
   const subgraphs = ast.states.filter((/** @type {any} */ s) => members.has(named(s.id)))

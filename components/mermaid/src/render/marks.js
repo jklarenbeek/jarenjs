@@ -19,7 +19,7 @@
  *
  * A sequence diagram draws three more things that say something and are no
  * node or edge, and they keep the classes they are drawn with: a note, which
- * a class diagram has too, is a
+ * a class and a state diagram have too, is a
  * group with the `mm-note` class, its text the `text` inside it; a block
  * frame (`loop`, `alt`, `opt`, `par`, `critical`, `break`) a group with
  * `mm-block-group`, its heading the `mm-block-label` text in it; and each

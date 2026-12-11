@@ -770,6 +770,16 @@ describe('tooltips — a sequence diagram\'s notes, block frames and their secti
     assert.deepStrictEqual(f.svg.querySelectorAll('.mm-note').map((n) => say(f, n)), ['keeps its "word"', 'free']);
   });
 
+  it('names a state\'s note by its text, drawn as SVG or HTML, and no neighbour by it', () => {
+    for (const htmlLabels of [false, true]) {
+      const f = figure('stateDiagram-v2\n  A --> B\n  note right of A\n  one\n  #quot;two#quot;\n  end note', { htmlLabels });
+      attachDiagramTooltips(f.el, { document: f.document });
+      assert.deepStrictEqual(f.svg.querySelectorAll('.mm-note').map((n) => say(f, n)), ['one "two"']);
+      f.fire(f.node('A'), 'focusin');
+      assert.strictEqual(f.tip().textContent, 'A\nto: B');
+    }
+  });
+
   it('names every block frame by its heading and each labelled section by its label', () => {
     const f = figure(BLOCKS);
     attachDiagramTooltips(f.el, { document: f.document });
