@@ -3491,6 +3491,10 @@ export function openStore(model, options) {
       // timeout — is classified like a statement's (`wrapDriverError`
       // passes a callback's own error through untouched). A store that is
       // not, or no longer, its database's owner begins nothing (`JD2061`).
+      // Where that check waits — a held store's read of the lease, the
+      // migration notice's — the body starts after it, on a synchronous
+      // extent of its own (`startBody`), so a store-level call it makes
+      // before it first awaits joins it all the same.
       // `begin` carries the isolation level to spell and the writer lock.
       // `via` is where it begins: any session, or the first one for a write
       // on the store's own unit of work (`gatedWork`)
@@ -3502,7 +3506,7 @@ export function openStore(model, options) {
         attempt(() => {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
-            chain(transactionAdmitted(scope, mode), () => inner(scope)), signal, mode, begin,
+            chain(transactionAdmitted(scope, mode), () => scope.startBody(() => inner(scope))), signal, mode, begin,
           threadFile === null || onSynchronousSurface ? undefined
             : (/** @type {any} */ scope, /** @type {() => any} */ start) =>
               afterThreadWrites(scope, start, mode === 'immediate' ? waitedForThreadWriters : start)));

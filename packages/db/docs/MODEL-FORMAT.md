@@ -1906,7 +1906,9 @@ waits for the commit and keeps its own fate. The one exception is the
 synchronous rule above: a store-level call made on a transaction's own
 synchronous extent — before its callback first awaits — runs as that
 transaction's owner, so its writes commit or roll back with it, and the
-callback's own handle stays usable beside it.
+callback's own handle stays usable beside it. It holds whatever the
+transaction waited for before its callback started (an owner's lease
+checked, a migration notice read, a captured write's lock).
 
 What that costs, stated plainly:
 

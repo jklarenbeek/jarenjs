@@ -809,8 +809,11 @@ export function createCaptureEngine(options) {
       // up front: a deferred one met the read→write upgrade busy the busy
       // handler cannot wait out whenever another connection wrote
       outcome = connection.transaction((...scopeArgs) =>
+        // the body starts on a synchronous extent of its own where that waited
+        // (a lock on PostgreSQL), so a store-level call it makes before it
+        // first awaits still joins the transaction (`startBody`)
         chain(dialect.capture?.beforeWrite(connection), () =>
-        chain(fn(...scopeArgs), (result) =>
+        chain(scopeArgs[0].startBody(() => fn(...scopeArgs)), (result) =>
           chain(collect(), (patch) => chain(options.beforeCommit?.(patch, st().context), () => {
             if (patch.length === 0) return { result, delivery: null };
             const at = clock();

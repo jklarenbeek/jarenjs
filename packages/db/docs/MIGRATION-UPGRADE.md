@@ -5479,6 +5479,25 @@ the call typed the parameter or the number, so the server read both as text.
   `coalesce($1, 'x', 0)`) the call is the same SQL as before, typed by what it
   holds. SQLite's statement text is unchanged.
 
+## 137. A store-level call before a transaction's first await joins it, whatever its store checks
+
+A store-level call a transaction's body makes before it first awaits joins
+that transaction (MODEL-FORMAT §5.1). Where the transaction waited for an
+answer before its body started, it did not: the call queued behind the very
+transaction that awaited it, and was refused `JD0012` at `queueTimeout`. A
+host met it as a request that failed after five seconds on PostgreSQL ("a
+store-level call waited 5000ms for the connection") where the same code
+passed on SQLite.
+
+- That was every transaction of a PostgreSQL store with
+  `owner: { held: true, id, check: 'lease' }`, `notice`, capture or
+  replication, and an immediate one of a SQLite store with that owner or
+  `notice` on the worker or process driver. Each now joins, as on every
+  other store.
+- A call made after the body's first await still waits for the transaction
+  and is refused so on both engines: use the store the callback received
+  (`tx.collection`, `tx.entity`), which is right in either place.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

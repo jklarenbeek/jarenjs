@@ -1137,6 +1137,18 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
      * or what it answered when a statement ran it — a value or a promise,
      * `undefined` when none is due; a refusal throws. */
     firstStatementDue: () => { requireLive(life); return firstStatementDue(); },
+    /** Start the transaction's body, `run`, on its synchronous extent: what
+     * an admission that had to wait (a check that reads a row) calls it
+     * through, since the extent the transaction began on ended with the wait.
+     * The transaction owns the connection, so nothing interleaves there.
+     * @param {() => any} run */
+    startBody: (run) => {
+      requireLive(life);
+      const wasOnStack = onStack;
+      onStack = true;
+      try { return run(); }
+      finally { onStack = wasOnStack; }
+    },
     /** A nested savepoint inside this transaction — or, inside a scope
      * that opened none yet (a gated call), a transaction of its own:
      * `'immediate'` then takes the writer lock before the first statement.
