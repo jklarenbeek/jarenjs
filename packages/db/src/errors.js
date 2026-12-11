@@ -1069,6 +1069,16 @@ export function isSqliteBusy(error) {
 }
 
 /**
+ * Whether a SQLite statement met a lock another connection holds
+ * (`SQLITE_BUSY` itself): not `SQLITE_BUSY_SNAPSHOT`, which meets a commit
+ * already made, nor another extended code.
+ * @param {any} error @returns {boolean}
+ */
+export function isSqliteLockHeld(error) {
+  return resultCodeOf(error) === RESULT.BUSY;
+}
+
+/**
  * The columns a duplicate key names, as the engine's text spells them, or
  * `null` for any other failure: SQLite's `UNIQUE constraint failed:` (or a
  * primary key's) lists `table.column` members, PostgreSQL's `23505` detail

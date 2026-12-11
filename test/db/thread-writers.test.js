@@ -335,7 +335,7 @@ setTimeout(() => { db.exec('COMMIT'); db.close(); }, 200);`, path], { stdio: ['i
     });
   });
 
-  it('under Bun the same writes wait without holding the thread', (t) => {
+  it('under Bun the same writes, and a deferred transaction\'s first, wait without holding the thread', (t) => {
     const which = spawnSync('bun', ['--version'], { encoding: 'utf8' });
     if (which.error !== undefined || which.status !== 0) return t.skip('no bun binary on PATH');
     const fixture = fileURLToPath(new URL('./fixtures/thread-writers-bun.mjs', import.meta.url));
@@ -349,5 +349,9 @@ setTimeout(() => { db.exec('COMMIT'); db.close(); }, 200);`, path], { stdio: ['i
     assert.equal(report.refused, 'JD2005', JSON.stringify(report));
     assert.ok(report.waited >= 390, JSON.stringify(report));
     assert.equal(report.committed, true, JSON.stringify(report));
+    assert.deepEqual(report.together.outcomes, ['ok', 'ok'], JSON.stringify(report));
+    assert.ok(report.together.gap < 300, JSON.stringify(report));
+    assert.equal(report.read.outcomes[0], 'ok', JSON.stringify(report));
+    assert.match(report.read.outcomes[1], /JD2005.*a transaction of the store of namespace 'a' was open on the same file in this thread/);
   });
 });

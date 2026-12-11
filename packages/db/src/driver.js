@@ -684,7 +684,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
    * it still ran) no longer counts against the next owner. */
   let structured = 0;
   /** Bumped each time the connection is handed on: which owner a
-   * savepoint's count belongs to. */
+   * savepoint's count, or a statement's answer, belongs to. */
   let ownership = 0;
   /**
    * Whether an owning callback is on the stack RIGHT NOW — set around the
@@ -721,6 +721,15 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
    * @type {{ error: unknown } | { pending: Promise<unknown> } | null}
    */
   let firstStatementChecked = null;
+  /**
+   * What runs the owning transaction's statements until one of them
+   * succeeds (what `transaction`'s `before` gave its `start`), or `null`: it
+   * is given the statement as a call it may make again — a statement refused
+   * busy there did nothing, and the transaction holds no snapshot and no
+   * lock yet — and answers what the call answers, or a promise of it.
+   * @type {((call: () => any) => any) | null}
+   */
+  let firstStatementBy = null;
   /** Run the check that is due, once, keeping what it answered. */
   const runFirstStatementCheck = () => {
     const check = atFirstStatement;
@@ -755,6 +764,11 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
    * @param {unknown} error @returns {never | Promise<never>}
    */
   const failedFirstStatement = (error) => chain(runFirstStatementCheck(), () => { throw error; });
+  /** A first statement that ran: its answer, once the check due there ran. @param {any} value */
+  const firstStatementRan = (value) => {
+    firstStatementBy = null;
+    return atFirstStatement === null ? value : chain(runFirstStatementCheck(), () => value);
+  };
   /**
    * Run a statement (`call`): its answer passed on, or — at the
    * transaction's first statement — passed on once the check due there ran.
@@ -763,12 +777,18 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
    * @param {() => any} call
    */
   const afterStatement = (call) => {
-    if (atFirstStatement === null || raw.inParallelRead?.() === true) return call();
+    if ((atFirstStatement === null && firstStatementBy === null) || raw.inParallelRead?.() === true) return call();
     let out;
-    try { out = call(); }
+    try { out = firstStatementBy === null ? call() : firstStatementBy(call); }
     catch (error) { return failedFirstStatement(error); }
-    return isThenable(out) ? out.then((value) => chain(runFirstStatementCheck(), () => value), failedFirstStatement)
-      : chain(runFirstStatementCheck(), () => out);
+    if (!isThenable(out)) return firstStatementRan(out);
+    // one refused after its transaction ended — it waited, and nobody
+    // awaited it — is nothing to the connection's next owner
+    const owner = ownership;
+    return out.then(firstStatementRan, (/** @type {unknown} */ error) => {
+      if (owner !== ownership) throw error;
+      return failedFirstStatement(error);
+    });
   };
   /** Set by `close()`: every later call is refused by name rather than
    * leaking the binding's own error (or, on a build that tolerates it,
@@ -793,6 +813,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     owned = false;
     atFirstStatement = null;
     firstStatementChecked = null;
+    firstStatementBy = null;
     structured = 0;
     ownership += 1;
     const next = waiting.shift();
@@ -1237,11 +1258,13 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
      * @param {{ isolation?: string, writerLock?: boolean }} [begin] - the
      *   store transaction's isolation level and writer lock (see
      *   `blockAround`); a nested call ignores it, as it ignores `mode`
-     * @param {(scope: any, start: () => any) => any} [before] - what runs
-     *   once the transaction holds the connection and before it begins: it
-     *   receives a scope on the connection, nothing open, and `start`, which
-     *   begins the transaction and answers what it answers; a value or a
-     *   promise of one. A nested call ignores it too
+     * @param {(scope: any, start: (through?: (call: () => any) => any) => any) => any} [before] - what
+     *   runs once the transaction holds the connection and before it begins:
+     *   it receives a scope on the connection, nothing open, and `start`,
+     *   which begins the transaction and answers what it answers; a value or
+     *   a promise of one. What `start` is given runs the transaction's
+     *   statements until one succeeds (`firstStatementBy`). A nested call
+     *   ignores it too
      */
     transaction(fn, signal, mode = 'deferred', begin = undefined, before = undefined) {
       requireOpen();
@@ -1256,10 +1279,13 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
         // opens a transaction of its own, and a BLOCK where it does
         // not: an engine that refuses `SAVEPOINT` outside a
         // transaction has to be told one is starting.
-        const start = () => (mode === 'immediate' || dialect.capabilities.savepointStartsTransaction !== true
-          || (begin?.isolation !== undefined && dialect.tx.beginAt !== undefined)
-          ? blockAround(fn, mode, life, begin)
-          : savepointAround(fn, life));
+        const start = (/** @type {((call: () => any) => any) | undefined} */ through = undefined) => {
+          if (through !== undefined) firstStatementBy = through;
+          return mode === 'immediate' || dialect.capabilities.savepointStartsTransaction !== true
+            || (begin?.isolation !== undefined && dialect.tx.beginAt !== undefined)
+            ? blockAround(fn, mode, life, begin)
+            : savepointAround(fn, life);
+        };
         let out;
         try {
           out = before === undefined ? start() : before(scopeFor(life), start);

@@ -5513,7 +5513,7 @@ The trigger reader (MODEL-FORMAT §13.6) read a revision bump only where its
   write that changes the key moves the row, which the trigger's old key no
   longer names and the rule's increment would reach.
 
-## 138. A tick counts the backlog it passes for every rule it can bind
+## 139. A tick counts the backlog it passes for every rule it can bind
 
 A tick whose backlog is longer than one search reads it from the tick
 backwards, and passes the occurrences before the span it reads (JOBS-FORMAT
@@ -5539,6 +5539,40 @@ only those the span read, and `counts.uncounted` grew by one.
   zone or utc, a zoned UNTIL beside a moved THISANDFUTURE range, `reject`
   with a slot in a gap or fold near the counted stretch, and a repeat that
   costs more to expand than the schedule's `maxWork`.
+
+## 140. A deferred transaction's first write waits for the thread's other store
+
+Two stores a thread opened over one SQLite file with the Node or Bun driver
+wait for each other's commit without holding the thread (§124). A deferred
+transaction of one that began while the file was free, beside the other's
+transaction that has since taken the write lock, did not: its first write
+waited out its busy timeout with the thread held, so the other could not go
+on to commit, and was refused `JD2005`.
+
+- That first write now waits for the other's transaction to end, committed or
+  rolled back, with the loop turning, and then runs: a collection's or an
+  entity's write, `saveChanges`, a relational write, a job's enqueue, in the
+  transaction or in one nested in it.
+- Measured with two deferred transactions begun together, each writing after a
+  turn of the loop, awaiting 50 ms and writing again, under the default busy
+  timeout: one was refused at 5,006 ms and the loop stood still 5,007 ms; now
+  both commit, at 57 ms and 108 ms, and the longest the loop stood still is
+  11 ms.
+- A transaction the other one awaits is refused `JD2005` past its busy
+  timeout, as a store-level write is, the loop turning and the other named; it
+  no longer waits that long twice where its begin already did.
+- A transaction that read first is still refused at once: its snapshot is
+  stale once the other ends, by a commit or by a deferred one's rollback
+  (which releases its savepoint), so a wait would save it only beside an
+  immediate transaction that rolls back. The refusal that ends it now names
+  the thread's transactions open on the file, and its `retry` begins after
+  them.
+- A call of a transaction that nobody awaited, still waiting as the
+  transaction settles, is refused `JD2070` and writes nothing.
+- `store.sync`, `tx.sync`, `tx.sql` and a store-level call on a transaction's
+  own synchronous extent answer values, or join one that does, and wait on
+  the thread as before. A store alone on its file, the worker, pool and
+  process drivers and PostgreSQL are unchanged.
 
 ## Measured costs
 

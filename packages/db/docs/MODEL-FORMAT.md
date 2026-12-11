@@ -1140,9 +1140,25 @@ meanwhile, a read too, queues behind it as behind any call in flight. A write th
 would wait for itself, so past the waiting store's `busyTimeout` it is
 refused `JD2005` (`class: 'busy'`, retryable), naming the transaction it
 waited for; an immediate root transaction is refused so too, and a
-deferred one begins then, as it did before. A transaction that began
-before the other took the lock meets it at its first write as before. The
-synchronous surface (`store.sync`) answers values and waits as before.
+deferred one begins then, as it did before.
+
+A deferred transaction that began while the lock was free waits at its first
+statement in the same way: a first statement the lock refuses did nothing, so
+it runs again whole once the other's transaction ended, whether that one
+committed or rolled back, and the calls of the transaction made meanwhile
+follow it in the order they were made. Past `busyTimeout` it is refused as
+above — at once where the transaction's begin already waited that long. A
+transaction whose first statement ran has the snapshot or the lock it needs,
+so it waits for nothing more: one that read first, and writes once another
+store holds the lock, is refused `JD2005` (retryable) at once, since what it
+read is stale once that store commits; where its body lets that refusal
+through, its message names the thread's transactions open on the file, and
+with `retry` its next attempt begins after them. A call of the
+transaction that nobody awaited, waiting when the transaction settles, is
+refused `JD2070` and writes nothing. What answers a value waits on the thread
+as before: the synchronous surface (`store.sync`, `tx.sync`), a
+transaction's `tx.sql`, and a store-level call made on a transaction's own
+synchronous extent, which joins it.
 
 **A SQLite file's text encoding is checked at open.** Every native text
 comparison, order and page assumes SQLite's `BINARY` collation is code point

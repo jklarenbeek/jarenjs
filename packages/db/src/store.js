@@ -31,7 +31,7 @@ import { parseJSONPointer, compileJSONPointer, JSONPOINTER_NOTHING } from '@jare
 import { equalsJson, isJsonObject } from '@jarenjs/core/object';
 import { utf8ByteLength } from '@jarenjs/core/string';
 
-import { DbCompileError, DbRuntimeError, wrapDriverError, isDriverError, classifyDriverError } from './errors.js';
+import { DbCompileError, DbRuntimeError, wrapDriverError, isDriverError, classifyDriverError, isSqliteLockHeld } from './errors.js';
 import { chain, inOrder, toPromise, isThenable, attempt, abortReason, createStatementOwner, useStatementOnce, releaseStatement } from './driver.js';
 import { createSessionRouter } from './sessions.js';
 import { isPlainOptions, refuseUnknownMembers, refuseUnknownModelMembers, readOptions, readControls, refuseYieldEvery } from './options.js';
@@ -58,7 +58,7 @@ import { createLogicalRows } from './logical-rows.js';
 import { createCascadeClosure } from './cascade.js';
 import { shapeHash } from './migrate.js';
 import { createLiveRegistry, classifyLiveQuery, LIVE_DEFAULTS } from './live.js';
-import { afterThreadWriters, openThreadTransaction } from './thread-writers.js';
+import { afterThreadWriters, openThreadTransaction, threadTransactionOpen, threadTransactionsBeside } from './thread-writers.js';
 import { ASYNC_LIVE_DEFAULTS } from './live-options.js';
 import { createLivePoll } from './live-poll.js';
 import { classifyEntityLive } from './live-join.js';
@@ -2999,15 +2999,16 @@ export function openStore(model, options) {
       let threadFile = null;
       /** What another store's refusal calls this store's transactions and calls. */
       const threadName = bookkeeping.namespace === undefined ? 'another store' : `the store of namespace '${bookkeeping.namespace}'`;
-      /** Whether a root transaction of the synchronous surface is beginning:
+      /** Whether a transaction of the synchronous surface is on the stack:
        * it answers values, so it never waits for another store's writer. */
       let onSynchronousSurface = false;
-      /** Begin a synchronous surface's root transaction (see `onSynchronousSurface`).
+      /** Run a synchronous surface's transaction (see `onSynchronousSurface`).
        * @template T @param {() => T} fn @returns {T} */
       const onSurface = (fn) => {
+        const was = onSynchronousSurface;
         onSynchronousSurface = true;
         try { return fn(); }
-        finally { onSynchronousSurface = false; }
+        finally { onSynchronousSurface = was; }
       };
       /**
        * Whether the file's write lock is free right now, asked on `scope` —
@@ -3059,6 +3060,94 @@ export function openStore(model, options) {
        */
       const afterThreadWrites = (scope, then, expired) => (threadFile === null || scope.inline === true ? then()
         : afterThreadWriters(threadFile, opened, () => writeLockFree(scope), effectivePragmas.busyTimeout, then, expired));
+      /** The scope of the transaction whose handle's operation is on the
+       * stack, when that operation may answer a promise; else `null`.
+       * @type {any} */
+      let waitingScope = null;
+      /**
+       * Run one statement of a transaction of this store in which none has
+       * succeeded yet — it holds no snapshot and no lock, so the statement
+       * takes whichever it needs — once no other store of this thread holds
+       * the file's write lock: the statement itself asks, under a zero busy
+       * timeout, since one refused busy there did nothing and runs again
+       * whole; past `timeoutMs` it is refused as a store-level write is. A
+       * call that answers a value runs at once and waits on the thread. A
+       * statement whose transaction or savepoint settled while it waited —
+       * nobody awaited it — never reaches the connection.
+       * @param {any} scope @param {() => any} call @param {number} timeoutMs
+       */
+      const firstStatement = (scope, call, timeoutMs) => {
+        const identity = waitingScope;
+        if (identity === null || !threadTransactionOpen(/** @type {string} */ (threadFile), opened)) return call();
+        return firstStatementBeside(scope, identity, call, timeoutMs);
+      };
+      /** {@link firstStatement} beside another store's open transaction.
+       * @param {any} scope @param {any} identity - the scope of the transaction's handle whose call it is
+       * @param {() => any} call @param {number} timeoutMs */
+      const firstStatementBeside = (scope, identity, call, timeoutMs) => {
+        let waited = false;
+        /** What the statement answered or raised, once the lock let it run.
+         * @type {(() => any) | null} */
+        let outcome = null;
+        const inScope = () => {
+          refuseClosed();
+          const current = ctx().currentScope;
+          if (current === identity || current?.internalOf === identity) return;
+          throw new DbRuntimeError('JD2070', 'the transaction this call belongs to settled while the call waited for '
+            + "another store's transaction on the same file; await every call of a transaction inside its body");
+        };
+        const ran = () => {
+          if (waited) inScope();
+          waited = true;
+          scope.exec(dialect.pragma.set('busy_timeout', 0));
+          try {
+            const value = call();
+            outcome = () => value;
+          }
+          catch (error) {
+            if (classifyDriverError(error).class === 'busy') return false;
+            outcome = () => { throw error; };
+          }
+          finally {
+            scope.exec(dialect.pragma.set('busy_timeout', effectivePragmas.busyTimeout));
+          }
+          return true;
+        };
+        return afterThreadWriters(/** @type {string} */ (threadFile), opened, ran, timeoutMs, () => {
+          if (outcome !== null) return outcome();
+          if (waited) inScope();
+          return call();
+        }, waitedForThreadWriters);
+      };
+      /**
+       * Run one call of a transaction's handle, `fn`, over a `threadFile`:
+       * `identity` is the transaction's scope where the call may answer a
+       * promise, so that it may wait (see `firstStatement`), else `null`.
+       * @param {any} identity @param {() => any} fn
+       */
+      const inWaitingScope = (identity, fn) => {
+        const was = waitingScope;
+        waitingScope = identity;
+        try { return fn(); }
+        finally { waitingScope = was; }
+      };
+      /**
+       * A deferred transaction refused busy with no wait to help it — it read
+       * before another store of this thread took the file's write lock, so
+       * what it read is stale once that store commits — says which
+       * transactions of the thread are open on the file. One refused for a
+       * commit already made (`SQLITE_BUSY_SNAPSHOT`) met none of them.
+       * @param {any} error
+       */
+      const besideThreadWriters = (error) => {
+        if (!(error instanceof DbRuntimeError) || !isSqliteLockHeld(error.cause)) return error;
+        const names = threadTransactionsBeside(/** @type {string} */ (threadFile), opened);
+        if (names.length > 0) {
+          error.message += `; ${names.join(' and ')} was open on the same file in this thread: `
+            + 'run again, this transaction begins once the file is free of its write lock';
+        }
+        return error;
+      };
       /**
        * Set by `close()` once its job workers have stopped: every later
        * admission refuses `JD2063` by name, rather than queue behind the
@@ -3501,16 +3590,27 @@ export function openStore(model, options) {
       // An asynchronous root on a `threadFile` begins once no other store of
       // the thread holds the file's write lock: an immediate one is refused
       // past the busy timeout, as its `BEGIN IMMEDIATE` would have been, and
-      // a deferred one begins then, as it always did.
-      const beginTransaction = (inner, signal, mode, begin, via = opened) =>
-        attempt(() => {
+      // a deferred one begins then, as it always did; its first statement
+      // waits for a writer that took the lock since (`firstStatement`).
+      const beginTransaction = (inner, signal, mode, begin, via = opened) => {
+        const waits = threadFile !== null && !onSynchronousSurface;
+        const waitsAtFirstStatement = waits && mode !== 'immediate';
+        return attempt(() => {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
             chain(transactionAdmitted(scope, mode), () => scope.startBody(() => inner(scope))), signal, mode, begin,
-          threadFile === null || onSynchronousSurface ? undefined
-            : (/** @type {any} */ scope, /** @type {() => any} */ start) =>
-              afterThreadWrites(scope, start, mode === 'immediate' ? waitedForThreadWriters : start)));
-        }, (error) => wrapDriverError(error, { docPath: '/transaction' }));
+          !waits ? undefined : (/** @type {any} */ scope, /** @type {(through?: (call: () => any) => any) => any} */ start) => {
+            if (!waitsAtFirstStatement) return afterThreadWrites(scope, start, waitedForThreadWriters);
+            const begins = (/** @type {number} */ timeoutMs) => start((call) => firstStatement(scope, call, timeoutMs));
+            return afterThreadWrites(scope, () => begins(effectivePragmas.busyTimeout),
+              // its begin waited the whole busy timeout: its first statement waits no second one
+              () => begins(0));
+          }));
+        }, (error) => {
+          const wrapped = wrapDriverError(error, { docPath: '/transaction' });
+          return waitsAtFirstStatement ? besideThreadWriters(wrapped) : wrapped;
+        });
+      };
       /** Gives the capture engine up for an expired transaction; set once
        * capture exists (a store without capture has nothing to give up). */
       let abandonCapture = () => {};
@@ -5636,22 +5736,26 @@ export function openStore(model, options) {
            * statement of a later one ever reaches the connection.
            * @param {any} identity
            * @param {() => any} fn
+           * @param {boolean} [ordered] - whether it takes the scope's turn (`inTurn`)
+           * @param {boolean} [waits] - whether it may answer a promise on a
+           *   connection that answers values (see `firstStatement`)
            * @returns {any}
            */
-          const runScoped = (identity, fn, ordered = true) => {
+          const runScoped = (identity, fn, ordered = true, waits = ordered) => {
             // a handle used from a flow in no transaction — a listener, a timer
             // made outside the body — runs in its own transaction's context, as
             // on one session; from another transaction's flow it stays JD2070
             if (severalSessions && ctx().currentRoot === null && identity.context !== ctx()
               && identity.context?.currentScope === identity)
-              return opened.enter(identity.context, () => runScoped(identity, fn, ordered));
+              return opened.enter(identity.context, () => runScoped(identity, fn, ordered, waits));
             // a savepoint one of this scope's own operations opened is current:
             // the call waits for that operation's turn rather than refusing
             const current = ctx().currentScope;
             if (ordered && current !== identity && current?.internalOf === identity && identity.turn !== undefined)
-              return identity.turn.then(() => runScoped(identity, fn, ordered));
+              return identity.turn.then(() => runScoped(identity, fn, ordered, waits));
             requireScope(identity);
-            return ordered ? inTurn(identity, () => counted(identity, fn)) : counted(identity, fn);
+            const call = threadFile === null ? fn : () => inWaitingScope(waits && !onSynchronousSurface ? identity : null, fn);
+            return ordered ? inTurn(identity, () => counted(identity, call)) : counted(identity, call);
           };
 
           /**
@@ -6050,7 +6154,8 @@ export function openStore(model, options) {
             const sqlOfScope = () => {
               if (scopeSql !== undefined) return scopeSql;
               scopeSql = trustedSql({ connection, readOnly, requireScope: () => requireScope(identity),
-                track: (/** @type {() => any} */ fn) => runScoped(identity, fn),
+                // a statement of it answers a value on a connection that does
+                track: (/** @type {() => any} */ fn) => runScoped(identity, fn, true, false),
                 beforeWrite: () => beforeSqlWrite(undefined, sqlWorks()),
                 afterWrite: () => afterSqlWrite(sqlWorks()),
               });
@@ -6165,7 +6270,7 @@ export function openStore(model, options) {
             }
             if (entityEngine !== null) {
               members.execute = override(
-                (/** @type {any} */ document, /** @type {any} */ queryOptions) => runScoped(identity, () => entityEngine.execute(document, queryOptions)));
+                (/** @type {any} */ document, /** @type {any} */ queryOptions) => runScoped(identity, () => entityEngine.execute(document, queryOptions), true, false));
               members.explain = override(lift(
                 (/** @type {any} */ document, /** @type {any} */ queryOptions) => runScoped(identity, () => entityEngine.explain(document, queryOptions))));
               members.live = override(lift(
@@ -6240,7 +6345,7 @@ export function openStore(model, options) {
                 get relational() { return syncRelationalOfScope(); },
                 attempt: myRoot?.attempt ?? 1,
                 isolation: myRoot?.isolation ?? sessionIsolation,
-                transaction: (fn, transactionOptions) => nested((tx) => synchronousBody(fn, tx),
+                transaction: (fn, transactionOptions) => nested((tx) => onSurface(() => synchronousBody(fn, tx)),
                   transactionOptions, 'tx.sync.transaction'),
                 savepoints: Object.freeze({
                   create: savepointCreate,
@@ -6345,7 +6450,7 @@ export function openStore(model, options) {
               transaction: (fn, transactionOptions) => {
                 // inside a transaction's own synchronous extent the call nests
                 if (ctx().currentRoot !== null && !opened.mustQueue) {
-                  return nestedAtRoot((tx) => synchronousBody(fn, tx), transactionOptions, 'store.sync.transaction');
+                  return nestedAtRoot((tx) => onSurface(() => synchronousBody(fn, tx)), transactionOptions, 'store.sync.transaction');
                 }
                 // the root's closed set (JD0013), read first; `unitOfWork`
                 // is honoured exactly as the asynchronous root honours it

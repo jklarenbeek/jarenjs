@@ -39,6 +39,25 @@ try {
       report.refused = await b.collection('b_items').insert({ id: 'b2' }).then(() => null, (error) => error.code);
       report.waited = performance.now() - started;
     });
+    // two deferred transactions begun together: the second one's first write
+    // waits for the first one's commit; one that read first is refused at once
+    const together = async (readFirst) => {
+      let last = performance.now(), gap = 0;
+      const look = () => { gap = Math.max(gap, performance.now() - last); last = performance.now(); };
+      const beat = setInterval(look, 10);
+      const one = (store, name) => store.transaction(async (tx) => {
+        if (readFirst) await tx.collection(name).get('none');
+        await new Promise((resolve) => setImmediate(resolve));
+        await tx.collection(name).put({ id: `both${readFirst}` });
+        await sleep(50);
+      }).then(() => 'ok', (error) => error.message);
+      const outcomes = await Promise.all([one(a, 'a_items'), one(b, 'b_items')]);
+      look();
+      clearInterval(beat);
+      return { outcomes, gap };
+    };
+    report.together = await together(false);
+    report.read = await together(true);
     report.committed = (await a.collection('a_items').get('a2')) !== undefined;
   }
   finally {
