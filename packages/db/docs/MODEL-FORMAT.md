@@ -1098,9 +1098,9 @@ one file a writer can lose the lock to the others for seconds: three
 processes writing back to back measured a write waiting up to 4.8 s and
 shares of the writes 4-20x apart. Outside a transaction a statement a
 busy file refused did nothing, so the Node driver (in-thread, worker and
-process) retries it after a random 0-2 ms until `busyTimeout` has passed
-since the first refusal, and the engine waits nothing there; the same
-run then measured the longest write at 45-98 ms (p99 17-26 ms) and the
+process) and the Bun driver retry it after a random 0-2 ms until `busyTimeout` has passed
+since the first refusal, and the engine waits nothing there; on Node the
+same run then measured the longest write at 45-98 ms (p99 17-26 ms) and the
 shares within 1.2x. A transaction's start (`BEGIN`, a first savepoint), a
 statement's preparation and a cursor's first step are retried the same
 way; a write whose commit a reader refused was rolled back whole, so its
@@ -1111,8 +1111,8 @@ answers `busy` in its row), and a cursor over SQL that may write, from
 its first step to its last, since it commits at its last step after its
 rows were handed out. `busyTimeout` keeps its meaning — the longest a
 call waits for the lock — and reads back as set. A database handle a
-caller lends the driver keeps the engine's own wait, and so do the Bun
-and WebAssembly drivers. The wait holds the thread, as the engine's own
+caller lends the driver keeps the engine's own wait, and so does the
+WebAssembly driver. The wait holds the thread, as the engine's own
 does: a process that must keep answering while one of its writes waits
 opens the store with the worker, pool or process driver, whose wait
 holds their worker instead. For a store that heeds a migration's notice
@@ -2243,9 +2243,9 @@ heeds it.
   announcement finds the epoch raised, so the last read that found no run
   came before it, and a call admitted within a period of that read starts
   before the first link, which waits two periods. A call that meets a busy
-  file and retries is asked again: `nodeDriver()`, whose binding runs on
-  the store's thread, runs the store's check before each retry, and the
-  check reads the row once the last read is a period old. The Node worker,
+  file and retries is asked again: `nodeDriver()` and `bunDriver()`, whose
+  binding runs on the store's thread, run the store's check before each
+  retry, and the check reads the row once the last read is a period old. The Node worker,
   pool and process drivers, whose binding retries in another thread, give
   a statement's `run` or `get` and a transaction's start back once its
   wait ran half a period, nothing run — a store-level write that runs in a
@@ -2254,10 +2254,11 @@ heeds it.
   connection, and the statement is sent again with what is left of its
   `busyTimeout`, so each attempt starts within a period and a half of a
   read that found no run. Where the busy wait still runs out of the store's
-  reach — Bun's driver and the WASM driver, whose engine waits itself; on
+  reach — the WASM driver, whose engine waits itself; on
   the worker, pool and process drivers a preparation and a cursor's first
-  step; and on `nodeDriver()` a script of several statements and a cursor
-  over SQL that may write, which wait in the engine (§4) — a call outside a
+  step; and on `nodeDriver()` and `bunDriver()` a script of several
+  statements and a cursor over SQL that may write, which wait in the engine
+  (§4) — a call outside a
   transaction that waits longer than a period can run after a link
   committed: give such a store's writes a transaction. A checkpoint waits
   in the engine too, but writes no table's rows, so a link changes nothing

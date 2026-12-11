@@ -381,19 +381,6 @@ delete it or fix it.
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 
-- [ ] **A backlog read from the tick backwards is not counted for a zoned
-  series with an RDATE or EXDATE in another zone, or a zoned UNTIL beside a
-  moved range.** A tick whose backlog is longer than one search reads counts
-  the occurrences before the span it reads backwards by the instants they
-  bind to (packages/db/docs/JOBS-FORMAT.md §11, A backlog of any length).
-  A zoned series with an RDATE or EXDATE given in another zone or utc (an
-  RDATE placed at its instant, an EXDATE removing every slot that starts at
-  its instant), and a zoned rule ending at UNTIL beside a moved
-  THISANDFUTURE range (UNTIL read at a slot's own instant, the range moving
-  it to another), still pass them uncounted (`counts.uncounted`). Wanted:
-  those counted too, each such RDATE and EXDATE placed at its instant
-  through the zone's offset pieces, and the UNTIL read at each run's
-  unshifted wall clock.
 - [ ] **SQLite row estimates.** Wait on a per-statement estimate API in
   `node:sqlite` or `bun:sqlite`; neither exposes one, so `rowEstimates` stays
   absent on SQLite, which also lacks a statement timeout (a server timeout is
@@ -517,21 +504,6 @@ delete it or fix it.
   first 128 characters, which no write outgrows. Wanted: an index that keys a
   bounded image of a number too (the double it reads as, with the comparison
   spelled to read it) so no write is refused, read back by `introspect()`.
-- [ ] **Several processes sharing one store namespace: the notice's reach.**
-  A migration that gives notice (`migrate(..., { notice })`)
-  fences every store opened with `notice` once it raised the epoch, without a
-  read per call where nothing migrates (MODEL-FORMAT §5.4). Three processes each
-  writing back to back on one namespace (8 s, three runs per driver) lose
-  nothing, see no busy error and, with the Node driver's own busy wait
-  (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
-  1.2x, and the Node worker, pool and process drivers give a busy statement
-  back to the store to read the notice (MODEL-FORMAT §5.4). One gap remains.
-  Where the busy wait still runs out of the store's reach — Bun's and the
-  WASM driver, whose engine waits itself, a preparation and a cursor's first
-  step on the worker, pool and process drivers, and on the Node driver a
-  script or a cursor that may write — a call outside a transaction that
-  waits busy longer than a period can run after a link committed. Wanted:
-  the notice's check at every driver's busy retry.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

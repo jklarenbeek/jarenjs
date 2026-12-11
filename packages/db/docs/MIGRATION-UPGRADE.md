@@ -5669,3 +5669,24 @@ For PostgreSQL logical backup and archived-WAL recovery measurements, see
 [PostgreSQL operations](POSTGRESQL.md). Native SQLite crash and backup checks
 cover receipt/adoption rollback and publication boundaries; they do not model
 power loss or establish application-specific production recovery guarantees.
+
+## 143. The Bun driver waits for a busy file itself, and a notice reaches its wait
+
+SQLite's own busy wait sleeps on a lengthening timer, so a writer among
+several processes on one file could lose the lock to the others for seconds.
+The Node driver has waited itself since 0.272.0; the Bun driver
+now does too (MODEL-FORMAT §4).
+
+- A statement, a transaction's start, a preparation or a cursor's first step
+  that a busy file refuses outside a transaction is tried again after 0-2 ms,
+  until `busyTimeout` has passed. Inside a transaction, in a script of several
+  statements and under a cursor that may write, the engine waits as before.
+- A store opened with `notice` reads the migration's notice before such a
+  retry, so a write that waited out a link is refused `JD2107` before it
+  runs (MODEL-FORMAT §5.4). Until now a Bun store's wait could outlast the
+  notice and write after the link.
+- `PRAGMA busy_timeout` through the store's connection sets and reads the
+  wait as before. SQL run beside the store on the same handle reads `0`
+  outside a transaction: the engine waits nothing there.
+- A `bun:sqlite` database a caller lends (`adaptBunDatabase`) keeps the
+  engine's own wait.
