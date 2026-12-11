@@ -123,8 +123,8 @@ export function probeTarget(entity) {
   return { table: entity.table, keys: entity.keys,
     columns: [...entity.columns.filter((/** @type {any} */ column) => column.source === 'document')
       .map((/** @type {any} */ column) => ({ name: column.name, physical: column.name, codec: codec(column.storage),
-        // a string no schema bounds, which an index of the store keys by its leading characters where the dialect does (`textPrefix`)
-        ...(column.storage === 'string' && column.bounded !== true && !entity.keys.includes(column.name) ? { unbounded: true } : {}) })),
+        // a string an index of the store keys by its leading characters where the dialect does (`textPrefix`), or whole where the schema bounds it
+        ...(column.storage === 'string' && !entity.keys.includes(column.name) ? column.bounded === true ? { bounded: true } : { unbounded: true } : {}) })),
     ...entity.foreignKeys.map((/** @type {any} */ fk) => ({ name: fk.column, physical: fk.column, codec: codec(fk.referencesType) }))],
     indexes: probeIndexes(null,
       entity.indexes.map((/** @type {any} */ index) => ({ column: index.property, unique: index.unique })),
@@ -638,9 +638,10 @@ export function checkInvariants(rules, op, before, after, context = {}) {
  * it, `program-spellings.js`). `prefixed` compares a keyed string no schema
  * bounds by its leading characters too, the key of an index over it where
  * the dialect prefixes one (`textPrefix`): whichever spelling the index holds,
- * its comparison stands.
+ * its comparison stands. `'every'` compares a keyed string a schema bounds so
+ * too, which changes no answer.
  * @param {any} probe a resolved probe @param {any} dialect
- * @param {(expression: any, column: any) => string} value @param {string} [lock] @param {boolean} [prefixed]
+ * @param {(expression: any, column: any) => string} value @param {string} [lock] @param {boolean | 'every'} [prefixed]
  * @returns {string}
  */
 export function existsRowSql(probe, dialect, value, lock = '', prefixed = true) {
@@ -651,7 +652,7 @@ export function existsRowSql(probe, dialect, value, lock = '', prefixed = true) 
     const left = `${alias}.${q(column.physical)}`;
     const right = value(expression, column);
     if (probe.keys.includes(member)) {
-      const key = prefixed && column.unbounded === true ? dialect.textPrefix : undefined;
+      const key = prefixed && (column.unbounded === true || prefixed === 'every' && column.bounded === true) ? dialect.textPrefix : undefined;
       return key === undefined ? `${left} = ${right}` : `${key.prefix(left)} = ${key.prefix(right)} AND ${left} = ${right}`;
     }
     // SQLite compares text by code point, whatever the column's collation

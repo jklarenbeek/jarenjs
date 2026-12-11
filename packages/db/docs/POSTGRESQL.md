@@ -170,7 +170,8 @@ A statement seeks the prefix and answers by the string. An equality reads
 $1)`, a literal shorter than 128 characters `left("gx_s", 128) = 'abc'` alone;
 a strict comparison seeks with the inclusive one of the prefix; a list, a pair
 membership, a join and a rule's `$exists-row` seek each prefix and compare each
-string. The planner
+string (a table's rules whose probes key a string nothing bounds compare one
+the model bounds so too, so `introspect()` reads them back). The planner
 estimates both by the index's own statistics. A limited ordering reads the
 index in the prefix's order and stops after its window: rows that tie in their
 prefix are in order already where that is their whole string, so the statement
@@ -198,7 +199,10 @@ one: it opens and answers as before, its statements seeking the whole string,
 until `planColumnUpgrade` creates those indexes again (MIGRATION-FORMAT §3). A
 link whose models bound a member differently, so that an index keys it the
 other way, drops the index and creates it again. `introspect()` reads such an
-index back as the index the model declares over the member. The release before
+index back as the index the model declares over the member. The catalog holds
+no bound, so it reads a member the model bounds back as any string: the model
+it reads opens over those indexes as they are, each such member sought by its
+whole string, and `planColumnUpgrade` with that model keys it by its prefix. The release before
 this one refuses a table this release creates, `JD0002` naming the first index
 keyed so; the way back is SQL no link plans: `DROP INDEX` each and create it
 again under its name over its whole columns, which the server refuses where a

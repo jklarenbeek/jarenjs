@@ -25,8 +25,9 @@
  *   every SQLite program, which spells no lock, keeps its text
  * @property {boolean} prefixedProbe - on PostgreSQL an `$exists-row` probe
  *   keyed by a string no schema bounds compares its leading characters as
- *   well, which are what an index over it keys (`textPrefix`); SQLite's
- *   indexes key the string whole, so its text is the same
+ *   well, which are what an index over it keys (`textPrefix`), and so does
+ *   each string that keys a probe of the same table's rules; SQLite's indexes
+ *   key the string whole, so its text is the same
  */
 
 /** @type {readonly Readonly<ProgramSpelling>[]} */

@@ -1621,14 +1621,14 @@ export function kindIndexTerms(dialect, index, reading = false) {
  * {@link kindIndexTerms}, each string nothing bounds by its prefix, and after
  * them a unique index's digest of each. `alternate` spells a guarded key the
  * other way ({@link kindIndexesOf}), `whole` every string whole, as an
- * earlier release did.
+ * earlier release did, or those of the keys it holds `true` for.
  * @param {any} dialect
  * @param {{ unique?: boolean, keys: ({ column: string, prefixed?: boolean } | { expression: string, alternate?: string, prefixed?: boolean })[] }} index
- * @param {{ whole?: boolean, alternate?: boolean }} [spelling]
+ * @param {{ whole?: boolean | boolean[], alternate?: boolean }} [spelling]
  * @returns {string[]}
  */
 export function kindIndexKeys(dialect, index, { whole = false, alternate = false } = {}) {
-  const terms = index.keys.map((key) => ({ short: !whole && key.prefixed === true,
+  const terms = index.keys.map((key, at) => ({ short: (Array.isArray(whole) ? whole[at] : whole) !== true && key.prefixed === true,
     sql: 'column' in key ? dialect.quoteIdentifier(key.column) : alternate && key.alternate !== undefined ? key.alternate : key.expression }));
   return [...terms.map(({ short, sql }) => (short ? dialect.textPrefix.prefix(sql) : sql)),
     ...(index.unique !== true ? [] : terms.filter(({ short }) => short).map(({ sql }) => dialect.textPrefix.digest(sql)))];
@@ -2134,13 +2134,16 @@ export function verifyShape(connection, plan, collection, docPath, kind = 'colle
                 const haveColumns = rows.map((row) => (row.name === null || row.name === undefined ? null : String(row.name)));
                 // an `ordered` index held as this release creates it; one an earlier
                 // release created holds it plain, and is compared so below
-                const long = new Set(want.prefixed ?? []);
-                if (long.size > 0 && want.columns.some((/** @type {string} */ column, /** @type {number} */ at) => long.has(column) && haveColumns[at] === null)) {
+                const long = /** @type {string[]} */ (want.prefixed ?? []);
+                const prefixed = long.filter((column) => haveColumns[want.columns.indexOf(column)] === null);
+                // a table an earlier release created keys each string whole, and one whose model bounds
+                // a string where this one does not keys that one so: a statement seeks it so
+                if (prefixed.length < long.length)
+                  heldWholeOf(plan).set(want.name, new Set(long.filter((column) => !prefixed.includes(column)).map(dialect.quoteIdentifier)));
+                if (prefixed.length > 0) {
                   verifyIndexCondition();
-                  return verifyPrefixedIndex(connection, have, want, disagree);
+                  return verifyPrefixedIndex(connection, have, { ...want, prefixed }, disagree);
                 }
-                // a table an earlier release created keys each string whole: a statement seeks it so
-                if (long.size > 0) heldWholeOf(plan).add(want.name);
                 if (heldOrdered(dialect, have, haveColumns, want)) return verifyIndexCondition();
                 // held plain: the statements read it as an earlier release's ({@link heldPlainOf})
                 if (want.ordered === true) heldPlainOf(plan).add(want.name);
@@ -2220,18 +2223,21 @@ export function heldPlainOf(plan) {
 }
 
 /**
- * The names of the indexes a table's plan keys by a prefix of a string
- * (`text-prefix.js`; a declared index's, or one beside it,
- * {@link kindIndexesOf}) that the table, as the open read it, keys by the
- * whole string: a table an earlier release created, which
- * `planColumnUpgrade` has not respelled. A statement seeks such an index by
- * the string itself. On the plan as {@link heldPlainOf}'s names are.
+ * The keys a table's plan spells as a prefix of a string
+ * (`text-prefix.js`) that the table, as the open read it, keys by the
+ * whole string, by the name of their index (a declared one, or one beside
+ * it, {@link kindIndexesOf}), each as the SQL that reads the string: all of
+ * an index's in a table an earlier release created, which
+ * `planColumnUpgrade` has not respelled, and some of them where the table's
+ * model bounds a string that this one does not, as one read back from the
+ * database does not. A statement seeks such a key by the string itself. On
+ * the plan as {@link heldPlainOf}'s names are.
  * @param {any} plan
- * @returns {Set<string>}
+ * @returns {Map<string, Set<string>>}
  */
 export function heldWholeOf(plan) {
   if (!Object.prototype.hasOwnProperty.call(plan, 'heldWhole'))
-    Object.defineProperty(plan, 'heldWhole', { value: new Set(), enumerable: false });
+    Object.defineProperty(plan, 'heldWhole', { value: new Map(), enumerable: false });
   return plan.heldWhole;
 }
 
@@ -2271,21 +2277,24 @@ export function heldOrdered(dialect, have, columns, want) {
 export function uniqueKeysOf(dialect, plan, columns) {
   const index = (plan.expected?.indexes ?? []).find((/** @type {any} */ candidate) => candidate.unique && candidate.prefixed !== undefined
     && candidate.columns.length === columns.length && candidate.columns.every((/** @type {string} */ column) => columns.includes(column)));
-  return index === undefined || heldWholeOf(plan).has(index.name) ? undefined
-    : indexKeys(dialect, index).map((key) => ('column' in key ? dialect.quoteIdentifier(key.column) : key.expression));
+  if (index === undefined) return undefined;
+  const whole = heldWholeOf(plan).get(index.name);
+  const prefixed = index.prefixed.filter((/** @type {string} */ column) => whole?.has(dialect.quoteIdentifier(column)) !== true);
+  return prefixed.length === 0 ? undefined
+    : indexKeys(dialect, { ...index, prefixed }).map((key) => ('column' in key ? dialect.quoteIdentifier(key.column) : key.expression));
 }
 
 /**
- * Whether an index the database holds keys a prefix of a string
- * (`text-prefix.js`): one of its keys is spelled so in the catalog.
+ * How many keys of an index the database holds are a prefix of a string
+ * (`text-prefix.js`), as the catalog spells them.
  * @param {any} connection
  * @param {string} name
- * @returns {any} value-or-promise of `boolean`
+ * @returns {any} value-or-promise of `number`
  */
-export function keysPrefix(connection, name) {
+export function prefixKeys(connection, name) {
   const dialect = connection.dialect;
   return chain(catalogRead(connection, 'indexKeyColumns', name), (statement) => chain(statement.all([]), (keys) =>
-    keys.some((/** @type {any} */ key) => typeof key.term === 'string' && dialect.textPrefix.of(key.term) !== null)));
+    keys.filter((/** @type {any} */ key) => typeof key.term === 'string' && dialect.textPrefix.of(key.term) !== null).length));
 }
 
 /**
@@ -2410,7 +2419,7 @@ export function readOrderedIndexes(dialect, indexes) {
  * @param {any} connection
  * @param {Map<string, any>} planned - by name
  * @param {any[]} rows - the table's catalog rows of those names
- * @param {Set<string>} whole - the names of the indexes the table holds over whole strings
+ * @param {Map<string, Set<string>>} whole - takes the keys the table holds over whole strings ({@link heldWholeOf})
  * @param {(difference: string) => any} disagree
  * @returns {any} value-or-promise
  */
@@ -2429,13 +2438,12 @@ function verifyOrderIndexes(connection, planned, rows, whole, disagree) {
         const listed = `keys (${keys.map((/** @type {any} */ key) => key.term ?? key.name).join(', ')})`;
         // each key as planned: a number's double by its expression, a string nothing bounds by its prefix's, any
         // other member and the row identity by its column
-        const long = want.keys.findIndex((/** @type {any} */ key) => key.prefixed === true);
-        const held = long >= 0 && keys[long]?.name === want.keys[long].column;
-        if (held) whole.add(name);
+        const heldWhole = want.keys.filter((/** @type {any} */ key, /** @type {number} */ at) => key.prefixed === true && keys[at]?.name === key.column);
+        if (heldWhole.length > 0) whole.set(name, new Set(heldWhole.map((/** @type {any} */ key) => dialect.quoteIdentifier(key.column))));
         const difference = keys.length !== want.keys.length ? listed : want.keys.reduce((/** @type {string | null} */ found, /** @type {any} */ planned, /** @type {number} */ at) => {
           if (found !== null) return found;
           const key = keys[at];
-          const short = planned.prefixed === true && !held;
+          const short = planned.prefixed === true && !heldWhole.includes(planned);
           if (!('expression' in planned) && !short) return key.name === planned.column ? null : listed;
           return typeof key.term !== 'string' || (key.name !== null && key.name !== undefined) ? listed
             : dialect.readBack.indexKey(key.term, short ? dialect.textPrefix.prefix(dialect.quoteIdentifier(planned.column)) : planned.expression, readsConforming(row));
@@ -2522,7 +2530,7 @@ function verifyIndexTerms(connection, have, want, disagree) {
  * @param {Map<string, any>} planned - by name
  * @param {any[]} rows - the table's catalog rows of those names
  * @param {any[]} conditionColumns - the members a condition may read
- * @param {Set<string>} whole - takes the name of each held by its strings whole ({@link heldWholeOf})
+ * @param {Map<string, Set<string>>} whole - takes the keys the table holds over whole strings ({@link heldWholeOf})
  * @param {(difference: string) => any} disagree
  * @returns {any} value-or-promise
  */
@@ -2540,13 +2548,13 @@ function verifyKindIndexes(connection, planned, rows, conditionColumns, whole, d
     return chain(catalogRead(connection, 'indexKeyColumns', name), (statement) =>
       chain(statement.all([]), (keys) => {
         /** How the held keys differ from the planned ones spelled so, or `null`. */
-        const differs = (/** @type {{ whole?: boolean }} */ spelling) => {
+        const differs = (/** @type {{ whole?: boolean[] }} */ spelling) => {
           const terms = kindIndexKeys(dialect, want, spelling);
           const alternates = kindIndexKeys(dialect, want, { ...spelling, alternate: true });
           if (keys.length !== terms.length) return `keys (${keys.map((key) => key.term ?? key.name).join(', ')})`;
           return keys.map((key, at) => {
             const planKey = want.keys[at];
-            if (planKey !== undefined && 'column' in planKey && (spelling.whole === true || planKey.prefixed !== true))
+            if (planKey !== undefined && 'column' in planKey && (spelling.whole?.[at] === true || planKey.prefixed !== true))
               return key.name === planKey.column ? null : `keys ${key.term ?? key.name} where the model keys ${planKey.column}`;
             if (key.name !== null && key.name !== undefined) return `keys ${key.name} where the model keys ${terms[at]}`;
             if (typeof key.term !== 'string') return 'keys an expression it does not report';
@@ -2558,10 +2566,16 @@ function verifyKindIndexes(connection, planned, rows, conditionColumns, whole, d
           }).find((found) => found !== null) ?? null;
         };
         let difference = differs({});
-        // a table an earlier release created keys each string whole, and is sought so
-        if (difference !== null && want.keys.some((/** @type {any} */ key) => key.prefixed === true) && differs({ whole: true }) === null) {
-          difference = null;
-          whole.add(name);
+        // a table an earlier release created keys each string whole, and one whose model bounds a string
+        // where this one does not keys that one so: each is sought so
+        if (difference !== null && want.keys.some((/** @type {any} */ key) => key.prefixed === true)) {
+          const held = want.keys.map((/** @type {any} */ key, /** @type {number} */ at) => key.prefixed === true
+            && ('column' in key ? keys[at]?.name === key.column : typeof keys[at]?.term === 'string' && dialect.textPrefix.of(keys[at].term) === null));
+          if (differs({ whole: held }) === null) {
+            difference = null;
+            whole.set(name, new Set(want.keys.filter((/** @type {any} */ _key, /** @type {number} */ at) => held[at])
+              .map((/** @type {any} */ key) => ('column' in key ? dialect.quoteIdentifier(key.column) : key.expression))));
+          }
         }
         if (difference !== null) disagree(`index '${name}' ${difference}`);
         return null;

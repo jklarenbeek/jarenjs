@@ -635,8 +635,8 @@ export function prefixReadsOf(dialect, plan) {
   /** @type {Map<string, 'folded' | 'both'>} */
   const reads = new Map();
   if (dialect.textPrefix === undefined || plan == null) return reads;
-  /** @type {Set<string>} */
-  const whole = plan.heldWhole ?? new Set();
+  /** @type {Map<string, Set<string>>} */
+  const whole = plan.heldWhole ?? new Map();
   /** @type {Set<string>} */
   const exact = new Set([...plan.conditionReads ?? []].map((column) => dialect.quoteIdentifier(column)));
   const keyed = [
@@ -650,7 +650,7 @@ export function prefixReadsOf(dialect, plan) {
         .map((/** @type {any} */ key) => ({ index, sql: dialect.quoteIdentifier(key.column) }))),
   ];
   for (const { index, sql } of keyed) {
-    if (whole.has(index.name)) exact.add(sql);
+    if (whole.get(index.name)?.has(sql) === true) exact.add(sql);
     else reads.set(sql, 'folded');
   }
   for (const sql of reads.keys()) if (exact.has(sql)) reads.set(sql, 'both');
@@ -802,7 +802,8 @@ export function orderedLeadsOf(dialect, plan) {
   const plain = plan.heldPlain ?? new Set();
   for (const index of plan.expected?.indexes ?? []) {
     if (index.ordered !== true || index.where !== undefined || plain.has(index.name)) continue;
-    const prefixed = (index.prefixed ?? []).includes(index.columns[0]) && plan.heldWhole?.has(index.name) !== true;
+    const prefixed = (index.prefixed ?? []).includes(index.columns[0])
+      && plan.heldWhole?.get(index.name)?.has(dialect.quoteIdentifier(index.columns[0])) !== true;
     // of two indexes a column leads, one held whole, the statements read the prefix
     if (prefixed || leads.get(index.columns[0]) !== 'prefix') leads.set(index.columns[0], prefixed ? 'prefix' : 'column');
   }

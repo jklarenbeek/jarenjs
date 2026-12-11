@@ -267,6 +267,23 @@ describe('introspect() of a store-owned table\'s own rule programs on PostgreSQL
       try { assert.deepEqual(reopened.earlierPrograms.map((/** @type {any} */ program) => program.spelling), [2, 2]); }
       finally { await reopened.close(); }
     });
+    // a bounded one beside one nothing bounds, in one probe and in two of one program, is compared by its prefix too, so its programs read back as they are
+    const text = { type: 'string' }, short = { type: 'string', maxLength: 40 };
+    const mixed = { $model: '0.1', entities: { Q: { schema: { type: 'object', properties: { id: key, code: { ...text, 'x-entity': { unique: true } },
+      brief: { ...short, 'x-entity': { unique: true } }, a: text, b: short } }, indexes: [{ name: 'q_ab', path: ['$.a', '$.b'], unique: true }] },
+    A: { schema: { type: 'object', properties: { id: key, r: text } }, invariants: [
+      { name: 'one', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'Q', match: { a: '$.new.r', b: 'x' } } } },
+      { name: 'two', on: ['update'], enforcement: 'database', assert: { $and: [{ '$exists-row': { entity: 'Q', match: { code: '$.new.r' } } },
+        { '$exists-row': { entity: 'Q', match: { brief: '$.new.r' } } }] } },
+      { name: 'three', on: ['insert'], enforcement: 'database', assert: { '$exists-row': { entity: 'Q', match: { brief: '$.new.r' } } } }] } } };
+    await onSchema(mixed, async ({ store, driver }) => {
+      const { model: derived, report } = await store.introspect({ triggers: sqliteTriggers });
+      assert.deepEqual(unmappedPrograms(report), []);
+      assert.deepEqual(byName(derived.entities.A.invariants), byName(mixed.entities.A.invariants));
+      const reopened = await openStore(derived, { driver: driver() });
+      try { assert.deepEqual(reopened.earlierPrograms, []); }
+      finally { await reopened.close(); }
+    });
   });
 
   it('reads back a table whose programs take the hashed name', () => {

@@ -47,7 +47,7 @@ import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
   historyHeader, identityRows, checkHistoryIdentity, checkHistoryChain, writeIdentityRows } from './migration-history.js';
 export { HISTORY_TABLE, ENGINE_TABLES };
-import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, keysPrefix, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS, NATURAL_NAME_MARK } from './ddl.js';
+import { DOC_COLUMN, keyCheckName, planCollection, withoutContainerKeys, verifyShape, legacyColumnTypes, earlierIndexesHeld, planEntity as planEntityTable, planJoinTable, joinIndexName, clipToBytes, plannedExpression, acceptsColumn, columnExpression, creationOrder, kindIndexSql, kindIndexTerms, prefixKeys, kindIndexDropSql, orderIndexSql, numberCheckOf, planInvariants, MANAGED_SQL_OPTIONS, NATURAL_NAME_MARK } from './ddl.js';
 import { normalizeEntities as normalizeModelEntities, explainMapping as explainModelMapping, asHistory } from './model.js';
 import { storeTemporals } from './temporals.js';
 import { derivedValue, memberAt, registerDeriveFunctions } from './derive.js';
@@ -2508,7 +2508,7 @@ function missingKindIndexes(connection, plans) {
  * creates them for its plan (`ddl.js` `ordersIndex`, `orderIndexesOf`): an
  * `ordered` index an earlier release created plain, or an index (a declared
  * one, or one beside it over a kind of its member or a number's double) an earlier release created
- * over whole strings this release keys by their prefixes (`text-prefix.js`),
+ * over a whole string this release keys by its prefix (`text-prefix.js`),
  * with the statements that drop it and create it again under its name, and an index beside
  * one over a number that keys its double that the table lacks, with the
  * statement that creates it. One catalog read per table that plans either.
@@ -2528,8 +2528,10 @@ function heldOrderSpellings(connection, plans) {
     const beside = (plan.orderIndexes ?? []).filter((/** @type {any} */ index) => index.keys.some((/** @type {any} */ key) => key.prefixed === true));
     if (declared.length + short.length === 0 && (plan.orderIndexes ?? []).length === 0) return null;
     // an index that keys a prefix in this release, held over the whole string
-    const whole = (/** @type {any} */ index) => (!declared.includes(index) || index.prefixed !== undefined
-      ? chain(keysPrefix(connection, index.name), (prefix) => !prefix) : false);
+    const whole = (/** @type {any} */ index) => {
+      const planned = declared.includes(index) ? index.prefixed?.length ?? 0 : index.keys.filter((/** @type {any} */ key) => key.prefixed === true).length;
+      return planned > 0 ? chain(prefixKeys(connection, index.name), (held) => held < planned) : false;
+    };
     return chain(connection.prepare(dialect.introspect.tableExists()), (exists) =>
       chain(exists.get([plan.table]), (row) => (row === undefined ? null
         : chain(connection.prepare(dialect.introspect.indexes(plan.table)), (statement) =>

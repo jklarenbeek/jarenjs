@@ -516,4 +516,54 @@ describe('a string no schema bounds, under an index on PostgreSQL', () => {
     }
     await opened(MODEL, context.driver(), () => {});
   }));
+
+  it('opens the model it reads back of an index over a bounded member and one nothing bounds, and answers as the model does', { skip }, () => withPostgres(async (context) => {
+    const short = { type: 'string', maxLength: 40 }, union = { type: ['number', 'string'] };
+    const indexes = [{ name: 'by_gb', path: ['$.g', '$.b'] }, { name: 'by_bg', path: ['$.b', '$.g'] }, { name: 'by_bh', path: ['$.b', '$.h'], unique: true },
+      { name: 'by_xbg', path: ['$.x', '$.b', '$.g'] }];
+    const model = { $model: '0.1',
+      collections: { c: { key: '/id', schema: { type: 'object', properties: { id: TEXT, g: TEXT, h: TEXT, b: short, x: { type: 'number' }, u: union } },
+        indexes: [...indexes, { name: 'by_bxg', path: ['$.b', '$.x', '$.g'], doubleOrder: true }, { name: 'by_bu', path: ['$.b', '$.u'], unique: true }, { name: 'by_hbu', path: ['$.h', '$.b', '$.u'], unique: true }] } },
+      entities: { Item: { schema: { type: 'object', properties: { id: KEY, g: TEXT, h: TEXT, b: short, x: { type: 'number' } } }, indexes } } };
+    const orders = ['$it.g', ['$it.b', '$it.g'], ['$it.x', '$it.b', '$it.g']];
+    const reading = async (/** @type {any} */ store) => {
+      const out = [];
+      for (const [root, set] of [['$[*]', store.collection('c')], ['$.Item[*]', store]]) {
+        for (const x of PROBES) for (const where of [{ $eq: ['$it.g', x] }, { $and: [{ $eq: ['$it.b', 'b1'] }, { $ge: ['$it.g', x] }] }, { $and: [{ $eq: ['$it.b', 'b1'] }, { $eq: ['$it.h', x] }] }])
+          out.push(await set.execute(over(root, where, { $orderby: ['$it.id'] })));
+        for (const order of orders) out.push(await set.execute(window(over(root, null, { $orderby: [order].flat().concat('$it.id') }), 2, 30)));
+      }
+      for (const u of ['ab', P128, 3]) out.push(await store.collection('c').execute(over('$[*]', { $and: [{ $eq: ['$it.b', 'b1'] }, { $eq: ['$it.u', u] }] }, { $orderby: ['$it.id'] })));
+      return out;
+    };
+    const { derived, answered } = await opened(model, context.driver(), async (store) => {
+      for (const [at, text] of STRINGS.entries()) for (const b of ['b1', 'b2']) {
+        const row = { id: `${b}${at}`, b, g: STRINGS[(at * 5) % STRINGS.length], h: text, x: at % 3 };
+        await store.collection('c').insert({ ...row, u: at % 4 === 0 ? at : text });
+        store.entity('Item').create(row);
+      }
+      await store.saveChanges();
+      return { derived: (await store.introspect()).model, answered: await reading(store) };
+    });
+    assert.ok(answered.some((ids) => ids.length > 1));
+    /** @type {any} */
+    let written;
+    await opened(derived, context.driver(), async (store) => {
+      assert.deepEqual(await reading(store), answered);
+      for (const [at, h] of STRINGS.entries()) {
+        await assert.rejects(store.collection('c').insert({ id: `again${at}`, b: 'b1', h }), { code: 'JD2005' }, String(at));
+        await store.relational.execute({ op: 'insert', table: 'Item', values: { id: 'other', b: 'b1', h, doc: '{}' }, conflict: { target: ['b', 'h'], action: 'update', set: { g: 'met' } } });
+      }
+      assert.equal(await store.execute({ $count: over('$.Item[*]', { $eq: ['$it.g', 'met'] }) }), STRINGS.length);
+      written = await reading(store);
+    });
+    // the model read back keys every string by its prefix, which the upgrade creates again where the database does not
+    const upgrade = await upgradeOf(context, derived);
+    assert.deepEqual(upgrade.report.upgraded, [...['by_bg', 'by_bh', 'by_bu', 'by_bxg', 'by_gb', 'by_hbu', 'by_xbg', 'by_bu$text', 'by_hbu$text', 'by_bxg$double'].map((name) => `c.c_${name}`),
+      ...['by_bg', 'by_bh', 'by_gb', 'by_xbg'].map((name) => `Item.Item_${name}`)]);
+    await linked(context, [upgrade.migration], derived, derived);
+    assert.deepEqual((await upgradeOf(context, derived)).report.upgraded, []);
+    const updated = await opened(derived, context.driver(), reading);
+    assert.deepEqual(updated, written);
+  }));
 });
