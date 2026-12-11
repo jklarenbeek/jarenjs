@@ -432,7 +432,8 @@ A->>B: x` is a title), and an `accDescr {` block every line up to its `}`.
 
 ### 4.3 class / er / state / pie
 
-Class: `{ classes:[{ name, label, members[], generic?, annotations? }], relations[], clicks[] }`, a
+Class: `{ classes:[{ name, label, members[], generic?, annotations?, namespace? }], relations[], clicks[],
+namespaces?:[{ id, label }], notes?:[{ text, for?, namespace? }] }`, a
 relation being `{ from, to, type, label }` plus `fromCardinality` and
 `toCardinality` when the line quotes one (`Customer "1" --> "*" Ticket`). A
 `;` outside a quoted string, a backtick name, an entity code or a class body
@@ -470,7 +471,18 @@ its generic is refused too (`class A#59;`, `mermaid/class/semicolon`);
 backticks spell either (`` class `A#59;` ``). A class's body and a
 namespace's block each end at a `}`, and one the source ends before is
 refused on the line it opens (`class A {`, `namespace N {`,
-`mermaid/class/body-unclosed`), as Mermaid refuses it. A
+`mermaid/class/body-unclosed`), as Mermaid refuses it. A class statement in
+`namespace N { … }` gives its class `N` as its `namespace`, the last block
+that writes it, and a note there its own; a namespace is named by its whole
+path, whether a block says it (`namespace N.M {`) or stands in another
+(`namespace N {` then `namespace M {`), and `namespaces` lists each once, one
+around others before them, with the `label` of `namespace N["The n"]` or the
+last name of its path. A block reads on one line (`namespace N { class A }`),
+one that holds no class and no note is not kept, and the tree has the list
+only where it lists any. `toMermaid` writes each run of classes of one
+namespace in a block. A note is `note "text"` or `note for A "text"`, its
+text up to the closing `"` on that line or a later one; `notes` keeps them in
+the source's order, `for` naming the class, which a note does not declare. A
 relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end
@@ -1304,7 +1316,11 @@ cardinality (`||` two bars, `|o` a bar and a ring, `}|` a foot and a bar, `}o`
 a foot and a ring, in words the same); dashed for `..`, its label in the
 middle and a class relation's cardinalities beside its ends, on the side
 with nothing under them. The interface of `foo --() bar` is a name of its
-own at the lollipop's end, whatever class is called `bar`.
+own at the lollipop's end, whatever class is called `bar`. A namespace is a
+frame around its classes, its notes and the namespaces in it, as a subgraph is
+around its nodes. A note is a box of its text, broken at a `<br>` or a `\n`,
+in the rank above the class it is for, a dashed line between the two; one for
+no class, or for a class the tree has none of, stands alone.
 
 **Labels that would overlap stand in rows.** A flowchart (or state chart)
 keeps the layout above unless two of its edge labels overlap there or two
@@ -1406,7 +1422,7 @@ it is, and its `<desc>` lists its relations as the source words them. A pie, a
 placeholder and an error draw no node. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
-SVG stays well-formed whatever it holds. A sequence note is a group with the
+SVG stays well-formed whatever it holds. A sequence or class diagram's note is a group with the
 class `mm-note`, its text the `text` in it; a block frame a group with
 `mm-block-group`, its heading the `mm-block-label` text; and a section after a
 frame's first, when it has a label, the `mm-block-divider-label` text in the

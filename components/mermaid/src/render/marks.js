@@ -18,7 +18,8 @@
  * as text and the standalone SVG stays well-formed whatever it holds.
  *
  * A sequence diagram draws three more things that say something and are no
- * node or edge, and they keep the classes they are drawn with: a note is a
+ * node or edge, and they keep the classes they are drawn with: a note, which
+ * a class diagram has too, is a
  * group with the `mm-note` class, its text the `text` inside it; a block
  * frame (`loop`, `alt`, `opt`, `par`, `critical`, `break`) a group with
  * `mm-block-group`, its heading the `mm-block-label` text in it; and each
@@ -73,7 +74,7 @@ export function withLabel(children, label) {
 }
 
 /**
- * The props of a sequence note's group.
+ * The props of a note's group.
  * @param {string} key the reconciliation key
  * @returns {Record<string, string>}
  */

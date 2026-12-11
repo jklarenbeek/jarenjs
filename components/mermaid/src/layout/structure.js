@@ -8,7 +8,9 @@
  * does the ranking, the ordering and the routing; this module measures the
  * boxes and places the words beside an edge's ends. Same tree, same
  * geometry. An interface a lollipop names (`foo --() bar`) is no class: it
- * is a name at the lollipop's end, under an id no source can spell.
+ * is a name at the lollipop's end, under an id no source can spell. So is a
+ * class diagram's note, a box of its text in the rank above the class it is
+ * for, and a namespace, a frame around what stands in it (`frames.js`).
  *
  * Every text is read as every type's is (`label-text.js`: broken at `<br>`,
  * entity codes decoded) and measured in the lines it is drawn in.
@@ -17,6 +19,7 @@
 import { textWidth } from '@jarenjs/view/helpers';
 import { layoutFlowchart } from './flowchart.js';
 import { readTextLines, decodeEntityCodes, genericText } from '../label-text.js';
+import { classNamespaces, namespaceAround } from '../class-namespaces.js';
 import { coord } from '../utils.js';
 
 const FONT_SIZE = 13;
@@ -194,6 +197,47 @@ function readStructure(diagram, ast) {
   };
 }
 
+/**
+ * @typedef {object} StructureNote
+ * @property {string} id
+ * @property {string[]} lines
+ * @property {number} w @property {number} h
+ * @property {string | null} to the class it is for
+ * @property {string | null} namespace
+ */
+
+/**
+ * A class tree's notes: each a box of its text, whose lines break where
+ * the source's do, at a `<br>` and at a `\n` in it.
+ * @param {any} ast @returns {StructureNote[]}
+ */
+function readNotes(ast) {
+  return (ast.notes ?? []).map((/** @type {any} */ note, /** @type {number} */ i) => {
+    const lines = readTextLines(note.text.replace(/\\n|\n/g, '<br/>'));
+    return { id: `\u0000note:${i}`, lines, w: Math.ceil(widest(lines)) + 2 * PAD_X, h: lines.length * ROW_H + 2 * PAD_Y,
+      // one for a class the tree has none of has no line drawn
+      to: note.for ?? null, namespace: note.namespace ?? null };
+  });
+}
+
+/**
+ * The namespaces of a class tree as the flowchart engine's subgraphs, under
+ * ids no source can spell: a class may have a namespace's name.
+ * @param {any} ast @param {StructureNote[]} notes
+ * @returns {{ id: string, label: string, nodes: string[] }[]}
+ */
+function readNamespaces(ast, notes) {
+  const id = (/** @type {string} */ path) => `\u0000in:${path}`;
+  const spaces = new Map([...classNamespaces(ast)].map(([path, label]) => [path, { id: id(path), label, nodes: /** @type {string[]} */ ([]) }]));
+  for (const path of spaces.keys()) {
+    const around = namespaceAround(path);
+    if (around !== null) spaces.get(around)?.nodes.push(id(path));
+  }
+  for (const c of ast.classes) spaces.get(c.namespace)?.nodes.push(c.name);
+  for (const note of notes) if (note.namespace !== null) spaces.get(note.namespace)?.nodes.push(note.id);
+  return [...spaces.values()];
+}
+
 /** Whether two boxes overlap. @param {any} a @param {any} b */
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -233,6 +277,8 @@ function beside(tip, next, text, drawn) {
  */
 export function layoutStructure(diagram, ast) {
   const { boxes, edges } = readStructure(diagram, ast);
+  const notes = diagram === 'class' ? readNotes(ast) : [];
+  const spaces = diagram === 'class' ? readNamespaces(ast, notes) : [];
   /** @type {Map<string, { w: number, h: number }>} */
   const sizes = new Map(boxes);
   /** @type {Map<string, string>} an interface's id and its name as written */
@@ -248,19 +294,23 @@ export function layoutStructure(diagram, ast) {
       return id;
     });
   });
-  // an interface above its class stands in a rank above it
-  const nodes = [...interfaces.keys(), ...boxes.keys()].map((id) => ({ id, label: '', shape: 'rect' }));
+  for (const note of notes) sizes.set(note.id, note);
+  // an interface above its class stands in a rank above it, and so does a note
+  const nodes = [...interfaces.keys(), ...notes.map((note) => note.id), ...boxes.keys()].map((id) => ({ id, label: '', shape: 'rect' }));
+  const attached = notes.filter((note) => note.to !== null);
   const flat = layoutFlowchart({
-    direction: ast.direction ?? 'TB', nodes, subgraphs: [], classDefs: [], classes: [], styles: [],
-    edges: edges.map((edge, i) => ({ from: ends[i][0], to: ends[i][1], label: edge.label,
+    direction: ast.direction ?? 'TB', nodes, classDefs: [], classes: [], styles: [],
+    subgraphs: spaces.map((space) => ({ ...space, direction: null })),
+    edges: [...edges.map((edge, i) => ({ from: ends[i][0], to: ends[i][1], label: edge.label,
       stroke: edge.dotted ? 'dotted' : 'solid', head: 'none', tail: 'none', length: 2 })),
+    ...attached.map((note) => ({ from: note.id, to: note.to, label: null, stroke: 'dotted', head: 'none', tail: 'none', length: 2 }))],
   }, { sizes, rankSep: RANK_SEP, readLines: readTextLines });
   const placed = new Map(flat.nodes.map((/** @type {any} */ node) => [node.id, node]));
   let width = flat.width;
   // what the words beside the ends keep off: the boxes, the labels and each other
   const taken = [...flat.nodes, ...flat.edges.flatMap((/** @type {any} */ line) => (line.labelPos === null ? []
     : [{ x: line.labelPos.x - line.labelW / 2, y: line.labelPos.y - line.labelH / 2, w: line.labelW, h: line.labelH }]))];
-  const drawn = flat.edges.map((/** @type {any} */ line, /** @type {number} */ i) => {
+  const drawn = flat.edges.slice(0, edges.length).map((/** @type {any} */ line, /** @type {number} */ i) => {
     const edge = edges[i];
     const { points } = line;
     const cards = edge.cards.flatMap((text, end) => {
@@ -284,5 +334,12 @@ export function layoutStructure(diagram, ast) {
       return { name, x: at.x, y: at.y, w: at.w, h: at.h, lines: readTextLines(name) };
     }),
     edges: drawn,
+    notes: notes.map((note) => {
+      const at = placed.get(note.id);
+      const line = attached.indexOf(note);
+      return { x: at.x, y: at.y, w: at.w, h: at.h, lines: note.lines, points: line === -1 ? [] : flat.edges[edges.length + line].points };
+    }),
+    // one around another before it
+    frames: flat.subgraphs.filter((/** @type {any} */ frame) => frame.w > 0),
   };
 }

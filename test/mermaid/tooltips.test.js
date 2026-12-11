@@ -764,6 +764,12 @@ describe('tooltips — a sequence diagram\'s notes, block frames and their secti
     assert.strictEqual(note.getAttribute('tabindex'), null);
   });
 
+  it('names a class diagram\'s note by its text', () => {
+    const f = figure('classDiagram\n  class A\n  note for A "keeps<br/>its #quot;word#quot;"\n  note "free"');
+    attachDiagramTooltips(f.el, { document: f.document });
+    assert.deepStrictEqual(f.svg.querySelectorAll('.mm-note').map((n) => say(f, n)), ['keeps its "word"', 'free']);
+  });
+
   it('names every block frame by its heading and each labelled section by its label', () => {
     const f = figure(BLOCKS);
     attachDiagramTooltips(f.el, { document: f.document });

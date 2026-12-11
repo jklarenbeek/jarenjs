@@ -25,6 +25,7 @@ import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_GENERIC_KEYWORD, RE_INNER_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
 import { RE_ID_BRACKET } from './parser/flowchart.js';
+import { classNamespaces } from './class-namespaces.js';
 import { stateAliases } from './state-names.js';
 import { flowchartAliases } from './flowchart-names.js';
 import { isMarkdownString, genericText } from './label-text.js';
@@ -461,6 +462,29 @@ function backtickClassName(name) {
 const RE_ENTITY_CODE = /#\w+;/g;
 
 /**
+ * The lines that open and close a namespace's block: one block of its whole
+ * path, or one in another where a name above it has a label of its own.
+ * @param {string} id
+ * @param {Map<string, string>} spaces each namespace's label
+ * @param {(name: string) => string} spelled a name as a class statement writes it
+ * @returns {{ open: string[], close: string[] }}
+ */
+function namespaceLines(id, spaces, spelled) {
+  const names = id.split('.');
+  /** @type {string[]} */
+  const open = [];
+  let from = 0;
+  names.forEach((last, i) => {
+    const label = spaces.get(names.slice(0, i + 1).join('.')) ?? last;
+    if (label === last && i < names.length - 1) return;
+    const path = names.slice(from, i + 1).join('.');
+    open.push(`namespace ${spelled(path)}${label === last ? '' : `[${inQuotes(label)}]`} {`);
+    from = i + 1;
+  });
+  return { open, close: open.map(() => '}') };
+}
+
+/**
  * @param {any} ast
  * @returns {string}
  */
@@ -472,7 +496,20 @@ function printClass(ast) {
   // a relation or a member line reads a statement's word as that statement,
   // where a class statement reads it as a name (`class style`, `` `style` --> B ``)
   const named = (/** @type {string} */ n) => (RE_STATEMENT_WORD.test(n) && bare(n) ? `\`${n}\`` : name(n));
+  // a class stands in its namespace's block, its lines alone there: one
+  // after another of the same namespace share a block, so each keeps its place
+  const spaces = classNamespaces(ast);
+  /** @type {string | null} */
+  let space = null;
+  const enter = (/** @type {string | null | undefined} */ wanted) => {
+    const next = wanted == null || wanted === '' ? null : wanted;
+    if (next === space) return;
+    if (space !== null) out.push(...namespaceLines(space, spaces, name).close);
+    if (next !== null) out.push(...namespaceLines(next, spaces, name).open);
+    space = next;
+  };
   for (const cls of ast.classes) {
+    enter(cls.namespace);
     // a generic follows its name, both inside the backticks of a quoted
     // one; a generic it nests is written with `#lt;`/`#gt;`, which no reader
     // splits the name at and both draw nested (Mermaid reads
@@ -494,6 +531,7 @@ function printClass(ast) {
       // a body ends at its first `}` and drops comment-looking lines, so
       // such a member can only be written as a `Name : member` line
       out.push(...(annotations.length === 0 ? [head] : [`${head} {`, ...annotations, '}']));
+      enter(null);
       // and a `;` or `:` there is refused, so each prints as its code
       for (const m of cls.members) out.push(`${named(cls.name)} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`).replaceAll(':', '#58;')}`);
     }
@@ -503,6 +541,12 @@ function printClass(ast) {
       out.push('}');
     }
   }
+  for (const note of ast.notes ?? []) {
+    if (note.text === '') continue;
+    enter(note.namespace);
+    out.push(`note ${note.for == null ? '' : `for ${named(note.for)} `}${inQuotes(note.text)}`);
+  }
+  enter(null);
   for (const r of ast.relations) {
     const fromCard = r.fromCardinality === undefined ? '' : ` ${inQuotes(r.fromCardinality)}`;
     const toCard = r.toCardinality === undefined ? '' : `${inQuotes(r.toCardinality)} `;

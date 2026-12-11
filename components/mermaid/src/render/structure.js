@@ -5,7 +5,9 @@
  * a node of its name; a relation is an edge between the two it names,
  * marked as every type marks them (`marks.js`), with the end marks its
  * operator or cardinality names drawn inline, as the flowchart's arrowheads
- * are. An end a lollipop stands at names an interface, which is no node.
+ * are. An end a lollipop stands at names an interface, which is no node. A
+ * class diagram's namespace is a frame, and its note a note, joined to the
+ * class it is for by a dotted line.
  *
  * The drawing's `<title>` says what it is and its `<desc>` lists the
  * relations as the source words them, for a reader who is read the diagram.
@@ -15,7 +17,7 @@ import { svgRoot, group, rect, path, circle, polygon, textLines, num } from '@ja
 import { textBlock, readTextLines, decodeEntityCodes } from '../label-text.js';
 import { layoutStructure } from '../layout/structure.js';
 import { mermaidText } from '../messages.js';
-import { nodeMark, edgeMark, withTooltip, clickTooltips } from './marks.js';
+import { nodeMark, edgeMark, noteMark, withTooltip, clickTooltips } from './marks.js';
 
 /** How far each mark reaches along the line, and to each side of it. */
 const REACH = 14;
@@ -107,6 +109,34 @@ function renderBox(box, scene, t, tooltip) {
 }
 
 /**
+ * A namespace's frame, its title in the band above what it holds.
+ * @param {any} frame @param {any} scene @param {Record<string, string>} t
+ * @returns {any}
+ */
+function renderFrame(frame, scene, t) {
+  const { x, y, w, h } = frame;
+  return group({ class: 'mm-cluster', key: 'in-' + frame.id }, [
+    rect(x, y, w, h, { rx: 6, class: 'mm-cluster-rect', fill: t.clusterFill, stroke: t.clusterStroke, 'stroke-width': 1 }),
+    textBlock(x + w / 2, y + 15, [readTextLines(frame.label).join(' ')], scene.fontSize, scene.rowHeight,
+      { 'text-anchor': 'middle', class: 'mm-cluster-label', fill: t.nodeText }),
+  ]);
+}
+
+/**
+ * @param {any} note @param {number} i @param {any} scene @param {Record<string, string>} t
+ * @returns {any}
+ */
+function renderNote(note, i, scene, t) {
+  const { x, y, w, h, points, lines } = note;
+  return group(noteMark('note-' + i), [
+    ...(points.length < 2 ? [] : [path(points.map((/** @type {Point} */ p, /** @type {number} */ k) => `${k === 0 ? 'M' : 'L'}${num(p.x)},${num(p.y)}`).join(' '),
+      { class: 'mm-note-line', fill: 'none', stroke: t.noteStroke, 'stroke-width': 1, 'stroke-dasharray': '4 3' })]),
+    rect(x, y, w, h, { fill: t.noteFill, stroke: t.noteStroke, 'stroke-width': 1 }),
+    textLines(x + w / 2, y + h / 2, lines, scene.fontSize, { fill: t.noteText }),
+  ]);
+}
+
+/**
  * The relations as the source words them, one after another.
  * @param {'class' | 'er'} diagram @param {any} ast
  * @returns {string[]}
@@ -138,6 +168,8 @@ export function renderStructure(diagram, ast, theme, hash, messages = null) {
   return svgRoot('mermaid mm-svg', scene.width, scene.height, theme, [
     ['title', {}, say(diagram === 'class' ? 'mermaid/class/title' : 'mermaid/er/title')],
     ...(relations.length === 0 ? [] : [['desc', {}, `${say(heading)}: ${relations.join('; ')}`]]),
+    ...scene.frames.map((/** @type {any} */ frame) => renderFrame(frame, scene, t)),
+    ...scene.notes.map((/** @type {any} */ note, /** @type {number} */ i) => renderNote(note, i, scene, t)),
     ...scene.edges.map((/** @type {any} */ edge, /** @type {number} */ i) => renderEdge(edge, i, scene, t)),
     ...scene.interfaces.map((/** @type {any} */ at) => textLines(at.x + at.w / 2, at.y + at.h / 2, at.lines, scene.fontSize,
       { class: 'mm-text mm-interface', fill: t.nodeText })),

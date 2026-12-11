@@ -162,7 +162,8 @@ flowchart engine via an adapter — states as rounded nodes, `[*]` as a
 filled start dot and an end ring around a dot, verbatim transition labels on the
 edges; a composite state as a frame around its own), **class** and **ER** (boxes of
 compartments joined by their relations, with each end's triangle, diamond,
-arrowhead, lollipop or crow's foot) and **gantt** (a real time
+arrowhead, lollipop or crow's foot, a class diagram's namespaces as frames and
+its notes beside them) and **gantt** (a real time
 axis — see below). Chart: **pie**. Parse-accepted with an
 honest "not yet laid out" placeholder: mindmap, gitGraph, journey,
 timeline, quadrantChart, requirement. The benchmark's coverage scorecard reports this
@@ -946,7 +947,14 @@ frame; and no frame reaches over another or over a node outside it
 (MERMAID-FORMAT §6). A composite state is drawn as such a frame, its own
 `[*]` a start and an end in it, where it was a box beside its members and
 every `[*]` one dot. The frame of a composite state, and of a subgraph a link
-names, is a node of that id (`mm-cluster mm-node`, `data-id`).
+names, is a node of that id (`mm-cluster mm-node`, `data-id`). A class
+diagram's namespaces are read, drawn as frames, and its notes as boxes
+(`mm-note`, the line to a note's class `mm-note-line`): its tree carries
+`namespaces`, `notes` and a class's `namespace` where it has any, and
+`toMermaid` prints them, where they were read and dropped; a class on the
+line of its namespace's `{` or `}` is read (`namespace N { class A }` read
+none, and `class A }` a class `A}`), and a namespace's name is refused as a
+class statement's is (`namespace note {`), as Mermaid refuses it.
 
 ## Exports
 
