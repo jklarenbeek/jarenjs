@@ -1057,6 +1057,8 @@ export const ta = {
   'mermaid/interactive/reset': 'காட்சியை மீட்டமைக்கவும்',
   'mermaid/parse/empty': 'வெற்று வரைபடம்',
   'mermaid/parse/unknown-type': "அறியப்படாத வரைபட வகை '{keyword}'",
+  'mermaid/parse/line': "'{line}' ஒரு {type} வரைபடத்தின் வரி அல்ல",
+  'mermaid/mindmap/root': "'{label}' வேர் '{root}'-ஐ விட அதிகமாக உள்தள்ளப்படவில்லை: ஒரு மனவரைபடத்துக்கு ஒரே ஒரு வேர், மற்ற ஒவ்வொரு கணுவும் அதைவிட அதிகமாக உள்தள்ளப்படும்",
   'mermaid/flowchart/stray-end': "எதிர்பாராத 'end', எந்தத் துணைவரைபடமும் திறக்கப்படவில்லை",
   'mermaid/flowchart/expected-link': "கணுவுக்குப் பின் இணைப்பு எதிர்பார்க்கப்பட்டது, கிடைத்தது: '{rest}'",
   'mermaid/flowchart/expected-node': 'இணைப்புக்குப் பின் கணு எதிர்பார்க்கப்பட்டது',

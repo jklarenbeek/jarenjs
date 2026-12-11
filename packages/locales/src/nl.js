@@ -1051,6 +1051,8 @@ export const nl = {
   'mermaid/interactive/reset': 'Weergave herstellen',
   'mermaid/parse/empty': 'leeg diagram',
   'mermaid/parse/unknown-type': "onbekend diagramtype '{keyword}'",
+  'mermaid/parse/line': "'{line}' is geen regel van een {type}-diagram",
+  'mermaid/mindmap/root': "'{label}' springt niet verder in dan de wortel '{root}': een mindmap heeft één wortel, en elke andere knoop springt verder in dan die",
   'mermaid/flowchart/stray-end': "onverwachte 'end' zonder open subgraaf",
   'mermaid/flowchart/expected-link': "een link verwacht na een knooppunt, '{rest}' gevonden",
   'mermaid/flowchart/expected-node': 'een knooppunt verwacht na een link',

@@ -1072,6 +1072,8 @@ export const ru = {
   'mermaid/interactive/reset': 'Сбросить вид',
   'mermaid/parse/empty': 'пустая диаграмма',
   'mermaid/parse/unknown-type': "неизвестный тип диаграммы '{keyword}'",
+  'mermaid/parse/line': "'{line}' не является строкой диаграммы {type}",
+  'mermaid/mindmap/root': "'{label}' имеет отступ не больше, чем корень '{root}': у интеллект-карты один корень, и каждый другой узел имеет больший отступ",
   'mermaid/flowchart/stray-end': "неожиданный 'end' без открытого подграфа",
   'mermaid/flowchart/expected-link': "после узла ожидалась связь, найдено: '{rest}'",
   'mermaid/flowchart/expected-node': 'после связи ожидался узел',

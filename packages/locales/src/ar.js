@@ -1110,6 +1110,8 @@ export const ar = {
   'mermaid/interactive/reset': 'إعادة ضبط العرض',
   'mermaid/parse/empty': 'رسم تخطيطي فارغ',
   'mermaid/parse/unknown-type': "نوع رسم تخطيطي غير معروف ⁨'{keyword}'⁩",
+  'mermaid/parse/line': "ليس ⁨'{line}'⁩ سطرًا من رسم تخطيطي من نوع ⁨{type}⁩",
+  'mermaid/mindmap/root': "ليست إزاحة ⁨'{label}'⁩ أكبر من إزاحة الجذر ⁨'{root}'⁩: للخريطة الذهنية جذر واحد، وكل عقدة أخرى مُزاحة أكثر منه",
   'mermaid/flowchart/stray-end': "⁨'end'⁩ غير متوقعة دون رسم فرعي مفتوح",
   'mermaid/flowchart/expected-link': "كان المتوقع رابطًا بعد العقدة، لكن وُجد ⁨'{rest}'⁩",
   'mermaid/flowchart/expected-node': 'كان المتوقع عقدة بعد الرابط',

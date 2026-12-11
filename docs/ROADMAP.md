@@ -288,7 +288,7 @@ delete it or fix it.
     its alias through `state-to-workflow`, `state-to-statechart` and the
     drawing; `toMermaid` prints an id holding `<br/>` as it stands, which
     Mermaid reads as the id `a<br>b`.
-- [ ] **Full layout for the secondary types** — mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
+- [ ] **Full layout for the secondary types** — gitGraph/quadrantChart/requirement parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):
   - an edge between neighbouring ranks is still one straight segment from
@@ -312,8 +312,8 @@ delete it or fix it.
     their ends along its side but their arrowheads still touch;
   - past 5000 waypoints a chart falls back to straight edges throughout.
 - [ ] **More domain projections** — the geometry-free-AST-as-model idea now ships executable arrows for flat FSMs, compound statecharts and DAGs (`stateDiagram ⇄ jaren-fsm` and `flowchart ⇄ jaren-dag`, run by `@jarenjs/flow`; MERMAID-FORMAT §5.1); the remaining follow-ups on the same idea are sequence⇄orchestration/saga and ER⇄JSON-Schema+`@jarenjs/forms`.
-- [ ] **Diagram tooltips on the secondary types** — mindmap, gitGraph, journey
-  and timeline render a placeholder and draw nothing to point at, so
+- [ ] **Diagram tooltips on the secondary types** — gitGraph,
+  quadrantChart and requirement render a placeholder and draw nothing to point at, so
   `mermaidPlugin({ tooltips: true })` has no target there; their tooltips wait
   on their layouts ("Full layout for the secondary types"). The tooltips' own
   words (`from:`, `to:`, the arrow) are English-only, and a class diagram's

@@ -37,6 +37,12 @@ export const CORPUS = {
     'pie showData\n  title Pets\n  "Dogs" : 40\n  "Cats" : 25\n  "Birds" : 10',
     'pie\n  "Alpha" : 3\n  "Beta" : 7\n  "Gamma" : 2',
   ],
+  timeline: [
+    'timeline\n  title Releases\n  2023 : parse\n  2024 : layout : render',
+  ],
+  journey: [
+    'journey\n  title Review\n  section Write\n    Draft: 4: Me\n    Check: 2: Me, Cat',
+  ],
   mindmap: [
     'mindmap\n  root((core))\n    parse\n    layout\n    render',
   ],

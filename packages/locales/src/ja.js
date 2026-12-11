@@ -1047,6 +1047,8 @@ export const ja = {
   'mermaid/interactive/reset': '表示をリセット',
   'mermaid/parse/empty': '図が空です',
   'mermaid/parse/unknown-type': "不明な図の種類 '{keyword}'",
+  'mermaid/parse/line': "'{line}' は {type} 図の行ではありません",
+  'mermaid/mindmap/root': "'{label}' のインデントがルート '{root}' より深くありません: マインドマップのルートは 1 つで、ほかのノードはすべてルートより深くインデントします",
   'mermaid/flowchart/stray-end': "開いているサブグラフがないのに 'end' があります",
   'mermaid/flowchart/expected-link': "ノードの後にはリンクが必要ですが、'{rest}' でした",
   'mermaid/flowchart/expected-node': 'リンクの後にはノードが必要です',

@@ -1052,6 +1052,8 @@ export const fr = {
   'mermaid/interactive/reset': 'Réinitialiser la vue',
   'mermaid/parse/empty': 'diagramme vide',
   'mermaid/parse/unknown-type': "type de diagramme inconnu '{keyword}'",
+  'mermaid/parse/line': "'{line}' n'est pas une ligne d'un diagramme {type}",
+  'mermaid/mindmap/root': "'{label}' n'est pas plus en retrait que la racine '{root}' : une carte mentale a une seule racine, et chaque autre nœud est plus en retrait qu'elle",
   'mermaid/flowchart/stray-end': "'end' inattendu sans sous-graphe ouvert",
   'mermaid/flowchart/expected-link': "lien attendu après un nœud, trouvé '{rest}'",
   'mermaid/flowchart/expected-node': 'nœud attendu après un lien',

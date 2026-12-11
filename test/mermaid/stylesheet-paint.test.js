@@ -157,7 +157,10 @@ const SOURCES = [
   'erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    string id\n  }\n',
   'gantt\n  dateFormat YYYY-MM-DD\n  section A\n  one :done, a1, 2024-01-01, 3d\n  two :crit, a2, after a1, 2d\n  three :a3, after a2, 1d\n',
   'pie\n  "a" : 1\n  "b" : 2\n',
-  'journey\n  title t\n  section s\n    go: 5: me\n',
+  'journey\n  title t\n  section s\n    go: 5: me\n  section u\n    on: 3\n  section v\n    back: 1\n',
+  'timeline\n  title t\n  one : x : y\n  two : z\n  three : w\n',
+  'mindmap\n  root((r))\n    a\n      [b]\n    c)c(\n    {{d}}\n    ))e((\n    (f)\n',
+  'gitGraph\n  commit\n',
   'flowchart LR\n  A --> (\n',
 ];
 

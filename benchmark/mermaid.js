@@ -7,7 +7,7 @@
  *
  * 1. Coverage scorecard — over a curated corpus, the fraction of each
  *    diagram type that jaren-mermaid parses AND renders to SVG without
- *    error. Secondary types (mindmap, gitGraph, …) parse-accept into a
+ *    error. Secondary types (gitGraph, quadrantChart, …) parse-accept into a
  *    placeholder, counted honestly as "parsed, not laid out".
  *
  * 2. Parse-speed head-to-head — jaren-mermaid vs `@mermaid-js/parser`

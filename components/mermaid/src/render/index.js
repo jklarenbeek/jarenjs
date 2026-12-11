@@ -19,6 +19,9 @@ import { renderFlowchart } from './flowchart.js';
 import { renderSequence } from './sequence.js';
 import { renderGantt } from './gantt.js';
 import { renderStructure } from './structure.js';
+import { renderTimeline } from './timeline.js';
+import { layoutTimeline, layoutJourney } from '../layout/timeline.js';
+import { layoutMindmap } from '../layout/mindmap.js';
 import { renderPlaceholder } from './misc.js';
 import { errorVnode } from './error.js';
 import { mermaidErrorText } from '../messages.js';
@@ -43,6 +46,9 @@ export function layoutDiagram(doc, options = {}) {
     case 'gantt': return layoutGantt(doc.ast, { ...options, config: doc.config });
     case 'class':
     case 'er': return layoutStructure(doc.diagram, doc.ast);
+    case 'timeline': return layoutTimeline(doc.ast, doc.meta?.title);
+    case 'journey': return layoutJourney(doc.ast, doc.meta?.title);
+    case 'mindmap': return layoutMindmap(doc.ast, labelLayout(doc.config, options));
     default: return null;
   }
 }
@@ -145,6 +151,12 @@ export function diagramToVnode(docOrSource, options = {}) {
       case 'class':
       case 'er':
         return renderStructure(doc.diagram, doc.ast, theme, hash, options.messages);
+      case 'timeline':
+      case 'journey':
+        return renderTimeline(doc.diagram, doc.ast, theme, hash, doc.meta?.title);
+      case 'mindmap':
+        // a mindmap is drawn as a flowchart of its nodes, a line from each to its parent
+        return renderFlowchart(layoutMindmap(doc.ast, labelLayout(doc.config, options)), theme, hash, 'mermaid mm-svg mm-mindmap');
       default:
         return renderPlaceholder(doc.diagram, theme, hash, undefined, options.messages);
     }

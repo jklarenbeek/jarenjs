@@ -122,8 +122,8 @@ describe('parseMermaid: other types', function () {
   });
 
   it('parse-accepts secondary types as raw', function () {
-    const doc = parseMermaid('mindmap\n  root\n    child');
-    assert.equal(doc.diagram, 'mindmap');
+    const doc = parseMermaid('gitGraph\n  commit\n  commit');
+    assert.equal(doc.diagram, 'gitGraph');
     assert.ok(Array.isArray(doc.ast.lines));
   });
 });

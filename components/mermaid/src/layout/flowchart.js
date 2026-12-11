@@ -1028,7 +1028,7 @@ function measureLines(lines) {
  * @param {number} width
  * @returns {import('../label-text.js').LabelLine[]}
  */
-function wrapLine(line, width) {
+export function wrapLine(line, width) {
   if (lineWidth(line) <= width) return [line];
   if (typeof line === 'string') {
     const out = [];
@@ -1107,7 +1107,7 @@ const MARKER_SIZES = {
  * @param {string} dir the chart's direction
  * @returns {any}
  */
-function sizeNode(node, lines, dir) {
+export function sizeNode(node, lines, dir) {
   const shape = node.shape;
   // The state-diagram pseudo-states are fixed-size markers, never
   // label-sized boxes. An empty-labeled doublecircle cannot come from

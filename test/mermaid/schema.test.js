@@ -20,7 +20,8 @@ const CORPUS = [
   'stateDiagram-v2\n  [*] --> S\n  S --> [*]',
   'classDiagram\n  class Foo { +int x }',
   'erDiagram\n  A ||--o{ B : has',
-  'mindmap\n  root\n    child',
+  'mindmap\n  root((r))\n    child\n    ::icon(fa fa-book)\n    :::urgent',
+  'gitGraph\n  commit',
   'gantt\ntitle Plan\ndateFormat YYYY-MM-DD\nexcludes weekends\ntickInterval 1week\nweekday monday\n'
     + 'section Build\nDesign : done, a1, 2024-01-04, 3d\nShip : milestone, m1, after a1, 0d',
   'gantt\ndateFormat YYYY-MM-DD\nsection Build\nDesign : a1, 2024-01-04, 3d\nclick a1 href "https://x.test/p" call report(a1, "two words")\nclick a1,nope call go()',
@@ -55,6 +56,16 @@ describe('the DiagramDocument AST JSON Schema', function () {
       ...doc.ast,
       rules: { ...rules, tick: { amount: 0, unit: 'fortnight' } },
     }), false, 'a tick interval is a positive count of a documented unit');
+  });
+
+  it('accepts a timeline\'s, a journey\'s and a mindmap\'s tree against its own $defs entry', function () {
+    for (const [name, source] of [['timelineAst', 'timeline TD\ntitle T\na : x : y\nsection S\nb'], ['journeyAst', 'journey\ntitle T\na: 5: Me\nsection S\nb: none'],
+      ['mindmapAst', 'mindmap\n  r((root))\n    a\n    ::icon(i)\n    :::k\n    {{b}}']]) {
+      const validateTree = new JarenValidator().compile({ $schema: schema.$schema, $ref: `#/$defs/${name}`, $defs: schema.$defs });
+      const { ast } = parseMermaid(source);
+      assert.equal(validateTree(ast), true, source);
+      assert.equal(validateTree(name === 'mindmapAst' ? { nodes: [{ label: 'r', shape: 'blob', parent: null }] } : { ...ast, sections: [{ name: 'S' }] }), false, source);
+    }
   });
 
   it('describes a click statement, and accepts a tree written before they were read', function () {

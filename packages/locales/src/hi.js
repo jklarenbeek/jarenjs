@@ -1056,6 +1056,8 @@ export const hi = {
   'mermaid/interactive/reset': 'दृश्य रीसेट करें',
   'mermaid/parse/empty': 'खाली आरेख',
   'mermaid/parse/unknown-type': "अज्ञात आरेख प्रकार '{keyword}'",
+  'mermaid/parse/line': "'{line}' {type} आरेख की कोई पंक्ति नहीं है",
+  'mermaid/mindmap/root': "'{label}' मूल '{root}' से अधिक इंडेंट नहीं है: माइंडमैप का एक ही मूल होता है, और हर दूसरा नोड उससे अधिक इंडेंट होता है",
   'mermaid/flowchart/stray-end': "अनपेक्षित 'end', कोई सबग्राफ़ खुला नहीं है",
   'mermaid/flowchart/expected-link': "नोड के बाद लिंक अपेक्षित था, '{rest}' मिला",
   'mermaid/flowchart/expected-node': 'लिंक के बाद नोड अपेक्षित था',

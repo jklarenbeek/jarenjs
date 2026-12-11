@@ -1097,6 +1097,8 @@ export const ur = {
   'mermaid/interactive/reset': 'منظر ری سیٹ کریں',
   'mermaid/parse/empty': 'خالی خاکہ',
   'mermaid/parse/unknown-type': "نامعلوم خاکے کی قسم ⁨'{keyword}'⁩",
+  'mermaid/parse/line': "⁨'{line}'⁩ ⁨{type}⁩ خاکے کی کوئی سطر نہیں ہے",
+  'mermaid/mindmap/root': "⁨'{label}'⁩ جڑ ⁨'{root}'⁩ سے زیادہ اندر نہیں ہٹایا گیا: ذہنی نقشے کی ایک ہی جڑ ہوتی ہے، اور ہر دوسرا نوڈ اس سے زیادہ اندر ہٹا ہوتا ہے",
   'mermaid/flowchart/stray-end': "غیر متوقع ⁨'end'⁩، کوئی سب گراف کھلا نہیں ہے",
   'mermaid/flowchart/expected-link': "نوڈ کے بعد لنک متوقع تھا، ⁨'{rest}'⁩ ملا",
   'mermaid/flowchart/expected-node': 'لنک کے بعد نوڈ متوقع تھا',

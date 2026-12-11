@@ -163,10 +163,13 @@ filled start dot and an end ring around a dot, verbatim transition labels on the
 edges; a composite state as a frame around its own, a note beside its state), **class** and **ER** (boxes of
 compartments joined by their relations, with each end's triangle, diamond,
 arrowhead, lollipop or crow's foot, a class diagram's namespaces as frames and
-its notes beside them) and **gantt** (a real time
-axis — see below). Chart: **pie**. Parse-accepted with an
-honest "not yet laid out" placeholder: mindmap, gitGraph, journey,
-timeline, quadrantChart, requirement. The benchmark's coverage scorecard reports this
+its notes beside them) **gantt** (a real time
+axis — see below), **timeline** (its periods over an axis, what happened in
+each below it, under the boxes of its sections) and **journey** (its tasks,
+each over a face as high and as glad as its score) and **mindmap** (its root
+in the middle, its branches on both sides, each of its colour). Chart:
+**pie**. Parse-accepted with an honest "not yet laid out" placeholder:
+gitGraph, quadrantChart, requirement. The benchmark's coverage scorecard reports this
 without hiding gaps.
 
 
@@ -955,7 +958,10 @@ diagram's namespaces are read, drawn as frames, and its notes as boxes
 line of its namespace's `{` or `}` is read (`namespace N { class A }` read
 none, and `class A }` a class `A}`). A state diagram's note beside a state is
 drawn too, its tree carries `notes` where it has any, and it declares the
-state it names, as in Mermaid; it was read and dropped. And a namespace's name is refused as a
+state it names, as in Mermaid; it was read and dropped. A timeline and a
+journey are read into sections of periods or tasks, and a mindmap into its
+nodes, and drawn, their trees no longer the `lines` of their source; a line
+of no form is refused, as Mermaid refuses it, where a placeholder took any. And a namespace's name is refused as a
 class statement's is (`namespace note {`), as Mermaid refuses it.
 
 ## Exports

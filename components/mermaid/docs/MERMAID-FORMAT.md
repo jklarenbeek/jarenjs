@@ -44,7 +44,7 @@ Every parse returns a fresh, never-mutated object:
 | Field | Meaning |
 |-------|---------|
 | `$mermaid` | format version (`"0.1"`) |
-| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, or a secondary type name |
+| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, `timeline`, `journey`, `mindmap`, or a secondary type name |
 | `config` | plain-JSON config from front-matter + `%%{init}%%` (§3) |
 | `ast` | the type-specific AST (§4) |
 | `meta.hash` | `hashContent(source)` — FNV-1a 32-bit, base-36; the identity key across the suite |
@@ -1107,7 +1107,7 @@ height grows to hold the row.
 
 ### 4.5 Secondary types, and the pie renderer
 
-mindmap, gitGraph, journey, timeline, quadrantChart, requirement
+gitGraph, quadrantChart, requirement
 parse-accept into `{ diagram, lines[] }` and render an honest "not yet
 laid out" placeholder — counted in the coverage scorecard.
 
@@ -1121,13 +1121,66 @@ so this engine imports no other component. Without a renderer a pie
 renders the same placeholder, its second line reading "parsed — no pie
 renderer was injected".
 
+### 4.6 timeline / journey
+
+Timeline: `{ title, direction: "LR" | "TD", sections:[{ name, periods:[{ text,
+events[] }] }] }`. Journey: `{ title, sections:[{ name, tasks:[{ text, score,
+actors[] }] }] }`. `title` is null where no line writes one, and what stands
+before the first `section` line is in a section whose `name` is null.
+
+Both are read as Mermaid 11 reads them, and a line of no form is refused with
+its line (`mermaid/parse/line`):
+
+- A **period** is a line, and a `:` before a blank opens an event of it
+  (`2004 : Facebook : Google`), on its line or on lines of their own below it
+  (`: Google`); a `:` that ends a line takes the next line as its event. A `:`
+  before no blank is text in an event (`at 12:30`) and refused after a
+  period's text (`a:b`). `timeline TD` runs downward.
+- A **task** is `text: score`, then `: ` and who takes part, joined by commas
+  (`Make tea: 5: Me, Cat`). A score that is no number is null, and its task
+  draws no face.
+- A `#` that opens no entity code ends a title, a section's name, a period's or
+  a task's line as a comment, save in a timeline's title and its events, which
+  hold it. A keyword alone on its line (`title`, `section`) takes the next line
+  as its text, as it does in Mermaid.
+
+`toMermaid` prints a character that would end a text as its code: the `:`, `#`
+or `;` of a section's name or a task, a comma in the name of who takes part, a
+`:` before a blank in an event, and the first letter of a period or a task
+whose line a keyword would open.
+
+### 4.7 mindmap
+
+`{ nodes:[{ label, shape, parent, name?, icon?, class? }] }`, each node after
+its parent, `parent` the parent's position in `nodes` (null for the root).
+`shape` is `default` (a text with no brackets), `rect` (`[…]`), `round`
+(`(…)`), `circle` (`((…))`), `cloud` (`)…(`), `bang` (`))…((`) or `hexagon`
+(`{{…}}`); `name` is what stands before the brackets (`id1[text]`).
+
+It is read as Mermaid 11 reads it: a node's parent is the last node before it
+indented less, the first node is the root, and a later node indented no
+further than the root is refused (`mermaid/mindmap/root`). A text in brackets
+runs to the first closing bracket, or is quoted (`["a (b)"]`), and a quoted
+one in backticks is a markdown string (`` ["`**a**`"] ``); a text with no
+brackets runs to the end of its line, a `%%` in it included. A `::icon(…)` line
+gives the node before it its `icon`, a `:::` line its `class`; a line Mermaid
+reads no way (`a[x] b`, `a{x}`, an empty `[]`) is refused with its line
+(`mermaid/parse/line`). Mermaid's opening and closing brackets need not match
+(`(text]` is a cloud), and the shape is the one Mermaid gives the pair.
+
+`toMermaid` indents a node two blanks past its parent, writes a bracket in a
+text with no brackets as its code (`#40;`), and quotes a text in brackets
+where it holds a closing bracket or starts with a quote, a backtick or a `-`,
+its own `"` as `#34;`; a `default` node with a name prints as `name(-"text"-)`,
+which Mermaid reads as one of no brackets.
+
 ## 5. The bidirectional round trip
 
 `toMermaid(doc)` is a **canonical** printer (one closure per diagram
 type) and the reverse of `parseMermaid`. The normative contract:
 
 > **`parseMermaid(toMermaid(doc))` deep-equals `doc.ast`** for the
-> fully-modeled types (flowchart, sequence).
+> fully-modeled types (flowchart, sequence, timeline, journey, mindmap).
 
 The flowchart printer emits in a fixed order — node declarations (AST
 order) → subgraph membership → edges → classDef/class/style → click — and it is
@@ -1385,6 +1438,24 @@ by its padding, and above them by its title band, so a subgraph holding a
 node of the first rank or the first column would start above or left of the
 canvas; the layout then moves the whole diagram until every drawn frame keeps
 the canvas margin, as the right and bottom edges always did.
+**A mindmap stands its root in the middle**, its branches to its right in
+their order until half their height is placed and the rest to its left, each
+node in a column past its parent, its children centered on it. Every node
+keeps a band as tall as it, or as its children's bands, whichever is taller,
+so no node reaches into another's band and none overlaps another. A text wraps
+at 200px, Mermaid's `maxNodeWidth`, and the line from a parent to a child
+curves from the parent's side to the child's, thicker from the root. Mermaid
+lays a mindmap out by a force-directed layout, so the two drawings differ in
+where the nodes stand; an `icon` is kept in the tree and printed, not drawn.
+
+**A timeline stands its periods in columns over an axis**, what happened in
+each in boxes below it, each box as tall as the text it wraps; a `TD` one runs
+downward, its events beside their periods. A section is a box over its
+periods. **A journey stands its tasks in columns**, who takes part under each,
+over a face as high as its score (0 to 5, a higher score drawn at 5) and glad
+above 3, sad below it. A section, or a period or a task where no section has a
+name, takes one of three colours of the theme in turn.
+
 `compileMermaid(source).toLayout()` exposes the
 scene as a cached projection — reference-equal on repeated calls, null
 for types without a geometric layout, laid out with the options the
@@ -1427,8 +1498,17 @@ with a lollipop at one end also carries
 `data-lollipop="from"` or `"to"`: that end's `data-from` or `data-to` is the
 interface's written name, which is no node even where a class has the name,
 so a reader keys no node on it. A class or ER drawing's `<title>` says which
-it is, and its `<desc>` lists its relations as the source words them. A pie, a
-placeholder and an error draw no node. A node a `click` gave tooltip text carries
+it is, and its `<desc>` lists its relations as the source words them. A
+mindmap's node is a node of its position in `nodes` (`data-id="0"` for the
+root) and the line to it from its parent an edge (its position among the
+lines, the parent's position its `data-from`), both of the class of their
+branch's tone (`mm-tone-0` to `mm-tone-2`; the root takes none). A
+timeline and a journey draw every text whole, so neither draws a node: each is
+groups of the classes `mm-section`, `mm-item` (a period or a task) and
+`mm-event`, a colour of three on each (`mm-tone-0` to `mm-tone-2`, its
+section's, or its own where no section has a name), a task's face an `mm-face`,
+with what they hold listed in the drawing's `<desc>`. A pie, a placeholder and
+an error draw no node either. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
 SVG stays well-formed whatever it holds. A sequence, class or state diagram's note is a group with the

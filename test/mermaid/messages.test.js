@@ -98,6 +98,8 @@ const CASES = {
   'mermaid/er/relationship': 'erDiagram\n||--o{',
   'mermaid/pie/header': 'pie foo\n"a" : 1',
   'mermaid/pie/line': 'pie\na : 1',
+  'mermaid/parse/line': 'journey\nmake tea',
+  'mermaid/mindmap/root': 'mindmap\n  root\n  beside',
   'mermaid/click/no-id': G('a : a1, 2024-01-01, 1d\nclick'),
   'mermaid/click/href-unquoted': G('a : a1, 2024-01-01, 1d\nclick a1 href x'),
   'mermaid/click/href-unclosed': G('a : a1, 2024-01-01, 1d\nclick a1 href "x'),
@@ -153,7 +155,7 @@ const CHROME = {
   'mermaid/gantt/title-named': 'gantt\ntitle Plan\ndateFormat YYYY-MM-DD\nsection S\na : t1, 2024-01-01, 1d',
   'mermaid/gantt/empty': 'gantt\ndateFormat YYYY-MM-DD',
   'mermaid/placeholder/pie': 'pie\n"a" : 1',
-  'mermaid/placeholder/secondary': 'journey\ntitle A day',
+  'mermaid/placeholder/secondary': 'gitGraph\n  commit',
 };
 
 describe('mermaid messages', () => {
@@ -221,7 +223,7 @@ describe('mermaid messages', () => {
       [CHROME['mermaid/gantt/title-named'], ['<title>Gantt chart: Plan</title>', '<desc>1 task from 2024-01-01 to 2024-01-02.</desc>']],
       [CHROME['mermaid/gantt/empty'], ['An empty schedule.']],
       [CHROME['mermaid/placeholder/pie'], ['pie diagram', 'parsed — no pie renderer was injected']],
-      [CHROME['mermaid/placeholder/secondary'], ['journey diagram', 'parsed — not yet laid out in v1']]]) {
+      [CHROME['mermaid/placeholder/secondary'], ['gitGraph diagram', 'parsed — not yet laid out in v1']]]) {
       const svg = renderToString(renderMermaid(source));
       for (const word of words) assert.ok(svg.includes(word), `${word} in ${svg.slice(0, 200)}`);
     }

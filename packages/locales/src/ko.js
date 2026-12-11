@@ -1050,6 +1050,8 @@ export const ko = {
   'mermaid/interactive/reset': '보기 초기화',
   'mermaid/parse/empty': '빈 다이어그램입니다',
   'mermaid/parse/unknown-type': "알 수 없는 다이어그램 유형 '{keyword}'",
+  'mermaid/parse/line': "'{line}'은(는) {type} 다이어그램의 줄이 아닙니다",
+  'mermaid/mindmap/root': "'{label}'은(는) 루트 '{root}'보다 더 들여쓰지 않았습니다: 마인드맵의 루트는 하나이며, 다른 모든 노드는 루트보다 더 들여씁니다",
   'mermaid/flowchart/stray-end': "열린 하위 그래프가 없는데 'end'가 있습니다",
   'mermaid/flowchart/expected-link': "노드 뒤에는 링크가 필요하지만 '{rest}'이(가) 있습니다",
   'mermaid/flowchart/expected-node': '링크 뒤에는 노드가 필요합니다',

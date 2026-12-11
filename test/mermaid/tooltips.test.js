@@ -472,9 +472,10 @@ describe('tooltips — attach and teardown', () => {
       'Escape and scroll need a document to listen on');
     assert.strictEqual(noEvents.node('A').getAttribute('tabindex'), null);
 
-    // A placeholder, a pie without its renderer and a parse error draw no
-    // marked node or edge: nothing to point at.
-    for (const source of ['journey\n  title J\n  section S\n    a: 5: me', 'pie\n  "a" : 1', 'flowchart LR\n  A["x']) {
+    // A placeholder, a journey, whose texts are all drawn whole, a pie without
+    // its renderer and a parse error draw no marked node or edge: nothing to
+    // point at.
+    for (const source of ['gitGraph\n  commit', 'journey\n  title J\n  section S\n    a: 5: me', 'pie\n  "a" : 1', 'flowchart LR\n  A["x']) {
       const none = figure(source);
       const before = none.el.children.length;
       assert.strictEqual(attachDiagramTooltips(none.el, { document: none.document }), undefined, source);

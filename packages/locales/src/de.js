@@ -1052,6 +1052,8 @@ export const de = {
   'mermaid/interactive/reset': 'Ansicht zurücksetzen',
   'mermaid/parse/empty': 'leeres Diagramm',
   'mermaid/parse/unknown-type': "unbekannter Diagrammtyp '{keyword}'",
+  'mermaid/parse/line': "'{line}' ist keine Zeile eines Diagramms vom Typ {type}",
+  'mermaid/mindmap/root': "'{label}' ist nicht weiter eingerückt als die Wurzel '{root}': eine Mindmap hat eine Wurzel, und jeder andere Knoten ist weiter eingerückt als sie",
   'mermaid/flowchart/stray-end': "unerwartetes 'end' ohne offenen Subgraphen",
   'mermaid/flowchart/expected-link': "nach einem Knoten wird eine Verbindung erwartet, gefunden: '{rest}'",
   'mermaid/flowchart/expected-node': 'nach einer Verbindung wird ein Knoten erwartet',

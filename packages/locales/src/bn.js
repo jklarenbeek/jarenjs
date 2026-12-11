@@ -1058,6 +1058,8 @@ export const bn = {
   'mermaid/interactive/reset': 'ভিউ রিসেট করুন',
   'mermaid/parse/empty': 'খালি ডায়াগ্রাম',
   'mermaid/parse/unknown-type': "অজানা ডায়াগ্রামের ধরন '{keyword}'",
+  'mermaid/parse/line': "'{line}' {type} ডায়াগ্রামের কোনো লাইন নয়",
+  'mermaid/mindmap/root': "'{label}' মূল '{root}'-এর চেয়ে বেশি ইন্ডেন্ট করা নয়: একটি মাইন্ডম্যাপের একটিই মূল থাকে, এবং অন্য প্রতিটি নোড তার চেয়ে বেশি ইন্ডেন্ট করা হয়",
   'mermaid/flowchart/stray-end': "অপ্রত্যাশিত 'end', কোনো সাবগ্রাফ খোলা নেই",
   'mermaid/flowchart/expected-link': "নোডের পরে একটি লিংক প্রত্যাশিত ছিল, পাওয়া গেছে '{rest}'",
   'mermaid/flowchart/expected-node': 'লিংকের পরে একটি নোড প্রত্যাশিত ছিল',

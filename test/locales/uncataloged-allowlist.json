@@ -173,7 +173,8 @@
     ["mermaid mm-svg mm-gantt", "not-prose"]
   ],
   "components/mermaid/src/render/index.js": [
-    ["mermaid mm-svg mm-state", "not-prose"]
+    ["mermaid mm-svg mm-state", "not-prose"],
+    ["mermaid mm-svg mm-mindmap", "not-prose"]
   ],
   "components/mermaid/src/render/misc.js": [
     ["mermaid mm-svg", "not-prose"]
@@ -184,11 +185,15 @@
   "components/mermaid/src/render/structure.js": [
     ["mermaid mm-svg", "not-prose"]
   ],
+  "components/mermaid/src/render/timeline.js": [
+    ["mermaid mm-svg", "not-prose"]
+  ],
   "components/mermaid/src/theme.js": [
     ["\"trebuchet ms\", verdana, arial, sans-serif", "not-prose"]
   ],
   "components/mermaid/src/to-mermaid.js": [
-    ["end note", "not-prose"]
+    ["end note", "not-prose"],
+    ["timeline TD", "not-prose"]
   ],
   "components/play/src/component/view.js": [
     ["jplay-ex active", "not-prose"],
@@ -2238,7 +2243,7 @@
     ["Conformance is passed / total on that suite\\'s official test corpus where one exists. The \"Measured\" column is the run each row came from: a partial regeneration updates only the suites it ran.", "not-prose"],
     ["Each scenario against the rival that owns it: Turf for GeoJSON measurement, geolib for distance, Flatbush for the static box index.", "English-by-design-paragraph"],
     ["Every number below is derived from the same generated run as the suite page behind it — nothing here is typed by hand. \"Speed\" is the geometric mean of the per-scenario ratios against the fastest rival library, so a 10× win and a 10× loss average to parity rather than to 5×. Hand-written JavaScript, where a suite measures it, is a floor reference rather than a rival, and is reported on the suite page instead.", "English-by-design-paragraph"],
-    ["Flowchart, sequence, state, class, ER and gantt are fully laid out — gantt as a real time axis with bars, milestones and dependencies — and pie renders as a chart. Secondary types (mindmap, gitGraph) parse-accept and render an honest \"not yet laid out\" placeholder — counted, not hidden.", "not-prose"],
+    ["Flowchart, sequence, state, class, ER, gantt, timeline, journey and mindmap are fully laid out — gantt as a real time axis with bars, milestones and dependencies — and pie renders as a chart. Secondary types (gitGraph, quadrantChart, requirement) parse-accept and render an honest \"not yet laid out\" placeholder — counted, not hidden.", "not-prose"],
     ["Grouped per scenario, log scale — lower is better; the table below is the evidence.", "not-prose"],
     ["JOSL / TOML", "proper-noun"],
     ["JSLT", "proper-noun"],

@@ -1053,6 +1053,8 @@ export const hu = {
   'mermaid/interactive/reset': 'Nézet visszaállítása',
   'mermaid/parse/empty': 'üres diagram',
   'mermaid/parse/unknown-type': "ismeretlen diagramtípus: '{keyword}'",
+  'mermaid/parse/line': "'{line}' nem sora egy {type} diagramnak",
+  'mermaid/mindmap/root': "'{label}' nincs beljebb húzva, mint a(z) '{root}' gyökér: egy gondolattérképnek egy gyökere van, és minden más csomópont beljebb kezdődik nála",
   'mermaid/flowchart/stray-end': "váratlan 'end', nincs nyitott algráf",
   'mermaid/flowchart/expected-link': "egy csomópont után kapcsolat várt, talált: '{rest}'",
   'mermaid/flowchart/expected-node': 'egy kapcsolat után csomópont várt',

@@ -5,9 +5,9 @@
  * `DiagramDocument` envelope.
  *
  * Flowchart and sequence are fully modeled. The remaining
- * first-class types (class, ER, state, gantt, pie) plug in through
- * `TYPE_PARSERS`; secondary types (mindmap, gitGraph, journey, timeline,
- * quadrantChart) parse-accept into a geometry-free `rawAst` and are
+ * first-class types (class, ER, state, gantt, pie, journey, timeline,
+ * mindmap) plug in through `TYPE_PARSERS`; secondary types (gitGraph,
+ * quadrantChart, requirement) parse-accept into a geometry-free `rawAst` and are
  * counted honestly in the coverage scorecard.
  */
 
@@ -21,6 +21,8 @@ import { parseState } from './state.js';
 import { parseEr } from './er.js';
 import { parseGantt } from './gantt.js';
 import { parsePie } from './pie.js';
+import { parseJourney, parseTimeline } from './timeline.js';
+import { parseMindmap } from './mindmap.js';
 import { failWith } from '../errors.js';
 
 /** Keyword → canonical diagram type. */
@@ -49,6 +51,9 @@ const TYPE_PARSERS = {
   er: parseEr,
   gantt: parseGantt,
   pie: parsePie,
+  journey: parseJourney,
+  timeline: parseTimeline,
+  mindmap: parseMindmap,
 };
 
 /**

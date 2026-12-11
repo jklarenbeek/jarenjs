@@ -1050,6 +1050,8 @@ export const es = {
   'mermaid/interactive/reset': 'Restablecer vista',
   'mermaid/parse/empty': 'diagrama vacío',
   'mermaid/parse/unknown-type': "tipo de diagrama desconocido '{keyword}'",
+  'mermaid/parse/line': "'{line}' no es una línea de un diagrama {type}",
+  'mermaid/mindmap/root': "'{label}' no tiene más sangría que la raíz '{root}': un mapa mental tiene una sola raíz y cada otro nodo tiene más sangría que ella",
   'mermaid/flowchart/stray-end': "'end' inesperado sin ningún subgrafo abierto",
   'mermaid/flowchart/expected-link': "se esperaba un enlace después de un nodo, se encontró '{rest}'",
   'mermaid/flowchart/expected-node': 'se esperaba un nodo después de un enlace',

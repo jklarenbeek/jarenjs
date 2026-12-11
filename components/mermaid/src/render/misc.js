@@ -1,7 +1,7 @@
 //@ts-check
 /**
  * @file The placeholder a type this engine does not draw renders as: a
- * secondary type (mindmap, gitGraph, journey, timeline) says it was read
+ * secondary type (gitGraph, quadrantChart, requirement) says it was read
  * and not laid out, and draws nothing a reader can point at; a pie is
  * drawn by the renderer the host injects (charts' `mermaidPieRenderer`),
  * or by the placeholder when none was.

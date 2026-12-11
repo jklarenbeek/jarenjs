@@ -1050,6 +1050,8 @@ export const pt = {
   'mermaid/interactive/reset': 'Redefinir visualização',
   'mermaid/parse/empty': 'diagrama vazio',
   'mermaid/parse/unknown-type': "tipo de diagrama desconhecido '{keyword}'",
+  'mermaid/parse/line': "'{line}' não é uma linha de um diagrama {type}",
+  'mermaid/mindmap/root': "'{label}' não tem mais recuo do que a raiz '{root}': um mapa mental tem uma só raiz, e todos os outros nós têm mais recuo do que ela",
   'mermaid/flowchart/stray-end': "'end' inesperado sem subgrafo aberto",
   'mermaid/flowchart/expected-link': "esperava-se um link depois de um nó, encontrou-se '{rest}'",
   'mermaid/flowchart/expected-node': 'esperava-se um nó depois de um link',

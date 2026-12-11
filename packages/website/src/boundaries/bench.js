@@ -1021,7 +1021,7 @@ function mermaid(data, say) {
         cells: [type, `${data.scorecard[type]?.rendered} / ${data.scorecard[type]?.total}`],
         strong: type === 'flowchart' || type === 'sequence',
       })),
-      'Flowchart, sequence, state, class, ER and gantt are fully laid out — gantt as a real time axis with bars, milestones and dependencies — and pie renders as a chart. Secondary types (mindmap, gitGraph) parse-accept and render an honest "not yet laid out" placeholder — counted, not hidden.'));
+      'Flowchart, sequence, state, class, ER, gantt, timeline, journey and mindmap are fully laid out — gantt as a real time axis with bars, milestones and dependencies — and pie renders as a chart. Secondary types (gitGraph, quadrantChart, requirement) parse-accept and render an honest "not yet laid out" placeholder — counted, not hidden.'));
   }
   const profile = data.profile;
   if (profile !== undefined && profile !== null) {

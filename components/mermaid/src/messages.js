@@ -59,6 +59,8 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   // ——— parse diagnostics: any diagram ———
   'mermaid/parse/empty': 'empty diagram',
   'mermaid/parse/unknown-type': 'unknown diagram type \'{keyword}\'',
+  'mermaid/parse/line': '\'{line}\' is no line of a {type} diagram',
+  'mermaid/mindmap/root': '\'{label}\' is indented no further than the root \'{root}\': a mindmap has one root, and every other node is indented past it',
 
   // ——— parse diagnostics: flowchart, sequence, state, class, ER ———
   'mermaid/flowchart/stray-end': 'unexpected \'end\' with no open subgraph',

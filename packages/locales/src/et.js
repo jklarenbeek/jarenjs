@@ -1058,6 +1058,8 @@ export const et = {
   'mermaid/interactive/reset': 'Lähtesta vaade',
   'mermaid/parse/empty': 'tühi diagramm',
   'mermaid/parse/unknown-type': "tundmatu diagrammitüüp '{keyword}'",
+  'mermaid/parse/line': "'{line}' ei ole {type}-diagrammi rida",
+  'mermaid/mindmap/root': "'{label}' ei ole taandatud kaugemale kui juur '{root}': mõttekaardil on üks juur ja iga teine sõlm on taandatud sellest kaugemale",
   'mermaid/flowchart/stray-end': "ootamatu 'end' ilma avatud alamgraafita",
   'mermaid/flowchart/expected-link': "pärast sõlme oodati linki, leiti '{rest}'",
   'mermaid/flowchart/expected-node': 'pärast linki oodati sõlme',

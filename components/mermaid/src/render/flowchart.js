@@ -17,6 +17,7 @@ import {
 } from '@jarenjs/view/helpers';
 
 import { shapeAttributes, shapeStyle, textColor } from '../styles.js';
+import { TONES, toneTokens } from '../theme.js';
 import { readLabel, appendRun } from '../label-text.js';
 import { nodeMark, edgeMark, noteMark, withTooltip } from './marks.js';
 
@@ -223,26 +224,39 @@ function renderNote(node, t, fontSize, html) {
  * @returns {any}
  */
 function renderNode(node, t, fontSize, tooltip, html) {
+  // a mindmap's node takes its branch's colours
+  if (node.tone !== undefined) return renderNode({ ...node, tone: undefined, toned: node.tone % TONES }, toned(node.tone, t), fontSize, tooltip, html);
   const shapeEl = shapeVnode(node, t);
   // Mermaid draws a marker shape (a junction, a fork, …) without its label
-  if (MARKER_SHAPES.has(node.shape)) return group(nodeMark(node.id, 'n-' + node.id), withTooltip([shapeEl], tooltip));
+  const mark = nodeMark(node.id, 'n-' + node.id, node.toned === undefined ? null : `mm-tone-${node.toned}`);
+  if (MARKER_SHAPES.has(node.shape)) return group(mark, withTooltip([shapeEl], tooltip));
   const color = textColor(node.styles, t);
   if (html) {
     // a pseudo-state draws no label at all
     const label = node.lines.length === 0 || node.label === '' ? null
       : htmlLabel(node.x, node.y, node.w, node.h, node.lines, fontSize, 'mm-label', color ?? NODE_TEXT);
-    return group(nodeMark(node.id, 'n-' + node.id),
-      withTooltip(label === null ? [shapeEl] : [shapeEl, label], tooltip));
+    return group(mark, withTooltip(label === null ? [shapeEl] : [shapeEl, label], tooltip));
   }
   const cx = node.x + node.w / 2;
   const cy = node.y + node.h / 2;
-  const label = svgLabel(cx, cy, readLabel(node.label), fontSize,
+  // a mindmap's node is wrapped, and draws the lines it was measured for
+  const label = svgLabel(cx, cy, node.lines ?? readLabel(node.label), fontSize,
     color === null
       ? { class: 'mm-label', fill: t.nodeText }
       : { class: 'mm-label', fill: color, style: `fill:${color}` });
   // `data-id` is the stable identity an editor's event delegation and
   // hit-testing key on (MERMAID-FORMAT §7): the AST node id, verbatim.
-  return group(nodeMark(node.id, 'n-' + node.id), withTooltip([shapeEl, label], tooltip));
+  return group(mark, withTooltip([shapeEl, label], tooltip));
+}
+
+/**
+ * A theme's tokens with a tone's colours as the node's and the line's.
+ * @param {number} tone @param {Record<string,string>} t
+ * @returns {Record<string,string>}
+ */
+function toned(tone, t) {
+  const { fill, stroke, text } = toneTokens(tone, t);
+  return { ...t, nodeFill: fill, nodeStroke: stroke, nodeText: text, lineColor: stroke };
 }
 
 /**
@@ -268,6 +282,12 @@ function shapeVnode(node, t) {
   switch (node.shape) {
     case 'round':
       return rect(x, y, w, h, { rx: 8, ...common });
+    case 'mindmap':
+      // a mindmap's node of no brackets: filled, a line under it and no outline
+      return group({}, [
+        rect(x, y, w, h, { rx: 6, ...common, class: 'mm-node-shape mm-node-plain', stroke: 'none' }),
+        path(`M${x},${y + h} L${x + w},${y + h}`, { ...detailProps(common, attributes.stroke ?? null), 'stroke-width': 2 }),
+      ]);
     case 'stadium':
       return rect(x, y, w, h, { rx: h / 2, ...common });
     case 'subroutine':
@@ -532,6 +552,11 @@ function namedShape(shape, x, y, w, h, common, authoredStroke) {
  * @returns {any}
  */
 function renderEdge(e, t, fontSize, i, html) {
+  // a mindmap's line takes its branch's colour
+  if (e.tone !== undefined) {
+    const [, , ...parts] = renderEdge({ ...e, tone: undefined }, toned(e.tone, t), fontSize, i, html);
+    return group(edgeMark(i, e.from, e.to, 'e-' + i, `mm-tone-${e.tone % TONES}`), parts);
+  }
   // the line runs through every point the layout routed it by; each
   // marker aims along the segment it ends
   const points = e.points;

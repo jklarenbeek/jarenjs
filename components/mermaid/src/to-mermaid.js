@@ -42,6 +42,9 @@ const PRINTERS = {
   er: printEr,
   gantt: printGantt,
   pie: printPie,
+  journey: printJourney,
+  timeline: printTimeline,
+  mindmap: printMindmap,
 };
 
 /**
@@ -798,6 +801,106 @@ function printGantt(ast) {
   }
   // a tree written before `click` existed has no `clicks`
   for (const click of ast.clicks ?? []) out.push(printClick(click));
+  return out.join('\n') + '\n';
+}
+
+/** What opens a line as a comment or a keyword. */
+const RE_LINE_LEAD = /^(?:%|(?:title|section)(?=\s)|accTitle(?=\s*:)|accDescr(?=\s*[:{]))/i;
+
+/**
+ * A text as one line of a timeline or a journey holds it: a line break as
+ * `<br>`, each character that would end it as its code.
+ * @param {string} text
+ * @param {RegExp} ends what ends it there, an entity code aside
+ * @returns {string}
+ */
+function lineTextCoded(text, ends) {
+  return text.replaceAll('\n', '<br>').replace(ends, (c) => (c.length > 1 ? c : `#${c.charCodeAt(0)};`));
+}
+
+/** What opens a section or a period, a keyword or a comment there coded. @param {string} text */
+const leadCoded = (text) => (RE_LINE_LEAD.test(text) ? `#${text.charCodeAt(0)};${text.slice(1)}` : text);
+
+/**
+ * @param {any} ast
+ * @returns {string}
+ */
+function printJourney(ast) {
+  const out = ['journey'];
+  const text = (/** @type {string} */ words) => lineTextCoded(words, /#\w+;|[#:;]/g);
+  if (ast.title != null) out.push(`title ${lineTextCoded(ast.title, /#\w+;|[#;]/g)}`);
+  for (const section of ast.sections) {
+    if (section.name !== null) out.push(`section ${text(section.name)}`);
+    for (const task of section.tasks) {
+      // who takes part is read up to a `,`, and a score that is none as `?`
+      const actors = task.actors.map((/** @type {string} */ actor) => lineTextCoded(actor, /#\w+;|[#:;,]/g)).join(', ');
+      out.push(`${leadCoded(text(task.text))}: ${task.score ?? '?'}${actors === '' ? '' : `: ${actors}`}`);
+    }
+  }
+  return out.join('\n') + '\n';
+}
+
+/** A mindmap node's brackets, by its shape. @type {Record<string, [string, string]>} */
+const MINDMAP_BRACKETS = {
+  __proto__: /** @type {any} */ (null),
+  rect: ['[', ']'], round: ['(', ')'], circle: ['((', '))'], cloud: [')', '('], bang: ['))', '(('], hexagon: ['{{', '}}'], default: ['(-', '-)'],
+};
+
+/** What opens a mindmap line as another statement than a node. */
+const RE_MINDMAP_LEAD = /^(?:mindmap\b|::|%%|-\)|\(-)/i;
+
+/**
+ * A mindmap's nodes, one a line, each indented two blanks past its parent.
+ * @param {any} ast
+ * @returns {string}
+ */
+function printMindmap(ast) {
+  const out = ['mindmap'];
+  /** @type {number[]} */
+  const depths = [];
+  ast.nodes.forEach((/** @type {any} */ node, /** @type {number} */ i) => {
+    depths[i] = node.parent === null ? 1 : depths[node.parent] + 1;
+    const indent = '  '.repeat(depths[i]);
+    // a name or a text with no brackets ends at a bracket, and a line break is `<br>`
+    const bare = (/** @type {string} */ text) => {
+      const coded = text.replaceAll('\n', '<br>').replace(/[()[\]{}]/g, (c) => `#${c.charCodeAt(0)};`);
+      return coded === '' ? '#32;' : RE_MINDMAP_LEAD.test(coded) ? `#${coded.charCodeAt(0)};${coded.slice(1)}` : coded;
+    };
+    let line;
+    if (node.shape === 'default' && node.name === undefined) line = bare(node.label);
+    else {
+      const [open, close] = MINDMAP_BRACKETS[node.shape] ?? MINDMAP_BRACKETS.rect;
+      const { label } = node;
+      // a text in brackets is quoted where it holds one, opens with a quote
+      // or with a mark its bracket would take, or is none
+      const plain = label !== '' && !/[()\]}]|^["`-]/.test(label) && node.shape !== 'default';
+      const text = plain ? label : isMarkdownString(label)
+        ? `"\`${label.slice(1, -1).replaceAll('"', '#34;').replaceAll('`', '#96;')}\`"`
+        : `"${(label === '' ? ' ' : label).replaceAll('"', '#34;').replace(/^`/, '#96;')}"`;
+      line = `${node.name === undefined ? '' : bare(node.name)}${open}${text}${close}`;
+    }
+    out.push(indent + line);
+    if (node.icon !== undefined) out.push(`${indent}::icon(${node.icon})`);
+    if (node.class !== undefined) out.push(`${indent}:::${node.class}`);
+  });
+  return out.join('\n') + '\n';
+}
+
+/**
+ * @param {any} ast
+ * @returns {string}
+ */
+function printTimeline(ast) {
+  const out = [ast.direction === 'TD' ? 'timeline TD' : 'timeline'];
+  if (ast.title != null) out.push(`title ${ast.title.replaceAll('\n', '<br>')}`);
+  for (const section of ast.sections) {
+    if (section.name !== null) out.push(`section ${lineTextCoded(section.name, /#\w+;|:/g)}`);
+    for (const period of section.periods) {
+      // an event's `:` ends it before a blank, or at its end
+      out.push([leadCoded(lineTextCoded(period.text, /#\w+;|[#:]/g)),
+        ...period.events.map((/** @type {string} */ event) => lineTextCoded(event, /#\w+;|:(?=\s|$)/g))].join(' : '));
+    }
+  }
   return out.join('\n') + '\n';
 }
 

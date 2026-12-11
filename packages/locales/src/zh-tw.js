@@ -1050,6 +1050,8 @@ export const zhTW = {
   'mermaid/interactive/reset': '重設檢視',
   'mermaid/parse/empty': '圖表是空的',
   'mermaid/parse/unknown-type': "未知的圖表類型 '{keyword}'",
+  'mermaid/parse/line': "'{line}' 不是 {type} 圖表的行",
+  'mermaid/mindmap/root': "'{label}' 的縮排沒有超過根節點 '{root}'：心智圖只有一個根節點，其他每個節點的縮排都要超過它",
   'mermaid/flowchart/stray-end': "沒有開啟中的子圖，卻出現非預期的 'end'",
   'mermaid/flowchart/expected-link': "節點之後預期為連結，但找到 '{rest}'",
   'mermaid/flowchart/expected-node': '連結之後預期為節點',

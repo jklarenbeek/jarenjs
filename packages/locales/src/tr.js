@@ -1049,6 +1049,8 @@ export const tr = {
   'mermaid/interactive/reset': 'Görünümü sıfırla',
   'mermaid/parse/empty': 'boş diyagram',
   'mermaid/parse/unknown-type': "bilinmeyen '{keyword}' diyagram türü",
+  'mermaid/parse/line': "'{line}' bir {type} diyagramı satırı değil",
+  'mermaid/mindmap/root': "'{label}', kök '{root}' düğümünden daha fazla girintili değil: bir zihin haritasının tek kökü vardır ve diğer her düğüm ondan daha fazla girintilidir",
   'mermaid/flowchart/stray-end': "açık bir alt çizge yokken beklenmeyen 'end'",
   'mermaid/flowchart/expected-link': "bir düğümden sonra bağlantı bekleniyordu, bulunan: '{rest}'",
   'mermaid/flowchart/expected-node': 'bir bağlantıdan sonra düğüm bekleniyor',
