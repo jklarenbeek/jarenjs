@@ -34,13 +34,13 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
 
   const html = scene.htmlLabels === true;
 
-  // Subgraph frames first (behind nodes). The title band holds one line: a
+  // Subgraph frames first (behind nodes), one in another after it. The title band holds one line: a
   // title's line breaks draw as the spaces SVG text and an unwrapped HTML
   // label make of them.
-  for (const sg of scene.subgraphs) {
+  for (const sg of scene.subgraphs.slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (a.depth ?? 0) - (b.depth ?? 0))) {
     if (sg.w === 0) continue;
     const title = sg.label ? titleLine(readLabel(sg.label)) : null;
-    children.push(group({ class: 'mm-cluster', key: 'sg-' + sg.id }, [
+    children.push(group({ class: 'mm-cluster', key: 'sg-' + sg.id, 'data-subgraph': sg.id }, [
       rect(sg.x, sg.y, sg.w, sg.h, {
         rx: 6, class: 'mm-cluster-rect',
         fill: t.clusterFill, stroke: t.clusterStroke, 'stroke-width': 1,

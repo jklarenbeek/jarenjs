@@ -85,9 +85,9 @@ function erEnd(card) {
     const many = /[{}]/.test(text);
     return text.includes('o') ? many ? 'zero-or-more' : 'zero-or-one' : many ? 'one-or-more' : 'one';
   }
-  if (text === 'one or zero' || text === 'zero or one') return 'zero-or-one';
-  if (text === 'only one' || text === 'one' || text === '1') return 'one';
-  return ['one or more', 'one or many', 'many(1)', '1+'].includes(text) ? 'one-or-more' : 'zero-or-more';
+  if (/^(?:one or zero|zero or one)$/.test(text)) return 'zero-or-one';
+  if (/^(?:only one|one|1)$/.test(text)) return 'one';
+  return /^(?:one or more|one or many|many\(1\)|1\+)$/.test(text) ? 'one-or-more' : 'zero-or-more';
 }
 
 /** @param {string[]} lines @param {number} [weight] */
@@ -145,11 +145,14 @@ function boxOf(annotation, heading, compartments) {
   return { w: Math.ceil(w), h: y, rules, texts };
 }
 
+/** A member's text that names a generic. */
+const RE_GENERIC = /~.*~/;
+
 /** @param {any} c a class of the tree */
 const classBox = (c) => {
   const name = c.label ?? c.name;
   const cells = (/** @type {string} */ kind) => c.members.filter((/** @type {any} */ m) => m.kind === kind)
-    .map((/** @type {any} */ m) => [`${m.visibility ?? ''}${/~.*~/.test(m.text) ? genericText(m.text, '<', '>') : m.text}`]);
+    .map((/** @type {any} */ m) => [(m.visibility ?? '') + (RE_GENERIC.test(m.text) ? genericText(m.text, '<', '>') : m.text)]);
   // Mermaid draws a class's first annotation, and only that one
   return boxOf(c.annotations?.[0] ?? null, c.generic == null ? name : `${name}<${genericText(c.generic, '<', '>')}>`,
     [cells('attribute'), cells('method')]);

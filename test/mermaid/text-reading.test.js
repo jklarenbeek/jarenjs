@@ -115,7 +115,7 @@ describe('class and ER boxes and relations read their text', () => {
   });
 
   it('draws an empty ER relationship label as nothing, as a class relation without a label', () => {
-    for (const source of ['erDiagram\nA ||--o{ B : ""', 'classDiagram\nA --> B']) assert.ok(!svgOf(source).includes('mm-edge-label'), source);
+    for (const source of ['erDiagram\nA ||--o{ B : ""', 'classDiagram\nA --> B']) assert.ok(!svgOf(source).includes('class="mm-edge-label'), source);
     assert.ok(svgOf('erDiagram\nA ||--o{ B : ""').includes('<desc>relationships: A ||--o{ B</desc>'));
     assert.ok(svgOf('classDiagram\nA --> B').includes('<desc>relations: A --&gt; B</desc>'));
     const labelled = svgOf('erDiagram\nA ||--o{ B : has');

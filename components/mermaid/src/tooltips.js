@@ -58,6 +58,8 @@ const attached = new WeakMap();
 /** Monotonic suffix so two diagrams on one page never share a tooltip id. */
 let serial = 0;
 
+/** A subgraph's frame, which a flowchart link may join. */
+const FRAME = '.mm-cluster[data-subgraph]';
 /** A node group, whatever the diagram type draws it as (`render/marks.js`). */
 const NODE = '.mm-node[data-id]';
 /** An edge element: a flowchart link, a sequence message, a class or ER relation, a gantt dependency. */
@@ -105,6 +107,10 @@ function describeTargets(svg) {
     const label = fullLabel(node) ?? labelOf(node, '.mm-label');
     labels.set(id, label);
     names.set(id, label || displayId(id));
+  }
+  for (const frame of svg.querySelectorAll(FRAME)) {
+    const id = frame.getAttribute('data-subgraph');
+    if (!names.has(id)) names.set(id, labelOf(frame, '.mm-cluster-label') || displayId(id));
   }
   /** @type {Map<string, string[]>} */
   const into = new Map();

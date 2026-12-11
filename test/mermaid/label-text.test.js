@@ -229,7 +229,7 @@ describe('subgraph frames inside the canvas', () => {
     }
     const nested = compileMermaid('flowchart TD\n  A --> B\n  subgraph O [outer]\n    B\n    subgraph I [inner]\n      C\n    end\n  end\n  B --> C').toLayout();
     assert.ok(inside(nested));
-    assert.deepEqual(nested.subgraphs.map((/** @type {any} */ s) => [s.id, s.x, s.y]), [['I', 12, 149.6], ['O', 12, 60.8]]);
+    assert.deepEqual(nested.subgraphs.map((/** @type {any} */ s) => [s.id, s.x, s.y]), [['I', 30, 149.6], ['O', 12, 60.8]]);
   });
 
   it('moves nothing when every frame is already inside the margin', () => {

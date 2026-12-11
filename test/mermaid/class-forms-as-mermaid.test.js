@@ -80,14 +80,14 @@ describe('classDiagram — where a backtick name starts', () => {
     assert.deepEqual(classes(C('class `#126;A`')), [['#126;A', null, null, 0]]);
   });
 
-  it('prints such a first character, and every `~` of a name, as its entity code, which both readers read and the panel draws as the character', () => {
+  it('prints such a first character, and every `~` of a name, as its entity code, which both readers read and the box draws as the character', () => {
     assert.equal(printed('~A'), 'classDiagram\nclass `#126;A`\n');
     assert.equal(printed('A~B'), 'classDiagram\nclass `A#126;B`\n');
     assert.equal(printed('note A'), 'classDiagram\nclass `#110;ote A`\n');
     assert.equal(printed('<<A'), 'classDiagram\nclass `#60;#60;A`\n');
     assert.equal(printed('"A"'), 'classDiagram\nclass `#34;A"`\n');
     assert.deepEqual(classes(printed('~A')), [['#126;A', null, null, 0]]);
-    assert.deepEqual(drawn(printed('~A')), ['Class diagram', '~A']);
+    assert.deepEqual(drawn(printed('~A')), ['~A']);
   });
 
   it('prints a bare name Mermaid reads as a keyword in backticks, its first character coded', () => {
@@ -201,12 +201,12 @@ describe('classDiagram — a class\'s `<<annotation>>`', () => {
   });
 
   it('draws the first annotation as «text» above the name, as Mermaid draws it', () => {
-    assert.deepEqual(drawn(C('class A {\n <<interface>>\n +x\n}')), ['Class diagram', '«interface»', 'A', '+x']);
-    assert.deepEqual(drawn(C('class A {\n <<a>>\n <<b>>\n}')), ['Class diagram', '«a»', 'A']);
-    assert.deepEqual(drawn(C('class A~T~ <<abstract>>')), ['Class diagram', '«abstract»', 'A&lt;T&gt;']);
-    assert.deepEqual(drawn(C('class A {\n<<a#59;b>>\n}')), ['Class diagram', '«a;b»', 'A']);
+    assert.deepEqual(drawn(C('class A {\n <<interface>>\n +x\n}')), ['«interface»', 'A', '+x']);
+    assert.deepEqual(drawn(C('class A {\n <<a>>\n <<b>>\n}')), ['«a»', 'A']);
+    assert.deepEqual(drawn(C('class A~T~ <<abstract>>')), ['«abstract»', 'A&lt;T&gt;']);
+    assert.deepEqual(drawn(C('class A {\n<<a#59;b>>\n}')), ['«a;b»', 'A']);
     // the annotation takes a row's height in the box
     const height = (/** @type {string} */ s) => Number(renderToString(renderMermaid(s)).match(/height="(\d+)"/)?.[1]);
-    assert.equal(height(C('class A {\n <<x>>\n}')) - height(C('class A')), 22);
+    assert.equal(height(C('class A {\n <<x>>\n}')) - height(C('class A')), 20);
   });
 });

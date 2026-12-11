@@ -1257,10 +1257,22 @@ beside it, and an end off the middle of a round node or a diamond meets
 its outline. Past 5000 waypoints in one chart (diagram text
 is untrusted) every edge is drawn straight.
 
+**A subgraph is a frame, a column of its own over the ranks of its members.**
+No node outside it stands in it, the frame of a subgraph in another stands
+inside that one's, and no other two overlap; the gap between two ranks grows
+to hold the frames that end and begin there, and a frame is as wide as its
+title. A link to a subgraph, or from one, ends at its frame, as Mermaid
+draws it: it is drawn to a node the frame's ranks begin with (or from one
+they end with) and cut where it meets the frame, and every such node ranks
+after (or before) the link's other end. The tree lists such a subgraph's id
+among its nodes, where a link names it, and no node is drawn for it; a
+subgraph that holds no node is drawn as that node.
+
 The written order of each rank is kept unless a few barycenter sweeps
 find an order that crosses strictly fewer edges; such an order keeps the
-members of a subgraph side by side in their rank, and one that would let
-a frame reach over more nodes is dropped. In a chart with waypoints each
+members of a subgraph side by side in their rank. In a chart with subgraphs
+the frames keep theirs over all their ranks, and the nodes and frames then
+move toward what they are linked to. In any other chart with waypoints each
 node then moves onto the mean of the nodes right above that feed it (a
 node fed only by long edges, onto their waypoints), keeping its rank's
 order and gaps, and the waypoints take the places nearest their own
@@ -1370,7 +1382,9 @@ the index is the edge's AST position — which is also its docPath tail,
 so a click maps to a document member without translation. These are
 plain data props on the vnodes: SSR emits them, event delegation reads
 them, and the state renderer's root additionally carries the
-`mm-state` class for theming.
+`mm-state` class for theming. A subgraph's frame is a group with the class
+`mm-cluster` and `data-subgraph` its id, which a link to the subgraph carries
+as its `data-from` or `data-to`.
 
 Every other type that draws something a reader can point at writes the same
 markers (`src/render/marks.js`): a node is a group with the class `mm-node`

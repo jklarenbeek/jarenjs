@@ -262,8 +262,8 @@ const PINS = {
     assert.deepStrictEqual(tasks, [['Design', '2024-01-04', '2024-01-09'], ['Implement', '2024-01-09', '2024-01-16'],
       ['Review', '2024-01-16', '2024-01-18'], ['Launch', '2024-01-18', '2024-01-18']]);
   },
-  'mermaid-class': ({ source: r }) => assert.strictEqual(seen(r), 'Class diagram Shape +String name +area() Number Circle +Number radius Square +Number side relations Shape <|-- Circle Shape <|-- Square'),
-  'mermaid-er': ({ source: r }) => assert.strictEqual(seen(r), 'Entity–relationship CUSTOMER int id PK string email ORDER int id PK int customer_id FK LINE_ITEM relationships CUSTOMER ||--o{ ORDER : places ORDER ||--|{ LINE_ITEM : contains'),
+  'mermaid-class': ({ source: r }) => assert.strictEqual(seen(r), 'Class diagram relations: Shape <|-- Circle; Shape <|-- Square Shape +String name +area() Number Circle +Number radius Square +Number side'),
+  'mermaid-er': ({ source: r }) => assert.strictEqual(seen(r), 'Entity–relationship relationships: CUSTOMER ||--o{ ORDER : places; ORDER ||--|{ LINE_ITEM : contains places contains CUSTOMER int id PK string email ORDER int id PK int customer_id FK LINE_ITEM'),
   // ——— Charts ———
   'charts-pie': ({ source: r }) => assert.match(seen(r), /validate \(42\.0%\) json \(25\.0%\) view \(18\.0%\) md \(15\.0%\)$/),
   'charts-bar': ({ source: r }) => assert.match(seen(r), /jaren — ~2 kB: 0\.11 jaren — ~40 kB: 2\.3 jaren — ~90 kB: 10\.7 rival — ~2 kB: 0\.43 rival — ~40 kB: 6\.1 rival — ~90 kB: 38\.4$/),

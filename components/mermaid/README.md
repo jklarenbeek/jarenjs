@@ -939,7 +939,11 @@ diagram is its scene, where it was none. A `direction LR` line (`TB`, `BT`,
 `RL`) in a class, ER or state diagram turns its drawing, and its tree carries
 it as `direction`; it was read and dropped. A chart with a cycle starts at
 its first node (`A --> B --> A` draws `A` above `B`), where the cycle's
-first node stood below the rest and the first rank was empty.
+first node stood below the rest and the first rank was empty. A link to a
+subgraph, or from one, ends at its frame, as in Mermaid, where it joined a
+second box named after the subgraph; a subgraph in another is drawn inside its
+frame; and no frame reaches over another or over a node outside it
+(MERMAID-FORMAT §6). A frame's group carries `data-subgraph`.
 
 ## Exports
 

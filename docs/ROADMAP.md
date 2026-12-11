@@ -298,10 +298,8 @@ delete it or fix it.
     side, would fix it);
   - a self-loop's arc and label, and the second line of a two-way pair, do
     not make room for themselves among the nodes of their rank;
-  - a subgraph frame is the box around its members across their ranks, so
-    it can reach over a node another rank places under it, and the frame of
-    a subgraph holding another does not enclose the inner one's members
-    (subgraph clustering);
+  - a subgraph's own `direction` is kept in its tree and not drawn, and a
+    link between two nodes may cross a frame's corner or its title on its way;
   - a node follows only the ranks above it (no bottom-up pass), and a long
     edge's waypoints yield to the nodes: a bundle of long edges into one node
     wraps around the outside of the chart (real coordinate assignment,

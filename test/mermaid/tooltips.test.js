@@ -718,7 +718,7 @@ describe('tooltips — the plugin opts in, and only then', () => {
 describe('markers — one contract, and no type reaches another type\'s code', () => {
   it('marks every type through the one module, which no renderer passes another renderer through', () => {
     const read = (file) => readFileSync(new URL(`../../components/mermaid/src/${file}`, import.meta.url), 'utf8');
-    for (const file of ['flowchart', 'sequence', 'gantt', 'misc']) {
+    for (const file of ['flowchart', 'sequence', 'gantt', 'structure']) {
       const siblings = [...read(`render/${file}.js`).matchAll(/from '\.\/([\w-]+)\.js'/g)].map((m) => m[1]);
       assert.deepStrictEqual(siblings, ['marks'], `render/${file}.js imports no other renderer`);
     }
