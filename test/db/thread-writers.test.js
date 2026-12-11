@@ -181,7 +181,7 @@ describe('two stores of one file on one thread', native, () => {
     });
   });
 
-  it('the synchronous surface answers values: it waits for the busy file on the thread, as it always did', async () => {
+  it('the synchronous surface answers values: it is refused at once, naming the transaction', async () => {
     await twoStores(async (a, b) => {
       /** @type {any} */
       let refused;
@@ -191,8 +191,9 @@ describe('two stores of one file on one thread', native, () => {
           { mode: 'immediate' }), (error) => { refused = error; return true; });
       });
       assert.equal(refused?.code, 'JD2005', String(refused));
-      assert.doesNotMatch(refused.message, /on the same file in this thread/);
-    }, { busyTimeout: 200 });
+      assert.equal(refused.class, 'busy');
+      assert.match(refused.message, /a transaction of .* holds the write lock on the same file in this thread/);
+    });
   });
 
   it('the owner lease\'s timer renewal waits for the other store\'s transaction and lands after it', async () => {

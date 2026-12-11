@@ -61,6 +61,7 @@ import { platformUuid, resolveRuntime } from '@jarenjs/core/runtime';
 
 import { DbCompileError, DbRuntimeError } from './errors.js';
 import { useStatementOnce } from './driver.js';
+import { writeTransaction } from './thread-writers.js';
 import { NAMESPACE, OWNER_TABLE, namespaceOfName } from './engine-metadata.js';
 import { readOptions } from './options.js';
 
@@ -1023,7 +1024,7 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
     ? { owner: null, expiresAt: null }
     : { owner: String(row.owner), expiresAt: Number(row.expiresAt) });
   return {
-    acquire: () => connection.transaction((/** @type {any} */ scope) => chain(scope.exec(strategy.ensure), () =>
+    acquire: () => writeTransaction(connection, (/** @type {any} */ scope) => chain(scope.exec(strategy.ensure), () =>
       chain(one(scope, strategy.read), (row) => {
         const at = now();
         if (row !== undefined && row !== null && String(row.holder) !== holder && Number(row.expiresAt) > at) {
@@ -1038,7 +1039,7 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
             return chain(clearReachedLapsed(scope, connection.dialect, strategy, connection.dialect.owner, at), () =>
               chain(run(scope, strategy.take, [owner.id, holder, at + leased.leaseMs]), () => { taken = true; }));
           });
-      })), undefined, 'immediate'),
+      }))),
     renew: (/** @type {any} */ scope) => chain(run(scope, strategy.renew, [now() + leased.leaseMs, holder]), (result) => {
       if (Number(result?.changes ?? 0) > 0) return undefined;
       return chain(one(scope, strategy.read), (row) => {
@@ -1050,7 +1051,8 @@ export function migrationLease(connection, owner, now, discard = undefined, iden
             + `${printed(current.expiresAt)}; the link rolled back whole, and the links before it stand`, current, true);
       });
     }),
-    release: () => (taken ? quietly(() => chain(run(connection, strategy.release, [holder]), () => { taken = false; })) : undefined),
+    release: () => (taken ? quietly(() => chain(writeTransaction(connection, (/** @type {any} */ scope) => run(scope, strategy.release, [holder])),
+      () => { taken = false; })) : undefined),
   };
 }
 

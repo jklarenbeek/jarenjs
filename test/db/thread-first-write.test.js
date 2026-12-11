@@ -6,9 +6,10 @@
  * for that transaction's end without holding the thread — Node's driver
  * here, Bun's in thread-writers.test.js — bounded by its store's busy
  * timeout; one that read first holds a snapshot no wait can save, and is
- * refused at once, naming what it met; a call that answers a value waits on
- * the thread, as it always did; and a call nobody awaited, whose
- * transaction settled while it waited, writes nothing.
+ * refused at once, naming what it met; a call that answers a value is
+ * refused at once, naming it, where such a transaction holds the lock, and
+ * waits on the thread for another process's; and a call nobody awaited,
+ * whose transaction settled while it waited, writes nothing.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -309,6 +310,14 @@ function openEntry(path) {
   };
 }
 
+/** A refusal of a call that answers a value, at once. @param {any} error @param {string} namespace - the holder's */
+const heldByThread = (error, namespace) => {
+  assert.equal(error?.code, 'JD2005', String(error?.stack));
+  assert.equal(error.class, 'busy');
+  assert.match(error.message, new RegExp(`a (transaction|call) of the store of namespace '${namespace}' holds the write lock on the same file in this thread, `
+    + 'and a call that answers a value cannot wait'));
+};
+
 describe('no wait can save it, or none is left', native, () => {
   it('a transaction that read first is refused at once, naming the holder, and a retry lands after it', async () => {
     await twoStores(async (a, b) => {
@@ -411,7 +420,7 @@ describe('no wait can save it, or none is left', native, () => {
     }, { busyTimeout: 400 });
   });
 
-  it('a call that answers a value waits on the thread, as it always did', async () => {
+  it('a call that answers a value is refused at once, naming the holder', async () => {
     await twoStores(async (a, b) => {
       /** @type {Array<[string, (tx: any) => any]>} */
       const calls = [
@@ -426,9 +435,9 @@ describe('no wait can save it, or none is left', native, () => {
           try { call(tx); }
           finally { waited = performance.now() - started; }
         });
-        assert.equal(run.error?.code, 'JD2005', `${what}: ${run.error}`);
-        assert.doesNotMatch(run.error.message, /waited/);
-        assert.ok(waited >= 190, `${what} was refused after ${Math.round(waited)} ms`);
+        heldByThread(run.error, 'a');
+        assert.equal(run.error.retryable, true);
+        assert.ok(waited < 100, `${what} was refused after ${Math.round(waited)} ms`);
       }
       // nor does a promise made inside a synchronous body, which ends before it could wait
       /** @type {any} */
@@ -440,10 +449,9 @@ describe('no wait can save it, or none is left', native, () => {
         });
         refused = await refused;
       });
-      assert.equal(refused?.code, 'JD2005', String(refused));
-      assert.doesNotMatch(refused.message, /waited/);
+      heldByThread(refused, 'a');
       assert.deepEqual(await b.collection('items').all(), []);
-    }, { busyTimeout: 200 });
+    });
   });
 
   it('a call inline on the transaction\'s own synchronous extent waits on the thread, as it always did', async () => {

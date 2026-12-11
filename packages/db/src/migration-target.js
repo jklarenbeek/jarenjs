@@ -9,6 +9,7 @@ import { logicalSql, physicalSql, sameCatalogSql, unspelledName } from './namesp
 import { comparableDeclaredSql } from './schema-sql.js';
 import { canonicalizeJson } from '@jarenjs/json/canonical';
 import { isJsonObject } from '@jarenjs/core/object';
+import { afterThreadWriters, waitBeforeWriting, writeLockFree } from './thread-writers.js';
 
 const migrationOwners = new WeakMap();
 /** Preserve borrowed-handle identity through an exclusively owned facade.
@@ -20,6 +21,28 @@ const discarded = new WeakSet();
  * discarding its session: one that may still hold a session lock the run
  * could not release. @param {any} connection */
 export const discardAtClose = (connection) => { discarded.add(migrationOwnerOf(connection)); };
+
+/**
+ * Have the transactions of a connection a run opened wait for another
+ * store's transaction of this thread that holds the file's write lock,
+ * without holding the thread that transaction needs to go on: only where
+ * the connection waits for a busy file on the thread (Node's and Bun's),
+ * and its driver names the file. Past the busy timeout the run is refused,
+ * busy, as its own wait for the lock would have been.
+ * @param {any} driver @param {any} connection @param {number} busyTimeout
+ * @returns {any} value-or-promise
+ */
+function waitForThreadWriters(driver, connection, busyTimeout) {
+  if (connection.synchronous !== true || typeof driver.databaseIdentity !== 'function') return null;
+  return chain(driver.databaseIdentity(connection), (/** @type {string | null} */ file) => {
+    if (file === null || file === undefined) return;
+    waitBeforeWriting(connection, (scope, start) => afterThreadWriters(file, connection, () => writeLockFree(scope, busyTimeout), busyTimeout, start, (names) => {
+      throw Object.assign(new DbCompileError('JD0023', `the database is busy or locked: the run waited ${busyTimeout} ms for `
+        + `${names.join(' and ')} on the same file in this thread, which held the write lock all that time — a transaction that `
+        + 'awaits this run waits for itself'), { class: 'busy', retryable: true });
+    }));
+  });
+}
 
 /** Catalog-local names include their owner; column/policy names can repeat.
  * @param {any} object @returns {string} */
@@ -82,8 +105,9 @@ export function withMigrationConnection(target, run) {
     }, 'a migration')
     : run(connection);
   if (borrowed) return ownedRun(target.connection);
+  const busyTimeout = target.busyTimeout ?? 5000;
   try {
-    return toPromise(chain(target.driver.open(target.path ?? ':memory:', { timeout: target.busyTimeout ?? 5000 }), (connection) => {
+    return toPromise(chain(target.driver.open(target.path ?? ':memory:', { timeout: busyTimeout }), (connection) => {
       const close = () => connection.close(discarded.has(connection) ? { discard: true } : undefined);
       const finish = (value) => chain(close(), () => value);
       const fail = (error) => {
@@ -95,7 +119,10 @@ export function withMigrationConnection(target, run) {
         throw error;
       };
       let result;
-      try { result = chain(enforceForeignKeys(connection), () => ownedRun(connection)); }
+      try {
+        result = chain(enforceForeignKeys(connection), () =>
+          chain(waitForThreadWriters(target.driver, connection, busyTimeout), () => ownedRun(connection)));
+      }
       catch (error) { return fail(error); }
       return isThenable(result) ? result.then(finish, fail) : finish(result);
     }));

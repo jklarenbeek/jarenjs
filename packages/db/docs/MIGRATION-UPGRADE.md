@@ -5606,6 +5606,26 @@ them (POSTGRESQL.md). SQLite is as it was.
 - A link between two models that bound such a member differently plans the
   index's drop and create beside its other steps.
 
+## 142. A migration run waits for the thread's stores, and a synchronous write says whose lock it met
+
+With the Node or Bun driver, a `migrate()` run begun while a store of its
+thread held the file's write lock in a transaction waited for that lock on
+the thread the transaction needed to commit: after 5 seconds with the loop
+standing still, it was refused `JD0023`. A write of `store.sync` met the same.
+
+- A run that opens its own connection now waits for the transaction's end with
+  the loop turning, each link as it begins, and then runs. So do
+  `adoptMigrationHistory`, a run's owner lease and its notice. Past its
+  `busyTimeout` it is refused `JD0023` (`class: 'busy'`) as before, naming the
+  transaction.
+- A write that answers a value (`store.sync`, `tx.sync`, `tx.sql`) is refused
+  `JD2005` (`class: 'busy'`, retryable) at once where another store's
+  transaction in the thread is known to hold the lock, since it could not end
+  while the write waited. It was refused the same, after its busy timeout. A
+  lock of another process is waited for as before.
+- A borrowed connection, the worker, pool and process drivers and PostgreSQL
+  are unchanged.
+
 ## Measured costs
 
 Exact identity stores complete canonical documents and model endpoints, so

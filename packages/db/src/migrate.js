@@ -67,6 +67,7 @@ import { nonCodePointEncoding, verifyPhysical, namespacePrograms, heldPrograms, 
 import { CURRENT_SPELLING, PROGRAM_SPELLINGS } from './dialects/program-spellings.js';
 import { STORED_ROW } from './dialects/invariant-sql.js';
 import { PREFIX_CHARACTERS } from './text-prefix.js';
+import { writeTransaction } from './thread-writers.js';
 import { walkPhysicalRows, transformPhysicalRows } from './physical-transform.js';
 import {
   MIGRATION_VERSION, isPerDocumentAssertion, compileDocumentStep, checkMigrationDocument, checkReplacement,
@@ -5616,7 +5617,7 @@ export function adoptMigrationHistory(target, migrations, options) {
     if (connection.mustQueue) throw refuse('JD0021', 'adoption needs an exclusively available connection or its owning transaction scope');
     refuseNamespaceDialect(connection, names);
     return chain(migrationWriterSettings(connection, check), () => chain(registerDeriveFunctions(connection), () =>
-      chain(options.registerFunctions?.(connection), () => connection.transaction((scope) => {
+      chain(options.registerFunctions?.(connection), () => writeTransaction(connection, (scope) => {
         check();
         return chain(lockMigration(scope, check), () => chain(readMigrationHistory(scope, true, names), (current) => {
           check();
@@ -5651,7 +5652,7 @@ export function adoptMigrationHistory(target, migrations, options) {
               })));
           });
         }));
-      }, options.signal, 'immediate'))));
+      }, options.signal))));
   }), (error) => runFailure(error, 'migration history could not be adopted'));
 }
 
@@ -6439,12 +6440,11 @@ const NOTICE_HOLD_MS = 10 * 60_000;
  */
 function givingNotice(connection, names, everyMs, now, apply) {
   const statements = fenceStatements(connection.dialect, names);
-  const announce = () => connection.transaction((/** @type {any} */ scope) =>
+  const announce = () => writeTransaction(connection, (/** @type {any} */ scope) =>
     chain(useStatementOnce(scope, statements.create, (create) => create.run([])), () =>
-      useStatementOnce(scope, statements.announce, (statement) => statement.run([now() + 2 * everyMs + NOTICE_HOLD_MS]))),
-  undefined, 'immediate');
-  const clear = () => connection.transaction((/** @type {any} */ scope) =>
-    useStatementOnce(scope, statements.clear, (statement) => statement.run([])), undefined, 'immediate');
+      useStatementOnce(scope, statements.announce, (statement) => statement.run([now() + 2 * everyMs + NOTICE_HOLD_MS]))));
+  const clear = () => writeTransaction(connection, (/** @type {any} */ scope) =>
+    useStatementOnce(scope, statements.clear, (statement) => statement.run([])));
   return chain(announce(), () => new Promise((resolve) => { setTimeout(resolve, 2 * everyMs); }))
     .then(() => apply())
     .then((result) => chain(clear(), () => result),
@@ -6548,8 +6548,8 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
           });
         if (pending.length === 0) {
           const result = { applied: [], skipped: appliedRows.map((row) => row.id), upToDate: true };
-          return finalTarget === undefined ? result : connection.transaction((scope) =>
-            chain(lockMigration(scope, check), () => chain(verifyHistory(scope, appliedRows.length), () => chain(acceptTarget(scope, finalTarget), () => result))), options.signal, 'immediate');
+          return finalTarget === undefined ? result : writeTransaction(connection, (scope) =>
+            chain(lockMigration(scope, check), () => chain(verifyHistory(scope, appliedRows.length), () => chain(acceptTarget(scope, finalTarget), () => result))), options.signal);
         }
         // every host step the run will execute has its host at the version
         // its document names: the pending ones here, and — since the shadow
@@ -6790,7 +6790,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                 chain(linkWork(scope, migration, last), (done) => chain(lease?.renew(scope), () => done)))));
             };
             // a held run pauses its lease store's own renewal while the link holds the write lock
-            const transaction = () => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => connection.transaction(body, options.signal, 'immediate'));
+            const transaction = () => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => writeTransaction(connection, body, options.signal));
             return chain(attempt(() => bracketed(migration) ? withForeignKeySettings(connection, transaction) : transaction(),
               (error) => runFailure(error, `migration '${migration.id}' failed`)), () => {
               historyExists = true; applied.push(migration.id);
@@ -6816,7 +6816,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                   chain(finalChecks(scope, pending.at(-1)), (done) => chain(lease?.renew(scope), () => done))));
               })));
             };
-            return attempt(() => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => connection.transaction(body, options.signal, 'immediate')),
+            return attempt(() => (lease?.within ?? ((/** @type {() => any} */ fn) => fn()))(() => writeTransaction(connection, body, options.signal)),
               (error) => runFailure(error, 'the atomic migration run failed'));
           };
           // every link this run applies is stamped by this clock: one it

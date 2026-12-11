@@ -1161,10 +1161,18 @@ read is stale once that store commits; where its body lets that refusal
 through, its message names the thread's transactions open on the file, and
 with `retry` its next attempt begins after them. A call of the
 transaction that nobody awaited, waiting when the transaction settles, is
-refused `JD2070` and writes nothing. What answers a value waits on the thread
-as before: the synchronous surface (`store.sync`, `tx.sync`), a
-transaction's `tx.sql`, and a store-level call made on a transaction's own
-synchronous extent, which joins it.
+refused `JD2070` and writes nothing. What answers a value cannot wait so: the
+synchronous surface (`store.sync`, `tx.sync`), a transaction's `tx.sql`, and
+a store-level call made on a transaction's own synchronous extent, which
+joins it. Its write, or its transaction's first statement, is refused
+`JD2005` (`class: 'busy'`, retryable) at once, naming the transaction, where
+one of the thread's is known to hold the file's lock: begun immediate, or a
+statement of it changed a row. Where none is — the lock may be another
+process's, or a transaction's that wrote by a script or a cursor alone — it
+waits its `busyTimeout` on the thread. A migration run that opens its own
+connection (`migrate`, `adoptMigrationHistory`) waits for the thread's
+transactions too, each link as it begins, without holding the thread, and is
+refused `JD0023` (`class: 'busy'`, retryable) past its `busyTimeout`.
 
 **A SQLite file's text encoding is checked at open.** Every native text
 comparison, order and page assumes SQLite's `BINARY` collation is code point

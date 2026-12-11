@@ -1237,7 +1237,8 @@ The run options include:
   (§11).
 - Each pending migration runs in ONE exclusive transaction
   (`BEGIN IMMEDIATE` on SQLite — concurrent writers wait or time out
-  under the busy timeout) with a savepoint per step; any failure rolls
+  under the busy timeout, and the run itself waits for a store's transaction
+  in its own thread without holding the thread, MODEL-FORMAT §4) with a savepoint per step; any failure rolls
   back the whole migration including its earlier steps. Where a driver
   cannot open exclusively, the transaction still isolates; the busy
   policy of MODEL-FORMAT §4 governs contention. Each link commits on its

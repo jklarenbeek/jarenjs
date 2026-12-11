@@ -124,7 +124,7 @@ export function lazyOpen(specifier, reason, use, args) {
  * @returns {{ run: Function, get: Function, all: Function,
  *   iterate: Function }}
  */
-export function wrapStatement(statement, guard = undefined, active = undefined, settled = undefined) {
+export function wrapStatement(statement, guard = undefined, active = undefined, settled = undefined, noted = undefined) {
   const before = guard ?? (() => {});
   const after = settled ?? ((/** @type {() => any} */ call) => call());
   const track = (source) => {
@@ -152,9 +152,12 @@ export function wrapStatement(statement, guard = undefined, active = undefined, 
     return iterator;
   };
   return {
-    run: (params = []) => { before(); return after(() => statement.run(params)); },
-    get: (params = []) => { before(); return after(() => statement.get(params)); },
-    all: (params = []) => { before(); return after(() => statement.all(params)); },
+    run: noted === undefined ? (params = []) => { before(); return after(() => statement.run(params)); }
+      : (params = []) => { before(); return after(() => noted.ran(statement.run(params))); },
+    get: noted?.row === undefined ? (params = []) => { before(); return after(() => statement.get(params)); }
+      : (params = []) => { before(); return after(() => noted.row(statement.get(params))); },
+    all: noted?.rows === undefined ? (params = []) => { before(); return after(() => statement.all(params)); }
+      : (params = []) => { before(); return after(() => noted.rows(statement.all(params))); },
     // a cursor has not stepped when it is handed back: what is due runs first
     iterate: typeof statement.iterate === 'function'
       ? (params = []) => { before(); return chain(after(() => undefined), () => chain(/** @type {Function} */ (statement.iterate)(params), track)); }
@@ -683,6 +686,26 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
    * whose body settles after that (a hold limit rolled its root back while
    * it still ran) no longer counts against the next owner. */
   let structured = 0;
+  /** Whether the transaction open now is known to hold the write lock: it
+   * took it as it began, or a statement of it changed a row. One that wrote
+   * otherwise (a script, a cursor) is not known to. */
+  let wrote = false;
+  /** What notes a statement's write, where the connection answers values:
+   * the rows it changed. */
+  const NOTED = { ran: (/** @type {any} */ result) => {
+    if (result?.changes > 0) wrote = true;
+    return result;
+  } };
+  /** The same of a statement whose SQL answers the rows it changed. */
+  const NOTED_ROWS = { ...NOTED,
+    row: (/** @type {any} */ row) => {
+      if (row !== undefined && row !== null) wrote = true;
+      return row;
+    },
+    rows: (/** @type {any[]} */ rows) => {
+      if (rows.length > 0) wrote = true;
+      return rows;
+    } };
   /** Bumped each time the connection is handed on: which owner a
    * savepoint's count, or a statement's answer, belongs to. */
   let ownership = 0;
@@ -807,6 +830,10 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
   const requireStatementOpen = () => {
     if (raw.inParallelRead?.(true) !== true) requireOpen();
   };
+
+  /** A binding's statement as this connection hands it out. @param {any} statement @param {string} sql */
+  const wrapped = (statement, sql) => wrapStatement(statement, requireStatementOpen, activeIterators, afterStatement,
+    !synchronous ? undefined : /\bRETURNING\b/i.test(sql) ? NOTED_ROWS : NOTED);
 
   /** Hand the connection to the next waiter, in arrival order. */
   const release = () => {
@@ -1078,6 +1105,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
       let out;
       const wasInBlock = inBlock;
       inBlock = true;
+      wrote = mode === 'immediate';
       const restore = (value) => { inBlock = wasInBlock; return value; };
       try {
         out = settleTransaction(() => (lock === undefined ? callBody(fn, life)
@@ -1112,6 +1140,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     // nor rolls back to anything: the block took it with it, and the
     // connection may already belong to the next owner
     return chain(openCheckpoint(), (checkpoint) => {
+      if (!inBlock && structured === 0) wrote = false;
       structured += 1;
       const owner = ownership;
       const done = () => { if (owner === ownership) structured -= 1; };
@@ -1147,7 +1176,7 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     /** @param {string} sql */
     exec: (sql) => { requireStatementOpen(); requireLive(life); return raw.exec(sql); },
     /** @param {string} sql */
-    prepare: (sql, metadata) => { requireStatementOpen(); requireLive(life); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators, afterStatement)); },
+    prepare: (sql, metadata) => { requireStatementOpen(); requireLive(life); return chain(raw.prepare(sql, metadata), (s) => wrapped(s, sql)); },
     /** Run `check` once the transaction's first prepared statement has run,
      * before its answer is handed back (a cursor's, before it opens): a
      * refusal there is that statement's, and is raised again at the body's
@@ -1213,12 +1242,14 @@ export function finishConnection(raw, dialect, synchronous, capabilities, queueT
     // report failure.
     exec: (sql) => { requireStatementOpen(); return raw.exec(sql); },
     /** @param {string} sql */
-    prepare: (sql, metadata) => { requireStatementOpen(); return chain(raw.prepare(sql, metadata), (s) => wrapStatement(s, requireStatementOpen, activeIterators, afterStatement)); },
+    prepare: (sql, metadata) => { requireStatementOpen(); return chain(raw.prepare(sql, metadata), (s) => wrapped(s, sql)); },
     /** Whether a transaction issued NOW would have to queue: an owner
      * holds the connection and no owning callback is on the stack (a
      * synchronous call from inside the callback nests instead). What a
      * synchronous surface must know before it would hand back a Promise. */
     get mustQueue() { return owned && !onStack; },
+    /** Whether the transaction open now is known to hold the write lock. */
+    get writing() { return (inBlock || structured > 0) && wrote; },
     /** The admission bounds above: how long a caller waits for the owner,
      * and how many may wait — a router over several connections keeps the
      * same ones (sessions.js). */

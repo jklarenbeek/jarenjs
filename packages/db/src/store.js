@@ -58,7 +58,7 @@ import { createLogicalRows } from './logical-rows.js';
 import { createCascadeClosure } from './cascade.js';
 import { shapeHash } from './migrate.js';
 import { createLiveRegistry, classifyLiveQuery, LIVE_DEFAULTS } from './live.js';
-import { afterThreadWriters, openThreadTransaction, threadTransactionOpen, threadTransactionsBeside } from './thread-writers.js';
+import { afterThreadWriters, openThreadTransaction, threadTransactionOpen, threadTransactionsBeside, threadWritersBeside, writeLockFree } from './thread-writers.js';
 import { ASYNC_LIVE_DEFAULTS } from './live-options.js';
 import { createLivePoll } from './live-poll.js';
 import { classifyEntityLive } from './live-join.js';
@@ -3011,31 +3011,6 @@ export function openStore(model, options) {
         finally { onSynchronousSurface = was; }
       };
       /**
-       * Whether the file's write lock is free right now, asked on `scope` —
-       * this store's connection, nothing open on it — without a busy wait:
-       * a `BEGIN IMMEDIATE` under a zero timeout, rolled back at once. Only
-       * a busy file answers no: a begin refused for any other reason (a
-       * handle lent to two stores, already inside the other's transaction)
-       * leaves the write to meet that reason as it always did.
-       * @param {any} scope @returns {boolean}
-       */
-      const writeLockFree = (scope) => {
-        scope.exec(dialect.pragma.set('busy_timeout', 0));
-        try {
-          try {
-            scope.exec(dialect.tx.beginImmediate);
-          }
-          catch (error) {
-            return classifyDriverError(error).class !== 'busy';
-          }
-          scope.exec(dialect.tx.rollback);
-          return true;
-        }
-        finally {
-          scope.exec(dialect.pragma.set('busy_timeout', effectivePragmas.busyTimeout));
-        }
-      };
-      /**
        * Refuse a write that waited the store's busy timeout for another
        * store's transaction on the same file in this thread: `JD2005`,
        * `class: 'busy'`, retryable, as a busy file's refusal is.
@@ -3050,6 +3025,49 @@ export function openStore(model, options) {
         throw error;
       };
       /**
+       * Refuse at once a write that answers a value and met the file's write
+       * lock in another store's transaction in this thread, which could not
+       * go on to commit while the write held the thread.
+       * @param {string[]} names - the transaction that holds the lock
+       * @returns {never}
+       */
+      const heldByThreadWriter = (names) => {
+        const error = new DbRuntimeError('JD2005', `the database is busy or locked: ${names.join(' and ')} holds the write `
+          + 'lock on the same file in this thread, and a call that answers a value cannot wait for it to end — use the '
+          + 'asynchronous surface, which waits, or call again once it has ended');
+        Object.assign(error, { class: 'busy', retryable: true });
+        throw error;
+      };
+      /**
+       * Refuse (`heldByThreadWriter`) a write that answers a value before it
+       * begins on `scope`, this store's connection, nothing open on it.
+       * @param {any} scope
+       */
+      const refuseBesideThreadWriter = (scope) => {
+        if (threadFile === null || scope.inline === true || !threadTransactionOpen(threadFile, opened)) return;
+        const names = threadWritersBeside(threadFile, opened);
+        if (names.length > 0 && !writeLockFree(scope, effectivePragmas.busyTimeout)) heldByThreadWriter(names);
+      };
+      /**
+       * Run one statement under a zero busy timeout.
+       * @param {any} scope @param {() => any} call
+       * @returns {(() => any) | null} what it answered or raised, or `null`
+       *   when the file was busy: it did nothing and may run again
+       */
+      const withoutBusyWait = (scope, call) => {
+        scope.exec(dialect.pragma.set('busy_timeout', 0));
+        try {
+          const value = call();
+          return () => value;
+        }
+        catch (error) {
+          return classifyDriverError(error).class === 'busy' ? null : () => { throw error; };
+        }
+        finally {
+          scope.exec(dialect.pragma.set('busy_timeout', effectivePragmas.busyTimeout));
+        }
+      };
+      /**
        * Run `then` on `scope` — this store's connection, held and nothing
        * open — once no other store of this thread holds the file's write
        * lock in a transaction: at once when none does, else after its end,
@@ -3059,7 +3077,7 @@ export function openStore(model, options) {
        * @param {any} scope @param {() => any} then @param {(names: string[]) => any} expired
        */
       const afterThreadWrites = (scope, then, expired) => (threadFile === null || scope.inline === true ? then()
-        : afterThreadWriters(threadFile, opened, () => writeLockFree(scope), effectivePragmas.busyTimeout, then, expired));
+        : afterThreadWriters(threadFile, opened, () => writeLockFree(scope, effectivePragmas.busyTimeout), effectivePragmas.busyTimeout, then, expired));
       /** The scope of the transaction whose handle's operation is on the
        * stack, when that operation may answer a promise; else `null`.
        * @type {any} */
@@ -3071,15 +3089,18 @@ export function openStore(model, options) {
        * the file's write lock: the statement itself asks, under a zero busy
        * timeout, since one refused busy there did nothing and runs again
        * whole; past `timeoutMs` it is refused as a store-level write is. A
-       * call that answers a value runs at once and waits on the thread. A
-       * statement whose transaction or savepoint settled while it waited —
+       * call that answers a value is refused at once where such a
+       * transaction is known to hold that lock, and waits on the thread
+       * otherwise: the lock may be another process's. A statement whose transaction or savepoint settled while it waited —
        * nobody awaited it — never reaches the connection.
        * @param {any} scope @param {() => any} call @param {number} timeoutMs
        */
       const firstStatement = (scope, call, timeoutMs) => {
-        const identity = waitingScope;
-        if (identity === null || !threadTransactionOpen(/** @type {string} */ (threadFile), opened)) return call();
-        return firstStatementBeside(scope, identity, call, timeoutMs);
+        if (!threadTransactionOpen(/** @type {string} */ (threadFile), opened)) return call();
+        if (waitingScope !== null) return firstStatementBeside(scope, waitingScope, call, timeoutMs);
+        const names = threadWritersBeside(/** @type {string} */ (threadFile), opened);
+        if (names.length === 0) return call();
+        return (withoutBusyWait(scope, call) ?? (() => heldByThreadWriter(names)))();
       };
       /** {@link firstStatement} beside another store's open transaction.
        * @param {any} scope @param {any} identity - the scope of the transaction's handle whose call it is
@@ -3099,19 +3120,8 @@ export function openStore(model, options) {
         const ran = () => {
           if (waited) inScope();
           waited = true;
-          scope.exec(dialect.pragma.set('busy_timeout', 0));
-          try {
-            const value = call();
-            outcome = () => value;
-          }
-          catch (error) {
-            if (classifyDriverError(error).class === 'busy') return false;
-            outcome = () => { throw error; };
-          }
-          finally {
-            scope.exec(dialect.pragma.set('busy_timeout', effectivePragmas.busyTimeout));
-          }
-          return true;
+          outcome = withoutBusyWait(scope, call);
+          return outcome !== null;
         };
         return afterThreadWriters(/** @type {string} */ (threadFile), opened, ran, timeoutMs, () => {
           if (outcome !== null) return outcome();
@@ -3455,7 +3465,7 @@ export function openStore(model, options) {
         /** Record this extent among the thread's open transactions. */
         const record = () => {
           ended = openThreadTransaction(/** @type {string} */ (threadFile), opened,
-            `${root === undefined ? 'a call' : 'a transaction'} of ${threadName}`);
+            `${root === undefined ? 'a call' : 'a transaction'} of ${threadName}`, () => opened.writing);
         };
         let opening;
         try {
@@ -3591,7 +3601,10 @@ export function openStore(model, options) {
       // the thread holds the file's write lock: an immediate one is refused
       // past the busy timeout, as its `BEGIN IMMEDIATE` would have been, and
       // a deferred one begins then, as it always did; its first statement
-      // waits for a writer that took the lock since (`firstStatement`).
+      // waits for a writer that took the lock since (`firstStatement`). One
+      // of the synchronous surface waits nowhere: where such a writer is
+      // known to hold the lock, its begin, or a deferred one's first
+      // statement, is refused at once.
       const beginTransaction = (inner, signal, mode, begin, via = opened) => {
         const waits = threadFile !== null && !onSynchronousSurface;
         const waitsAtFirstStatement = waits && mode !== 'immediate';
@@ -3599,7 +3612,12 @@ export function openStore(model, options) {
           refuseClosed();
           return chain(ownerGuard(false), () => via.transaction((/** @type {any} */ scope) =>
             chain(transactionAdmitted(scope, mode), () => scope.startBody(() => inner(scope))), signal, mode, begin,
-          !waits ? undefined : (/** @type {any} */ scope, /** @type {(through?: (call: () => any) => any) => any} */ start) => {
+          threadFile === null ? undefined : (/** @type {any} */ scope, /** @type {(through?: (call: () => any) => any) => any} */ start) => {
+            if (!waits) {
+              if (mode !== 'immediate') return start((call) => firstStatement(scope, call, 0));
+              refuseBesideThreadWriter(scope);
+              return start();
+            }
             if (!waitsAtFirstStatement) return afterThreadWrites(scope, start, waitedForThreadWriters);
             const begins = (/** @type {number} */ timeoutMs) => start((call) => firstStatement(scope, call, timeoutMs));
             return afterThreadWrites(scope, () => begins(effectivePragmas.busyTimeout),
@@ -3913,8 +3931,10 @@ export function openStore(model, options) {
 
       /** The synchronous surface's gate. It cannot wait — waiting hands
        * a Promise back under a value's type — so a contended call is a
-       * refusal whatever the mode. */
-      const gatedSync = (fn) => {
+       * refusal whatever the mode, and so is one that `writes` beside a
+       * transaction of this thread that holds the file's write lock.
+       * @param {() => any} fn @param {boolean} [writes] */
+      const gatedSync = (fn, writes = false) => {
         refuseClosed();
         if (opened.mustQueue) {
           throw contended('the synchronous surface answers values, so it cannot '
@@ -3922,6 +3942,7 @@ export function openStore(model, options) {
         }
         ownerGuard(true);
         return withScope((/** @type {any} */ inner) => opened.exclusively((/** @type {any} */ admitted) => {
+          if (writes) refuseBesideThreadWriter(admitted);
           ownerAdmittedSync(admitted);
           return inner(admitted);
         }), fn);
@@ -6411,12 +6432,12 @@ export function openStore(model, options) {
              * connection for its own extent. A contended one refuses
              * rather than queueing: this surface answers values, and a
              * queue answers a Promise. */
-            const syncGatedMembers = (handle, names) => {
+            const syncGatedMembers = (handle, names, writes = /** @type {string[]} */ ([])) => {
               const out = { ...handle };
               for (const member of names) {
                 if (typeof handle[member] !== 'function') continue;
                 out[member] = (/** @type {any[]} */ ...args) =>
-                  gatedSync(() => handle[member](...args));
+                  gatedSync(() => handle[member](...args), writes.includes(member));
               }
               return Object.freeze(out);
             };
@@ -6453,7 +6474,7 @@ export function openStore(model, options) {
                 let handle = gatedSyncCollections.get(name);
                 if (handle === undefined) {
                   handle = syncGatedMembers(forSync(name),
-                    ['get', 'insert', 'put', 'patch', 'delete', 'all', 'execute', 'explain']);
+                    ['get', 'insert', 'put', 'patch', 'delete', 'all', 'execute', 'explain'], ['insert', 'put', 'patch', 'delete']);
                   gatedSyncCollections.set(name, handle);
                 }
                 return handle;
@@ -6491,7 +6512,7 @@ export function openStore(model, options) {
                   const untracked = syncGatedMembers(inner.asNoTracking(), ['get', 'load']);
                   handle = Object.freeze({
                     ...syncGatedMembers(inner,
-                      ['create', 'get', 'update', 'delete', 'load', 'page', 'execute', 'explain']),
+                      ['create', 'get', 'update', 'delete', 'load', 'page', 'execute', 'explain'], ['create', 'update', 'delete']),
                     cursor: (document, options) => gatedSync(() =>
                       admitSyncCursor(inner.cursor(document, options), gatedSync)),
                     loadCursor: (spec, options) => gatedSync(() =>
@@ -6503,7 +6524,7 @@ export function openStore(model, options) {
                 return handle;
               },
               saveChanges: entities.size === 0 ? undefined
-                : () => gatedSync(() => guard(() => rootWork.tracker.saveChanges())),
+                : () => gatedSync(() => guard(() => rootWork.tracker.saveChanges()), true),
               execute: entityEngine === null ? undefined
                 : (document, queryOptions) =>
                   gatedSync(() => entityEngine.execute(document, queryOptions)),

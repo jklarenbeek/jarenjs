@@ -579,19 +579,6 @@ delete it or fix it.
   script or a cursor that may write — a call outside a transaction that
   waits busy longer than a period can run after a link committed. Wanted:
   the notice's check at every driver's busy retry.
-- [ ] **A migration run, and a call that answers a value, meet another
-  store's transaction of one file on one thread with the thread held.** With
-  Node's or Bun's driver, a `migrate()` run begun beside a store's open
-  transaction waits for its write lock on the thread that transaction needs to
-  commit: refused `JD0023` (`busy`) after 5,003 ms, the loop standing still
-  5,004 ms. (A store's write never meets a link's own lock there: a link runs
-  in one turn of the loop.) So does the first write of a deferred transaction made with
-  `tx.sql`, `tx.sync` or inline on the transaction's synchronous extent, and
-  a `store.sync` write: they answer values, or join a call that does, so they
-  cannot wait as the others do (MODEL-FORMAT §4). Wanted: a run waits for
-  the other's end without holding the thread, and a value's call beside a
-  lock the same thread holds is refused at once — which needs to know whose
-  lock it is, the thread's or another process's.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by
