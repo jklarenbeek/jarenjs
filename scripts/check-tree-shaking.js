@@ -932,7 +932,8 @@ if (asyncLiveLeak.length)
 // Raised to 1,255,000 (measured 1254453): an entity's column and document member, or two document members, compared in SQL by each value's family on a store that validates nothing (plan, emit).
 // Raised to 1,258,500 (measured 1257884): a store opened with a migration notice reading the fence row at its open, at a transaction's begin and before a busy retry, and refusing once a run raised its epoch (fence 2490, store 465, errors 82; minifier renames elsewhere net +195).
 // Raised to 1,261,000 (measured 1260273): a JSON member read and an ASCII case fold spelled alike on SQLite and PostgreSQL (relational, the two dialect vocabularies), a unique index term under a collation PostgreSQL has none of refused at open (physical), and a read by the whole key marked one row (store, entity).
-if (clientBytes > 1261000)
+// Raised to 1,275,500 (measured 1275010): two stores of one file on one thread waiting for each other's commit, an owner's lease and the migration notice read at a deferred transaction's first statement, names held to PostgreSQL's 63 bytes (store, thread-writers, ddl, engine-metadata, namespace-sql 6801), an $or of pairs as one membership and a descending page's two branches (emit, algebra, plan 3201), a relational document's numbers, whole-number and lenient JSON reads (relational, sqlite-relational 2312), live queries read again for another process's commits (live, live-poll, live-time 1396), and the refusals these name (errors 930); the rest net +113.
+if (clientBytes > 1275500)
   throw new Error(`The client bundle grew to ${clientBytes} bytes.`);
 console.log(`Tree-shaking smoke test passed (${clientBytes} byte client bundle — the store, the validator and the formats ride as declared; no other pen, no emit/refs).`);
 
