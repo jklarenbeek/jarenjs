@@ -14,10 +14,10 @@
  * where a renderer will see it.
  */
 
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,9 +54,14 @@ function measuredEcho(dir) {
   return { name: 'measured figures (echoed)', docs: () => [], facts: () => facts };
 }
 
+/** The throwaway roots the tests made. @type {string[]} */
+const roots = [];
+after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
 /** A throwaway root holding a copy of the pen documents. */
 function sandbox() {
   const root = mkdtempSync(join(tmpdir(), 'jaren-pen-index-'));
+  roots.push(root);
   const dir = join(root, 'packages/linq/docs');
   mkdirSync(dir, { recursive: true });
   cpSync(DOCS, dir, { recursive: true });

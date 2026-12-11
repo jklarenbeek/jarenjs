@@ -20,17 +20,22 @@
  * for the binder's tables.
  */
 
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { NS, runDerivation } from '../../scripts/lib/derive.js';
 
+/** The throwaway roots the tests made. @type {string[]} */
+const roots = [];
+after(() => { for (const root of roots) rmSync(root, { recursive: true, force: true }); });
+
 /** A throwaway root holding one document. */
 function fixture(body, name = 'fixture.md') {
   const root = mkdtempSync(join(tmpdir(), 'jaren-derive-'));
+  roots.push(root);
   writeFileSync(join(root, name), body);
   return root;
 }
