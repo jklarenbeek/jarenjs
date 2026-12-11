@@ -32,7 +32,7 @@ const chain = (row) => ({ reason: null, boundValues: row.leaves, statementChars:
 
 /** @returns {any} */
 const report = () => ({
-  format: 'jaren-postgres-membership/1', measuredAt: '2026-10-09T10:00:00.000Z',
+  format: 'jaren-postgres-membership/2', measuredAt: '2026-10-09T10:00:00.000Z',
   runtime: { node: '24.0.0', pg: '8.0.0', platform: 'test', arch: 'test', cpu: 'test', cpus: 8,
     loadavg: { before: [0.5, 0.4, 0.3], after: [0.25, 0.4, 0.3] } },
   sourceHashes: Object.fromEntries(PINNED.map((file) => [file, hashOf(sourceOf(file))])),
@@ -43,6 +43,7 @@ const report = () => ({
     chain({ terms: 50, leaves: 50, mode: 'native', rows: 25, ms: 2.5, engineMs: 10, server: view(147.29, 0.2, 0.1) }),
     chain({ terms: 200, leaves: 200, mode: 'set', reason: 'predicate.termBound', rows: 100, ms: 20, engineMs: null, server: null }),
   ],
+  paired: chain({ terms: 400, leaves: 1, mode: 'native', rows: 200, ms: 5, engineMs: 45, server: view(200.5, 0.15, 1.25) }),
   folded: chain({ terms: 400, leaves: 2, mode: 'native', rows: 200, ms: 4, engineMs: 40, server: view(266.27, 0.1, 1.5) }),
   estimates: [
     { label: 'collection `people`: `$eq` on an indexed member', form: 'collection',
@@ -62,15 +63,17 @@ const report = () => ({
 const EXPECTED = '\n\nMeasured 2026-10-09T10:00:00.000Z: PostgreSQL 17.0 (fixture) (jit=on, jit_above_cost=100000, '
   + 'jit_inline_above_cost=500000, jit_optimize_above_cost=500000), Node 24.0.0, pg 8.0.0; 2000 documents in each table, '
   + 'analyzed first; the median of 31 calls after 6 warm-up calls; host load (one-minute average) 0.50 before and 0.25 after, on 8 cores.\n\n'
-  + 'One statement carries at most 128 leaf predicates. A chain of `$and` pairs (pairs) is not regrouped, so every term is a leaf; '
+  + 'One statement carries at most 128 leaf predicates. A chain of `$and` pairs, each the two ends of a range (range pairs), is not regrouped, so every term is a leaf; '
+  + 'pairs of a string\'s equality and a range (equality pairs) are one membership, bound as one value and one leaf; '
   + 'the same number of terms written as equalities on one member and ranges on another (regrouped) becomes one membership list and one bound.\n\n'
   + '| Chain | Terms | Leaf predicates | Plan | `execute()` ms | The engine alone, ms | Rows |\n'
   + '|---|---:|---:|---|---:|---:|---:|\n'
-  + '| pairs | 50 | 50 | native | 2.50 | 10.00 | 25 |\n'
-  + '| pairs | 200 | 200 | engine, `predicate.termBound` | 20.00 | same route | 100 |\n'
+  + '| range pairs | 50 | 50 | native | 2.50 | 10.00 | 25 |\n'
+  + '| range pairs | 200 | 200 | engine, `predicate.termBound` | 20.00 | same route | 100 |\n'
+  + '| equality pairs | 400 | 1 | native | 5.00 | 45.00 | 200 |\n'
   + '| regrouped | 400 | 2 | native | 4.00 | 40.00 | 200 |\n\n'
   + 'The native statements under `EXPLAIN (ANALYZE)`: the planner priced them at 147.29 to 266.27 against jit_above_cost=100000, '
-  + 'the server planned them in 0.10 to 0.20 ms and ran them in 0.10 to 1.50 ms, and its JIT compiled 0 of the 2.\n\n'
+  + 'the server planned them in 0.10 to 0.20 ms and ran them in 0.10 to 1.50 ms, and its JIT compiled 0 of the 3.\n\n'
   + 'The planner\'s own estimate, `explain().budget.estimatedRows`, against the rows each statement returns:\n\n'
   + '| Statement | Estimated rows | Actual rows | Estimate / actual |\n'
   + '|---|---:|---:|---:|\n'
@@ -126,13 +129,14 @@ describe('the membership fact', () => {
     f.write(changed);
     const text = f.render();
     assert.match(text, /^One statement carries at most 64 leaf predicates\./m);
-    assert.match(text, /and its JIT compiled 1 of the 2\.$/m);
+    assert.match(text, /and its JIT compiled 1 of the 3\.$/m);
   });
 
   it('leaves the server\'s account out when no statement was native, and never divides by no rows', async (t) => {
     const f = await fixture(t);
     const changed = report();
     changed.chains = [changed.chains[1]];
+    changed.paired = chain({ terms: 400, leaves: 1, mode: 'set', reason: 'predicate.termBound', rows: 200, ms: 5, engineMs: null, server: null });
     changed.folded = chain({ terms: 400, leaves: 2, mode: 'set', reason: 'predicate.termBound', rows: 200, ms: 4, engineMs: null, server: null });
     changed.estimates[0].actualRows = 0;
     f.write(changed);
@@ -165,11 +169,12 @@ describe('the membership fact', () => {
     assert.throws(f.render, { code: 'ENOENT' });
     writeFileSync(join(f.root, PINNED[1]), sourceOf(PINNED[1]));
     for (const change of [(/** @type {any} */ value) => { value.format = 'jaren-postgres-sessions/1'; },
+      (/** @type {any} */ value) => { value.format = 'jaren-postgres-membership/1'; },
       (/** @type {any} */ value) => { delete value.format; }]) {
       const value = report();
       change(value);
       f.write(value);
-      assert.throws(f.render, /is a (?:jaren-postgres-sessions\/1|undefined) report, expected jaren-postgres-membership\/1/);
+      assert.throws(f.render, /is a (?:jaren-postgres-sessions\/1|jaren-postgres-membership\/1|undefined) report, expected jaren-postgres-membership\/2/);
     }
     rmSync(join(f.root, RESULT));
     assert.throws(f.render, { code: 'ENOENT' });

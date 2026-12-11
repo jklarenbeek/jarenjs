@@ -23,7 +23,7 @@ function membershipText(report) {
   const ratio = (/** @type {number} */ value) => `${value >= 0.1 ? value.toFixed(2) : value.toPrecision(1)}×`;
   const settings = ['jit', 'jit_above_cost', 'jit_inline_above_cost', 'jit_optimize_above_cost']
     .map(name => `${name}=${server[name]}`).join(', ');
-  const chains = [...report.chains.map((/** @type {any} */ row) => ['pairs', row]), ['regrouped', report.folded]];
+  const chains = [...report.chains.map((/** @type {any} */ row) => ['range pairs', row]), ['equality pairs', report.paired], ['regrouped', report.folded]];
   const native = chains.filter(([, row]) => row.server !== null).map(([, row]) => row.server);
   const range = (/** @type {number[]} */ values, /** @type {(value: number) => string} */ format) => {
     const [low, high] = [Math.min(...values), Math.max(...values)];
@@ -35,7 +35,7 @@ function membershipText(report) {
       range(native.map((/** @type {any} */ one) => one.executionMs), ms)} ms, and its JIT compiled ${
       native.filter((/** @type {any} */ one) => one.jit).length} of the ${native.length}.\n\n`;
   return `\n\nMeasured ${report.measuredAt}: PostgreSQL ${server.version} (${settings}), Node ${runtime.node}, pg ${runtime.pg}; ${report.documents} documents in each table, analyzed first; the median of ${report.iterations} calls after ${report.warmup} warm-up calls; host load (one-minute average) ${load(runtime.loadavg?.before)} before and ${load(runtime.loadavg?.after)} after, on ${runtime.cpus} cores.\n\n`
-    + `One statement carries at most ${report.bound} leaf predicates. A chain of \`$and\` pairs (pairs) is not regrouped, so every term is a leaf; the same number of terms written as equalities on one member and ranges on another (regrouped) becomes one membership list and one bound.\n\n`
+    + `One statement carries at most ${report.bound} leaf predicates. A chain of \`$and\` pairs, each the two ends of a range (range pairs), is not regrouped, so every term is a leaf; pairs of a string's equality and a range (equality pairs) are one membership, bound as one value and one leaf; the same number of terms written as equalities on one member and ranges on another (regrouped) becomes one membership list and one bound.\n\n`
     + '| Chain | Terms | Leaf predicates | Plan | `execute()` ms | The engine alone, ms | Rows |\n|---|---:|---:|---|---:|---:|---:|\n'
     + chains.map(([kind, row]) => `| ${kind} | ${row.terms} | ${row.leaves} | ${row.mode === 'native' ? 'native' : `engine, \`${row.reason}\``} | ${ms(row.ms)} | ${row.engineMs === null ? 'same route' : ms(row.engineMs)} | ${row.rows} |`).join('\n')
     + `\n\n${view}`
@@ -113,8 +113,8 @@ export const postgresFacts = {
     },
     'postgres.membership': () => {
       const report = measured('postgres-membership-result.json');
-      if (report.format !== 'jaren-postgres-membership/1')
-        throw new Error(`PostgreSQL evidence in postgres-membership-result.json is a ${report.format} report, expected jaren-postgres-membership/1`);
+      if (report.format !== 'jaren-postgres-membership/2')
+        throw new Error(`PostgreSQL evidence in postgres-membership-result.json is a ${report.format} report, expected jaren-postgres-membership/2`);
       return membershipText(report);
     },
   }),

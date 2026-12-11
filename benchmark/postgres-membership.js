@@ -5,10 +5,9 @@
  * collection, and how close the planner's row estimate comes to the rows a
  * statement returns.
  *
- * A chain of `t` terms is an `$or` of t / 2 pairs, each an equality on an
- * indexed member and a range on an unindexed one. Nothing regroups it, so
- * every term is a leaf predicate the statement carries, and the server
- * prices every leaf per row. The PostgreSQL dialect bounds the leaves one
+ * A chain of `t` terms is an `$or` of t / 2 pairs, each the two ends of a
+ * range on an indexed member. Nothing regroups it, so every term is a leaf
+ * predicate the statement carries, and the server prices every leaf per row. The PostgreSQL dialect bounds the leaves one
  * statement carries: a chain within the bound is ONE native statement, a
  * longer one is answered by the engine over the documents it fetches, and
  * `explain()` names the reason (`predicate.termBound`). Each size is reported
@@ -16,9 +15,10 @@
  * is native the same chain is also run through the engine alone
  * (`pushdown: false`), which is what the bound costs a chain it refuses.
  *
- * The same number of terms written as equalities on one member and ranges on
- * another regroups to one membership list and one bound; it is measured
- * beside the chains. The estimates are `explain().budget.estimatedRows`
+ * The same number of terms in pairs of an equality on the indexed member and
+ * a range on another is one membership of pairs, bound as one value; written
+ * as equalities on one member and ranges on another, side by side, it regroups
+ * to one membership list and one bound. Both are measured beside the chains. The estimates are `explain().budget.estimatedRows`
  * against the rows the statement returns, for a small corpus of collection
  * statements, entity statements and loads, with the tables analyzed first. An
  * estimate is the planner's own and never a count; the table shows how far off
@@ -108,10 +108,13 @@ const MODEL = {
 // document i of `items` and `Item` has sku `s<i>` and n = i, so the chain's first
 // t / 2 skus select exactly the documents `i0`, `i2`, ...
 const IDS = Array.from({ length: MAX_TERMS / 2 }, (_, i) => `s${i * 2}`);
-/** The ids the first `terms` terms of either chain select, sorted. @param {number} terms */
+/** The ids the first `terms` terms of any chain select, sorted. @param {number} terms */
 const expectedIds = (terms) => IDS.slice(0, terms / 2).map((id) => `i${id.slice(1)}`).sort();
-/** `terms / 2` pairs of an equality on `sku` and a range on `n`: nothing regroups it, so every term is a leaf. @param {number} terms */
-const pairs = (terms) => ({ $or: IDS.slice(0, terms / 2).map((id, i) =>
+/** `terms / 2` pairs of the two ends of a range on `sku`: nothing regroups it, so every term is a leaf. @param {number} terms */
+const pairs = (terms) => ({ $or: IDS.slice(0, terms / 2).map((id) =>
+  ({ $and: [{ $ge: ['$it.sku', id] }, { $le: ['$it.sku', id] }] })) });
+/** `terms / 2` pairs of an equality on `sku` and a range on `n`: one membership of pairs, bound as one value. @param {number} terms */
+const equalityPairs = (terms) => ({ $or: IDS.slice(0, terms / 2).map((id, i) =>
   ({ $and: [{ $eq: ['$it.sku', id] }, { $ge: ['$it.n', i] }] })) });
 /** `terms` terms of equalities on `sku` and rays on `n`: the planner regroups them to one list and one bound. @param {number} terms */
 const mixedChain = (terms) => ({ $or: IDS.slice(0, terms / 2).flatMap((id, i) =>
@@ -241,6 +244,9 @@ try {
 
   const chains = [];
   for (const terms of SIZES) chains.push(await measureChain(`${terms} unregrouped terms`, () => pairs(terms), terms, terms));
+  const paired = await measureChain(`${FOLDED_TERMS} terms in equality pairs`, () => equalityPairs(FOLDED_TERMS), FOLDED_TERMS, 1);
+  assert.equal(paired.mode, 'native', 'pairs of an equality and a range are one membership, and stay native');
+  assert.equal(paired.boundValues, 1, 'a membership of pairs binds one value');
   const folded = await measureChain(`${FOLDED_TERMS} regrouped terms`, () => mixedChain(FOLDED_TERMS), FOLDED_TERMS, 2);
   assert.equal(folded.mode, 'native', 'a chain the planner regroups stays native');
   assert.equal(folded.boundValues, 2, 'a regrouped chain binds one list and one bound');
@@ -289,13 +295,13 @@ try {
   await store.close();
   assert.equal(driver.metrics().active, 0, 'closing the store leaves no session running');
   evidence = {
-    format: 'jaren-postgres-membership/1', measuredAt: new Date().toISOString(),
+    format: 'jaren-postgres-membership/2', measuredAt: new Date().toISOString(),
     runtime: { node: process.versions.node,
       pg: JSON.parse(readFileSync(new URL('../node_modules/pg/package.json', import.meta.url), 'utf8')).version,
       platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, cpus: cpus().length,
       loadavg: { before: loadBefore, after: loadAverage() } },
     sourceHashes, postgres: server, documents: DOCUMENTS, statementTimeoutMs: STATEMENT_TIMEOUT_MS,
-    warmup: WARMUP, iterations: ITERATIONS, bound, chains, folded, estimates,
+    warmup: WARMUP, iterations: ITERATIONS, bound, chains, paired, folded, estimates,
     scope: 'One host, client and server on one machine, one pooled connection beside one administrative one. Each table holds the documents above and was analyzed before the first call. Milliseconds are the median wall-clock time of the calls above, after the warm-up calls: the statement\'s construction, the round trip, the server\'s work and the decoding of the rows, with no commit. The engine column runs the same chain with pushdown: false, which fetches the collection and filters it in the engine. The server\'s JIT settings are its own and are never changed; the server view is EXPLAIN (ANALYZE) of each native statement. An estimate is the planner\'s own and never a count. No production latency claim.',
   };
 }
@@ -314,7 +320,8 @@ console.log(`\nMembership chains over ${DOCUMENTS} documents — PostgreSQL ${fa
 console.log(`  one statement carries at most ${evidence.bound} leaf predicates; host load ${load.before?.join(' ') ?? 'not reported'} before, `
   + `${load.after?.join(' ') ?? 'not reported'} after, on ${evidence.runtime.cpus} cores`);
 console.log(`  ${'chain'.padEnd(26)}${'leaves'.padStart(7)}  ${'plan'.padEnd(34)}${'execute ms'.padStart(11)}${'engine ms'.padStart(11)}${'rows'.padStart(6)}  server`);
-for (const [name, row] of [...evidence.chains.map((chain) => [`${chain.terms} unregrouped terms`, chain]), [`${evidence.folded.terms} regrouped terms`, evidence.folded]]) {
+for (const [name, row] of [...evidence.chains.map((chain) => [`${chain.terms} unregrouped terms`, chain]), [`${evidence.paired.terms} in equality pairs`, evidence.paired],
+  [`${evidence.folded.terms} regrouped terms`, evidence.folded]]) {
   const plan = row.mode === 'native' ? 'native' : `engine (${row.reason})`;
   const view = row.server === null ? ''
     : `cost ${row.server.cost}, plan ${ms(row.server.planningMs)} ms, run ${ms(row.server.executionMs)} ms, ${row.server.jit ? 'JIT compiled' : 'no JIT'}`;

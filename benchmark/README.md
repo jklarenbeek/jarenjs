@@ -969,17 +969,20 @@ JAREN_PG_URL=postgres://jaren:jaren@127.0.0.1:55433/jaren node benchmark/postgre
 npm run docs:derive
 ```
 
-It measures four things, on small tables it analyzes first:
+It measures five things, on small tables it analyzes first:
 
-- chains of `$and` pairs that nothing regroups, of growing length: the plan
+- chains of `$and` pairs that nothing regroups (the two ends of a range on one
+  member), of growing length: the plan
   `explain()` gives each (native within the dialect's bound on the leaf
   predicates of one statement, otherwise the engine, naming
   `predicate.termBound`), the milliseconds `execute()` takes and, where the
   plan is native, the same chain run through the engine alone
   (`pushdown: false`), so the price of a refused chain is published beside the
   win;
+- the same number of terms in pairs of an equality on one member and a range on
+  another, which are one membership of pairs bound as one value;
 - the same number of terms written as equalities on one member and ranges on
-  another, which the planner regroups to one membership list and one bound;
+  another, side by side, which the planner regroups to one membership list and one bound;
 - `explain().budget.estimatedRows` against the rows returned, for collection
   statements, entity statements and loads, including the statement whose
   estimate is far off and the one for which none is offered;

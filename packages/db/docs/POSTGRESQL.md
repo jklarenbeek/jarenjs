@@ -392,8 +392,8 @@ The committed [measurement](../../../benchmark/postgres-membership-result.json)
 puts the bound, the regrouping and the estimate to a server at its own JIT
 settings, which it reads and never changes. It runs chains of membership terms
 of growing length (the plan each gets, the milliseconds it takes and the
-engine's own time for the same chain), the same number of terms regrouped into
-one list, the server's account of the native statements, and a small corpus of
+engine's own time for the same chain), the same number of terms in pairs that
+are one membership and regrouped into one list, the server's account of the native statements, and a small corpus of
 statements whose estimates it sets against the rows they return. It pins the
 SHA-256 of the planner, the emitter, the query compiler, the PostgreSQL dialect
 and its own source, so `npm run docs:check` refuses it once any of them
