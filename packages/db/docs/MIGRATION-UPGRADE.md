@@ -5570,9 +5570,10 @@ on to commit, and was refused `JD2005`.
 - A call of a transaction that nobody awaited, still waiting as the
   transaction settles, is refused `JD2070` and writes nothing.
 - `store.sync`, `tx.sync`, `tx.sql` and a store-level call on a transaction's
-  own synchronous extent answer values, or join one that does, and wait on
-  the thread as before. A store alone on its file, the worker, pool and
-  process drivers and PostgreSQL are unchanged.
+  own synchronous extent answer values, or join one that does, and do not
+  wait: what they do beside another store's transaction is in §142. A store
+  alone on its file, the worker, pool and process drivers and PostgreSQL are
+  unchanged.
 
 ## 141. An index on PostgreSQL holds a string of any length
 
