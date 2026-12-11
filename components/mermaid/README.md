@@ -160,7 +160,7 @@ flowchart LR
 Fully laid out: **flowchart**, **sequence**, **state** (through the
 flowchart engine via an adapter — states as rounded nodes, `[*]` as a
 filled start dot and an end ring around a dot, verbatim transition labels on the
-edges; composite states stay flattened in v1), **class** and **ER** (boxes of
+edges; a composite state as a frame around its own), **class** and **ER** (boxes of
 compartments joined by their relations, with each end's triangle, diamond,
 arrowhead, lollipop or crow's foot) and **gantt** (a real time
 axis — see below). Chart: **pie**. Parse-accepted with an
@@ -943,7 +943,10 @@ first node stood below the rest and the first rank was empty. A link to a
 subgraph, or from one, ends at its frame, as in Mermaid, where it joined a
 second box named after the subgraph; a subgraph in another is drawn inside its
 frame; and no frame reaches over another or over a node outside it
-(MERMAID-FORMAT §6). A frame's group carries `data-subgraph`.
+(MERMAID-FORMAT §6). A composite state is drawn as such a frame, its own
+`[*]` a start and an end in it, where it was a box beside its members and
+every `[*]` one dot. The frame of a composite state, and of a subgraph a link
+names, is a node of that id (`mm-cluster mm-node`, `data-id`).
 
 ## Exports
 

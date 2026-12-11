@@ -40,7 +40,7 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
   for (const sg of scene.subgraphs.slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (a.depth ?? 0) - (b.depth ?? 0))) {
     if (sg.w === 0) continue;
     const title = sg.label ? titleLine(readLabel(sg.label)) : null;
-    children.push(group({ class: 'mm-cluster', key: 'sg-' + sg.id, 'data-subgraph': sg.id }, [
+    children.push(group(sg.node === true ? { ...nodeMark(sg.id, 'sg-' + sg.id), class: 'mm-cluster mm-node' } : { class: 'mm-cluster', key: 'sg-' + sg.id }, withTooltip([
       rect(sg.x, sg.y, sg.w, sg.h, {
         rx: 6, class: 'mm-cluster-rect',
         fill: t.clusterFill, stroke: t.clusterStroke, 'stroke-width': 1,
@@ -52,7 +52,7 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
           : withRuns(textAt(sg.x + sg.w / 2, sg.y + 15, typeof title === 'string' ? title : '', scene.fontSize, {
             'text-anchor': 'middle', class: 'mm-cluster-label', fill: t.nodeText,
           }), title),
-    ]));
+    ], sg.node === true ? tooltips.get(sg.id) : undefined)));
   }
 
   // Edges (behind nodes so the node fill covers endpoints).

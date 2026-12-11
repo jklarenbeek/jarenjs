@@ -107,7 +107,8 @@ describe('a subgraph is a frame of its own', () => {
     const { subgraphs } = layoutOf(source);
     assert.deepEqual(subgraphs.map((/** @type {any} */ sg) => [sg.id, sg.depth]), [['i', 1], ['o', undefined]]);
     const svg = renderToString(renderMermaid(source));
-    assert.ok(svg.indexOf('data-subgraph="o"') < svg.indexOf('data-subgraph="i"'));
+    const drawn = ['i', 'o'].map((id) => svg.indexOf(`<rect x="${by(subgraphs).get(id).x}" y="${by(subgraphs).get(id).y}"`));
+    assert.ok(drawn[1] > 0 && drawn[1] < drawn[0]);
   });
 
   it('nothing, for a subgraph that holds no node', () => {
@@ -187,10 +188,14 @@ describe('a link to a subgraph ends at its frame', () => {
     assert.equal(edges[0].points.length, 2);
   });
 
-  it('names the frame in its markers, and prints as it read', () => {
+  it('is a node of its id, with the text its click gives it, and prints as it read', () => {
     const source = 'flowchart TB\n  subgraph s [Core]\n    A\n  end\n  D --> s\n';
     const svg = renderToString(renderMermaid(source));
-    assert.ok(svg.includes('data-from="D" data-to="s"') && svg.includes('data-subgraph="s"') && !svg.includes('data-id="s"'));
+    assert.ok(svg.includes('data-from="D" data-to="s"') && svg.includes('<g class="mm-cluster mm-node" data-id="s">'), svg);
+    const clicked = renderToString(renderMermaid('flowchart TB\n  subgraph s\n    A\n  end\n  D --> s\n  click s "https://example.test" "What it is"'));
+    assert.ok(clicked.includes('data-id="s"><desc>What it is</desc>'), clicked);
+    // one no link names is none
+    assert.ok(renderToString(renderMermaid('flowchart TB\n  subgraph s\n    A\n  end')).includes('<g class="mm-cluster">'));
     assert.deepEqual(parseMermaid(toMermaid(parseMermaid(source))).ast, parseMermaid(source).ast);
   });
 
@@ -207,5 +212,45 @@ describe('a link to a subgraph ends at its frame', () => {
     const y = new Map(nodes.map((/** @type {any} */ n) => [n.id, n.y]));
     assert.ok(y.get('p0') < y.get('q0') && y.get('p1') === y.get('q1'));
     assert.equal(edges.length, 1);
+  });
+});
+
+describe('a composite state is a frame of its own', () => {
+  const SOURCE = 'stateDiagram-v2\n [*] --> Idle\n Idle --> Active : start\n state Active {\n [*] --> Running\n Running --> Paused\n state Paused {\n'
+    + ' [*] --> Soft\n }\n Running --> [*]\n }\n Active --> Idle : stop\n Active --> [*]';
+
+  it('around its states and the dots of its own transitions', () => {
+    for (const direction of ['TB', 'BT', 'LR', 'RL']) {
+      const scene = layoutOf(SOURCE.replace('v2', `v2\n direction ${direction}`));
+      const frames = by(scene.subgraphs);
+      const nodes = by(scene.nodes);
+      assert.deepEqual([...nodes.keys()], ['__start', '__start:Active', '__start:Paused', 'Idle', 'Running', 'Soft', '__end:Active', '__end']);
+      const held = { Active: ['__start:Active', 'Running', '__end:Active', '__start:Paused', 'Soft'], Paused: ['__start:Paused', 'Soft'] };
+      for (const [id, inside] of Object.entries(held)) {
+        for (const [name, node] of nodes) assert.ok(inside.includes(name) ? within(frames.get(id), node) : apart(frames.get(id), node), `${id} and ${name}, ${direction}`);
+      }
+      assert.ok(within(frames.get('Active'), frames.get('Paused')));
+      for (const edge of scene.edges) {
+        for (const [id, p] of [[edge.from, edge.points[0]], [edge.to, edge.points.at(-1)]]) {
+          if (frames.has(id)) assert.ok(onBorder(p, frames.get(id)), `${edge.from} to ${edge.to}, ${direction}`);
+        }
+      }
+    }
+  });
+
+  it('drawn as a node of its name, which an alias keeps', () => {
+    const svg = renderToString(renderMermaid('stateDiagram-v2\n state "run-a" as run_a {\n x --> y\n }\n z --> run_a'));
+    assert.ok(svg.includes('<g class="mm-cluster mm-node" data-id="run-a">') && svg.includes('data-to="run-a"'), svg);
+    assert.ok(!svg.includes('data-id="run_a"'));
+  });
+
+  it('and where two frames have one name, one of them is the node', () => {
+    const { subgraphs } = layoutOf('flowchart TB\n x --> S\n subgraph S\n a\n end\n subgraph S\n b\n end');
+    assert.deepEqual(subgraphs.map((/** @type {any} */ g) => [g.id, g.node ?? false]).sort(), [['S', false], ['S', true]]);
+  });
+
+  it('and a diagram without one keeps one start and one end', () => {
+    const { nodes, subgraphs } = layoutOf('stateDiagram-v2\n [*] --> a\n [*] --> b\n a --> [*]\n b --> [*]');
+    assert.deepEqual([nodes.map((/** @type {any} */ n) => n.id), subgraphs], [['__start', 'a', 'b', '__end'], []]);
   });
 });

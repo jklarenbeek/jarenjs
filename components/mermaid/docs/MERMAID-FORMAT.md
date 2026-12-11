@@ -673,8 +673,8 @@ directive this tree does not model (`classDef`, `class`,
 refused. A `direction TB`, `BT`, `LR` or `RL` line is the `direction` member of a class,
 ER or state tree, the last one's where there are several, which the drawing
 runs by and `toMermaid` prints after the header; a tree that says none has
-none and runs `TB`, and a composite state's own is skipped, as its frame is
-not drawn. A `;` ends no statement of a state diagram, as in Mermaid, whose
+none and runs `TB`, and a composite state's own is skipped: its frame runs as the
+rest does. A `;` ends no statement of a state diagram, as in Mermaid, whose
 state lexer reads a `;` as a character of a name wherever a name stands:
 `A --> B; C` is a transition to the state `B;` and a state `C`, `a;b --> c`
 names `a;b`, and `B;`, `;a` and a lone `;` are each a state's name
@@ -1333,7 +1333,9 @@ transition `label`s become edge labels verbatim, and the `[*]`
 pseudo-states become synthetic `__start`/`__end` nodes (a fixed-size
 filled `statedot` and an empty-labeled `doublecircle`, a ring around a
 filled dot — shapes only the adapter produces; flowchart source cannot
-spell them).
+spell them). A composite state is a frame around the states whose `parent` it
+is, as a subgraph is around its nodes, and the `[*]` of the transitions in it
+is a start and an end of its own there (`__start:<id>`, `__end:<id>`).
 
 **HTML labels are measured, not asked for.** With HTML labels (§3), every
 node and edge label line wider than `flowchart.wrappingWidth` wraps at its
@@ -1358,8 +1360,7 @@ by its padding, and above them by its title band, so a subgraph holding a
 node of the first rank or the first column would start above or left of the
 canvas; the layout then moves the whole diagram until every drawn frame keeps
 the canvas margin, as the right and bottom edges always did.
-Composite states stay flattened in v1, their recorded `parent` not yet
-drawn as a cluster. `compileMermaid(source).toLayout()` exposes the
+`compileMermaid(source).toLayout()` exposes the
 scene as a cached projection — reference-equal on repeated calls, null
 for types without a geometric layout, laid out with the options the
 document is drawn with (`layoutDiagram(doc, options)`) — so an editor
@@ -1382,9 +1383,10 @@ the index is the edge's AST position — which is also its docPath tail,
 so a click maps to a document member without translation. These are
 plain data props on the vnodes: SSR emits them, event delegation reads
 them, and the state renderer's root additionally carries the
-`mm-state` class for theming. A subgraph's frame is a group with the class
-`mm-cluster` and `data-subgraph` its id, which a link to the subgraph carries
-as its `data-from` or `data-to`.
+`mm-state` class for theming. A frame is a group with the class `mm-cluster`.
+That of a composite state, and of a subgraph a link names, stands for the
+node the tree lists: it carries `mm-node` and `data-id` too, the id its links
+carry as their `data-from` or `data-to`.
 
 Every other type that draws something a reader can point at writes the same
 markers (`src/render/marks.js`): a node is a group with the class `mm-node`

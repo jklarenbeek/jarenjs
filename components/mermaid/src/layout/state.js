@@ -8,9 +8,10 @@
  * does the ranking, ordering and routing. Same AST → identical
  * geometry, like every layout in this component.
  *
- * Composite states arrive flattened from the parser (the `parent`
- * field is recorded but not drawn as a cluster in v1 — the honest
- * limitation lives in MERMAID-FORMAT §6).
+ * A composite state is a frame around the states that carry it as their
+ * `parent`, as a subgraph is around its nodes, and a transition to it or from
+ * it ends at the frame. The `[*]` of a composite's own transitions is its
+ * own start or end (`__start:<composite>`, `__end:<composite>`).
  *
  * A state whose id is the alias `toMermaid` spells its name by
  * (`state "run-a" as run_a`) is drawn by that name (`stateNames`): its node's
@@ -21,8 +22,8 @@
 import { layoutFlowchart } from './flowchart.js';
 import { stateNames } from '../state-names.js';
 
-/** Synthetic ids for the `[*]` pseudo-states (never valid state ids
- * in source, since `[*]` is the only spelling the parser reserves). */
+/** Synthetic ids for the top level's `[*]` pseudo-states (never valid state
+ * ids in source, since `[*]` is the only spelling the parser reserves). */
 const START_ID = '__start';
 const END_ID = '__end';
 
@@ -34,41 +35,47 @@ const END_ID = '__end';
  */
 export function layoutState(ast, options = {}) {
   const nodes = [];
-  const edges = [];
-  let hasStart = false;
-  let hasEnd = false;
-
-  for (const t of ast.transitions) {
-    if (t.from === '[*]') hasStart = true;
-    if (t.to === '[*]') hasEnd = true;
-  }
   const names = stateNames(ast);
   const named = (/** @type {string} */ id) => names.get(id) ?? id;
-  if (hasStart) nodes.push({ id: START_ID, label: '', shape: 'statedot' });
+
+  // Each composite's members, by the name it is drawn by, and the top level's
+  // under null: its states, between the start and the end its own `[*]` is.
+  /** @type {Map<string | null, string[]>} */
+  const members = new Map();
+  const join = (/** @type {string | null | undefined} */ parent, /** @type {string} */ id) => {
+    const scope = parent == null ? null : named(parent);
+    const list = members.get(scope);
+    if (list === undefined) members.set(scope, [id]);
+    else list.push(id);
+  };
+  /** @type {Map<string, string>} a pseudo-state's id, and the scope it stands in */
+  const dots = new Map();
+  const dot = (/** @type {string} */ id, /** @type {string | null | undefined} */ parent) => {
+    const scoped = parent == null ? id : `${id}:${named(parent)}`;
+    if (!dots.has(scoped)) {
+      dots.set(scoped, id);
+      join(parent, scoped);
+    }
+    return scoped;
+  };
+  const edges = ast.transitions.map((/** @type {any} */ t) => ({
+    from: t.from === '[*]' ? dot(START_ID, t.parent) : named(t.from),
+    to: t.to === '[*]' ? dot(END_ID, t.parent) : named(t.to),
+    label: t.label ?? null,
+    stroke: 'solid',
+    head: 'arrow',
+    tail: 'none',
+    length: 2,
+  }));
+  for (const [id, kind] of dots) if (kind === START_ID) nodes.push({ id, label: '', shape: 'statedot' });
   for (const s of ast.states) {
     nodes.push({ id: named(s.id), label: s.label ?? s.id, shape: 'round' });
+    join(s.parent, named(s.id));
   }
-  if (hasEnd) nodes.push({ id: END_ID, label: '', shape: 'doublecircle' });
+  for (const [id, kind] of dots) if (kind === END_ID) nodes.push({ id, label: '', shape: 'doublecircle' });
 
-  for (const t of ast.transitions) {
-    edges.push({
-      from: t.from === '[*]' ? START_ID : named(t.from),
-      to: t.to === '[*]' ? END_ID : named(t.to),
-      label: t.label ?? null,
-      stroke: 'solid',
-      head: 'arrow',
-      tail: 'none',
-      length: 2,
-    });
-  }
-
-  return layoutFlowchart({
-    direction: ast.direction ?? 'TB',
-    nodes,
-    edges,
-    subgraphs: [],
-    classDefs: [],
-    classes: [],
-    styles: [],
-  }, options);
+  // a composite is a frame around its members, as a subgraph is
+  const subgraphs = ast.states.filter((/** @type {any} */ s) => members.has(named(s.id)))
+    .map((/** @type {any} */ s) => ({ id: named(s.id), label: s.label ?? s.id, direction: null, nodes: members.get(named(s.id)) }));
+  return layoutFlowchart({ direction: ast.direction ?? 'TB', nodes, edges, subgraphs, classDefs: [], classes: [], styles: [] }, options);
 }

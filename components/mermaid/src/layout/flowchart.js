@@ -924,7 +924,9 @@ function layoutPass(chart, options, rows) {
     const frame = frameIn.get(k);
     const at = frame === undefined ? { x: 0, y: 0, w: 0, h: 0 } : framed.get(frame);
     // how many frames are around it, which are drawn before it
-    return { id: sg.id, label: sg.label, ...at, ...(frame !== undefined && frame.depth > 0 ? { depth: frame.depth } : {}) };
+    return { id: sg.id, label: sg.label, ...at, ...(frame !== undefined && frame.depth > 0 ? { depth: frame.depth } : {}),
+      // the tree lists it as a node too, which its frame stands for
+      ...(frame !== undefined && frames?.byId.get(sg.id) === frame && frames.named.has(sg.id) ? { node: true } : {}) };
   });
 
   // A frame reaches past its members and its title band above

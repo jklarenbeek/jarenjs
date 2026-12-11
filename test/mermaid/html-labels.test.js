@@ -100,7 +100,7 @@ describe('htmlLabels — the labels are HTML inside a foreignObject', () => {
 
   it('draws a subgraph title as HTML in the band at the top of its frame', () => {
     const svg = svgOf('flowchart TD\n  subgraph S [Stage one]\n    A --> B\n  end', HOST);
-    assert.match(svg, /<g class="mm-cluster" data-subgraph="S"><rect [^>]*><\/rect><foreignObject x="12" y="12" width="84" height="20" overflow="visible"><div xmlns="http:\/\/www.w3.org\/1999\/xhtml" class="mm-cluster-label" [^>]*><div>Stage one<\/div><\/div><\/foreignObject><\/g>/);
+    assert.match(svg, /<g class="mm-cluster"><rect [^>]*><\/rect><foreignObject x="12" y="12" width="84" height="20" overflow="visible"><div xmlns="http:\/\/www.w3.org\/1999\/xhtml" class="mm-cluster-label" [^>]*><div>Stage one<\/div><\/div><\/foreignObject><\/g>/);
   });
 
   it('draws a state diagram\'s labels as HTML, and no label on a pseudo-state', () => {

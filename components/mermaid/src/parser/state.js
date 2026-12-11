@@ -464,7 +464,7 @@ export function parseState(lines, lineOffset = 0, removed = []) {
     // dropped without a word (`run-a`, `a{b : c`, `a - b`); a line that opens
     // with a keyword is that keyword's
     if (!KEYWORDS.has(firstToken(line))) failWith('mermaid/state/statement', { line }, lineNo);
-    // a composite's own direction, like its frame, is not drawn
+    // a composite's own direction is not drawn
     if (parentStack.length === 0) direction = directionOf(line) ?? direction;
   };
 

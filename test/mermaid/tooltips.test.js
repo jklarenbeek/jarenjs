@@ -184,6 +184,16 @@ describe('tooltips — what a node says', () => {
     f.fire(f.node('S1'), 'focusin');
     assert.strictEqual(f.tip().textContent, 'S1\nfrom: start\nto: S2');
   });
+
+  it('reads a composite state, and the start and the end of its own', () => {
+    const f = figure('stateDiagram-v2\n  state "Big one" as X {\n  [*] --> S1\n  S1 --> [*]\n  }\n  X --> Y');
+    attachDiagramTooltips(f.el, { document: f.document });
+    for (const [id, text] of [['X', 'Big one (X)\nto: Y'], ['__start:X', 'start\nto: S1'], ['__end:X', 'end\nfrom: S1']]) {
+      f.fire(f.node(id), 'focusin');
+      assert.strictEqual(f.tip().textContent, text);
+      f.fire(f.node(id), 'focusout');
+    }
+  });
 });
 
 describe('tooltips — focus, hover and the wiring a screen reader reads', () => {

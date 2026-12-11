@@ -58,8 +58,6 @@ const attached = new WeakMap();
 /** Monotonic suffix so two diagrams on one page never share a tooltip id. */
 let serial = 0;
 
-/** A subgraph's frame, which a flowchart link may join. */
-const FRAME = '.mm-cluster[data-subgraph]';
 /** A node group, whatever the diagram type draws it as (`render/marks.js`). */
 const NODE = '.mm-node[data-id]';
 /** An edge element: a flowchart link, a sequence message, a class or ER relation, a gantt dependency. */
@@ -104,13 +102,10 @@ function describeTargets(svg) {
   for (const node of svg.querySelectorAll(NODE)) {
     const id = node.getAttribute('data-id');
     nodes.push([node, id]);
-    const label = fullLabel(node) ?? labelOf(node, '.mm-label');
+    // a subgraph's or a composite state's frame is named by its title
+    const label = fullLabel(node) ?? (labelOf(node, '.mm-label') || labelOf(node, '.mm-cluster-label'));
     labels.set(id, label);
     names.set(id, label || displayId(id));
-  }
-  for (const frame of svg.querySelectorAll(FRAME)) {
-    const id = frame.getAttribute('data-subgraph');
-    if (!names.has(id)) names.set(id, labelOf(frame, '.mm-cluster-label') || displayId(id));
   }
   /** @type {Map<string, string[]>} */
   const into = new Map();
@@ -182,9 +177,9 @@ function fullLabel(target) {
   return desc === null || desc === undefined ? null : String(desc.textContent ?? '');
 }
 
-/** A synthetic id such as `__start` reads as a word, not as plumbing. */
+/** A synthetic id such as `__start`, or `__start:X` in a composite, reads as a word, not as plumbing. */
 function displayId(id) {
-  return id.startsWith('__') ? id.slice(2) : id;
+  return id.startsWith('__') ? id.slice(2).split(':')[0] : id;
 }
 
 /**
