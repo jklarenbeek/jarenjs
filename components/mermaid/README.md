@@ -937,7 +937,9 @@ carry the classes `mm-arrowhead-line`, `mm-end-hollow`, `mm-cardinality` and
 `mm-interface`, which `styles/mermaid.css` themes. `toLayout()` of such a
 diagram is its scene, where it was none. A `direction LR` line (`TB`, `BT`,
 `RL`) in a class, ER or state diagram turns its drawing, and its tree carries
-it as `direction`; it was read and dropped.
+it as `direction`; it was read and dropped. A chart with a cycle starts at
+its first node (`A --> B --> A` draws `A` above `B`), where the cycle's
+first node stood below the rest and the first rank was empty.
 
 ## Exports
 

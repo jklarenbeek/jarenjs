@@ -302,8 +302,6 @@ delete it or fix it.
     it can reach over a node another rank places under it, and the frame of
     a subgraph holding another does not enclose the inner one's members
     (subgraph clustering);
-  - a cycle ranks its first node after the rest (`A --> B --> A` puts `A`
-    below `B` and leaves the first rank empty);
   - a node follows only the ranks above it (no bottom-up pass), and a long
     edge's waypoints yield to the nodes: a bundle of long edges into one node
     wraps around the outside of the chart (real coordinate assignment,

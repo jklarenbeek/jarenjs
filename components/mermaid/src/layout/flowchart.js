@@ -121,6 +121,60 @@ function crowding(scene) {
 }
 
 /**
+ * Each node's rank: one past the last of those that lead to it. An edge that
+ * closes a cycle leads back, and counts for none: the one that returns to a
+ * node the walk is still under, the walk starting at the nodes nothing leads
+ * to and then at the rest, in the source's order, along its edges in theirs.
+ * @param {any} ast flowchart AST
+ * @returns {Map<string, number>}
+ */
+function rankNodes(ast) {
+  /** @type {Map<string, { to: string[], next: number, seen: 0 | 1 | 2 }>} a node's edges out, and how far the walk is through them */
+  const walk = new Map();
+  for (const node of ast.nodes) walk.set(node.id, { to: [], next: 0, seen: 0 });
+  /** @type {Map<string, number>} */
+  const rank = new Map();
+  const led = new Set();
+  for (const e of ast.edges) {
+    if (e.from === e.to || !walk.has(e.to)) continue;
+    led.add(e.to);
+    const from = walk.get(e.from);
+    if (from !== undefined) from.to.push(e.to);
+    // an edge out of no node stands in the rank above
+    else rank.set(e.to, 1);
+  }
+  /** @type {string[]} every node before those that lead to it */
+  const done = [];
+  const ids = ast.nodes.map((/** @type {any} */ node) => node.id);
+  for (const root of [...ids.filter((/** @type {string} */ id) => !led.has(id)), ...ids]) {
+    const stack = walk.get(root)?.seen === 0 ? [root] : [];
+    while (stack.length > 0) {
+      const id = stack[stack.length - 1];
+      const at = /** @type {{ to: string[], next: number, seen: 0 | 1 | 2 }} */ (walk.get(id));
+      at.seen = 1;
+      if (at.next === at.to.length) {
+        at.seen = 2;
+        done.push(id);
+        stack.pop();
+        continue;
+      }
+      const to = at.to[at.next];
+      const seen = walk.get(to)?.seen;
+      if (seen === 0) stack.push(to);
+      // the walk is still under it: the edge leads back
+      if (seen === 1) at.to.splice(at.next, 1);
+      else at.next++;
+    }
+  }
+  for (const id of done.reverse()) {
+    const r = rank.get(id) ?? 0;
+    rank.set(id, r);
+    for (const to of walk.get(id)?.to ?? []) rank.set(to, Math.max(rank.get(to) ?? 0, r + 1));
+  }
+  return rank;
+}
+
+/**
  * One layout of a flowchart. With `rows`, the labels of the edges between
  * two neighbouring ranks (a bent edge's where it leaves its node, unless its
  * first waypoint keeps it a room) stand in rows across the gap between them,
@@ -157,27 +211,8 @@ function layoutPass(ast, options, rows) {
       : { x: 0, y: 0, w: size.w, h: size.h, lines: [] });
   }
 
-  // 2. Rank assignment (longest path over predecessors).
-  const preds = new Map();
-  for (const node of ast.nodes) preds.set(node.id, []);
-  for (const e of ast.edges) {
-    if (preds.has(e.to)) preds.get(e.to).push(e.from);
-  }
-  const rank = new Map();
-  const computing = new Set();
-  const rankOf = (id) => {
-    if (rank.has(id)) return rank.get(id);
-    if (computing.has(id)) return 0;
-    computing.add(id);
-    let r = 0;
-    for (const p of preds.get(id) ?? []) {
-      if (p !== id) r = Math.max(r, rankOf(p) + 1);
-    }
-    computing.delete(id);
-    rank.set(id, r);
-    return r;
-  };
-  for (const node of ast.nodes) rankOf(node.id);
+  // 2. Rank assignment (longest path, a cycle's closing edges left out).
+  const rank = rankNodes(ast);
 
   // 3. Group by rank in AST order. An edge spanning more than one rank (either
   // way) gets a waypoint in each rank between: a slot of its own in that

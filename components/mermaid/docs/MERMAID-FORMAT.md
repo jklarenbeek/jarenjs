@@ -1233,6 +1233,12 @@ draws as a mark without one (§4.1), which take a mark's fixed size (a
 `fork`'s turned in an `LR` chart).
 Geometry is deterministic, so golden-JSON tests catch drift.
 
+**A cycle runs on from where it is entered.** A node's rank is one past the
+last of those that lead to it, an edge that closes a cycle counting for
+none: the one back to a node the walk came through, the walk starting at the
+nodes nothing leads to and then at the rest, in the source's order.
+`A --> B --> A` puts `A` above `B`.
+
 **A flowchart edge never runs through a node between its ranks.** An edge
 between neighbouring ranks is one straight segment from border to border.
 An edge spanning more ranks (either way: a back edge of a cycle too) gets
