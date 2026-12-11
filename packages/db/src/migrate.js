@@ -72,6 +72,7 @@ import {
   stepFailure, normalizeAssertionBounds, ASSERTION_BOUNDS_DEFAULT, createAssertionBoundGuard,
   compileStepQuery, compileStepJslt,
 } from './document-steps.js';
+import { decimalEdge } from './double-interval.js';
 
 /** The store namespace a run, a status or an adoption reads a model in. @type {WeakMap<object, string>} */
 const MODEL_NAMESPACES = new WeakMap();
@@ -3860,8 +3861,11 @@ function numberTextSql(dialect, ref) {
     + `FROM (SELECT ${d}, ${length}(${d}) AS ${k}, ${n} FROM (${shortest}) AS ${q('_jaren_shortest')}) AS ${q('_jaren_digits')}`;
   const outside = postgres
     ? `WHEN ${ref} IN ('NaN', 'Infinity', '-Infinity') THEN CAST(${ref} AS TEXT) `
-      + `WHEN NOT pg_catalog.pg_input_is_valid(CAST(${ref} AS TEXT), 'double precision') `
-      + `THEN CASE WHEN ${abs}(${ref}) < 1 THEN '0' WHEN ${ref} < 0 THEN '-Infinity' ELSE 'Infinity' END `
+      // the double range told by comparisons alone: PostgreSQL 18 plans a function's body with its
+      // argument's value, and drops the spelling below, whose cast refuses a number past the
+      // range, only where a condition it may work out then answers before it
+      + `WHEN ${abs}(${ref}) >= ${decimalEdge(Infinity, 'low')} THEN CASE WHEN ${ref} < 0 THEN '-Infinity' ELSE 'Infinity' END `
+      + `WHEN ${abs}(${ref}) <= ${decimalEdge(0, 'high')} THEN '0' `
     : `WHEN ${ref} = 9e999 THEN 'Infinity' WHEN ${ref} = -9e999 THEN '-Infinity' `;
   return `CASE WHEN ${ref} IS NULL THEN NULL ${outside}WHEN ${ref} = 0 THEN '0' `
     + `ELSE CASE WHEN ${ref} < 0 THEN '-' ELSE '' END || (${spelled}) END`;
