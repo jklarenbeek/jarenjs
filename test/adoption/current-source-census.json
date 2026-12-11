@@ -11,14 +11,14 @@
       "role": "physical discovery and preserve/refuse",
       "matches": [
         "3: * @file Database → model: `introspectModel(connection)` reads a live",
-        "224:export function readSchema(connection, options = undefined, namespace = undefined) {",
-        "253: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
-        "278: * catalog where the dialect reads one, as {@link readSchema} reads them for",
-        "281: * `readSchema`'s shape and holds the one table asked for (none where the",
-        "1466:export function introspectModel(connection, options = undefined) {",
-        "1471: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
-        "1477: * @param {any} options - {@link introspectModel}'s",
-        "1497:  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),"
+        "226:export function readSchema(connection, options = undefined, namespace = undefined) {",
+        "255: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
+        "281: * catalog where the dialect reads one, as {@link readSchema} reads them for",
+        "284: * `readSchema`'s shape and holds the one table asked for (none where the",
+        "1484:export function introspectModel(connection, options = undefined) {",
+        "1489: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
+        "1495: * @param {any} options - {@link introspectModel}'s",
+        "1515:  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),"
       ],
       "disposition": "retained"
     },

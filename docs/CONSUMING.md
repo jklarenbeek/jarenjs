@@ -169,7 +169,7 @@ the table and stale in the paragraph that cites it:
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1260<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1275<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -247,26 +247,26 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 228 | db 99, core 88, json 35, validate 6 | 13.8 |
+| `.` | 230 | db 101, core 88, json 35, validate 6 | 14.0 |
 | `./app` | 1 | db 1 | 0.1 |
-| `./async-live` | 143 | core 64, db 50, json 23, validate 6 | 8.3 |
+| `./async-live` | 143 | core 64, db 50, json 23, validate 6 | 8.4 |
 | `./bun` | 135 | core 63, db 43, json 23, validate 6 | 6.9 |
-| `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.8 |
-| `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.5 |
-| `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.3 |
+| `./entity` | 138 | core 63, db 44, json 25, validate 6 | 7.9 |
+| `./model` | 126 | core 63, db 34, json 23, validate 6 | 6.6 |
+| `./node` | 136 | core 63, db 44, json 23, validate 6 | 7.4 |
 | `./node-pool` | 135 | core 63, db 43, json 23, validate 6 | 6.8 |
-| `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
-| `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.7 |
-| `./postgres` | 131 | core 63, db 45, json 23 | 6.0 |
-| `./query` | 139 | core 63, db 47, json 23, validate 6 | 8.3 |
-| `./relational` | 129 | core 63, db 37, json 23, validate 6 | 6.7 |
+| `./node-process` | 131 | core 63, db 39, json 23, validate 6 | 6.8 |
+| `./node-worker` | 131 | core 63, db 39, json 23, validate 6 | 6.8 |
+| `./postgres` | 131 | core 63, db 45, json 23 | 6.1 |
+| `./query` | 139 | core 63, db 47, json 23, validate 6 | 8.4 |
+| `./relational` | 129 | core 63, db 37, json 23, validate 6 | 6.8 |
 | `./schedules` | 44 | core 29, db 9, json 6 | 2.2 |
 | `./search` | 95 | core 67, json 23, db 5 | 4.4 |
-| `./temporals` | 215 | core 88, db 86, json 35, validate 6 | 13.2 |
-| `./trigger-rules` | 128 | core 63, db 36, json 23, validate 6 | 6.8 |
+| `./temporals` | 217 | core 88, db 88, json 35, validate 6 | 13.3 |
+| `./trigger-rules` | 128 | core 63, db 36, json 23, validate 6 | 6.9 |
 | `./typed` | 1 | db 1 | 0.1 |
 | `./wasm` | 108 | core 62, db 23, json 23 | 5.2 |
-| `./worker-endpoint` | 140 | core 63, db 48, json 23, validate 6 | 7.5 |
+| `./worker-endpoint` | 140 | core 63, db 48, json 23, validate 6 | 7.6 |
 <!--/fact-->
 
 **`@jarenjs/linq`**
@@ -279,7 +279,7 @@ included.
 | `./authoring` | 15 | core 8, linq 7 | 1.0 |
 | `./charts` | 15 | core 8, linq 7 | 1.0 |
 | `./contract` | 20 | core 10, linq 10 | 1.2 |
-| `./db` | 302 | core 101, db 99, json 38, validate 30, linq 27, formats 7 | 16.6 |
+| `./db` | 304 | core 101, db 101, json 38, validate 30, linq 27, formats 7 | 16.7 |
 | `./flow` | 19 | linq 11, core 8 | 1.1 |
 | `./forms` | 21 | linq 13, core 8 | 1.3 |
 | `./formula` | 93 | core 62, json 26, linq 5 | 4.3 |
