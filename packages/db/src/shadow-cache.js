@@ -141,15 +141,17 @@ function plain(value) {
 
 /**
  * The key of a model's reference shape: what the reference database is made
- * from — the engine, the model, what the database already holds of earlier
+ * from — the engine, the namespace, the model, what the database already holds of earlier
  * releases' shapes (`legacy`), and the functions its creation calls.
  * @param {ShadowCacheState} state
- * @param {{ dialect: string, model: unknown, legacy: unknown, registerFunctions: unknown, expressions: Record<string, unknown> | undefined }} inputs
+ * @param {{ dialect: string, namespace?: string, model: unknown, legacy: unknown, registerFunctions: unknown, expressions: Record<string, unknown> | undefined }} inputs
  * @returns {string}
  */
 export function referenceKey(state, inputs) {
   return String(numberOf(state, canonicalizeJson({
-    dialect: inputs.dialect, model: inputs.model ?? null, legacy: plain(inputs.legacy),
+    // Namespace metadata lives outside the serialized model. The reference
+    // includes physical names, so two tenants need distinct entries.
+    dialect: inputs.dialect, namespace: inputs.namespace ?? null, model: inputs.model ?? null, legacy: plain(inputs.legacy),
     registerFunctions: identityOf(state, inputs.registerFunctions),
     expressions: inputs.expressions === undefined ? null
       : Object.keys(inputs.expressions).sort().map((name) => [name, identityOf(state, inputs.expressions?.[name])]),

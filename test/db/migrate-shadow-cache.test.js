@@ -142,6 +142,27 @@ describe('a shadow cache remembers passed replays', () => {
     assert.match(String(drifted.drift), /by_hand/);
   });
 
+  it('compares the same model independently in two tenant namespaces sharing a cache', async (t) => {
+    const { dbPath, cleanup } = tempDbPath();
+    t.after(cleanup);
+    const cache = createShadowCache();
+    const status = (/** @type {string} */ namespace) => migrationStatus({ driver: nodeDriver(), path: dbPath, namespace },
+      [ADD], { model: V3, shadowCache: cache });
+    for (const namespace of ['tenant_one', 'tenant_two']) {
+      const target = { driver: nodeDriver(), path: dbPath, namespace };
+      await (await openStore(V2, target)).close();
+      await migrate(target, [ADD], { baseline: V2, model: V3 });
+      const result = await status(namespace);
+      assert.equal(result.drift, null);
+      assert.equal(result.upToDate, true);
+    }
+    const raw = new DatabaseSync(dbPath);
+    try { raw.exec('CREATE INDEX "tenant_two__by_hand" ON "tenant_two__notes" ("key")'); }
+    finally { raw.close(); }
+    assert.match(String((await status('tenant_two')).drift), /by_hand/);
+    assert.equal((await status('tenant_one')).drift, null);
+  });
+
   it('keys a reference shape by what the file holds, whatever order its holdings were read in', () => {
     const state = /** @type {any} */ (shadowStateOf(createCache()));
     const inputs = (/** @type {any} */ legacy) => ({ dialect: 'sqlite', model: V3, legacy, registerFunctions: undefined, expressions: undefined });

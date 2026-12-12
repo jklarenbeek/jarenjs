@@ -15,10 +15,10 @@
         "255: * @param {any} schema - {@link readSchema}'s @param {string | undefined} namespace",
         "281: * catalog where the dialect reads one, as {@link readSchema} reads them for",
         "284: * `readSchema`'s shape and holds the one table asked for (none where the",
-        "1484:export function introspectModel(connection, options = undefined) {",
-        "1489: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
-        "1495: * @param {any} options - {@link introspectModel}'s",
-        "1515:  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),"
+        "1486:export function introspectModel(connection, options = undefined) {",
+        "1491: * {@link introspectModel} for a store reading its own tables (`store.introspect()`):",
+        "1497: * @param {any} options - {@link introspectModel}'s",
+        "1517:  return chain(chain(readSchema(connection, options, namespace), (schema) => chain(options?.triggers?.programs?.(connection, namespace),"
       ],
       "disposition": "retained"
     },

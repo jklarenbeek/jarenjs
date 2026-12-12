@@ -67,16 +67,19 @@ for (const width of [390, 768, 1440]) {
 }
 
 test('a descendant-only monospace override is a font contract mismatch', async ({ page }) => {
-  const source = String.raw`flowchart TD
-    ISR["Hardware ISR\n(e.g. UART RX byte)"]`;
+  // A short label can fit the padding even with a mismatched font. Narrow
+  // advances make the difference observable across installed mono fonts.
+  const source = 'flowchart TD\n    ISR["Hardware ISR<br/>iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii"]';
   const svg = renderToString(renderMermaid(source));
-  await page.setContent('<style>.doc-content .md-mermaid svg text { font-family: "Cascadia Code", SFMono-Regular, Consolas, monospace; }</style><main class="doc-content"><div class="md-mermaid">' + svg + '</div></main>');
-  const overflow = await page.locator('.mm-label').evaluate((el) => {
+  await page.setContent('<main class="doc-content"><div class="md-mermaid">' + svg + '</div></main>');
+  const overflow = () => page.locator('.mm-label').evaluate((el) => {
     const text = /** @type {SVGGraphicsElement} */ (el).getBBox();
     const shape = /** @type {SVGGraphicsElement} */ (el.parentElement.querySelector('.mm-node-shape')).getBBox();
     return text.width > shape.width;
   });
-  expect(overflow).toBe(true);
+  expect(await overflow()).toBe(false);
+  await page.addStyleTag({ content: '.doc-content .md-mermaid svg text { font-family: "Cascadia Code", SFMono-Regular, Consolas, monospace; }' });
+  expect(await overflow()).toBe(true);
 });
 
 test('long identifiers and nested multiline titles retain padding', async ({ page }) => {

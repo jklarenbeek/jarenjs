@@ -112,10 +112,10 @@ npm run docs:derive
 
 | Host | Consumer | Rows | Journey ms | Search startup ms | Heap MiB | Peak RSS MiB | Second writes |
 |---|---|---:|---:|---:|---:|---:|---:|
-| node | catalog | 10000 | 778.06 | 315.67 | 72.37 | 281.66 | 0 |
-| node | archive-stock | 75000 | 4035.75 | 2564.78 | 553.06 | 812.55 | 0 |
-| bun | catalog | 10000 | 635.04 | 274.39 | 79.66 | 278.52 | 0 |
-| bun | archive-stock | 75000 | 2899.46 | 1787.05 | 321.70 | 867.73 | 0 |
+| node | catalog | 10000 | 1386.63 | 581.35 | 72.27 | 280.31 | 0 |
+| node | archive-stock | 75000 | 6822.06 | 4341.50 | 552.08 | 805.98 | 0 |
+| bun | catalog | 10000 | 1118.21 | 455.89 | 81.10 | 302.24 | 0 |
+| bun | archive-stock | 75000 | 4413.25 | 2799.36 | 321.71 | 861.63 | 0 |
 
 Retained reference adapters: 105 lines; adopted application policy: 196 lines. Third-party search/virtualization mechanisms in the application: 2 → 0.
 
@@ -208,10 +208,10 @@ at least one, never which resource remains.
 
 | Host | Consumer | Rows | Boundaries | Peak live MiB | Peak after | Live after teardown MiB | Listed after teardown, less baseline | Loop drained | Remaining handles |
 |---|---|---:|---:|---:|---|---:|---|---|---:|
-| node v24.22.1 | catalog | 10000 | 35 | 63.08 | runner.run | 34.90 | none | yes | 0 |
-| node v24.22.1 | archive-stock | 75000 | 26 | 270.25 | query | 54.15 | none | yes | 0 |
-| bun 1.4.5 | catalog | 10000 | 35 | 52.12 | runner.run | 17.21 | none | yes | 0 |
-| bun 1.4.5 | archive-stock | 75000 | 26 | 290.39 | query | 36.66 | none | yes | 0 |
+| node v24.20.0 | catalog | 10000 | 35 | 63.16 | runner.run | 34.96 | none | yes | 0 |
+| node v24.20.0 | archive-stock | 75000 | 26 | 270.35 | query | 54.23 | none | yes | 0 |
+| bun 1.4.5 | catalog | 10000 | 35 | 52.20 | runner.run | 17.31 | none | yes | 0 |
+| bun 1.4.5 | archive-stock | 75000 | 26 | 290.46 | query | 36.74 | none | yes | 0 |
 
 node/catalog: 0 measured budget losses. node/archive-stock: 0 measured budget losses. bun/catalog: 0 measured budget losses. bun/archive-stock: 0 measured budget losses.
 
@@ -334,7 +334,7 @@ matching combined measurements.
 | catalog | relational.statements | 9 | 9 (pass) | relational: 9 (pass) | pending | pending |
 | catalog | relational.queryMs | 100 | 0.09 (pass) | relational: 0.49 (pass) | pending | pending |
 | catalog | relational.recoveryMs | 5000 | 34.73 (pass) | relational: 43.50 (pass) | pending | pending |
-| catalog | search.startupMs | 15000 | 372.60 (pass) | lexical: 376.14 (pass) | 315.67 (pass) | 274.39 (pass) |
+| catalog | search.startupMs | 15000 | 372.60 (pass) | lexical: 376.14 (pass) | 581.35 (pass) | 455.89 (pass) |
 | catalog | search.coldIndexMs | 15000 | 169.51 (pass) | lexical: 182.26 (pass) | pending | pending |
 | catalog | search.warmIndexMs | 15000 | 65.05 (pass) | lexical: 161.18 (pass) | pending | pending |
 | catalog | search.queryMs | 100 | 14.11 (pass) | lexical: 7.27 (pass) | pending | pending |
@@ -354,15 +354,15 @@ matching combined measurements.
 | catalog | providers.bytes | 262144 | 269 (pass) | providers: 66426 (pass) | pending | pending |
 | catalog | providers.attempts | 3 | pending | providers: pending | pending | pending |
 | catalog | providers.unresolvedResends | 0 | pending | providers: pending | 0 (pass) | 0 (pass) |
-| catalog | resources.sampledHeapBytes | 268435456 | 154179328 (pass) | —: pending | 75885928 (pass) | 83526290 (pass) |
-| catalog | resources.peakRssBytes | 536870912 | 315109376 (pass) | —: pending | 295346176 (pass) | 292048896 (pass) |
-| catalog | resources.peakHeapBytes | 268435456 | pending | —: pending | 66141296 (pass) | 54650632 (pass) |
-| catalog | resources.teardownMs | 1000 | 0.07 (pass) | —: pending | 0.25 (pass) | 0.19 (pass) |
+| catalog | resources.sampledHeapBytes | 268435456 | 154179328 (pass) | —: pending | 75783160 (pass) | 85042089 (pass) |
+| catalog | resources.peakRssBytes | 536870912 | 315109376 (pass) | —: pending | 293928960 (pass) | 316919808 (pass) |
+| catalog | resources.peakHeapBytes | 268435456 | pending | —: pending | 66223360 (pass) | 54740677 (pass) |
+| catalog | resources.teardownMs | 1000 | 0.07 (pass) | —: pending | 0.34 (pass) | 0.28 (pass) |
 | catalog | resources.remainingHandles | 0 | pending | —: pending | 0 (pass) | 0 (pass) |
 | archive-stock | relational.statements | 9 | 9 (pass) | relational: 9 (pass) | pending | pending |
 | archive-stock | relational.queryMs | 250 | 0.16 (pass) | relational: 0.60 (pass) | pending | pending |
 | archive-stock | relational.recoveryMs | 5000 | 49.20 (pass) | relational: 76.04 (pass) | pending | pending |
-| archive-stock | search.startupMs | 45000 | 2096.09 (pass) | lexical: 2924.88 (pass) | 2564.78 (pass) | 1787.05 (pass) |
+| archive-stock | search.startupMs | 45000 | 2096.09 (pass) | lexical: 2924.88 (pass) | 4341.50 (pass) | 2799.36 (pass) |
 | archive-stock | search.coldIndexMs | 45000 | 970.36 (pass) | lexical: 1209.73 (pass) | pending | pending |
 | archive-stock | search.warmIndexMs | 45000 | 479.46 (pass) | lexical: 1470.84 (pass) | pending | pending |
 | archive-stock | search.queryMs | 250 | 88.96 (pass) | lexical: 75.30 (pass) | pending | pending |
@@ -382,10 +382,10 @@ matching combined measurements.
 | archive-stock | providers.bytes | 524288 | 269 (pass) | providers: 135886 (pass) | pending | pending |
 | archive-stock | providers.attempts | 3 | pending | providers: pending | pending | pending |
 | archive-stock | providers.unresolvedResends | 0 | pending | providers: pending | 0 (pass) | 0 (pass) |
-| archive-stock | resources.sampledHeapBytes | 805306368 | 1020055816 (fail) | —: pending | 579920328 (pass) | 337327354 (pass) |
-| archive-stock | resources.peakRssBytes | 1073741824 | 1209151488 (fail) | —: pending | 852017152 (pass) | 909877248 (pass) |
-| archive-stock | resources.peakHeapBytes | 805306368 | pending | —: pending | 283377072 (pass) | 304497813 (pass) |
-| archive-stock | resources.teardownMs | 2000 | 0.10 (pass) | —: pending | 0.25 (pass) | 0.20 (pass) |
+| archive-stock | resources.sampledHeapBytes | 805306368 | 1020055816 (fail) | —: pending | 578902288 (pass) | 337337112 (pass) |
+| archive-stock | resources.peakRssBytes | 1073741824 | 1209151488 (fail) | —: pending | 845135872 (pass) | 903487488 (pass) |
+| archive-stock | resources.peakHeapBytes | 805306368 | pending | —: pending | 283481232 (pass) | 304573411 (pass) |
+| archive-stock | resources.teardownMs | 2000 | 0.10 (pass) | —: pending | 0.29 (pass) | 0.28 (pass) |
 | archive-stock | resources.remainingHandles | 0 | pending | —: pending | 0 (pass) | 0 (pass) |
 
 <!--/fact-->

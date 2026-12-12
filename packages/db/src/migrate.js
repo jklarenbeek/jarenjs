@@ -4593,7 +4593,7 @@ export function compareShapeToModel(driver, connection, model, registerFunctions
   // made before from the same inputs is read from it, and no reference opens
   return chain(physicalLayoutDrift(connection, model, expressions), ({ tables, difference }) => (difference !== null ? difference
     : chain(legacyShapeOf(connection, model, expressions), (legacy) => {
-      const key = referenceKey(state, { dialect: connection.dialect.name, model, legacy, registerFunctions, expressions });
+      const key = referenceKey(state, { dialect: connection.dialect.name, namespace, model, legacy, registerFunctions, expressions });
       const known = rememberedReference(state, key);
       return chain(known ?? chain(onReference((reference) => plannedOn(reference, legacy)), (/** @type {any[]} */ shape) => {
         rememberReference(state, key, shape);

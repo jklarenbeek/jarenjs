@@ -460,20 +460,20 @@ changes, until it is measured again:
 
 <!--fact:postgres.membership-->
 
-Measured 2026-12-11T14:01:22.863Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (jit=on, jit_above_cost=100000, jit_inline_above_cost=500000, jit_optimize_above_cost=500000), Node 24.22.1, pg 8.23.0; 2000 documents in each table, analyzed first; the median of 31 calls after 6 warm-up calls; host load (one-minute average) 2.06 before and 2.06 after, on 16 cores.
+Measured 2026-12-12T12:56:57.464Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (jit=on, jit_above_cost=100000, jit_inline_above_cost=500000, jit_optimize_above_cost=500000), Node 24.20.0, pg 8.23.0; 2000 documents in each table, analyzed first; the median of 31 calls after 6 warm-up calls; host load (one-minute average) 4.93 before and 4.94 after, on 16 cores.
 
 One statement carries at most 128 leaf predicates. A chain of `$and` pairs, each the two ends of a range (range pairs), is not regrouped, so every term is a leaf; pairs of a string's equality and a range (equality pairs) are one membership, bound as one value and one leaf; the same number of terms written as equalities on one member and ranges on another (regrouped) becomes one membership list and one bound.
 
 | Chain | Terms | Leaf predicates | Plan | `execute()` ms | The engine alone, ms | Rows |
 |---|---:|---:|---|---:|---:|---:|
-| range pairs | 50 | 50 | native | 2.31 | 13.59 | 25 |
-| range pairs | 100 | 100 | native | 3.22 | 17.30 | 50 |
-| range pairs | 200 | 200 | engine, `predicate.termBound` | 28.79 | same route | 100 |
-| range pairs | 400 | 400 | engine, `predicate.termBound` | 55.35 | same route | 200 |
-| equality pairs | 400 | 1 | native | 3.21 | 33.35 | 200 |
-| regrouped | 400 | 2 | native | 4.33 | 44.44 | 200 |
+| range pairs | 50 | 50 | native | 3.40 | 20.10 | 25 |
+| range pairs | 100 | 100 | native | 3.39 | 21.53 | 50 |
+| range pairs | 200 | 200 | engine, `predicate.termBound` | 37.84 | same route | 100 |
+| range pairs | 400 | 400 | engine, `predicate.termBound` | 59.85 | same route | 200 |
+| equality pairs | 400 | 1 | native | 3.60 | 36.47 | 200 |
+| regrouped | 400 | 2 | native | 4.70 | 51.44 | 200 |
 
-The native statements under `EXPLAIN (ANALYZE)`: the planner priced them at 45.86 to 266.27 against jit_above_cost=100000, the server planned them in 0.09 to 1.22 ms and ran them in 0.37 to 5.18 ms, and its JIT compiled 0 of the 4.
+The native statements under `EXPLAIN (ANALYZE)`: the planner priced them at 45.86 to 272.51 against jit_above_cost=100000, the server planned them in 0.12 to 0.51 ms and ran them in 0.46 to 5.53 ms, and its JIT compiled 0 of the 4.
 
 The planner's own estimate, `explain().budget.estimatedRows`, against the rows each statement returns:
 
@@ -1055,16 +1055,16 @@ column is what being one Store costs (below 1×) or gains (above):
 
 <!--fact:postgres.sessions-->
 
-Measured 2026-12-11T14:02:05.828Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (fsync=on, synchronous_commit=on, full_page_writes=on), Node 24.22.1, pg 8.23.0; 8 clients at once, each 40 one-document write transactions on keys of its own; the median of 5 rounds, each measuring every shape once.
+Measured 2026-12-12T12:56:45.317Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (fsync=on, synchronous_commit=on, full_page_writes=on), Node 24.20.0, pg 8.23.0; 8 clients at once, each 40 one-document write transactions on keys of its own; the median of 5 rounds, each measuring every shape once.
 
 | N | One store on N sessions, tx/s | N stores of one session, tx/s | One store over N stores |
 |---:|---:|---:|---:|
-| 1 | 1190 | 1304 | 0.91× |
-| 2 | 2720 | 2767 | 0.98× |
-| 4 | 4054 | 4195 | 0.97× |
-| 8 | 6208 | 7020 | 0.88× |
+| 1 | 1119 | 1113 | 1.01× |
+| 2 | 2113 | 2333 | 0.91× |
+| 4 | 3412 | 3743 | 0.91× |
+| 8 | 5526 | 5791 | 0.95× |
 
-One transaction with nothing beside it: 0.795 ms on a store of one session, 0.802 ms through the router of a store on two (0.9%). A store on one session has no router.
+One transaction with nothing beside it: 0.857 ms on a store of one session, 0.963 ms through the router of a store on two (12.4%). A store on one session has no router.
 
 One host, client and server on one machine; each client a run of one-document transactions on keys of its own (no conflicts), every commit durable, so it waits on a disk the host shares with whatever else runs there. A store on one session runs them in turn; several sessions and separate stores let the server work on them together. No production throughput claim.
 
@@ -1277,11 +1277,11 @@ records matching tool versions and each recovery assertion:
 
 | Logical backup / restore server | Tables / rows | Archive bytes | Omitted metadata cases detected | Elapsed ms |
 |---|---:|---:|---:|---:|
-| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27481 | 10 | 1348.10 |
-| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 28025 | 10 | 1270.30 |
-| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27843 | 10 | 1394.50 |
+| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27506 | 10 | 1392.16 |
+| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 27874 | 10 | 1343.35 |
+| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27866 | 10 | 1236.96 |
 
-Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 11240.28 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
+Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 5742.34 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
 
 <!--/fact-->
 
@@ -1296,10 +1296,10 @@ retains earlier Bun memory-budget losses even when a later sample passes.
 
 | Existing SQLite adoption executable | Workload | RSS bytes | Frozen reference bytes | RSS disposition |
 |---|---|---:|---:|---|
-| bun-executable | catalog | 271200256 | 536870912 | within reference |
-| bun-executable | archive-stock | 898408448 | 1073741824 | within reference |
-| node-executable | catalog | 275623936 | 536870912 | within reference |
-| node-executable | archive-stock | 821846016 | 1073741824 | within reference |
+| bun-executable | catalog | 259637248 | 536870912 | within reference |
+| bun-executable | archive-stock | 893276160 | 1073741824 | within reference |
+| node-executable | catalog | 285282304 | 536870912 | within reference |
+| node-executable | archive-stock | 826761216 | 1073741824 | within reference |
 
 These larger physical SQLite workloads are separate from the small build-selected managed application. Functional recovery success does not imply memory-budget success. Earlier samples remain in the resource history.
 
