@@ -178,6 +178,9 @@ describe('a held store follows its thread\'s lease whichever driver either store
         clock.offset = 5000;
         const other = await openStore(SUITE, { driver: nodeDriver(), path, namespace: 'suite', owner: { id: 'B', leaseMs: 1000 },
           runtime: { now: () => Date.now() + 3_600_000 } });
+        // Opening B yields to timers: A may renew before B takes the row.
+        // Wake past that renewal too, so the first held call must recheck it.
+        clock.offset += 5000;
         try { await assert.rejects(held.collection('items').insert({ id: 'after' }), takenBy('B')); }
         finally { await other.close(); }
       }

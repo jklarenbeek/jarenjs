@@ -41,6 +41,13 @@ flowchart LR
 
 ## Overview — parse once, then specialized closures
 
+Block diagrams have a recursive, geometry-free rectangular AST and a bottom-up
+grid layout (`parser/block.js`, `layout/block.js`). The existing graph renderer
+draws its container frames and leaves. `label-text.js` owns the explicit legacy
+line-break interpretation and the font advance contract; flowchart, state,
+sequence and block sizing use it before drawing. Both SVG and HTML graph labels
+consume the positioned scene's measured lines.
+
 ```mermaid
 flowchart TD
   S[source] --> C[parser/config: frontmatter + init]

@@ -44,7 +44,7 @@ Every parse returns a fresh, never-mutated object:
 | Field | Meaning |
 |-------|---------|
 | `$mermaid` | format version (`"0.1"`) |
-| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, or a secondary type name |
+| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, `block`, or a secondary type name |
 | `config` | plain-JSON config from front-matter + `%%{init}%%` (§3) |
 | `ast` | the type-specific AST (§4) |
 | `meta.hash` | `hashContent(source)` — FNV-1a 32-bit, base-36; the identity key across the suite |
@@ -1312,8 +1312,8 @@ computed. The scene then carries `htmlLabels: true` and the wrapped
 `lines` of every node and edge label — a line is its text, or a markdown
 line's runs (`{ text, type }`, type `normal`/`strong`/`em`), wrapped word by
 word with each word keeping its style (a word ends only at a space, so one whose
-style changes inside it, `**three**four`, stays on one line); the SVG-text scene
-has neither. Every
+style changes inside it, `**three**four`, stays on one line). SVG-text scenes
+also carry the measured `lines`, without the `htmlLabels` flag. Every
 label is measured as it is read (§4.1): decoded, one line per break, and a
 bold run in the table's bold advance.
 
@@ -1328,6 +1328,78 @@ scene as a cached projection — reference-equal on repeated calls, null
 for types without a geometric layout, laid out with the options the
 document is drawn with (`layoutDiagram(doc, options)`) — so an editor
 hit-tests against the boxes it sees without re-running layout.
+
+### 6.1 Font and line-break contract
+
+The default font stack is `Arial, Helvetica, sans-serif`, matching the Latin
+advance table. Flowchart, state, sequence and block text reserves a full em for
+non-ASCII code points (including arrows and circled digits). This is deterministic
+headless sizing, not a promise of exact browser glyph metrics. Diamonds and
+circles reserve room for the label rectangle inside their outline. Every edge
+label and sequence note counts toward SVG bounds. Nested flowchart frames include
+child frames, title widths, multiline title bands and padding.
+
+For those four diagram families, a host can pass
+`font: { family: 'Consolas, monospace', advance: 0.65 }` to rendering, compilation,
+layout or `mermaidPlugin`. `family` is the actual CSS stack; `advance` is a
+positive finite upper bound in em per code point in that stack. Bold adds 4%;
+non-ASCII fallback reserves at least one em. This same width function sizes
+nodes, containers, sequence actors/notes/messages, edge-label backgrounds and
+HTML wrapping. Unbroken identifiers get a wider box rather than clipped text.
+SVG labels keep their explicit line breaks; HTML flowchart/state labels wrap at
+spaces. Custom fonts for class, ER, Gantt and injected renderers are outside this
+contract. A host must qualify its chosen font and fallback glyphs in its browsers.
+
+Do not override descendant `text` font family, size, weight or letter spacing
+after layout. Setting only `theme.fontFamily` or CSS changes drawing without
+changing metrics. Use the `font` option for customized metrics, or retain the
+default typography and remove the CSS override. Large diagrams remain at their
+readable natural size inside a horizontally scrolling host.
+
+Real newlines and `<br>`, `<br/>`, `<br />` split labels. Markdown-string labels
+(quoted backtick strings) also retain emphasis and their explicit newlines.
+JarenJS preserves literal backslash sequences by default. For documents that
+spell intended breaks as the two characters `\n`, pass `legacyLineBreaks: true`
+to `parseMermaid`, rendering, compilation, layout or the Markdown plugin. It
+converts only single backslash-n sequences in parsed AST `label`/`text` members,
+before shared measurement and rendering; IDs, source code, directives, other
+escapes and runs of two or more backslashes are unchanged. Entity-decoded text
+is not reinterpreted, so `#92;n` remains a literal backslash-n even in this mode.
+The option is idempotent and does not mutate a supplied document.
+
+Reference Mermaid 11.16.1 renders literal backslash-n, real newlines, `<br>` and
+`<br/>` as breaks in both SVG and HTML flowchart labels; its Markdown strings
+also accept real newlines. Its double-backslash-n keeps one slash before a break.
+JarenJS deliberately keeps all doubled slashes intact, and keeps compatibility
+opt-in to preserve existing literal-text documents. See the
+[Protosim adoption recipe](PROTOSIM-ADOPTION.md) and the official
+[flowchart label documentation](https://mermaid.js.org/syntax/flowchart.html#markdown-strings).
+
+### 6.2 Nested rectangular block diagrams
+
+`block-beta` and `block` parse as canonical diagram type `block`. Supported
+statements, one per line, are `columns N`, `columns auto`, `block:id["title"]`,
+`id["label"]`, bare `id`, and `end`. Rectangular labels can be unquoted if they
+contain no brackets; quoted labels can span real lines. IDs are ASCII identifiers
+starting with a letter or underscore, then letters, digits, underscores or
+hyphens. IDs are unique across the diagram. Container labels are optional.
+Comments and configuration use the common parser. Columns default to `auto`
+(one row), including inside a container. A positive column count wraps children
+in source order; each column and row fits its largest child. The parser limits
+columns to 1000 and nesting to 99 containers, and reports malformed input.
+
+The AST root is `{ columns: number | 'auto', children: BlockNode[] }`. Each
+node has `id` and `label`; containers also have `columns` and `children`.
+Sizing is bottom-up; every container has 18px padding, an independent measured
+title band, and 18px child gaps. Layout exposes leaf `nodes` and container
+`subgraphs`; rendering uses SVG text, including when `htmlLabels` is set.
+`toMermaid` prints canonical `block-beta` source, using `<br/>` for newlines.
+
+Edges, column spans, spacer blocks, nonrectangular shapes, anonymous containers,
+multiple declarations on one line, and block styling statements are not yet
+supported and are refused. This is a defined subset of
+[Mermaid block syntax](https://mermaid.js.org/syntax/block.html), not full block
+diagram parity.
 
 ## 7. Rendering
 
@@ -1384,7 +1456,8 @@ if the option did not exist. The opt-in tooltips read exactly these markers.
 `foreignObject` holding an XHTML `div` that carries the label's marker
 class (`mm-label`, `mm-edge-label`, `mm-cluster-label`) and one block `div`
 per line the layout measured (§6). The `foreignObject` covers the node box
-(the edge label's background, a 20px band at the top of a subgraph frame);
+(the edge label's background, a 20px band for a single-line subgraph title,
+or the measured multiline title band);
 the text is centered in it at 14px with line height 1.2 — the advance
 table's, where Mermaid's HTML uses 1.5 — never wrapped again by the browser
 and free to overflow rather than clip when the host's font runs wider than

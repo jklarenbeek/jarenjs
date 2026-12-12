@@ -94,7 +94,7 @@ it('exports a valid deterministic ZIP with local dependencies and verbatim arbit
   const directory = mkdtempSync(join(tmpdir(), 'jaren-eject-'));
   try {
     const path = join(directory, 'project.zip'); writeFileSync(path, first);
-    const inspected = JSON.parse(execFileSync('python3', ['-c',
+    const inspected = JSON.parse(execFileSync(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'), ['-c',
       'import sys,zipfile,json; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(json.dumps({"names":z.namelist(),"project":json.loads(z.read("project.json")),"source":z.read("files/0001.json").decode()}))', path], { encoding: 'utf8' }));
     assert.equal(inspected.source, project.files[0].text);
     assert.deepEqual(inspected.project.files, project.files);

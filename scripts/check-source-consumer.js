@@ -55,7 +55,8 @@ function pnpm(args, options = {}) {
 }
 
 /** The closure a validating consumer actually needs. */
-const CONSUMED = ['@jarenjs/validate', '@jarenjs/formats', '@jarenjs/refs', '@jarenjs/emit'];
+const CONSUMED = ['@jarenjs/validate', '@jarenjs/formats', '@jarenjs/refs', '@jarenjs/emit',
+  '@jarenjs/md', '@jarenjs/mermaid', '@jarenjs/view'];
 
 /** Every published `@jarenjs/*` package and the directory it lives in. */
 function sourcePackages() {
@@ -130,6 +131,10 @@ import { createRequire } from 'node:module';
 import { realpathSync } from 'node:fs';
 import { JarenValidator } from '@jarenjs/validate';
 import * as formats from '@jarenjs/formats';
+import { parseMarkdown } from '@jarenjs/md';
+import { createMdComponent } from '@jarenjs/md/component';
+import { mermaidPlugin } from '@jarenjs/mermaid/plugin';
+import { renderToString } from '@jarenjs/view';
 
 // Walk the WHOLE @jarenjs closure, not just the direct dependencies. The
 // internal edges name exact suite versions, which a registry can also satisfy;
@@ -155,10 +160,17 @@ const validate = new JarenValidator({ collectErrors: true })
   .addFormats(formats.formatValidators ?? formats)
   .compile({ type: 'object', properties: { id: { type: 'string', minLength: 3 } }, required: ['id'] });
 
+const plugins = [mermaidPlugin({ theme: 'dark', legacyLineBreaks: true })];
+const md = createMdComponent({ plugins, headingIds: true, headingAnchors: true, keyed: false });
+const source = ${JSON.stringify(readFileSync(join(ROOT, 'test/mermaid/fixtures/protosim/scheduler.md'), 'utf8'))};
+const html = renderToString(md.view(parseMarkdown(source, { plugins })));
+
 console.log(JSON.stringify({
   resolved,
   ok: validate({ id: 'abc' }).valid === true,
   rejects: validate({ id: 'a' }).valid === false,
+  diagrams: (html.match(/<svg /g) ?? []).length,
+  renderError: html.includes('class="mermaid mm-error'),
 }));
 `);
 
@@ -170,6 +182,7 @@ console.log(JSON.stringify({
 
   if (result.ok !== true) fail('the vendored validator did not accept a valid document');
   if (result.rejects !== true) fail('the vendored validator did not reject an invalid document');
+  if (result.diagrams !== 13 || result.renderError !== false) fail('the source Markdown reader did not render all 13 scheduler diagrams');
 
   // The predicate has to be able to say no, or the ticks below mean nothing.
   // An end-to-end teeth test is confounded here: the vendored repo's own

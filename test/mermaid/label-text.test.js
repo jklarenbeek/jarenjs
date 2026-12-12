@@ -137,10 +137,11 @@ describe('markdown strings', () => {
     ]);
   });
 
-  it('draws a markdown subgraph title on its one line', () => {
+  it('draws a markdown subgraph title in its measured lines', () => {
     const svg = svgOf('flowchart TD\n  subgraph S ["`**T** one<br/>two`"]\n    A\n  end');
-    assert.equal(texts(svg, 'mm-cluster-label')[0], '<text x="54" y="27" font-size="14" text-anchor="middle" class="mm-cluster-label" fill="#1f2020">'
-      + '<tspan><tspan font-weight="bold">T</tspan><tspan> one two</tspan></tspan></text>');
+    assert.equal(texts(svg, 'mm-cluster-label')[0], '<text font-size="14" text-anchor="middle" class="mm-cluster-label" fill="#1f2020">'
+      + '<tspan x="54" y="24.4" text-anchor="middle" dominant-baseline="central"><tspan font-weight="bold">T</tspan><tspan> one</tspan></tspan>'
+      + '<tspan x="54" y="41.2" text-anchor="middle" dominant-baseline="central"><tspan>two</tspan></tspan></text>');
   });
 
   it('prints a markdown string quoted, as Mermaid needs it to read one', () => {
@@ -174,8 +175,8 @@ describe('line breaks in edge labels', () => {
     const scene = compileMermaid(PIPE).toLayout();
     assert.equal(scene.edges[0].labelH, 38.6);
     assert.deepEqual(texts(svgOf(PIPE), 'mm-edge-label'), ['<text font-size="14" text-anchor="middle" class="mm-edge-label" fill="#333333">'
-      + '<tspan x="87" y="21" text-anchor="middle" dominant-baseline="central">one</tspan>'
-      + '<tspan x="87" y="37.8" text-anchor="middle" dominant-baseline="central">two</tspan></text>']);
+      + '<tspan x="87" y="22.9" text-anchor="middle" dominant-baseline="central">one</tspan>'
+      + '<tspan x="87" y="39.7" text-anchor="middle" dominant-baseline="central">two</tspan></text>']);
   });
 
   it('reads the inline form as the pipe form: no quotes, `<br>` a break', () => {
@@ -212,14 +213,14 @@ describe('subgraph frames inside the canvas', () => {
   it('moves the diagram so a frame holding a first-rank node keeps the margin', () => {
     const source = 'flowchart TD\n  subgraph S [Stage one]\n    A --> B\n  end';
     const scene = compileMermaid(source).toLayout();
-    assert.deepEqual(scene.subgraphs, [{ id: 'S', label: 'Stage one', x: 12, y: 12, w: 84, h: 181.6 }]);
-    assert.deepEqual([scene.width, scene.height], [108, 205.6]);
-    assert.deepEqual(scene.nodes.map((/** @type {any} */ n) => [n.id, n.x, n.y]), [['A', 30, 52], ['B', 30, 140.8]]);
-    assert.deepEqual(scene.edges[0].points, [{ x: 54, y: 86.8 }, { x: 54, y: 140.8 }]);
+    assert.deepEqual(scene.subgraphs, [{ id: 'S', label: 'Stage one', x: 12, y: 12, w: 99.83, h: 181.6 }]);
+    assert.deepEqual([scene.width, scene.height], [123.83, 205.6]);
+    assert.deepEqual(scene.nodes.map((/** @type {any} */ n) => [n.id, n.x, n.y]), [['A', 37.91, 52], ['B', 37.91, 140.8]]);
+    assert.deepEqual(scene.edges[0].points, [{ x: 61.91, y: 86.8 }, { x: 61.91, y: 140.8 }]);
     const svg = svgOf(source);
-    assert.ok(svg.includes('viewBox="0 0 108 205.6"'));
-    assert.ok(svg.includes('<rect x="12" y="12" width="84" height="181.6" rx="6" class="mm-cluster-rect"'));
-    assert.equal(texts(svg, 'mm-cluster-label')[0].slice(0, 22), '<text x="54" y="27" fo');
+    assert.ok(svg.includes('viewBox="0 0 123.83 205.6"'));
+    assert.ok(svg.includes('<rect x="12" y="12" width="99.83" height="181.6" rx="6" class="mm-cluster-rect"'));
+    assert.ok(texts(svg, 'mm-cluster-label')[0].startsWith('<text x="61.915" y="30"'));
   });
 
   it('holds every frame inside in every direction, nested frames too', () => {
@@ -229,7 +230,9 @@ describe('subgraph frames inside the canvas', () => {
     }
     const nested = compileMermaid('flowchart TD\n  A --> B\n  subgraph O [outer]\n    B\n    subgraph I [inner]\n      C\n    end\n  end\n  B --> C').toLayout();
     assert.ok(inside(nested));
-    assert.deepEqual(nested.subgraphs.map((/** @type {any} */ s) => [s.id, s.x, s.y]), [['I', 12, 149.6], ['O', 12, 60.8]]);
+    assert.deepEqual(nested.subgraphs.map((/** @type {any} */ s) => [s.id, s.x, s.y]), [['I', 30, 149.6], ['O', 12, 60.8]]);
+    const [inner, outer] = nested.subgraphs;
+    assert.ok(inner.x >= outer.x + 18 && inner.x + inner.w <= outer.x + outer.w - 18);
   });
 
   it('moves nothing when every frame is already inside the margin', () => {

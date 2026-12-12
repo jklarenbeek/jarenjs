@@ -12,8 +12,9 @@ import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The site's, the exported host tokens' and every component's stylesheets. */
 const SHEETS = [

@@ -45,6 +45,12 @@ flowchart LR
 
 ## Usage
 
+For raw Markdown → SSR diagrams, font customization, literal `\n` compatibility
+and nested `block-beta` rectangles, see the
+[Protosim adoption recipe](docs/PROTOSIM-ADOPTION.md). Flowchart/state/sequence/block
+fonts can be configured with a matching `{ family, advance }` metric contract;
+descendant CSS font overrides cannot resize an already-rendered diagram.
+
 **Parse / print / compile (pure):**
 
 ```js
@@ -487,7 +493,7 @@ detection + Jison + validation — so it is heavy and noisy; these are
 representative, not a bare-grammar microbenchmark.)
 
 Rendering through `diagramToVnode` costs a consumer
-**<!--fact:bundle.mermaid-->198,919<!--/fact--> bytes** minified and
+**<!--fact:bundle.mermaid-->203,189<!--/fact--> bytes** minified and
 tree-shaken, and the import graph holds no chart or Markdown module: a pie
 renderer, when a host wants one, is charts' and is handed in.
 `npm run test:tree-shaking` measures both.

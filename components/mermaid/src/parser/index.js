@@ -21,6 +21,8 @@ import { parseState } from './state.js';
 import { parseEr } from './er.js';
 import { parseGantt } from './gantt.js';
 import { parsePie } from './pie.js';
+import { parseBlock } from './block.js';
+import { legacyLabelBreaks } from '../label-text.js';
 import { failWith } from '../errors.js';
 
 /** Keyword → canonical diagram type. */
@@ -41,6 +43,8 @@ const KEYWORDS = {
   timeline: 'timeline',
   quadrantChart: 'quadrantChart',
   requirementDiagram: 'requirement',
+  'block-beta': 'block',
+  block: 'block',
 };
 
 /** Fully/partly modeled type parsers. */
@@ -49,12 +53,13 @@ const TYPE_PARSERS = {
   er: parseEr,
   gantt: parseGantt,
   pie: parsePie,
+  block: parseBlock,
 };
 
 /**
  * Parse Mermaid source into a `DiagramDocument`.
  * @param {string} source
- * @param {{ parseFrontmatter?: (text: string) => any,
+ * @param {{ legacyLineBreaks?: boolean, parseFrontmatter?: (text: string) => any,
  *   dateNames?: import('@jarenjs/core/dates').DateNames }} [options] -
  *   `dateNames` is the locale-name record a Gantt's `dateFormat` needs
  *   for a month name token; this engine ships none of its own
@@ -104,7 +109,7 @@ export function parseMermaid(source, options = {}) {
     ast = rawAst(type, bodyLines.filter((l) => l.trim() !== ''));
   }
 
-  return diagramDocument(type, config, ast, {
+  return diagramDocument(type, config, options.legacyLineBreaks === true ? legacyLabelBreaks(ast) : ast, {
     hash: hashContent(source),
     direction,
     title,

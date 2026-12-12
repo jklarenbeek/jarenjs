@@ -44,7 +44,8 @@
     "strict-profile.ts",
     "registry-options.ts",
     "jslt-compile-options.ts",
-    "md-labels.ts"
+    "md-labels.ts",
+    "mermaid-labels.ts"
   ],
   "include": [
     "linq-*.ts"

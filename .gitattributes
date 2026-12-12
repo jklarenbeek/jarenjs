@@ -7,6 +7,9 @@
 # This executable oracle must retain the saved bodies' mixed LF/CRLF bytes.
 test/adoption/trusted-bodies.js -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 
+# Preserve the deployed consumer input and its recorded SHA-256 verbatim.
+test/mermaid/fixtures/protosim/scheduler.md -text whitespace=cr-at-eol
+
 # Declare files that will always have CRLF line endings on checkout.
 *.sln text eol=crlf
 

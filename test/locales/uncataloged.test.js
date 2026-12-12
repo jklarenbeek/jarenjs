@@ -41,6 +41,7 @@ import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { messagesEn } from '@jarenjs/validate';
 import { formsMessagesEn } from '@jarenjs/forms';
@@ -59,7 +60,7 @@ import { viewMessagesEn } from '@jarenjs/view';
 import { dateMessagesEn, numberMessagesEn } from '@jarenjs/locales';
 import { siteMessagesEn } from '../../packages/website/src/messages.js';
 
-const ROOT = new URL('../../', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** The rendering modules: every source a reader's screen is drawn from. */
 const DIRS = ['packages/forms/src', 'packages/view/src', 'packages/app/src', 'packages/flow/src', 'packages/emit/src',
@@ -255,7 +256,7 @@ function files(dir) {
   /** @param {string} p */
   const walk = (p) => { for (const e of readdirSync(p)) { const f = join(p, e); if (statSync(f).isDirectory()) walk(f); else if (/\.m?js$/.test(e)) out.push(f); } };
   walk(join(ROOT, dir));
-  return out.map((f) => relative(ROOT, f)).sort();
+  return out.map((f) => relative(ROOT, f).replaceAll('\\', '/')).sort();
 }
 
 /**

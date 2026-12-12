@@ -34,10 +34,9 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
 
   const html = scene.htmlLabels === true;
 
-  // Subgraph frames first (behind nodes). The title band holds one line: a
-  // title's line breaks draw as the spaces SVG text and an unwrapped HTML
-  // label make of them.
-  for (const sg of scene.subgraphs) {
+  // Outer frames paint first so their fill never hides a child's title.
+  // Multiline titles use the band's geometry computed by the layout.
+  for (const sg of [...scene.subgraphs].sort((a, b) => b.w * b.h - a.w * a.h)) {
     if (sg.w === 0) continue;
     const title = sg.label ? titleLine(readLabel(sg.label)) : null;
     children.push(group({ class: 'mm-cluster', key: 'sg-' + sg.id }, [
@@ -46,10 +45,16 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
         fill: t.clusterFill, stroke: t.clusterStroke, 'stroke-width': 1,
       }),
       title === null ? null
+        : sg.lines !== undefined
+          ? html ? htmlLabel(sg.x, sg.titleY - sg.titleHeight / 2, sg.w, sg.titleHeight, sg.lines, scene.fontSize,
+            'mm-cluster-label', NODE_TEXT)
+            : svgLabel(sg.x + sg.w / 2, sg.titleY, sg.lines, scene.fontSize, {
+            class: 'mm-cluster-label', fill: t.nodeText,
+          })
         : html
           ? htmlLabel(sg.x, sg.y, sg.w, CLUSTER_LABEL_BAND, [title], scene.fontSize,
             'mm-cluster-label', NODE_TEXT)
-          : withRuns(textAt(sg.x + sg.w / 2, sg.y + 15, typeof title === 'string' ? title : '', scene.fontSize, {
+          : withRuns(textAt(sg.x + sg.w / 2, sg.y + 18, typeof title === 'string' ? title : '', scene.fontSize, {
             'text-anchor': 'middle', class: 'mm-cluster-label', fill: t.nodeText,
           }), title),
     ]));
@@ -68,7 +73,7 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
   }
 
   return svgRoot(rootClass, scene.width, scene.height, theme, children,
-    'mmfc-' + hash, { fit: false });
+    'mmfc-' + hash, { fit: false, fontFamily: scene.fontFamily });
 }
 
 /** The XHTML namespace an HTML label's root declares, so a standalone SVG
@@ -81,7 +86,7 @@ const NODE_TEXT = 'var(--mm-node-text)';
 const EDGE_LABEL_TEXT = 'var(--mm-edge-label-text)';
 
 /** The band at the top of a subgraph frame its HTML title is centered in:
- * its middle is where the SVG title's glyphs sit (baseline 15). */
+ * SVG titles leave extra ascent room for Unicode fallback glyphs. */
 const CLUSTER_LABEL_BAND = 20;
 
 /**
@@ -209,7 +214,7 @@ function renderNode(node, t, fontSize, tooltip, html) {
   }
   const cx = node.x + node.w / 2;
   const cy = node.y + node.h / 2;
-  const label = svgLabel(cx, cy, readLabel(node.label), fontSize,
+  const label = svgLabel(cx, cy, node.lines, fontSize,
     color === null
       ? { class: 'mm-label', fill: t.nodeText }
       : { class: 'mm-label', fill: color, style: `fill:${color}` });
@@ -542,7 +547,7 @@ function renderEdge(e, t, fontSize, i, html) {
     }
     else {
       // the lines the layout measured the background for, centered on it
-      const lines = readLabel(e.label);
+      const lines = e.lines;
       parts.push(lines.length === 1 && typeof lines[0] === 'string'
         ? textAt(e.labelPos.x, e.labelPos.y, lines[0], fontSize, {
           'text-anchor': 'middle', 'dominant-baseline': 'central',

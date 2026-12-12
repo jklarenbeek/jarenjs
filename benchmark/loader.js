@@ -12,7 +12,7 @@ const DEFAULT_GLOB_CDW = './benchmark/';
  */
 function resolveJson(basePath, baseUri = undefined) {
   return (store, filePath) => {
-    const fileBase = filePath.replace(basePath, '');
+    const fileBase = filePath.replaceAll('\\', '/').replace(basePath, '');
     const id = baseUri
       ? new URL(fileBase, baseUri).href
       : fileBase;

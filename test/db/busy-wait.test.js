@@ -1,8 +1,9 @@
 //@ts-check
 /**
  * The busy wait of a handle the Node binding opened: outside a transaction
- * the binding retries a statement a busy file refused after a random
- * 0-2 ms, until `busy_timeout` has passed, and the engine waits nothing
+ * the binding retries a statement a busy file refused in bounded bursts,
+ * with random 0-2 ms sleeps between them, until `busy_timeout` has passed,
+ * and the engine waits nothing
  * there; inside one the engine keeps the whole wait. A writer that writes
  * now and then beside writers at full rate gets its writes through in a
  * bounded time, where SQLite's lengthening sleeps lose the lock for seconds.
@@ -46,14 +47,19 @@ process.stdout.write('held\\n');
 setTimeout(() => { db.exec('COMMIT'); db.close(); process.exit(0); }, Number(process.argv[3]));
 `;
 
-/** Writes back to back through the binding until argv[3] (epoch ms), then
- * says how many writes it made. */
+/** Announces readiness, then writes until the deadline received on stdin.
+ * argv[3] optionally simulates a coarse sleep clock. */
 const WRITER = `import { nodeDriver } from '@jarenjs/db/node';
+const resolution = Number(process.argv[3] ?? 0);
+const atomicWait = Atomics.wait;
+if (resolution) Atomics.wait = (buffer, index, value, timeout) => atomicWait(buffer, index, value, Math.max(timeout, resolution));
 const connection = await nodeDriver().open(process.argv[2], { timeout: 5000 });
 const insert = connection.prepare('INSERT INTO t(who) VALUES (?)');
 process.stdout.write('ready\\n');
+const until = Number(await new Promise(resolve => process.stdin.once('data', data => resolve(data.toString()))));
+process.stdin.destroy();
 let n = 0;
-while (Date.now() < Number(process.argv[3])) { insert.run(['busy']); n++; }
+while (Date.now() < until) { insert.run(['busy']); n++; }
 connection.close();
 process.stdout.write('wrote ' + n + '\\n');
 `;
@@ -67,7 +73,7 @@ async function child(source, args, word) {
   const dir = fs.mkdtempSync(path.join(root, 'node_modules', '.cache-busy-wait-'));
   const program = path.join(dir, 'child.mjs');
   fs.writeFileSync(program, source);
-  const proc = spawn(process.execPath, [program, ...args], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  const proc = spawn(process.execPath, [program, ...args], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   proc.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -79,7 +85,7 @@ async function child(source, args, word) {
     await delay(10);
   }
   if (!stdout.includes(word)) throw new Error(`the child never said ${word}: ${stderr}`);
-  return { exited, output: () => stdout, kill: () => proc.kill('SIGKILL') };
+  return { exited, output: () => stdout, kill: () => proc.kill('SIGKILL'), start: (value) => proc.stdin.end(String(value)) };
 }
 
 /** A WAL file with one table. @param {(file: string) => Promise<void>} body */
@@ -191,13 +197,19 @@ it('a script of several statements outside a transaction is not retried: the eng
   finally { connection.close(); }
 }));
 
-it('a writer that writes now and then beside two at full rate gets every write through in a bounded time', native, () => withFile(async (file) => {
-  const until = Date.now() + 1000 + 3000;
-  const writers = [await child(WRITER, [file, String(until)], 'ready'), await child(WRITER, [file, String(until)], 'ready')];
+for (const resolution of [0, 16]) it(`a writer that writes now and then beside two at full rate gets every write through in a bounded time (${resolution ? 'coarse' : 'native'} sleep clock)`, native, (t) => withFile(async (file) => {
+  if (resolution) {
+    const atomicWait = Atomics.wait;
+    t.mock.method(Atomics, 'wait', (buffer, index, value, timeout) => atomicWait(buffer, index, value, Math.max(timeout, resolution)));
+  }
+  const writers = [await child(WRITER, [file, String(resolution)], 'ready'), await child(WRITER, [file, String(resolution)], 'ready')];
   const connection = await nodeDriver().open(file, { timeout: 5000 });
   const insert = connection.prepare('INSERT INTO t(who) VALUES (?)');
   /** @type {number[]} */
   const waits = [];
+  // Process startup and connection setup must not consume the contention window.
+  const until = Date.now() + 4000;
+  for (const writer of writers) writer.start(until);
   try {
     while (Date.now() < until - 200) {
       const started = Date.now();

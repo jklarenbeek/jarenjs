@@ -53,7 +53,7 @@ const THEMES = {
     errTitle: '#c0392b',
     errText: '#7b241c',
     errSource: '#555555',
-    fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+    fontFamily: 'Arial, Helvetica, sans-serif',
   },
   dark: {
     background: 'transparent',
@@ -79,7 +79,7 @@ const THEMES = {
     errTitle: '#f5827a',
     errText: '#f0c9c5',
     errSource: '#8a8a8a',
-    fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+    fontFamily: 'Arial, Helvetica, sans-serif',
   },
   neutral: {
     background: 'transparent',
@@ -105,7 +105,7 @@ const THEMES = {
     errTitle: '#c0392b',
     errText: '#7b241c',
     errSource: '#555555',
-    fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+    fontFamily: 'Arial, Helvetica, sans-serif',
   },
   forest: {
     background: 'transparent',
@@ -131,7 +131,7 @@ const THEMES = {
     errTitle: '#c0392b',
     errText: '#7b241c',
     errSource: '#555555',
-    fontFamily: '"trebuchet ms", verdana, arial, sans-serif',
+    fontFamily: 'Arial, Helvetica, sans-serif',
   },
 };
 

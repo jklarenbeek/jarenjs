@@ -22,7 +22,8 @@ test('the downloaded ZIP runs an app and SQLite offline using only bundled asset
       page.getByRole('button', { name: 'Offline ZIP', exact: true }).click()]);
     const archive = join(directory, 'project.zip');
     await download.saveAs(archive);
-    execFileSync('python3', ['-c', 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])', archive, directory]);
+    execFileSync(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'),
+      ['-c', 'import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; z.extractall(sys.argv[2])', archive, directory]);
     const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
     server = createServer(async (request, response) => {
       const path = new URL(request.url, 'http://localhost').pathname;

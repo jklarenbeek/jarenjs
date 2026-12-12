@@ -558,10 +558,10 @@ describe('labels that would overlap stand in rows, each on its own edge', functi
     const { compileMermaid } = await import('@jarenjs/mermaid');
     const charts = {
       // an invisible link beside a drawn one between the same nodes draws no second line
-      '8c20c469ad0ab153': 'flowchart LR\n  A[[sub]] --> B[(db)]\n  B --o C(((two)))\n  C --x D{d}\n  D ~~~ E\n  D <--> E\n  E -.-> F([s])\n  F ==> G>a]',
-      '24e9e163ec77449f': 'stateDiagram-v2\n  [*] --> idle\n  idle --> busy : start\n  busy --> idle : done\n  busy --> [*]',
-      '051a31197791e480': 'flowchart TD\n  A -->|yes| B\n  A -->|no| C\n  A -->|maybe| D\n  B --> E\n  C --> E\n  D --> E',
-      'c179d677734786fe': 'flowchart TD\nobservations([observations])\nembed[[embed]]\nnovelty[[novelty]]\n'
+      '5dc4db8a106fca60': 'flowchart LR\n  A[[sub]] --> B[(db)]\n  B --o C(((two)))\n  C --x D{d}\n  D ~~~ E\n  D <--> E\n  E -.-> F([s])\n  F ==> G>a]',
+      '02b88bb2b657a039': 'stateDiagram-v2\n  [*] --> idle\n  idle --> busy : start\n  busy --> idle : done\n  busy --> [*]',
+      'bd06e0fb5a5102e8': 'flowchart TD\n  A -->|yes| B\n  A -->|no| C\n  A -->|maybe| D\n  B --> E\n  C --> E\n  D --> E',
+      'd9ed970b3a13a4b4': 'flowchart TD\nobservations([observations])\nembed[[embed]]\nnovelty[[novelty]]\n'
         + 'contradiction[[contradiction]]\ncrystallize[[crystallize]]\nreport(((report)))\n'
         + 'observations --> embed\nembed --> novelty\nnovelty --> contradiction\ncontradiction --> crystallize\n'
         + 'embed -->|embed| report\nnovelty -->|novelty| report\ncontradiction -->|contradiction| report\n'

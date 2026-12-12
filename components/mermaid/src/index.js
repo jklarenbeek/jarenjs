@@ -40,7 +40,8 @@ export {
 /**
  * Convenience: parse → layout → render, error-safe, in one call.
  * @param {string} source
- * @param {{ theme?: any, htmlLabels?: boolean, safe?: boolean, dateNames?: import('@jarenjs/core/dates').DateNames,
+ * @param {{ theme?: any, htmlLabels?: boolean, safe?: boolean, legacyLineBreaks?: boolean,
+ *   font?: import('./label-text.js').DiagramFont, dateNames?: import('@jarenjs/core/dates').DateNames,
  *   parseFrontmatter?: (text: string) => any, messages?: Readonly<Record<string, unknown>> | null }} [options] - `dateNames`
  *   is the locale-name record a Gantt's `dateFormat`/`axisFormat` needs
  *   for a month or weekday token (`compileDateLocale(pack).names`);

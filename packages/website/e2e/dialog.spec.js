@@ -15,7 +15,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('visible naming, initial focus, both Tab directions, close intent and restoration', async ({ page }) => {
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
+  // Restore the keyboard opener; pointer clicks need not focus buttons in WebKit.
+  await page.getByRole('button', { name: 'Open settings', exact: true }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
@@ -36,8 +37,8 @@ test('visible naming, initial focus, both Tab directions, close intent and resto
 });
 
 test('only the topmost modal consumes Escape and background focus stays inert', async ({ page }) => {
-  await page.getByRole('button', { name: 'Open settings', exact: true }).click();
-  await page.getByRole('button', { name: 'More settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Open settings', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'More settings', exact: true }).press('Enter');
   await expect(page.getByRole('textbox', { name: 'Detail' })).toBeFocused();
   await page.evaluate(() => document.querySelector('[data-ref=fallback]').focus());
   await expect(page.getByRole('textbox', { name: 'Detail' })).toBeFocused();
