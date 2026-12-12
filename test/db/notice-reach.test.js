@@ -148,6 +148,9 @@ describe('the worker connection asks before it sends a given-back statement agai
     const connection = await nodeWorkerDriver().open(path, { timeout: 5000, beforeBusyRetryMs: 40,
       beforeBusyRetry: (/** @type {any} */ reader) => { asked.push(Date.now()); on.push(reader); } });
     const holder = new DatabaseSync(path);
+    // In rollback-journal mode a retry can briefly hold a shared read lock.
+    // The fixture's COMMIT must wait for it just as the worker's writes do.
+    holder.exec('PRAGMA busy_timeout = 5000');
     try {
       await connection.exec('CREATE TABLE t (v INTEGER)');
       const insert = await connection.prepare('INSERT INTO t VALUES (?)');
