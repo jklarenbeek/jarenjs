@@ -1,6 +1,6 @@
 {
-  "generated": "2026-12-11T17:04:51+01:00",
-  "commit": "4adc0d666f09da920851bc9f51539c110e740132",
+  "generated": "2026-12-12T11:15:49+01:00",
+  "commit": "52f16639004b1601407faef87aa5ef391f804662",
   "packages": [
     {
       "name": "@jarenjs/core",
