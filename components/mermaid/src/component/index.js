@@ -41,6 +41,8 @@ import { compileMermaid, diagramToVnode } from '../index.js';
  *   parse diagnostic render through it, falling back to English per id; the memo is per source,
  *   so a language change makes a new component
  * @property {number} [memoLimit] LRU size for the source-string memo (default 32)
+ * @property {boolean} [legacyLineBreaks] interpret single backslash-n in parsed labels
+ * @property {import('../label-text.js').DiagramFont} [font] matching font and headless metrics
  * @property {string | URL} [base] base URL for `mermaid-load`
  * @property {typeof globalThis.fetch} [fetch] fetch implementation for `mermaid-load`
  */
@@ -68,7 +70,8 @@ import { compileMermaid, diagramToVnode } from '../index.js';
 export function createMermaidComponent(options = {}) {
   const compileOptions = { theme: options.theme, renderers: options.renderers,
     dateNames: options.dateNames, parseFrontmatter: options.parseFrontmatter,
-    htmlLabels: options.htmlLabels, safe: options.safe, messages: options.messages };
+    htmlLabels: options.htmlLabels, safe: options.safe, messages: options.messages,
+    legacyLineBreaks: options.legacyLineBreaks, font: options.font };
 
   const { compile, view } = createProjectionMemo({
     memoLimit: options.memoLimit ?? 32,

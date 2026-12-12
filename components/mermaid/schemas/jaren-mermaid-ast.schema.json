@@ -616,6 +616,74 @@
           }
         }
       }
+    },
+    "blockNode": {
+      "type": "object",
+      "required": [
+        "id",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            {
+              "const": "auto"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blockNode"
+          }
+        }
+      },
+      "dependentRequired": {
+        "columns": [
+          "children"
+        ],
+        "children": [
+          "columns"
+        ]
+      }
+    },
+    "blockAst": {
+      "type": "object",
+      "required": [
+        "columns",
+        "children"
+      ],
+      "properties": {
+        "columns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            {
+              "const": "auto"
+            }
+          ]
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/blockNode"
+          }
+        }
+      }
     }
   }
 }

@@ -173,6 +173,7 @@
     ["mermaid mm-svg mm-gantt", "not-prose"]
   ],
   "components/mermaid/src/render/index.js": [
+    ["mermaid mm-svg mm-block", "not-prose"],
     ["mermaid mm-svg mm-state", "not-prose"]
   ],
   "components/mermaid/src/render/misc.js": [
@@ -180,9 +181,6 @@
   ],
   "components/mermaid/src/render/sequence.js": [
     ["mermaid mm-svg", "not-prose"]
-  ],
-  "components/mermaid/src/theme.js": [
-    ["\"trebuchet ms\", verdana, arial, sans-serif", "not-prose"]
   ],
   "components/play/src/component/view.js": [
     ["jplay-ex active", "not-prose"],

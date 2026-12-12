@@ -29,6 +29,7 @@ import { hashContent } from './utils.js';
 
 /**
  * @param {{ theme?: any, interactive?: boolean, tooltips?: boolean, htmlLabels?: boolean, safe?: boolean,
+ *   legacyLineBreaks?: boolean, font?: import('./label-text.js').DiagramFont,
  *   renderers?: { pie?: import('./render/index.js').DiagramRenderer },
  *   [k: string]: any }} [options] - `renderers.pie` draws a pie fence (charts'
  *   `mermaidPieRenderer`); without it a pie renders the placeholder.

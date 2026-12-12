@@ -4722,7 +4722,8 @@ runs unchanged in a namespace.
 ## 99. On a file the Node driver opened, the store waits out a busy file itself
 
 Outside a transaction, a statement a busy file refuses is retried by the
-Node driver (in-thread, worker and process) after a random 0-2 ms until
+Node driver (in-thread, worker and process) in bursts of at most 1 ms,
+with random 0-2 ms sleeps between bursts, until
 `busyTimeout` has passed since the first refusal, and the engine waits
 nothing there; inside a transaction the engine keeps the whole
 `busyTimeout`, as before (MODEL-FORMAT §4).
@@ -5525,8 +5526,8 @@ with the code that produced them.
 
 | Native runtime / SQLite | Apply all links ms | Status loop ms | No-op apply loop ms | Observation loop ms | Measured at |
 |---|---:|---:|---:|---:|---|
-| node 24.22.1 / 3.53.4 | 9.015 | 177.817 | 175.796 | 88.581 | 2026-12-11T15:28:51.604Z |
-| bun 1.4.5 / 3.54.1 | 10.348 | 135.569 | 153.850 | 66.029 | 2026-12-11T15:28:48.952Z |
+| node 24.20.0 / 3.53.4 | 12.584 | 253.414 | 252.306 | 124.089 | 2026-12-12T00:16:37.478Z |
+| bun 1.4.4 / 3.53.4 | 12.994 | 193.694 | 245.353 | 107.141 | 2026-12-12T00:16:40.992Z |
 
 | Native runtime | Current document JSON bytes | Legacy-shaped JSON projection bytes | Side rows / key+value UTF-8 bytes | SQLite page growth bytes |
 |---|---:|---:|---:|---:|

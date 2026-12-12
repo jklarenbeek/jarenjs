@@ -100,7 +100,7 @@ describe('htmlLabels — the labels are HTML inside a foreignObject', () => {
 
   it('draws a subgraph title as HTML in the band at the top of its frame', () => {
     const svg = svgOf('flowchart TD\n  subgraph S [Stage one]\n    A --> B\n  end', HOST);
-    assert.match(svg, /<g class="mm-cluster"><rect [^>]*><\/rect><foreignObject x="12" y="12" width="84" height="20" overflow="visible"><div xmlns="http:\/\/www.w3.org\/1999\/xhtml" class="mm-cluster-label" [^>]*><div>Stage one<\/div><\/div><\/foreignObject><\/g>/);
+    assert.match(svg, /<g class="mm-cluster"><rect [^>]*><\/rect><foreignObject x="12" y="12" width="99.83" height="20" overflow="visible"><div xmlns="http:\/\/www.w3.org\/1999\/xhtml" class="mm-cluster-label" [^>]*><div>Stage one<\/div><\/div><\/foreignObject><\/g>/);
   });
 
   it('draws a state diagram\'s labels as HTML, and no label on a pseudo-state', () => {
@@ -131,7 +131,7 @@ describe('htmlLabels — parity with the SVG-text layout', () => {
       const svgScene = layout(body);
       const htmlScene = layout(body, HOST);
       assert.equal(htmlScene.htmlLabels, true);
-      assert.deepEqual(strip(htmlScene), svgScene);
+      assert.deepEqual(strip(htmlScene), strip(svgScene));
     });
     it(`draws each label of ${body.split('\n')[0]} once in both paths`, () => {
       const svgOut = svgOf(body);
@@ -195,7 +195,7 @@ describe('htmlLabels — parity with the SVG-text layout', () => {
     const safe = compileMermaid(source, { ...HOST, safe: true }).toLayout();
     assert.equal(safe.htmlLabels, undefined);
     assert.deepEqual(safe, layout(source));
-    assert.equal(safe.nodes[0].lines, undefined);
+    assert.deepEqual(safe.nodes[0].lines, ['The quick brown fox jumps over the lazy dog twice']);
   });
 });
 

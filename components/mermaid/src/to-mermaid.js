@@ -41,7 +41,26 @@ const PRINTERS = {
   er: printEr,
   gantt: printGantt,
   pie: printPie,
+  block: printBlock,
 };
+
+/** @param {any} ast @returns {string} */
+function printBlock(ast) {
+  const lines = ['block-beta'];
+  const visit = (node, indent) => {
+    lines.push(indent + 'columns ' + node.columns);
+    for (const child of node.children) {
+      const label = child.label.replaceAll('"', '#34;').replaceAll('\n', '<br/>');
+      lines.push(indent + (child.children === undefined ? '' : 'block:') + child.id + '["' + label + '"]');
+      if (child.children !== undefined) {
+        visit(child, indent + '  ');
+        lines.push(indent + 'end');
+      }
+    }
+  };
+  visit(ast, '  ');
+  return lines.join('\n') + '\n';
+}
 
 /**
  * Print a `DiagramDocument` (or a bare AST with a `diagram` field) to

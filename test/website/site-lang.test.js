@@ -10,6 +10,7 @@ import { describe, it } from 'node:test';
 import * as assert from 'node:assert';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { compileMessageTemplate } from '@jarenjs/core/message';
 import { compileMessageCatalog } from '@jarenjs/validate';
@@ -24,7 +25,7 @@ import { LOCALES, catalogFor } from '../../packages/website/src/boundaries/valid
 import { readLang, writeLang, LANG_KEY, searchLanguage } from '../../packages/website/src/lib/lang.js';
 import { createStubHost, fire } from '../view/dom.stub.js';
 
-const SRC = new URL('../../packages/website/src/', import.meta.url).pathname;
+const SRC = fileURLToPath(new URL('../../packages/website/src/', import.meta.url));
 
 /** @param {{ hash?: string, initialLang?: string | null, loadSitePack?: any, loadLocalePack?: any, share?: any, replaceHash?: any }} [options] */
 function mountSite({ hash = '#/play', initialLang = null, loadSitePack: loader, loadLocalePack: localeLoader, share, replaceHash } = {}) {
@@ -118,7 +119,8 @@ describe('website — the site language packs', () => {
     const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
       entry.isDirectory() ? files(join(dir, entry.name)) : entry.name.endsWith('.js') ? [join(dir, entry.name)] : []);
     for (const file of files(SRC)) {
-      if (file.endsWith('boundaries/lang.js') || file.includes('/lang/')) continue;
+      const portable = file.replaceAll('\\', '/');
+      if (portable.endsWith('boundaries/lang.js') || portable.includes('/lang/')) continue;
       const text = readFileSync(file, 'utf8');
       assert.doesNotMatch(text, /['"](\.\.?\/)+(src\/)?lang\/[a-z-]+\.js['"]/, `${file} imports a site pack`);
       assert.doesNotMatch(text, /from '@jarenjs\/locales(\/(?!names')[a-z-]+)?'/, `${file} imports a locale pack statically`);

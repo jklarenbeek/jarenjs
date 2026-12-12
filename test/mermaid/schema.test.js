@@ -79,4 +79,12 @@ describe('the DiagramDocument AST JSON Schema', function () {
   it('rejects a document missing the envelope keys', function () {
     assert.equal(validate({ diagram: 'flowchart' }), false);
   });
+
+  it('describes recursive rectangular blocks and rejects incomplete containers', () => {
+    const check = new JarenValidator().compile({ $schema: schema.$schema, $defs: schema.$defs, $ref: '#/$defs/blockAst' });
+    const doc = parseMermaid('block-beta\ncolumns 1\nblock:a["title"]\nb["leaf"]\nend');
+    assert.equal(check(doc.ast), true);
+    assert.equal(check({ columns: 0, children: [] }), false);
+    assert.equal(check({ columns: 1, children: [{ id: 'a', label: 'title', children: [] }] }), false);
+  });
 });

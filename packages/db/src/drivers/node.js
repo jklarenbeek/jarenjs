@@ -31,8 +31,10 @@ const BEGINS = /^\s*(?:BEGIN(?:\s+(?:DEFERRED|IMMEDIATE|EXCLUSIVE))?(?:\s+TRANSA
  * handler sleeps on a lengthening timer (up to 100 ms a sleep) and keeps
  * no queue, so a writer among several processes on one file can lose the
  * lock to the others for seconds. Outside a transaction a statement that
- * met a busy file did nothing, so the binding retries it itself after a
- * random 0-2 ms, until `busy_timeout` has passed since the first refusal,
+ * met a busy file did nothing, so the binding retries it in bursts of at
+ * most 1 ms, then sleeps a random 0-2 ms between bursts, until
+ * `busy_timeout` has passed since the first refusal. The burst still samples
+ * short lock-release windows when the OS rounds sleeps up to a clock tick,
  * and the engine waits nothing there; a preparation and a cursor's first
  * step wait the same way. Inside a transaction the engine keeps the whole
  * wait, since a statement there cannot be retried alone; so does a script,
@@ -66,6 +68,7 @@ function busyWaiter(db, initial, beforeRetry) {
       finally { settle(); }
     }
     let deadline = -1;
+    let retryUntil = 0;
     for (;;) {
       try {
         const out = fn();
@@ -76,9 +79,12 @@ function busyWaiter(db, initial, beforeRetry) {
         // a statement refused busy outside a transaction left nothing behind
         if (!isSqliteBusy(error) || db.isTransaction) throw error;
         const now = Date.now();
-        if (deadline < 0) deadline = now + wait;
+        if (deadline < 0) { deadline = now + wait; retryUntil = performance.now() + 1; }
         if (now >= deadline) throw error;
-        Atomics.wait(pause, 0, 0, Math.random() * 2);
+        if (performance.now() >= retryUntil) {
+          Atomics.wait(pause, 0, 0, Math.random() * 2);
+          retryUntil = performance.now() + 1;
+        }
         if (beforeRetry !== undefined && !hooked) {
           hooked = true;
           try { beforeRetry(); }

@@ -10,6 +10,7 @@ import { parseMermaid } from '../parser/index.js';
 import { createTheme, THEMES } from '../theme.js';
 import { MermaidParseError } from '../errors.js';
 import { layoutFlowchart } from '../layout/flowchart.js';
+import { layoutBlock } from '../layout/block.js';
 import { namedFlowchart } from '../flowchart-names.js';
 import { layoutState } from '../layout/state.js';
 import { layoutSequence } from '../layout/sequence.js';
@@ -21,7 +22,7 @@ import { renderStructured, renderPlaceholder, structuredSections } from './misc.
 import { errorVnode } from './error.js';
 import { mermaidErrorText } from '../messages.js';
 import { clickTooltips } from './marks.js';
-import { decodeEntityCodes } from '../label-text.js';
+import { decodeEntityCodes, legacyLabelBreaks } from '../label-text.js';
 
 /**
  * Compute the pure `PositionedDiagram` scene for a document (no vnode):
@@ -34,10 +35,12 @@ import { decodeEntityCodes } from '../label-text.js';
  * @returns {any}
  */
 export function layoutDiagram(doc, options = {}) {
+  if (options.legacyLineBreaks === true) doc = { ...doc, ast: legacyLabelBreaks(doc.ast) };
   switch (doc.diagram) {
+    case 'block': return layoutBlock(doc.ast, options);
     case 'flowchart': return layoutFlowchart(namedFlowchart(doc.ast), labelLayout(doc.config, options));
     case 'state': return layoutState(doc.ast, labelLayout(doc.config, options));
-    case 'sequence': return layoutSequence(doc.ast);
+    case 'sequence': return layoutSequence(doc.ast, options);
     case 'gantt': return layoutGantt(doc.ast, { ...options, config: doc.config });
     default: return null;
   }
@@ -54,17 +57,18 @@ export function layoutDiagram(doc, options = {}) {
  * Mermaid reads it (`false`, `"false"`, `"null"` and `"0"` are false).
  * `safe: true` keeps SVG text whatever either says.
  * @param {Record<string, any> | undefined} config
- * @param {{ safe?: boolean, htmlLabels?: boolean }} options
+ * @param {{ safe?: boolean, htmlLabels?: boolean, font?: import('../label-text.js').DiagramFont }} options
  * @returns {import('../layout/flowchart.js').FlowchartLayoutOptions}
  */
 function labelLayout(config, options) {
-  if (options.safe === true || options.htmlLabels !== true) return {};
+  const font = options.font === undefined ? {} : { font: options.font };
+  if (options.safe === true || options.htmlLabels !== true) return font;
   const flowchart = (config === undefined || config === null ? {} : config.flowchart) ?? {};
   const asked = config?.htmlLabels ?? flowchart.htmlLabels;
-  if (asked != null && ['false', 'null', '0'].includes(String(asked).trim().toLowerCase())) return {};
+  if (asked != null && ['false', 'null', '0'].includes(String(asked).trim().toLowerCase())) return font;
   const width = flowchart.wrappingWidth;
   return typeof width === 'number' && Number.isFinite(width) && width > 0
-    ? { htmlLabels: true, wrappingWidth: width } : { htmlLabels: true };
+    ? { ...font, htmlLabels: true, wrappingWidth: width } : { ...font, htmlLabels: true };
 }
 
 /**
@@ -100,6 +104,7 @@ function labelLayout(config, options) {
  * over a locale pack), falling back to English (`mermaidMessagesEn`) per id.
  * @param {import('../ast.js').DiagramDocument | string} docOrSource
  * @param {{ theme?: any, htmlLabels?: boolean, safe?: boolean, tooltips?: boolean,
+ *   legacyLineBreaks?: boolean, font?: import('../label-text.js').DiagramFont,
  *   renderers?: { pie?: DiagramRenderer }, messages?: Readonly<Record<string, unknown>> | null,
  *   [k: string]: any }} [options]
  * @returns {any} an SVG vnode
@@ -114,11 +119,14 @@ export function diagramToVnode(docOrSource, options = {}) {
     return toError(err, typeof docOrSource === 'string' ? docOrSource : '', createTheme(options.theme ?? 'default'), options.messages);
   }
   try {
+    if (options.legacyLineBreaks === true) doc = { ...doc, ast: legacyLabelBreaks(doc.ast) };
     const theme = createTheme(options.theme ?? authoredTheme(doc.config));
     const hash = doc.meta?.hash ?? '0';
     // only a render for tooltips marks the text the drawing cuts or merges
     const tooltips = options.tooltips === true;
     switch (doc.diagram) {
+      case 'block':
+        return renderFlowchart(layoutBlock(doc.ast, options), theme, hash, 'mermaid mm-svg mm-block');
       case 'flowchart': {
         // a node printed by an alias is drawn by its name (`namedFlowchart`)
         const ast = namedFlowchart(doc.ast);
@@ -131,7 +139,7 @@ export function diagramToVnode(docOrSource, options = {}) {
         return renderFlowchart(layoutState(doc.ast, labelLayout(doc.config, options)), theme, hash,
           'mermaid mm-svg mm-state');
       case 'sequence':
-        return renderSequence(layoutSequence(doc.ast), theme, hash);
+        return renderSequence(layoutSequence(doc.ast, options), theme, hash);
       case 'pie': {
         const pie = options.renderers?.pie;
         return typeof pie === 'function' ? pie(doc.ast, theme, hash)

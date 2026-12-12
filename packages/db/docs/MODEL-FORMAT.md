@@ -1092,10 +1092,13 @@ one file a writer can lose the lock to the others for seconds: three
 processes writing back to back measured a write waiting up to 4.8 s and
 shares of the writes 4-20x apart. Outside a transaction a statement a
 busy file refused did nothing, so the Node driver (in-thread, worker and
-process) retries it after a random 0-2 ms until `busyTimeout` has passed
+process) retries it in bursts of at most 1 ms, with random 0-2 ms sleeps
+between bursts, until `busyTimeout` has passed
 since the first refusal, and the engine waits nothing there; the same
-run then measured the longest write at 45-98 ms (p99 17-26 ms) and the
-shares within 1.2x. A transaction's start (`BEGIN`, a first savepoint), a
+run with fine-grained sleeps measured the longest write at 45-98 ms (p99 17-26 ms) and the
+shares within 1.2x. The bounded bursts also sample short lock-release windows
+on hosts that round sleeps up to a clock tick; the fairness regression covers
+both the native clock and a simulated 16 ms sleep floor. A transaction's start (`BEGIN`, a first savepoint), a
 statement's preparation and a cursor's first step are retried the same
 way; a write whose commit a reader refused was rolled back whole, so its
 retry writes once. Inside a transaction the engine keeps the whole

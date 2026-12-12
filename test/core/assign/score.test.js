@@ -422,7 +422,7 @@ describe('explain', () => {
 
 describe('the engine source', () => {
   const dir = new URL('../../../packages/core/src/assign/', import.meta.url);
-  const files = fs.readdirSync(dir, { recursive: true }).map(String).filter((name) => name.endsWith('.js')).sort();
+  const files = fs.readdirSync(dir, { recursive: true }).map((name) => String(name).replaceAll('\\', '/')).filter((name) => name.endsWith('.js')).sort();
 
   it('reads no clock, no randomness, no locale and rounds nothing', () => {
     for (const file of files) {

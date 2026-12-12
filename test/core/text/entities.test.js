@@ -34,7 +34,7 @@ describe('namedEntities', () => {
         catch { continue; }
         for (const file of files) {
           if (!String(file).endsWith('.js')) continue;
-          if (readFileSync(new URL(String(file), src), 'utf8').includes('AElig:c6,AMP:26')) holders.push(`${parent}/${name}/src/${file}`);
+          if (readFileSync(new URL(String(file), src), 'utf8').includes('AElig:c6,AMP:26')) holders.push(`${parent}/${name}/src/${String(file).replaceAll('\\', '/')}`);
         }
       }
     }

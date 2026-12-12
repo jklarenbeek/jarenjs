@@ -1,17 +1,17 @@
 {
   "format": "jaren-migration-identity-cost/1",
-  "measuredAt": "2026-12-11T15:28:48.952Z",
+  "measuredAt": "2026-12-12T00:16:40.992Z",
   "runtime": {
     "name": "bun",
-    "version": "1.4.5",
-    "sqlite": "3.54.1",
-    "platform": "linux",
+    "version": "1.4.4",
+    "sqlite": "3.53.4",
+    "platform": "win32",
     "arch": "x64",
-    "cpu": "AMD Ryzen 9 5900HX with Radeon Graphics",
+    "cpu": "AMD Ryzen 9 5900HX with Radeon Graphics        ",
     "loadavg": [
-      4.16,
-      2.86,
-      2.98
+      0,
+      0,
+      0
     ]
   },
   "sourceHashes": {
@@ -43,41 +43,41 @@
   },
   "samples": [
     {
-      "applyMs": 29.935937999999993,
-      "statusMs": 161.81441900000002,
-      "repeatMs": 169.32922099999996,
-      "observationMs": 66.02926500000007
+      "applyMs": 34.69449999999995,
+      "statusMs": 193.69389999999999,
+      "repeatMs": 276.8293,
+      "observationMs": 108.78449999999998
     },
     {
-      "applyMs": 11.669803000000002,
-      "statusMs": 144.79576799999995,
-      "repeatMs": 155.19238499999994,
-      "observationMs": 70.59534399999995
+      "applyMs": 11.854299999999967,
+      "statusMs": 211.59929999999986,
+      "repeatMs": 245.35280000000012,
+      "observationMs": 151.55089999999996
     },
     {
-      "applyMs": 8.128975999999966,
-      "statusMs": 133.61617400000011,
-      "repeatMs": 145.07652600000006,
-      "observationMs": 63.058403
+      "applyMs": 14.014400000000023,
+      "statusMs": 216.19899999999984,
+      "repeatMs": 177.73860000000013,
+      "observationMs": 96.09789999999975
     },
     {
-      "applyMs": 10.347798000000012,
-      "statusMs": 130.3318710000001,
-      "repeatMs": 146.26394800000003,
-      "observationMs": 62.92193600000019
+      "applyMs": 12.99389999999994,
+      "statusMs": 179.6465000000003,
+      "repeatMs": 172.58350000000019,
+      "observationMs": 80.00939999999991
     },
     {
-      "applyMs": 9.52256599999987,
-      "statusMs": 135.5689749999999,
-      "repeatMs": 153.8495680000001,
-      "observationMs": 72.10843099999988
+      "applyMs": 9.148899999999685,
+      "statusMs": 166.68910000000005,
+      "repeatMs": 265.43939999999975,
+      "observationMs": 107.14120000000003
     }
   ],
   "medianMs": {
-    "applyMs": 10.347798000000012,
-    "statusMs": 135.5689749999999,
-    "repeatMs": 153.8495680000001,
-    "observationMs": 66.02926500000007
+    "applyMs": 12.99389999999994,
+    "statusMs": 193.69389999999999,
+    "repeatMs": 245.35280000000012,
+    "observationMs": 107.14120000000003
   },
   "checks": {
     "exactRows": true,

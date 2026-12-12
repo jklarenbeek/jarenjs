@@ -12,9 +12,8 @@
  * exactly the lines this pass measured.
  */
 
-import { textWidth } from '@jarenjs/view/helpers';
 import { coord as round } from '../utils.js';
-import { readTextLines, decodeEntityCodes } from '../label-text.js';
+import { readTextLines, decodeEntityCodes, labelWidth } from '../label-text.js';
 
 const FONT_SIZE = 14;
 const ACTOR_H = 34;
@@ -72,7 +71,7 @@ export function drawsGlyph(a) {
  * @param {Map<string, number>} [needs]
  * @returns {Map<string, number>}
  */
-function lifelineNeeds(statements, index, needs = new Map()) {
+function lifelineNeeds(statements, index, needs = new Map(), font) {
   const need = (/** @type {number} */ left, /** @type {number} */ right, /** @type {number} */ distance) => {
     const key = `${left},${right}`;
     needs.set(key, Math.max(needs.get(key) ?? 0, distance));
@@ -81,18 +80,18 @@ function lifelineNeeds(statements, index, needs = new Map()) {
     if (stmt.kind === 'message') {
       const from = index.get(stmt.from) ?? 0;
       const to = index.get(stmt.to) ?? 0;
-      const textW = widest(readTextLines(stmt.text));
+      const textW = widest(readTextLines(stmt.text), 400, font);
       if (from === to) need(from, from + 1, SELF_LOOP_W + SELF_TEXT_GAP + textW + TEXT_ROOM);
       else need(Math.min(from, to), Math.max(from, to), textW + 2 * TEXT_ROOM);
     }
     else if (stmt.kind === 'note' && stmt.placement !== 'over') {
       const at = stmt.actors.map((/** @type {string} */ id) => index.get(id) ?? 0);
-      const textW = widest(readTextLines(stmt.text)) + 2 * NOTE_PAD;
+      const textW = widest(readTextLines(stmt.text), 400, font) + 2 * NOTE_PAD;
       if (stmt.placement === 'right of') need(Math.max(...at), Math.max(...at) + 1, NOTE_GAP + textW + TEXT_ROOM);
       else need(Math.min(...at) - 1, Math.min(...at), NOTE_GAP + textW + TEXT_ROOM);
     }
     else if (stmt.kind === 'block') {
-      for (const branch of stmt.branches) lifelineNeeds(branch.statements, index, needs);
+      for (const branch of stmt.branches) lifelineNeeds(branch.statements, index, needs, font);
     }
   }
   return needs;
@@ -103,9 +102,9 @@ function lifelineNeeds(statements, index, needs = new Map()) {
  * @param {string[]} lines @param {number} [weight]
  * @returns {number}
  */
-function widest(lines, weight) {
+function widest(lines, weight, font) {
   let w = 0;
-  for (const line of lines) w = Math.max(w, textWidth(line, FONT_SIZE, weight));
+  for (const line of lines) w = Math.max(w, labelWidth(line, FONT_SIZE, weight, font));
   return w;
 }
 
@@ -113,7 +112,8 @@ function widest(lines, weight) {
  * @param {any} ast sequence AST
  * @returns {any} PositionedDiagram
  */
-export function layoutSequence(ast) {
+export function layoutSequence(ast, options = {}) {
+  const font = options.font;
   const actors = ast.participants.map((p) => {
     const lines = readTextLines(p.label);
     return {
@@ -122,7 +122,7 @@ export function layoutSequence(ast) {
       lines,
       kind: p.kind,
       type: p.type,
-      w: Math.max(ACTOR_MIN_W, widest(lines, 700) + 2 * ACTOR_PAD),
+      w: Math.max(ACTOR_MIN_W, widest(lines, 700, font) + 2 * ACTOR_PAD),
     };
   });
   // every actor box is as tall as the one with the most lines, and as the
@@ -135,7 +135,7 @@ export function layoutSequence(ast) {
   // Actor centers, left to right: each one gap past the box before it, or
   // further where a message or a note between it and an earlier actor needs
   // the room (the leftmost actor's left-of notes push it right of the margin)
-  const needs = lifelineNeeds(ast.statements, new Map(actors.map((a, i) => [a.id, i])));
+  const needs = lifelineNeeds(ast.statements, new Map(actors.map((a, i) => [a.id, i])), new Map(), font);
   let right = 0;
   for (let i = 0; i < actors.length; i++) {
     const a = actors[i];
@@ -153,7 +153,7 @@ export function layoutSequence(ast) {
   // the last actor's self-messages and right-of notes reach past its box
   const last = actors.length - 1;
   if (last >= 0) right = Math.max(right, actors[last].x + (needs.get(`${last},${last + 1}`) ?? 0));
-  const width = Math.max(right + MARGIN, ACTOR_MIN_W + 2 * MARGIN);
+  let width = Math.max(right + MARGIN, ACTOR_MIN_W + 2 * MARGIN);
 
   const centerOf = (id) => (byId.get(id)?.x ?? MARGIN);
 
@@ -206,7 +206,7 @@ export function layoutSequence(ast) {
         const minX = Math.min(...xs);
         const maxX = Math.max(...xs);
         const lines = readTextLines(stmt.text);
-        const textW = widest(lines) + 2 * NOTE_PAD;
+        const textW = widest(lines, 400, font) + 2 * NOTE_PAD;
         const h = NOTE_H + (lines.length - 1) * LINE_H;
         let x, w;
         if (stmt.placement === 'over') {
@@ -274,11 +274,23 @@ export function layoutSequence(ast) {
   const lineBottom = state.y + 6;
   const height = lineBottom + actorH + MARGIN;
 
+  // An over-note can extend beyond the outer actors even when every
+  // lifeline gap is wide enough. Keep that whole note inside the canvas.
+  const left = Math.min(MARGIN, ...notes.map((n) => n.x));
+  const shift = MARGIN - left;
+  width = Math.max(width, ...notes.map((n) => n.x + n.w + MARGIN)) + shift;
+  if (shift > 0) {
+    for (const actor of actors) { actor.x += shift; actor.boxX += shift; }
+    for (const message of messages) { message.x1 += shift; message.x2 += shift; }
+    for (const item of [...notes, ...activations, ...blocks]) item.x += shift;
+  }
+
   return {
     type: 'sequence',
     width: round(width),
     height: round(height),
     fontSize: FONT_SIZE,
+    ...(font === undefined ? {} : { fontFamily: font.family }),
     lineTop: TOP + actorH,
     lineBottom: round(lineBottom),
     actors: actors.map((a) => ({

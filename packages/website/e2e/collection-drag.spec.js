@@ -44,7 +44,8 @@ test('public virtual grid moves and copies stable identities with pointer and ke
   expect(await page.evaluate(() => window.demo.commands[0])).toEqual({ source: { key: 'item-a', revision: 1 },
     target: { container: 'right', key: 'row-4', column: 'day-c' }, mode: 'move' });
   await expect(source(page)).toBeFocused(); await expect(page.locator('[data-jc-overlay]')).toHaveCount(0);
-  await page.locator('#before').click(); await expect(page.locator('#before')).toBeFocused();
+  // Prove the released drag no longer traps focus, independent of click-to-focus defaults.
+  await page.locator('#before').focus(); await expect(page.locator('#before')).toBeFocused();
   await source(page).press('Space'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowRight');
   await page.keyboard.down('Alt'); await page.keyboard.press('Enter'); await page.keyboard.up('Alt');
   await expect.poll(() => page.evaluate(() => window.demo.commands.length)).toBe(2);

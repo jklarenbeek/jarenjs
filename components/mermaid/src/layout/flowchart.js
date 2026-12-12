@@ -10,9 +10,9 @@
  * tests catch any drift. Output is a host-free `PositionedDiagram`.
  */
 
-import { measureText, textWidth } from '@jarenjs/view/helpers';
+import { measureText } from '@jarenjs/view/helpers';
 import { coord as round } from '../utils.js';
-import { readLabel, lineText, appendRun } from '../label-text.js';
+import { readLabel, lineText, appendRun, labelWidth } from '../label-text.js';
 
 import { resolveNodeStyles } from '../styles.js';
 
@@ -60,6 +60,7 @@ const WRAPPING_WIDTH = 200;
 /**
  * How the labels are drawn, which decides how they are measured.
  * @typedef {object} FlowchartLayoutOptions
+ * @property {import('../label-text.js').DiagramFont} [font] matching font and metrics
  * @property {boolean} [htmlLabels] the labels are HTML (`foreignObject`):
  *   each line wraps at `wrappingWidth`, the scene carries the wrapped
  *   `lines` of every node and edge label, and the boxes are sized for them
@@ -128,6 +129,7 @@ function crowding(scene) {
  * @returns {any} PositionedDiagram
  */
 function layoutPass(ast, options, rows) {
+  const font = options.font;
   const nodeStyles = resolveNodeStyles(ast);
   const dir = ast.direction || 'TB';
   const horizontal = dir === 'LR' || dir === 'RL';
@@ -138,14 +140,14 @@ function layoutPass(ast, options, rows) {
   const html = options.htmlLabels === true;
   const wrapAt = options.wrappingWidth ?? WRAPPING_WIDTH;
   const linesOf = html
-    ? (/** @type {string} */ label) => readLabel(label).flatMap((line) => wrapLine(line, wrapAt))
+    ? (/** @type {string} */ label) => readLabel(label).flatMap((line) => wrapLine(line, wrapAt, font))
     : readLabel;
 
   // 1. Node boxes from label metrics.
   /** @type {Map<string, any>} */
   const boxes = new Map();
   for (const node of ast.nodes) {
-    boxes.set(node.id, sizeNode(node, linesOf(node.label), dir));
+    boxes.set(node.id, sizeNode(node, linesOf(node.label), dir, font));
   }
 
   // 2. Rank assignment (longest path over predecessors).
@@ -206,7 +208,7 @@ function layoutPass(ast, options, rows) {
     const to = rank.get(chain[1]);
     const step = to > from ? 1 : -1;
     const label = ast.edges[i].label;
-    const room = label == null || Math.abs(to - from) < 2 ? null : measureLines(linesOf(label));
+    const room = label == null || Math.abs(to - from) < 2 ? null : measureLines(linesOf(label), font);
     for (let r = from + step; r !== to; r += step) {
       let key = waypointKey(i, r);
       while (boxes.has(key)) key += '\u0000';
@@ -249,7 +251,7 @@ function layoutPass(ast, options, rows) {
       const chain = chains[i];
       if (chain === null || chain.length !== 2 || e.label == null) return;
       const r = Math.min(rank.get(e.from), rank.get(e.to));
-      const m = measureLines(linesOf(e.label));
+      const m = measureLines(linesOf(e.label), font);
       const along = horizontal ? m.width + LABEL_PAD : m.height + LABEL_PAD / 2;
       gapAfter[r] = Math.max(gapAfter[r] ?? RANK_SEP, along + 2 * LABEL_PAD);
     });
@@ -562,7 +564,7 @@ function layoutPass(ast, options, rows) {
       // past the bound, the gap's labels find their places as in any chart
       if (labelled.length === 0 || labelled.length > MAX_ROW_LABELS || list.length > MAX_ROW_LINES) continue;
       const size = new Map(labelled.map((stretch) => {
-        const m = measureLines(linesOf(ast.edges[stretch.edge].label));
+        const m = measureLines(linesOf(ast.edges[stretch.edge].label), font);
         const w = m.width + LABEL_PAD;
         const h = m.height + LABEL_PAD / 2;
         return [stretch, horizontal ? [w, h] : [h, w]];
@@ -681,7 +683,7 @@ function layoutPass(ast, options, rows) {
     // Carried on the positioned node so the scene stays self-describing: a
     // renderer never has to reach back into the AST to know how to paint.
     if (styles !== undefined) box.styles = styles;
-    if (html) box.lines = b.lines;
+    box.lines = b.lines;
     return box;
   });
 
@@ -790,10 +792,10 @@ function layoutPass(ast, options, rows) {
       // Measured, not estimated from the character count: the renderer used to
       // guess the background width and a wide label overflowed its own box.
       const lines = linesOf(e.label);
-      const m = measureLines(lines);
+      const m = measureLines(lines, font);
       edge.labelW = m.width + LABEL_PAD;
       edge.labelH = m.height + LABEL_PAD / 2;
-      if (html) edge.lines = lines;
+      edge.lines = lines;
       if (e.from === e.to) {
         // beside the loop, past its outermost point
         const along = horizontal ? a.w : a.h;
@@ -842,10 +844,16 @@ function layoutPass(ast, options, rows) {
 
   // 9. Subgraph bounding boxes around their members, and around the
   // waypoints of an edge between two of them.
-  const subgraphs = ast.subgraphs.map((sg) => {
+  const groups = new Map(ast.subgraphs.map((sg) => [sg.id, sg]));
+  const frames = new Map();
+  const sizing = new Set();
+  const frameOf = (sg) => {
+    if (frames.has(sg.id)) return frames.get(sg.id);
+    if (sizing.has(sg.id)) return undefined;
+    sizing.add(sg.id);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const id of sg.nodes) {
-      const b = boxes.get(id);
+      const b = boxes.get(id) ?? (groups.has(id) ? frameOf(groups.get(id)) : undefined);
       if (b === undefined) continue;
       minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
       maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
@@ -860,16 +868,26 @@ function layoutPass(ast, options, rows) {
         }
       }
     }
+    sizing.delete(sg.id);
     if (!isFinite(minX)) return { id: sg.id, label: sg.label, x: 0, y: 0, w: 0, h: 0 };
-    return {
+    const titleLines = linesOf(sg.label ?? '');
+    const title = measureLines(titleLines, font);
+    const band = titleLines.length > 1 ? title.height + 8 : SUBGRAPH_LABEL_H;
+    const w = Math.max(maxX - minX, title.width) + 2 * SUBGRAPH_PAD;
+    const frame = {
       id: sg.id,
       label: sg.label,
-      x: minX - SUBGRAPH_PAD,
-      y: minY - SUBGRAPH_PAD - SUBGRAPH_LABEL_H,
-      w: maxX - minX + 2 * SUBGRAPH_PAD,
-      h: maxY - minY + 2 * SUBGRAPH_PAD + SUBGRAPH_LABEL_H,
+      x: (minX + maxX - w) / 2,
+      y: minY - SUBGRAPH_PAD - band,
+      w,
+      h: maxY - minY + 2 * SUBGRAPH_PAD + band,
+      ...(titleLines.length > 1 ? { lines: titleLines, titleHeight: title.height,
+        titleY: minY - SUBGRAPH_PAD - band / 2 } : {}),
     };
-  });
+    frames.set(sg.id, frame);
+    return frame;
+  };
+  const subgraphs = ast.subgraphs.map(frameOf);
 
   // A frame reaches SUBGRAPH_PAD past its members and its title band above
   // them, so a subgraph holding a node of the first rank (or of the first
@@ -881,7 +899,7 @@ function layoutPass(ast, options, rows) {
   const spills = () => {
     const out = [];
     for (const e of edges) {
-      if (!routed) continue;
+
       if (e.labelPos !== null) out.push({ x: e.labelPos.x - e.labelW / 2, y: e.labelPos.y - e.labelH / 2, w: e.labelW, h: e.labelH });
       if (e.from === e.to) {
         // a self-loop reaches out past its node
@@ -910,7 +928,7 @@ function layoutPass(ast, options, rows) {
       for (const p of e.points) move(p);
       if (e.labelPos !== null) move(e.labelPos);
     }
-    for (const s of subgraphs) if (s.w !== 0) move(s);
+    for (const s of subgraphs) if (s.w !== 0) { move(s); if (s.titleY !== undefined) s.titleY += shiftY; }
     width += shiftX;
     height += shiftY;
   }
@@ -931,6 +949,7 @@ function layoutPass(ast, options, rows) {
     edges: edges.map(roundEdge),
     subgraphs: subgraphs.map(roundBox),
     fontSize: FONT_SIZE,
+    ...(font === undefined ? {} : { fontFamily: font.family }),
   };
   // Only an HTML-label scene says so: the SVG-text scene stays as it was.
   if (html) scene.htmlLabels = true;
@@ -943,10 +962,10 @@ function layoutPass(ast, options, rows) {
  * @param {import('../label-text.js').LabelLine} line
  * @returns {number}
  */
-function lineWidth(line) {
-  if (typeof line === 'string') return textWidth(line, FONT_SIZE);
+function lineWidth(line, font) {
+  if (typeof line === 'string') return labelWidth(line, FONT_SIZE, 400, font);
   let w = 0;
-  for (const run of line) w += textWidth(run.text, FONT_SIZE, run.type === 'strong' ? 700 : 400);
+  for (const run of line) w += labelWidth(run.text, FONT_SIZE, run.type === 'strong' ? 700 : 400, font);
   return w;
 }
 
@@ -955,10 +974,9 @@ function lineWidth(line) {
  * @param {import('../label-text.js').LabelLine[]} lines
  * @returns {{ width: number, height: number }}
  */
-function measureLines(lines) {
+function measureLines(lines, font) {
   const m = measureText(lines.map(lineText).join('\n'), FONT_SIZE);
-  if (lines.every((line) => typeof line === 'string')) return m;
-  return { width: Math.max(...lines.map(lineWidth)), height: m.height };
+  return { width: Math.max(...lines.map((line) => lineWidth(line, font))), height: m.height };
 }
 
 /**
@@ -970,14 +988,14 @@ function measureLines(lines) {
  * @param {number} width
  * @returns {import('../label-text.js').LabelLine[]}
  */
-function wrapLine(line, width) {
-  if (lineWidth(line) <= width) return [line];
+function wrapLine(line, width, font) {
+  if (lineWidth(line, font) <= width) return [line];
   if (typeof line === 'string') {
     const out = [];
     let current = '';
     for (const word of line.split(' ')) {
       const candidate = current === '' ? word : current + ' ' + word;
-      if (current !== '' && textWidth(candidate, FONT_SIZE) > width) {
+      if (current !== '' && labelWidth(candidate, FONT_SIZE, 400, font) > width) {
         out.push(current);
         current = word;
       }
@@ -1001,8 +1019,8 @@ function wrapLine(line, width) {
   let word = [];
   const place = () => {
     if (word.length === 0) return;
-    const gapW = current.length === 0 ? 0 : lineWidth(gap);
-    const wordW = lineWidth(word);
+    const gapW = current.length === 0 ? 0 : lineWidth(gap, font);
+    const wordW = lineWidth(word, font);
     if (current.length !== 0 && currentW + gapW + wordW > width) {
       out.push(current);
       current = [];
@@ -1049,7 +1067,7 @@ const MARKER_SIZES = {
  * @param {string} dir the chart's direction
  * @returns {any}
  */
-function sizeNode(node, lines, dir) {
+function sizeNode(node, lines, dir, font) {
   const shape = node.shape;
   // The state-diagram pseudo-states are fixed-size markers, never
   // label-sized boxes. An empty-labeled doublecircle cannot come from
@@ -1068,16 +1086,16 @@ function sizeNode(node, lines, dir) {
     // turns it there (and only there: right to left it stays a bar)
     return shape === 'fork' && dir === 'LR' ? { x: 0, y: 0, w: h, h: w, lines: [] } : { x: 0, y: 0, w, h, lines: [] };
   }
-  const m = measureLines(lines);
+  const m = measureLines(lines, font);
   let w = m.width + 2 * PAD_X;
   let h = m.height + 2 * PAD_Y;
   if (shape === 'circle' || shape === 'doublecircle') {
-    const d = Math.max(w, h, MIN_H + 8);
+    const d = Math.max(Math.hypot(w, h), MIN_H + 8);
     w = d; h = d;
   }
   else if (shape === 'diamond') {
-    w = Math.max(w * 1.4, MIN_W + 20);
-    h = Math.max(h * 1.4, MIN_H + 8);
+    w = Math.max(w * 2, MIN_W + 20);
+    h = Math.max(h * 2, MIN_H + 8);
   }
   else if (shape === 'hexagon') {
     w += 20;

@@ -6,6 +6,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { resolve } from 'node:path';
 
 import { joinMeasurements, measurementOf, mergeRuns, parseArgs } from '../../benchmark/website-data.js';
 
@@ -74,6 +75,6 @@ describe('a timed suite\'s measurement record', () => {
 describe('the timed-run flags', () => {
   it('name the process count and the output directory', () => {
     const options = parseArgs(['node', 'website-data.js', '--processes', '2', '--out', '/tmp/x']);
-    assert.deepStrictEqual([options.processes, options.out], [2, '/tmp/x']);
+    assert.deepStrictEqual([options.processes, options.out], [2, resolve('/tmp/x')]);
   });
 });

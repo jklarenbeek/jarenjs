@@ -71,7 +71,7 @@ export function renderSequence(scene, theme, hash) {
   }
 
   return svgRoot('mermaid mm-svg', scene.width, scene.height, theme, children,
-    'mmseq-' + hash, { fit: false });
+    'mmseq-' + hash, { fit: false, fontFamily: scene.fontFamily });
 }
 
 /**

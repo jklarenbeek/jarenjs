@@ -18,7 +18,50 @@
  */
 
 import { namedEntities } from '@jarenjs/core/text/entities';
-import { textAt, num } from '@jarenjs/view/helpers';
+import { textAt, num, textWidth } from '@jarenjs/view/helpers';
+
+/**
+ * A deterministic font contract for graph, block and sequence layout.
+ * `advance` is a conservative em advance per code point (including fallback
+ * glyphs); the host must use `family` without overriding descendant text.
+ * @typedef {{ family: string, advance: number }} DiagramFont
+ */
+
+/**
+ * Headless width for the default Arial stack, or an explicit font contract.
+ * Non-ASCII glyphs reserve a full em rather than an average Latin advance.
+ * @param {string} text @param {number} size @param {number} [weight]
+ * @param {DiagramFont} [font]
+ * @returns {number}
+ */
+export function labelWidth(text, size, weight = 400, font) {
+  if (font !== undefined && (!font.family || !Number.isFinite(font.advance) || font.advance <= 0)) {
+    throw new TypeError('font requires a family and a positive finite advance in em');
+  }
+  let width = 0;
+  for (const ch of text) {
+    width += font === undefined
+      ? (ch.codePointAt(0) < 127 ? textWidth(ch, size, weight) : size * (weight >= 700 ? 1.04 : 1))
+      : Math.max(font.advance, ch.codePointAt(0) < 127 ? 0 : 1) * size * (weight >= 700 ? 1.04 : 1);
+  }
+  return width;
+}
+
+/**
+ * Opt-in legacy spelling: only a single backslash followed by n becomes a
+ * newline. Longer backslash runs and every other escape remain verbatim.
+ * Applied only to AST label/text members, never source, IDs or directives.
+ * Idempotent so a parsed document and raw source share the rendering path.
+ * @param {any} ast @returns {any}
+ */
+export function legacyLabelBreaks(ast) {
+  if (Array.isArray(ast)) return ast.map(legacyLabelBreaks);
+  if (ast === null || typeof ast !== 'object') return ast;
+  return Object.fromEntries(Object.entries(ast).map(([key, value]) => [key,
+    (key === 'label' || key === 'text') && typeof value === 'string'
+      ? value.replace(/\\+n/g, (escape) => escape.length === 2 ? '\n' : escape)
+      : legacyLabelBreaks(value)]));
+}
 
 /** A line break inside a label: a newline or Mermaid's `<br>` spellings. */
 const RE_LINE_BREAK = /\n|<br\s*\/?>/i;

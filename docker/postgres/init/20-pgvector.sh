@@ -10,7 +10,7 @@ export PGUSER="$POSTGRES_USER"
 
 for DB in template1 template_postgis "$POSTGRES_DB"; do
 	echo "Loading pgvector into $DB"
-	"${psql[@]}" --dbname="$DB" <<-'EOSQL'
+	psql -v ON_ERROR_STOP=1 --username="$POSTGRES_USER" --no-password --dbname="$DB" <<-'EOSQL'
 		CREATE EXTENSION IF NOT EXISTS vector;
 	EOSQL
 done
