@@ -159,6 +159,30 @@ describe('moving a PostgreSQL store\'s schema into a namespace', { skip: !url &&
     assert.deepEqual(await stateOf(admin, SOURCE), sourceBefore);
   }));
 
+  it('moves and drops a rule whose event suffix alone forces a hash', () => withSchemas(async ({ admin, source, target }) => {
+    const table = 'historical_accounting_adjustments_recorded';
+    const model = { $model: MODEL.$model, entities: { [table]: MODEL.entities[LONG] } };
+    const dialect = target().dialect;
+    const migration = planModelMigration(model, model, { dialect, id: '0000-baseline' }).migration;
+    const before = await stateOf(admin, TARGET);
+    const original = await openStore(model, { driver: source() });
+    try { await original.entity(table).create({ n: 1 }); await original.saveChanges(); }
+    finally { await original.close(); }
+    await moveIntoNamespace({ driver: source() }, { driver: target() }, { ...OPTIONS, migration, baseline: model });
+    const moved = await openStore(model, { driver: target(), namespace: 'a' });
+    try {
+      assert.equal(await moved.execute({ $for: { t: `$.${table}[*]` }, $return: '$t.n' }), 1);
+      await assert.rejects(moved.entity(table).create({ n: 0 }), { code: 'JD2096' });
+    }
+    finally { await moved.close(); }
+    // A missing trigger leaves its function. The namespace still owns it.
+    const physical = `a__${table}`;
+    const program = dialect.ruleProgramName(physical, 'insert');
+    await admin.query(`DROP TRIGGER "${program}" ON "${TARGET}"."${physical}"`);
+    await dropNamespace({ driver: target() }, 'a');
+    assert.deepEqual(await stateOf(admin, TARGET), before);
+  }));
+
   it('refuses a source a store holds, an occupied namespace, one schema for both, and a backup path, writing nothing', () => withSchemas(async (context) => {
     const { source, target } = context;
     await seed(source());

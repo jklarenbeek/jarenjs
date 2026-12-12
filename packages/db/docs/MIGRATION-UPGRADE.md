@@ -5633,7 +5633,7 @@ standing still, it was refused `JD0023`. A write of `store.sync` met the same.
 Exact identity stores complete canonical documents and model endpoints, so
 storage and comparison costs grow with their size. A short fingerprint remains
 useful for display; it does not replace this evidence. The migration pen adds <!--fact:bundle.migration-->36,945<!--/fact--> bytes to an otherwise empty
-consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,293,416<!--/fact--> bytes. These are complete measured
+consumer bundle; the DB-client fixture is <!--fact:bundle.db-->1,293,638<!--/fact--> bytes. These are complete measured
 fixture sizes, not the incremental price of identity alone.
 
 The following native SQLite workload measures current receipts and repeat
@@ -5655,8 +5655,8 @@ with the code that produced them.
 
 | Native runtime / SQLite | Apply all links ms | Status loop ms | No-op apply loop ms | Observation loop ms | Measured at |
 |---|---:|---:|---:|---:|---|
-| node 24.20.0 / 3.53.4 | 9.151 | 179.860 | 185.419 | 89.040 | 2026-12-12T12:56:08.346Z |
-| bun 1.4.5 / 3.54.1 | 8.905 | 148.303 | 142.996 | 62.325 | 2026-12-12T12:56:10.286Z |
+| node 24.20.0 / 3.53.4 | 10.259 | 194.757 | 239.804 | 96.347 | 2026-12-12T17:50:14.389Z |
+| bun 1.4.4 / 3.53.4 | 14.563 | 149.102 | 172.440 | 69.860 | 2026-12-12T17:50:16.638Z |
 
 | Native runtime | Current document JSON bytes | Legacy-shaped JSON projection bytes | Side rows / key+value UTF-8 bytes | SQLite page growth bytes |
 |---|---:|---:|---:|---:|
@@ -5671,3 +5671,24 @@ For PostgreSQL logical backup and archived-WAL recovery measurements, see
 [PostgreSQL operations](POSTGRESQL.md). Native SQLite crash and backup checks
 cover receipt/adoption rollback and publication boundaries; they do not model
 power loss or establish application-specific production recovery guarantees.
+
+## 143. The Bun driver waits for a busy file itself, and a notice reaches its wait
+
+SQLite's own busy wait sleeps on a lengthening timer, so a writer among
+several processes on one file could lose the lock to the others for seconds.
+The Node driver has waited itself since 0.272.0; the Bun driver
+now does too (MODEL-FORMAT §4).
+
+- A statement, a transaction's start, a preparation or a cursor's first step
+  that a busy file refuses outside a transaction is tried again after 0-2 ms,
+  until `busyTimeout` has passed. Inside a transaction, in a script of several
+  statements and under a cursor that may write, the engine waits as before.
+- A store opened with `notice` reads the migration's notice before such a
+  retry, so a write that waited out a link is refused `JD2107` before it
+  runs (MODEL-FORMAT §5.4). Until now a Bun store's wait could outlast the
+  notice and write after the link.
+- `PRAGMA busy_timeout` through the store's connection sets and reads the
+  wait as before. SQL run beside the store on the same handle reads `0`
+  outside a transaction: the engine waits nothing there.
+- A `bun:sqlite` database a caller lends (`adaptBunDatabase`) keeps the
+  engine's own wait.

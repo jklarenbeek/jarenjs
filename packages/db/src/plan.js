@@ -4727,9 +4727,15 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
  * also read a related entity where a projection's statement reads one — the
  * rows a hop counts, the member a keyed hop reaches, each a correlated
  * subselect — and the return then reads the fetched value in the hop's
- * place: what the hop answers over the whole root, no item or one. A FLWOR
- * the planner rewrote (a nested source flattened, a group join's counted
- * `$let` inlined) no longer runs as written, and stays with the engine.
+ * place: what the hop answers over the whole root, no item or one.
+ *
+ * A FLWOR the planner rewrote runs its return as the document writes it all
+ * the same. A nested source it flattened binds its variable, over the
+ * fetched rows its own bindings name, to the one item its own return is
+ * there (`scopes`): the rows are the flattened FLWOR's, and the shape a
+ * return reads through is the document's. A group join's counted `$let` is
+ * a related leaf where the return reads the count, so no read of the
+ * variable is left.
  *
  * One binding and no related leaf is the binding's own selection, its
  * decoded row the one item of `$`. Anything more fetches a TUPLE: each
@@ -4738,6 +4744,8 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
  * @param {any} document - the document the analysis read
  * @param {any} written - the FLWOR as analysed, before any rewrite
  * @param {any} root - the FLWOR as planned
+ * @param {{ name: string, at: string }[]} scopes - the variables of the
+ *   nested sources flattened, the innermost first: what each is bound to
  * @param {any[]} bindings
  * @param {boolean} windowed - a window ranges over the return's items
  * @param {{ tree: any, leaves: any[] } | null} total - the return's tree with
@@ -4747,9 +4755,8 @@ function entityProjectionTree(node, byName, entities, mapping, total = undefined
  *   related leaves a tuple fetches beside the rows, `null` for the binding's
  *   own selection
  */
-function entityRowReturn(document, written, root, bindings, windowed, total, memberOperand) {
-  if (root !== written) return null;
-  const site = root.ret.docPath;
+function entityRowReturn(document, written, root, scopes, bindings, windowed, total, memberOperand) {
+  const site = written.ret.docPath;
   // the analysis locates every node it reads by a JSON Pointer into the document
   if (typeof site !== 'string') return null;
   // a related leaf is replaced where the document writes it: a hop or a
@@ -4760,14 +4767,19 @@ function entityRowReturn(document, written, root, bindings, windowed, total, mem
   const operator = !windowed && root.ret.kind === 'op' && cannotRaise(root.ret, memberOperand);
   if (!constructed && !operator) return null;
   const text = pointedAt(document, site);
+  // each flattened source's variable, inside the one its own return reads
+  const perRow = (/** @type {Record<string, string>} */ rows, /** @type {any} */ item) => ({
+    $for: rows,
+    $return: scopes.reduceRight((/** @type {any} */ inner, scope) =>
+      ({ $for: { [scope.name]: pointedAt(document, scope.at) }, $return: inner }), [item]),
+  });
   if (bindings.length === 1 && (!constructed || related.length === 0))
-    return { rowReturn: { $for: { [bindings[0].name]: '$[*]' }, $return: [text] }, leaves: null };
+    return { rowReturn: perRow({ [bindings[0].name]: '$[*]' }, text), leaves: null };
   const tuple = constructed ? related : [];
   const fetched = tuple.reduce((ret, leaf, k) =>
     replacedAt(ret, leaf.at.slice(site.length), `$[0][${bindings.length + k}][*]`), text);
   return {
-    rowReturn: { $for: Object.fromEntries(bindings.map((binding, i) => [binding.name, `$[0][${i}]`])),
-      $return: [fetched] },
+    rowReturn: perRow(Object.fromEntries(bindings.map((binding, i) => [binding.name, `$[0][${i}]`])), fetched),
     leaves: tuple.map(({ at: _at, ...leaf }) => leaf),
   };
 }
@@ -5137,19 +5149,15 @@ function inlineCountedLets(root) {
 }
 
 /**
- * Plan an ENTITY query document: a FLWOR whose bindings range over
- * `$.<Entity>[*]` arrays of the multi-entity root. One binding is a
- * guarded selection; two bindings joined by a key equality become an
- * INNER equijoin (exactly the engine's cross-product-plus-filter
- * semantics, which is what keeps the oracle honest). Everything else
- * is the set residual over the fetched root.
- * @param {any} document
- * @param {Map<string, any>} entities - normalized entities
- * @param {any} mapping - explainMapping result
- * @param {{ functions?: any, extensions?: any } | null} [operators] -
- *   the store's registered operators (Ring 2); recognised as vocabulary,
- *   kept in the set residual over the fetched root
- * @returns {any}
+ * A FLWOR over a nested FLWOR of a simple shape — its return an object of
+ * literals and singular member paths, or one of its bindings — reads that
+ * one's bindings itself: each read of the outer variable becomes what the
+ * shape holds there, and the two `$where`s conjoin. Anything else leaves the
+ * FLWOR as it is.
+ * @param {any} root - the FLWOR
+ * @returns {{ root: any, scopes: { name: string, at: string }[] }} `scopes`:
+ *   the variable of each source flattened, the innermost first, and where
+ *   the document writes the return it is bound to
  */
 function flattenEntityProjection(root) {
   const simple = (node) => node.kind === 'literal' || node.kind === 'var'
@@ -5158,11 +5166,14 @@ function flattenEntityProjection(root) {
   const plain = (node) => node?.kind === 'flwor' && node.fold === null
     && node.letBindings.length === 0 && node.asChecks === null && node.count === null
     && node.groupby === null && node.limits === null;
-  if (!plain(root)) return root;
+  /** @type {{ name: string, at: string }[]} */
+  let scopes = [];
+  if (!plain(root)) return { root, scopes };
   while (root.forBindings.length === 1) {
     const outer = root.forBindings[0];
     if (outer.atSlot !== -1 || outer.allowingEmpty || outer.window !== null) break;
-    const inner = flattenEntityProjection(unpacked(outer.expr));
+    const source = unpacked(outer.expr);
+    const { root: inner, scopes: within } = flattenEntityProjection(source);
     if (!plain(inner) || inner.orderby !== null || !simple(inner.ret)
       || !['object', 'var'].includes(inner.ret.kind)) break;
     let blocked = false;
@@ -5195,13 +5206,29 @@ function flattenEntityProjection(root) {
     };
     const where = substitute(root.where), ret = substitute(root.ret), orderby = substitute(root.orderby);
     if (blocked) break;
+    scopes = [...within, { name: outer.name, at: source.ret.docPath }, ...scopes];
     root = { ...root, forBindings: inner.forBindings, ret, orderby,
       where: inner.where === null ? where : where === null ? inner.where
         : { kind: 'op', card: 1, name: '$and', args: [inner.where, where], docPath: root.docPath } };
   }
-  return root;
+  return { root, scopes };
 }
 
+/**
+ * Plan an ENTITY query document: a FLWOR whose bindings range over
+ * `$.<Entity>[*]` arrays of the multi-entity root. One binding is a
+ * guarded selection; two bindings joined by a key equality become an
+ * INNER equijoin (exactly the engine's cross-product-plus-filter
+ * semantics, which is what keeps the oracle honest). Everything else
+ * is the set residual over the fetched root.
+ * @param {any} document
+ * @param {Map<string, any>} entities - normalized entities
+ * @param {any} mapping - explainMapping result
+ * @param {{ functions?: any, extensions?: any } | null} [operators] -
+ *   the store's registered operators (Ring 2); recognised as vocabulary,
+ *   kept in the set residual over the fetched root
+ * @returns {any}
+ */
 function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) {
   const analysis = analyzeQuery(document, analyzeOptionsFor(operators));
   let root = analysis.root;
@@ -5273,9 +5300,10 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   if (root.kind !== 'flwor')
     return residual(root.kind, ENTITY_REASONS.notFlwor);
   // the FLWOR as the document writes it: a return evaluated per fetched row
-  // is the document's own text, which only a FLWOR nothing rewrote still names
+  // is the document's own text, over the variables the rewriting took away
   const written = root;
-  root = flattenEntityProjection(inlineCountedLets(root));
+  const { root: flattened, scopes } = flattenEntityProjection(inlineCountedLets(root));
+  root = flattened;
   if (root.fold !== null || root.letBindings.length > 0 || root.asChecks !== null
     || root.count !== null)
     return residual('$let', KIND_REASONS.let);
@@ -5492,7 +5520,7 @@ function planEntityQueryCore(document, entities, mapping, operators, zoneStamp) 
   // a count fetches no projection: over such a constructor the rows are the count
   const counted = totalReturn !== null && aggregate === 'count';
   const row = built !== null && projection === null && aggregate === null
-    ? entityRowReturn(document, written, root, bindings, windows.length > 0, totalReturn, memberOperand) : null;
+    ? entityRowReturn(document, written, root, scopes, bindings, windows.length > 0, totalReturn, memberOperand) : null;
   if (built !== null && projection === null && !counted) {
     reasons.push(refusal('$return', built.blocked));
   }

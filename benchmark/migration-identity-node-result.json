@@ -1,6 +1,6 @@
 {
   "format": "jaren-migration-identity-cost/1",
-  "measuredAt": "2026-12-12T12:56:08.346Z",
+  "measuredAt": "2026-12-12T17:50:14.389Z",
   "runtime": {
     "name": "node",
     "version": "24.20.0",
@@ -9,9 +9,9 @@
     "arch": "x64",
     "cpu": "AMD Ryzen 9 5900HX with Radeon Graphics",
     "loadavg": [
-      5.14,
-      5.77,
-      3.31
+      6.25,
+      10.12,
+      13.12
     ]
   },
   "sourceHashes": {
@@ -21,15 +21,15 @@
     "packages/json/src/canonical.js": "4e90e8076abb06891bcbe24eca933934f1ec8114c14c10bf7dcb0777c3563628",
     "packages/linq/src/migration/define.js": "b2f8b1c2700d24224e7dbb47996cc8246f1b5c560354290c79f5c047e4030ff6",
     "packages/linq/src/migration/steps.js": "a4a21b3d61f05fba8b5adfb07f828e0e0dc574f1f2abbd474bf99641d5c52311",
-    "packages/db/src/migrate.js": "40bb722a6a5030e371bac075ff6828e0bc1210d9167c31b3794fc891a1e58094",
+    "packages/db/src/migrate.js": "3b553a35dee37faa08396e99cf761d2c875ae15dc4a98c0f1b283b5ca055b8e7",
     "packages/db/src/migration-history.js": "9d911b116f62afc8ddc2108e8d9170d91940231657023937ed0c43f8dcf7eb11",
     "packages/db/src/model.js": "12f7d1eb549faa02f5b12ad5905f595f51bbd560644c718c77992d6675df8623",
-    "packages/db/src/migration-target.js": "330115d95bf1d82f59c321ac15277ab88557a01e4d6a5a3ed4d3ba2bb41704d2",
+    "packages/db/src/migration-target.js": "e07bf76de5fab076ec673afdb2f7db38a3f3743b839d55c6d29ca090ca1e3920",
     "packages/db/src/document-steps.js": "de0167d29b60e48ccad5e292711bbb9d8518a631a30b3a418702f9f8f15a3d2f",
     "packages/db/src/schema-positions.js": "04c7ae34365fdc06ecb76c6e08c6813bab77e49ff0f38285d1081e731a0725c1",
     "packages/validate/src/schema-keywords.js": "dc7d685577c09603fc8b267136325d242ceffb044073c457c85a12396305033b",
     "packages/db/src/driver.js": "cc8c9a115fa9c644ab9f44d350444ff9793c964eba8a09c09308f7b5bb16525a",
-    "packages/db/src/drivers/node.js": "3eac855ba14f0a4f62df954548bc6163f17ad06be8f9a843f7fc434511e80a1b"
+    "packages/db/src/drivers/node.js": "0c6ca5a4dd1e194727f7a1d9945121746b8a63eb2cc0e8f86102965625e7e046"
   },
   "rounds": 5,
   "calls": 500,
@@ -43,41 +43,41 @@
   },
   "samples": [
     {
-      "applyMs": 30.079924999999974,
-      "statusMs": 247.20136399999996,
-      "repeatMs": 185.41933799999993,
-      "observationMs": 102.41486000000009
+      "applyMs": 33.11110199999999,
+      "statusMs": 234.719938,
+      "repeatMs": 192.53163599999993,
+      "observationMs": 94.95264700000007
     },
     {
-      "applyMs": 10.743363999999929,
-      "statusMs": 187.21814099999995,
-      "repeatMs": 189.1454480000001,
-      "observationMs": 89.50561399999992
+      "applyMs": 10.258548000000019,
+      "statusMs": 185.66613299999995,
+      "repeatMs": 219.12916000000007,
+      "observationMs": 96.34693700000003
     },
     {
-      "applyMs": 8.38779599999998,
-      "statusMs": 179.859647,
-      "repeatMs": 193.88801000000012,
-      "observationMs": 89.03971100000012
+      "applyMs": 9.898382000000083,
+      "statusMs": 191.80599600000005,
+      "repeatMs": 261.223876,
+      "observationMs": 106.40532400000006
     },
     {
-      "applyMs": 8.721632999999883,
-      "statusMs": 174.052093,
-      "repeatMs": 181.0794739999999,
-      "observationMs": 85.02013399999987
+      "applyMs": 9.46348799999987,
+      "statusMs": 194.757163,
+      "repeatMs": 239.80444499999976,
+      "observationMs": 89.57383400000026
     },
     {
-      "applyMs": 9.151499000000058,
-      "statusMs": 170.61449300000004,
-      "repeatMs": 185.3904239999997,
-      "observationMs": 84.568757
+      "applyMs": 13.87319800000023,
+      "statusMs": 213.20706000000018,
+      "repeatMs": 245.11083400000007,
+      "observationMs": 138.6600440000002
     }
   ],
   "medianMs": {
-    "applyMs": 9.151499000000058,
-    "statusMs": 179.859647,
-    "repeatMs": 185.41933799999993,
-    "observationMs": 89.03971100000012
+    "applyMs": 10.258548000000019,
+    "statusMs": 194.757163,
+    "repeatMs": 239.80444499999976,
+    "observationMs": 96.34693700000003
   },
   "checks": {
     "exactRows": true,

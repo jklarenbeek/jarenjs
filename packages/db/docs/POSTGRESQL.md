@@ -460,20 +460,20 @@ changes, until it is measured again:
 
 <!--fact:postgres.membership-->
 
-Measured 2026-12-12T12:56:57.464Z: PostgreSQL 17.11 (Debian 17.11-1.pgdg12+2) (jit=on, jit_above_cost=100000, jit_inline_above_cost=500000, jit_optimize_above_cost=500000), Node 24.20.0, pg 8.23.0; 2000 documents in each table, analyzed first; the median of 31 calls after 6 warm-up calls; host load (one-minute average) 4.93 before and 4.94 after, on 16 cores.
+Measured 2026-12-12T17:50:29.335Z: PostgreSQL 17.12 (jit=on, jit_above_cost=100000, jit_inline_above_cost=500000, jit_optimize_above_cost=500000), Node 24.20.0, pg 8.23.0; 2000 documents in each table, analyzed first; the median of 31 calls after 6 warm-up calls; host load (one-minute average) 6.06 before and 6.68 after, on 16 cores.
 
 One statement carries at most 128 leaf predicates. A chain of `$and` pairs, each the two ends of a range (range pairs), is not regrouped, so every term is a leaf; pairs of a string's equality and a range (equality pairs) are one membership, bound as one value and one leaf; the same number of terms written as equalities on one member and ranges on another (regrouped) becomes one membership list and one bound.
 
 | Chain | Terms | Leaf predicates | Plan | `execute()` ms | The engine alone, ms | Rows |
 |---|---:|---:|---|---:|---:|---:|
-| range pairs | 50 | 50 | native | 3.40 | 20.10 | 25 |
-| range pairs | 100 | 100 | native | 3.39 | 21.53 | 50 |
-| range pairs | 200 | 200 | engine, `predicate.termBound` | 37.84 | same route | 100 |
-| range pairs | 400 | 400 | engine, `predicate.termBound` | 59.85 | same route | 200 |
-| equality pairs | 400 | 1 | native | 3.60 | 36.47 | 200 |
-| regrouped | 400 | 2 | native | 4.70 | 51.44 | 200 |
+| range pairs | 50 | 50 | native | 3.36 | 17.46 | 25 |
+| range pairs | 100 | 100 | native | 4.89 | 21.70 | 50 |
+| range pairs | 200 | 200 | engine, `predicate.termBound` | 35.01 | same route | 100 |
+| range pairs | 400 | 400 | engine, `predicate.termBound` | 63.09 | same route | 200 |
+| equality pairs | 400 | 1 | native | 4.86 | 43.04 | 200 |
+| regrouped | 400 | 2 | native | 5.72 | 54.89 | 200 |
 
-The native statements under `EXPLAIN (ANALYZE)`: the planner priced them at 45.86 to 272.51 against jit_above_cost=100000, the server planned them in 0.12 to 0.51 ms and ran them in 0.46 to 5.53 ms, and its JIT compiled 0 of the 4.
+The native statements under `EXPLAIN (ANALYZE)`: the planner priced them at 45.86 to 272.51 against jit_above_cost=100000, the server planned them in 0.14 to 0.75 ms and ran them in 0.78 to 5.58 ms, and its JIT compiled 0 of the 4.
 
 The planner's own estimate, `explain().budget.estimatedRows`, against the rows each statement returns:
 
@@ -1277,11 +1277,11 @@ records matching tool versions and each recovery assertion:
 
 | Logical backup / restore server | Tables / rows | Archive bytes | Omitted metadata cases detected | Elapsed ms |
 |---|---:|---:|---:|---:|
-| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27506 | 10 | 1392.16 |
-| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 27874 | 10 | 1343.35 |
-| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 27866 | 10 | 1236.96 |
+| 16.15 (Debian 16.15-1.pgdg12+2) | 14 / 16 | 27717 | 10 | 2393.81 |
+| 17.11 (Debian 17.11-1.pgdg12+2) | 14 / 16 | 28083 | 10 | 1850.89 |
+| 18.6 (Debian 18.6-1.pgdg12+2) | 14 / 16 | 28078 | 10 | 2964.65 |
 
-Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 5742.34 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
+Archived WAL: 17.11 (Debian 17.11-1.pgdg12+2), 14 tables / 16 rows, 9406.73 ms; source stopped before promotion: true. Physical sequence advances are retained in the result. Power loss and fleet failover were not tested.
 
 <!--/fact-->
 

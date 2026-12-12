@@ -78,7 +78,7 @@ describe('erDiagram — a quoted relationship label', function () {
     assert.match(text, /^C \|\|--\|\| D : ""$/m);
     assert.deepEqual(parseMermaid(text).ast, doc.ast);
     const svg = renderToString(renderMermaid('erDiagram\n  A ||--o{ B : "has x"'));
-    assert.ok(svg.includes('>A ||--o{ B : has x<'), 'the drawn relationship row');
+    assert.ok(svg.includes('>has x</tspan>'), 'the drawn label');
     assert.ok(!svg.includes('"has x"') && !svg.includes('&quot;has x&quot;'), 'no quotes drawn');
   });
 

@@ -19,7 +19,7 @@
  * truncated, behind the prefix stripped.
  */
 import { DbCompileError } from '../errors.js';
-import { isEngineTable, logicalName, ownsName } from '../engine-metadata.js';
+import { isEngineTable, logicalName, ownsName, ruleProgramSuffix } from '../engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './check-read.js';
 
 /** The object types PostgreSQL names schema-wide, which a namespace's table
@@ -40,12 +40,8 @@ const quoteIdentifier = (name) => `"${name.replaceAll('"', '""')}"`;
  * @returns {string | null}
  */
 function logicalProgram(dialect, namespace, table, name) {
-  if (typeof dialect.ruleProgramName !== 'function' || !name.startsWith('_jaren_rule_')) return null;
-  const counted = `_jaren_rule_${table.length}_${table}_`;
-  const suffix = name.startsWith(counted) ? name.slice(counted.length)
-    : name.slice(dialect.ruleProgramName(table, '').length);
-  if (suffix === '' || dialect.ruleProgramName(table, suffix) !== name) return null;
-  return dialect.ruleProgramName(logicalName(namespace, table), suffix);
+  const suffix = ruleProgramSuffix(dialect, table, name);
+  return suffix === undefined ? null : dialect.ruleProgramName(logicalName(namespace, table), suffix);
 }
 
 /**
@@ -166,7 +162,18 @@ export function postgresNamespaceCatalog(dialect, namespace, rows) {
   for (const table of tables) renamed.set(table, logicalName(namespace, table));
   for (const row of rows) {
     if (!tables.has(row.owner) || row.type === 'table' || row.type === 'view' || row.type === 'column' || row.type === 'dependency') continue;
-    if (ownsName(namespace, row.name)) { renamed.set(row.name, logicalName(namespace, row.name)); continue; }
+    if (ownsName(namespace, row.name)) {
+      const logical = logicalName(namespace, row.name);
+      // Older native table plans prefixed the logical program verbatim. Simply
+      // stripping that prefix would accept a target the store cannot open.
+      if (row.type === 'trigger' && row.metadata?.function === row.name) {
+        const suffix = ruleProgramSuffix(dialect, logicalName(namespace, row.owner), logical);
+        if (suffix !== undefined)
+          throw unread(`rule program '${row.name}' needs an explicit migration of its trigger and function to '${dialect.ruleProgramName(row.owner, suffix)}'`);
+      }
+      renamed.set(row.name, logical);
+      continue;
+    }
     const program = row.type === 'trigger' ? logicalProgram(dialect, namespace, row.owner, row.name) : null;
     if (program !== null) {
       renamed.set(row.name, program);

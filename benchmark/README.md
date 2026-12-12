@@ -613,7 +613,7 @@ what it fairly compares:
 1. **Coverage scorecard** over a curated corpus
    (`benchmark/fixtures/mermaid.js`): the fraction of each diagram type
    `@jarenjs/mermaid` parses *and* renders to SVG without error.
-   Secondary types (mindmap, gitGraph, …) parse-accept into a placeholder
+   Secondary types (gitGraph, quadrantChart, …) parse-accept into a placeholder
    and are counted honestly as "parsed, not laid out".
 
 2. **Parse-speed head-to-head, two competitors** — and this is the part

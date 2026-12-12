@@ -3,7 +3,7 @@
  * @file The one reading of a diagram's text, shared by the layout that
  * measures it and the renderer that draws it (SVG text and HTML labels), so a
  * box is always sized for the lines that are drawn: a flowchart or state label,
- * a sequence actor, message or note, a class or ER panel's rows, and a gantt
+ * a sequence actor, message or note, a class or ER box's rows, and a gantt
  * row's name (which Mermaid draws on one line, its `<br>` as text, so only its
  * entity codes are read).
  *

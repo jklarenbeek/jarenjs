@@ -58,6 +58,9 @@ describe('render to pure-vnode SVG', function () {
       'classDiagram\n class Foo',
       'erDiagram\n A ||--o{ B : has',
       'gantt\n title T\n section S\n T1 : a, 2024-01-01, 1d',
+      'timeline\n 2024 : a',
+      'journey\n a: 5: Me',
+      'mindmap\n root\n  a',
     ]) {
       // a pie is drawn by the renderer the host injects: charts' own
       const svg = renderToString(renderMermaid(src, { renderers: { pie: mermaidPieRenderer } }));
@@ -68,7 +71,7 @@ describe('render to pure-vnode SVG', function () {
   });
 
   it('secondary types render an honest placeholder', function () {
-    const svg = renderToString(renderMermaid('mindmap\n  root'));
+    const svg = renderToString(renderMermaid('quadrantChart\n  title Q'));
     assert.match(svg, /not yet laid out/);
   });
 });
@@ -101,10 +104,6 @@ describe('state diagrams render as laid-out graphs', function () {
     assert.equal(compileMermaid(SRC).toSvgString(), compileMermaid(SRC).toSvgString());
   });
 
-  it('the old structured panel path refuses state loudly', async function () {
-    const { structuredSections } = await import('../../components/mermaid/src/render/misc.js');
-    assert.throws(() => structuredSections('state', {}), /not a structured-panel type/);
-  });
 });
 
 describe('stable identity attributes for editors', function () {

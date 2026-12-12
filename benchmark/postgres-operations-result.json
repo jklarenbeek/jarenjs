@@ -1,6 +1,6 @@
 {
   "format": "jaren-postgres-operations/1",
-  "measuredAt": "2026-12-12T12:58:17.712Z",
+  "measuredAt": "2026-12-12T17:52:30.558Z",
   "sourceHashes": {
     "scripts/check-postgres-operations.js": "6fd0cc1f4a666b6c0e4c3b61354951e8195516a0fcb43db44e87586d3a7ba853",
     "scripts/check-postgres-recovery.js": "39717e0f0ee57fffd0e3d217bd0e25c232368f959be0f4b1259c381050898504",
@@ -9,9 +9,9 @@
     "test/consumer/backend-app.js": "0d206522d0fe197e8d3dbbec5d5dc63434fac63941938b613dee6b10c3c63068",
     "scripts/lib/postgres-pool.js": "6aacd4804a22d6f75ac291ef60bc1e30c263b5be32bf71ce2b15ff0b0848bd80",
     "docker/postgres/matrix.json": "4887520a244b2853b5e30454c3ca8069f21c5126ee3bf44dcea384d69c215f0c",
-    "packages/db/src/migrate.js": "40bb722a6a5030e371bac075ff6828e0bc1210d9167c31b3794fc891a1e58094",
+    "packages/db/src/migrate.js": "3b553a35dee37faa08396e99cf761d2c875ae15dc4a98c0f1b283b5ca055b8e7",
     "packages/db/src/migration-history.js": "9d911b116f62afc8ddc2108e8d9170d91940231657023937ed0c43f8dcf7eb11",
-    "packages/db/src/migration-target.js": "330115d95bf1d82f59c321ac15277ab88557a01e4d6a5a3ed4d3ba2bb41704d2",
+    "packages/db/src/migration-target.js": "e07bf76de5fab076ec673afdb2f7db38a3f3743b839d55c6d29ca090ca1e3920",
     "packages/db/src/model.js": "12f7d1eb549faa02f5b12ad5905f595f51bbd560644c718c77992d6675df8623",
     "packages/db/src/schema-positions.js": "04c7ae34365fdc06ecb76c6e08c6813bab77e49ff0f38285d1081e731a0725c1",
     "packages/db/src/driver.js": "cc8c9a115fa9c644ab9f44d350444ff9793c964eba8a09c09308f7b5bb16525a",
@@ -34,12 +34,12 @@
         "pg_restore": "pg_restore (PostgreSQL) 16.15 (Debian 16.15-1.pgdg12+2)"
       },
       "metadataOmissionCases": 10,
-      "archiveBytes": 27506,
-      "archiveSha256": "38fa4eb6767f7b685fe04c5a8a689c96b57a8679c5f7ab44e5291e425ac7dceb",
+      "archiveBytes": 27717,
+      "archiveSha256": "ab5ff974c300fbff80eddddf553ab7139fd0b0deef672960c68e5b5174d60bd1",
       "tables": 14,
       "rows": 16,
       "bytes": 6021,
-      "elapsedMs": 1392.1618250000001,
+      "elapsedMs": 2393.807311,
       "result": {
         "data": true,
         "migration": true,
@@ -68,12 +68,12 @@
         "pg_restore": "pg_restore (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)"
       },
       "metadataOmissionCases": 10,
-      "archiveBytes": 27874,
-      "archiveSha256": "20d2851a8974b9913c5ae688eae04221e9e44fb41d3f6c2aa26ac6614326e2f7",
+      "archiveBytes": 28083,
+      "archiveSha256": "9071c2b36770e8768c0d4c3a72707b5fbca52db0b0a422f452b57f3df43edf2f",
       "tables": 14,
       "rows": 16,
       "bytes": 6021,
-      "elapsedMs": 1343.34799,
+      "elapsedMs": 1850.89086,
       "result": {
         "data": true,
         "migration": true,
@@ -102,12 +102,12 @@
         "pg_restore": "pg_restore (PostgreSQL) 18.6 (Debian 18.6-1.pgdg12+2)"
       },
       "metadataOmissionCases": 10,
-      "archiveBytes": 27866,
-      "archiveSha256": "2baa6ed7730253e0b6e0a5ca8e794fd595412e9d309ce94f15502cb72dd94cd4",
+      "archiveBytes": 28078,
+      "archiveSha256": "44979c7936c6ad52f3abc111e06a3fbabefa8c2311241707610d63ba84b0af39",
       "tables": 14,
       "rows": 16,
       "bytes": 6021,
-      "elapsedMs": 1236.960765,
+      "elapsedMs": 2964.65251,
       "result": {
         "data": true,
         "migration": true,
@@ -184,14 +184,14 @@
       "secondReopen": true,
       "laterWriteExcluded": true
     },
-    "elapsedMs": 5742.338390999999,
+    "elapsedMs": 9406.728922,
     "powerLoss": false,
     "fleetFailover": false,
     "clientsClosedBeforeRemoval": true
   },
   "previous": {
     "format": "jaren-postgres-operations/1",
-    "measuredAt": "2026-12-11T15:29:20.909Z",
+    "measuredAt": "2026-12-12T12:58:17.712Z",
     "sourceHashes": {
       "scripts/check-postgres-operations.js": "6fd0cc1f4a666b6c0e4c3b61354951e8195516a0fcb43db44e87586d3a7ba853",
       "scripts/check-postgres-recovery.js": "39717e0f0ee57fffd0e3d217bd0e25c232368f959be0f4b1259c381050898504",
@@ -200,12 +200,12 @@
       "test/consumer/backend-app.js": "0d206522d0fe197e8d3dbbec5d5dc63434fac63941938b613dee6b10c3c63068",
       "scripts/lib/postgres-pool.js": "6aacd4804a22d6f75ac291ef60bc1e30c263b5be32bf71ce2b15ff0b0848bd80",
       "docker/postgres/matrix.json": "4887520a244b2853b5e30454c3ca8069f21c5126ee3bf44dcea384d69c215f0c",
-      "packages/db/src/migrate.js": "4b0d7b28ab3248ee275200b70e0eeddc957a1bdd494a263a7be9f080f91b353d",
+      "packages/db/src/migrate.js": "40bb722a6a5030e371bac075ff6828e0bc1210d9167c31b3794fc891a1e58094",
       "packages/db/src/migration-history.js": "9d911b116f62afc8ddc2108e8d9170d91940231657023937ed0c43f8dcf7eb11",
-      "packages/db/src/migration-target.js": "8c4c4ddde3189435d739b9ff6a8df21ad8b0d5b2abd61da26172316ab9ad93fa",
-      "packages/db/src/model.js": "e3d433356bc84ba5ae206efbca765fc465845f605f32c106db755ef3482f8e93",
+      "packages/db/src/migration-target.js": "330115d95bf1d82f59c321ac15277ab88557a01e4d6a5a3ed4d3ba2bb41704d2",
+      "packages/db/src/model.js": "12f7d1eb549faa02f5b12ad5905f595f51bbd560644c718c77992d6675df8623",
       "packages/db/src/schema-positions.js": "04c7ae34365fdc06ecb76c6e08c6813bab77e49ff0f38285d1081e731a0725c1",
-      "packages/db/src/driver.js": "7aef9dfe595eecacf9a03aae0c9f9984f2d627dc7f29af4b160e817d2ff87379",
+      "packages/db/src/driver.js": "cc8c9a115fa9c644ab9f44d350444ff9793c964eba8a09c09308f7b5bb16525a",
       "packages/db/src/drivers/postgres.js": "cd878b7cd0d7021c8479d6615dea92d56a5cfb575130dff4cb2908097f73bfe4",
       "packages/core/src/model.js": "cd26457ba13cdb0e4a4c331f878b2e90c7f5d6c93efb6b6eab794af412a88f7c",
       "packages/core/src/schema.js": "4a6cde5ef765377b8f0f391964312b72901417bd4f89bc23512df6c59f5a2ab0",
@@ -225,12 +225,12 @@
           "pg_restore": "pg_restore (PostgreSQL) 16.15 (Debian 16.15-1.pgdg12+2)"
         },
         "metadataOmissionCases": 10,
-        "archiveBytes": 27481,
-        "archiveSha256": "7d6b7445f60878383186b00595bc3f14f75f7f7343a9cd9506e62179334c94da",
+        "archiveBytes": 27506,
+        "archiveSha256": "38fa4eb6767f7b685fe04c5a8a689c96b57a8679c5f7ab44e5291e425ac7dceb",
         "tables": 14,
         "rows": 16,
-        "bytes": 6010,
-        "elapsedMs": 1348.1024539999999,
+        "bytes": 6021,
+        "elapsedMs": 1392.1618250000001,
         "result": {
           "data": true,
           "migration": true,
@@ -259,12 +259,12 @@
           "pg_restore": "pg_restore (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)"
         },
         "metadataOmissionCases": 10,
-        "archiveBytes": 28025,
-        "archiveSha256": "0632d7e923df8cabc17965e040a7e362aade65b91fe277b7489c4c49afc63fb2",
+        "archiveBytes": 27874,
+        "archiveSha256": "20d2851a8974b9913c5ae688eae04221e9e44fb41d3f6c2aa26ac6614326e2f7",
         "tables": 14,
         "rows": 16,
-        "bytes": 6010,
-        "elapsedMs": 1270.2989770000001,
+        "bytes": 6021,
+        "elapsedMs": 1343.34799,
         "result": {
           "data": true,
           "migration": true,
@@ -293,12 +293,12 @@
           "pg_restore": "pg_restore (PostgreSQL) 18.6 (Debian 18.6-1.pgdg12+2)"
         },
         "metadataOmissionCases": 10,
-        "archiveBytes": 27843,
-        "archiveSha256": "31e5d153673d5147a5f47c312725fdd95a2d46a9a0b6c21655d7cc98f745bdd0",
+        "archiveBytes": 27866,
+        "archiveSha256": "2baa6ed7730253e0b6e0a5ca8e794fd595412e9d309ce94f15502cb72dd94cd4",
         "tables": 14,
         "rows": 16,
-        "bytes": 6010,
-        "elapsedMs": 1394.5020240000001,
+        "bytes": 6021,
+        "elapsedMs": 1236.960765,
         "result": {
           "data": true,
           "migration": true,
@@ -326,11 +326,11 @@
         "archive_mode": "on"
       },
       "basebackupVersion": "pg_basebackup (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)",
-      "targetLsn": "0/4082898",
+      "targetLsn": "0/4082A90",
       "targetWal": "000000010000000000000004",
       "tables": 14,
       "rows": 16,
-      "bytes": 6010,
+      "bytes": 6021,
       "sourceStoppedBeforePromotion": true,
       "sequenceAdvances": [
         {
@@ -375,14 +375,14 @@
         "secondReopen": true,
         "laterWriteExcluded": true
       },
-      "elapsedMs": 11240.283234,
+      "elapsedMs": 5742.338390999999,
       "powerLoss": false,
       "fleetFailover": false,
       "clientsClosedBeforeRemoval": true
     },
     "previous": {
       "format": "jaren-postgres-operations/1",
-      "measuredAt": "2026-12-11T14:01:45.924Z",
+      "measuredAt": "2026-12-11T15:29:20.909Z",
       "sourceHashes": {
         "scripts/check-postgres-operations.js": "6fd0cc1f4a666b6c0e4c3b61354951e8195516a0fcb43db44e87586d3a7ba853",
         "scripts/check-postgres-recovery.js": "39717e0f0ee57fffd0e3d217bd0e25c232368f959be0f4b1259c381050898504",
@@ -391,7 +391,7 @@
         "test/consumer/backend-app.js": "0d206522d0fe197e8d3dbbec5d5dc63434fac63941938b613dee6b10c3c63068",
         "scripts/lib/postgres-pool.js": "6aacd4804a22d6f75ac291ef60bc1e30c263b5be32bf71ce2b15ff0b0848bd80",
         "docker/postgres/matrix.json": "4887520a244b2853b5e30454c3ca8069f21c5126ee3bf44dcea384d69c215f0c",
-        "packages/db/src/migrate.js": "b85e6fd509a1720e53973c2797ff10bd247b4d9a231d763edf8b779091a4bc0a",
+        "packages/db/src/migrate.js": "4b0d7b28ab3248ee275200b70e0eeddc957a1bdd494a263a7be9f080f91b353d",
         "packages/db/src/migration-history.js": "9d911b116f62afc8ddc2108e8d9170d91940231657023937ed0c43f8dcf7eb11",
         "packages/db/src/migration-target.js": "8c4c4ddde3189435d739b9ff6a8df21ad8b0d5b2abd61da26172316ab9ad93fa",
         "packages/db/src/model.js": "e3d433356bc84ba5ae206efbca765fc465845f605f32c106db755ef3482f8e93",
@@ -416,12 +416,12 @@
             "pg_restore": "pg_restore (PostgreSQL) 16.15 (Debian 16.15-1.pgdg12+2)"
           },
           "metadataOmissionCases": 10,
-          "archiveBytes": 27486,
-          "archiveSha256": "52f1d0b4e13afa3b1913326e419ee6a495850fab318ada5dd5e55aaaefc64660",
+          "archiveBytes": 27481,
+          "archiveSha256": "7d6b7445f60878383186b00595bc3f14f75f7f7343a9cd9506e62179334c94da",
           "tables": 14,
           "rows": 16,
           "bytes": 6010,
-          "elapsedMs": 1204.234529,
+          "elapsedMs": 1348.1024539999999,
           "result": {
             "data": true,
             "migration": true,
@@ -450,12 +450,12 @@
             "pg_restore": "pg_restore (PostgreSQL) 17.11 (Debian 17.11-1.pgdg12+2)"
           },
           "metadataOmissionCases": 10,
-          "archiveBytes": 28024,
-          "archiveSha256": "6dda59c64e7dec8ddfd76c8225ef1fbbedb8c661da52b1073180c178ef02e026",
+          "archiveBytes": 28025,
+          "archiveSha256": "0632d7e923df8cabc17965e040a7e362aade65b91fe277b7489c4c49afc63fb2",
           "tables": 14,
           "rows": 16,
           "bytes": 6010,
-          "elapsedMs": 1124.756917,
+          "elapsedMs": 1270.2989770000001,
           "result": {
             "data": true,
             "migration": true,
@@ -484,12 +484,12 @@
             "pg_restore": "pg_restore (PostgreSQL) 18.6 (Debian 18.6-1.pgdg12+2)"
           },
           "metadataOmissionCases": 10,
-          "archiveBytes": 27846,
-          "archiveSha256": "a6d353614e2c6470906db6169558120330d4fdf535a893a1e5506887f9fb65db",
+          "archiveBytes": 27843,
+          "archiveSha256": "31e5d153673d5147a5f47c312725fdd95a2d46a9a0b6c21655d7cc98f745bdd0",
           "tables": 14,
           "rows": 16,
           "bytes": 6010,
-          "elapsedMs": 1188.604581,
+          "elapsedMs": 1394.5020240000001,
           "result": {
             "data": true,
             "migration": true,
@@ -566,7 +566,7 @@
           "secondReopen": true,
           "laterWriteExcluded": true
         },
-        "elapsedMs": 5794.170966000001,
+        "elapsedMs": 11240.283234,
         "powerLoss": false,
         "fleetFailover": false,
         "clientsClosedBeforeRemoval": true

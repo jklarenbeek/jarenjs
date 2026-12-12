@@ -41,7 +41,7 @@ import { normalizeModel as normalizeStoreModel, verifyModelTables, declaredCheck
 import { TEMPORAL_HOOKS } from './temporal.js';
 import { planQuery } from './plan.js';
 import { createQueryEngine, createQueryState } from './query.js';
-import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, NUMBER_TEXT_FUNCTION, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName, refuseLongNamespace, ownTablesOf } from './engine-metadata.js';
+import { HISTORY_TABLE, NAMESPACE, NAMESPACE_DIALECTS, ENGINE_TABLES, NUMBER_TEXT_FUNCTION, boundedName, engineNames, isEngineTable, physicalName, logicalName, ownsName, checkNamespace, namespaceOfName, refuseLongNamespace, ownTablesOf, ruleProgramSuffix } from './engine-metadata.js';
 import { physicalSql, renameObjects, namesOnlyAsObject, namedObjects } from './namespace-sql.js';
 import { modelIdentity, migrationIdentity } from './migration-identity.js';
 import { migrationChecksum, admittedDocument, isAdmittedDocument, documentText, receiptText, historyStatements, readMigrationHistory, checkHistoryObservation, checkAppliedRows,
@@ -57,7 +57,7 @@ import { sqlTokens, readIntervalGuards, readsConforming } from './dialects/check
 import { isKeyword } from './sql.js';
 import { MEMBER_WHEN } from './dialect.js';
 import { comparableDeclaredSql } from './schema-sql.js';
-import { applyTableMigration, tablePlanDifference } from './table-migration.js';
+import { applyTableMigration, tablePlanDifference, tableStatementSql } from './table-migration.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { withMigrationConnection, discardAtClose, checkMigrationTarget, physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, physicalObjectKey, migrationOwnerOf, lockMigration, migrationWriterSettings, preservationSchemaOf, verifyPreservation, checkPhysicalPreservation, sqliteDatabasePath } from './migration-target.js';
 import { namespaceSchema } from './introspect.js';
@@ -1899,9 +1899,8 @@ function logicalProgramNames(dialect, namespace, tables) {
     if (typeof dialect?.ruleProgramName !== 'function' || !name.startsWith('_jaren_rule_')) return undefined;
     for (const table of logical) {
       const held = physicalName(namespace, table);
-      const counted = `_jaren_rule_${held.length}_${held}_`, hashed = dialect.ruleProgramName(held, '');
-      const suffix = name.startsWith(counted) ? name.slice(counted.length) : name.startsWith(hashed) ? name.slice(hashed.length) : '';
-      if (suffix !== '' && dialect.ruleProgramName(held, suffix) === name) return dialect.ruleProgramName(table, suffix);
+      const suffix = ruleProgramSuffix(dialect, held, name);
+      if (suffix !== undefined) return dialect.ruleProgramName(table, suffix);
     }
     return undefined;
   };
@@ -6622,7 +6621,7 @@ function runMigration(target, migrations, options, replay = undefined, shadowRep
                 else if (migrationStep.kind === 'sql') rendered.push(`-- data step (sql): ${migrationStep.note ?? ''}`, executed(migrationStep.sql));
                 else if (migrationStep.kind === 'table') {
                   rendered.push(`-- guarded table '${migrationStep.plan.table}'`, ...[...migrationStep.plan.statements, ...migrationStep.plan.finish]
-                    .map((/** @type {string} */ sql) => physicalSql(names.namespace, sql)));
+                    .map(tableStatementSql(dialect, names.namespace, migrationStep.plan.physical)));
                 }
                 else if (migrationStep.kind === 'rebuild') {
                   const table = physicalName(names.namespace, migrationStep.table);

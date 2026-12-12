@@ -21,6 +21,7 @@ import {
 import { nodeDriver, adaptNodeDatabase } from '@jarenjs/db/node';
 import { bunDriver, fromBunModule, adaptBunDatabase } from '@jarenjs/db/bun';
 import { wasmDriver } from '@jarenjs/db/wasm';
+import { tempDbPath } from './helpers.js';
 
 const PKG_SRC = path.resolve('packages/db/src');
 
@@ -364,6 +365,62 @@ describe('the sync-capable helpers', () => {
     for (const row of { [Symbol.iterator]: () => cursor }) rest.push(row.v);
     assert.deepStrictEqual(rest, [2, 3]);
     connection.close();
+  });
+
+  it('the Bun wait retries the first cursor step and hands the engine its full wait during a copy', async () => {
+    let attempts = 0, retries = 0;
+    let wait = () => -1;
+    const select = 'SELECT v FROM t ORDER BY v';
+    class BusyDatabase extends BunShapedDatabaseWithCursor {
+      constructor(file) {
+        super(file);
+        wait = () => Number(this.db.prepare('PRAGMA busy_timeout').get()?.timeout);
+      }
+      get inTransaction() { return this.db.isTransaction; }
+      prepare(sql) {
+        const statement = super.prepare(sql);
+        if (sql !== select) return statement;
+        const start = statement.iterate;
+        statement.iterate = (...params) => {
+          const rows = start(...params);
+          attempts++;
+          if (attempts === 1) rows.next = () => { throw Object.assign(new Error('busy'), { errcode: 5 }); };
+          return rows;
+        };
+        return statement;
+      }
+    }
+    const target = tempDbPath();
+    const connection = await toPromise(fromBunModule({ Database: BusyDatabase }, ':memory:', {
+      timeout: 500, beforeBusyRetry: () => { retries++; },
+    }));
+    try {
+      connection.exec('CREATE TABLE t (v INTEGER); INSERT INTO t VALUES (1), (2), (3)');
+      const cursor = connection.prepare(select).iterate([]);
+      assert.strictEqual(cursor.next().value.v, 1);
+      assert.strictEqual(cursor.next().value.v, 2);
+      assert.strictEqual(cursor.return().done, true);
+      assert.strictEqual(attempts, 2);
+      assert.strictEqual(retries, 1);
+      assert.strictEqual(wait(), 0);
+
+      const writing = connection.prepare('INSERT INTO t VALUES (4), (5) RETURNING v').iterate([]);
+      assert.strictEqual(writing.next().done, false);
+      assert.strictEqual(wait(), 500);
+      writing.return();
+      assert.strictEqual(wait(), 0);
+
+      const copying = connection.backup.copy(target.dbPath, {});
+      assert.strictEqual(wait(), 500);
+      await copying;
+      assert.strictEqual(wait(), 0);
+      const copy = new DatabaseSync(target.dbPath, { readOnly: true });
+      try { assert.strictEqual(copy.prepare('SELECT count(*) AS n FROM t').get()?.n, 5); }
+      finally { copy.close(); }
+      await assert.rejects(connection.backup.copy(target.dbPath, {}));
+      assert.strictEqual(wait(), 0);
+    }
+    finally { connection.close(); target.cleanup(); }
   });
 
   it('and still composes one over all() when the binding lacks it', async () => {

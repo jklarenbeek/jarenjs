@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { migrate, migrationStatus, planPhysicalMigration, readSchema, physicalObjectKey, classifyDriverError, shapeHash,
   planTableMigration, applyTableMigration, planSchemaChange, applySchemaChange } from '@jarenjs/db';
 import { postgresDialect, postgresDriver } from '@jarenjs/db/postgres';
-import { physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, lockMigration } from '../../packages/db/src/migration-target.js';
+import { physicalTargetOf, comparePhysicalTarget, verifyShadowOwnership, lockMigration, verifyPreservation } from '../../packages/db/src/migration-target.js';
 import { sqlTokens } from '../../packages/db/src/dialects/check-read.js';
 import { migrationIdentity } from './migration-fixture.js';
 import { postgresSqlToken } from '../../packages/db/src/dialects/postgres-migration.js';
@@ -27,6 +27,17 @@ it('guards native transaction boundaries without interpreting dollar bodies, str
     'CREATE TABLE a(id integer); /* nested /* hidden */ COMMIT;',
   ]) assert.throws(() => guard(sql), { code: 'JD0021' });
   assert.equal(sqlTokens("SELECT E'a\\'b', $$COMMIT;$$", postgresSqlToken).filter((t) => t.kind === 'string').length, 2);
+});
+
+it('refuses duplicate live catalog keys even when both rows match the reviewed object', async () => {
+  const dialect = postgresDialect({ searchPath: 'tenant' });
+  const item = { schema: 'tenant', type: 'column', owner: 'items', name: 'id', sql: null, metadata: { ordinal: 1 } };
+  const duplicate = { dialect, prepare: async (text) => ({ all: async () => text === dialect.introspect.catalog() ? [item, { ...item }] : [] }) };
+  const target = { dialect: 'postgres', schema: 'tenant', catalog: [item] };
+  const refusal = { code: 'JD0021', message: /duplicate physical object/ };
+  await assert.rejects(comparePhysicalTarget(duplicate, target), refusal);
+  const review = { source: [item], assertions: [], dispositions: { [physicalObjectKey(item)]: 'preserve' } };
+  await assert.rejects(verifyPreservation(duplicate, review, true), refusal);
 });
 
 it('compares complete native targets using owner-qualified keys and exact program bytes', async () => {

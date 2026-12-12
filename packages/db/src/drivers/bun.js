@@ -34,6 +34,7 @@ import { chain, lazyOpen, openConnection } from '../driver.js';
 import { sqliteDialect } from '../dialects/sqlite.js';
 import { PRAGMAS, PRAGMA_NAMES } from '../pragmas.js';
 import { copyBunDatabase, mainFileOf, publishSqliteFile, removeSqliteFile } from './snapshot.js';
+import { busyWaiter } from './busy-wait.js';
 import { nativeDatabaseIdentity, pinDatabaseIdentity } from './file-identity.js';
 import { decodeIntegers, decodeRunResult } from './sqlite-integers.js';
 export { snapshotDatabase } from './snapshot.js';
@@ -43,10 +44,41 @@ export { snapshotDatabase } from './snapshot.js';
  * with its shape) into a probed connection. Exported so the adapter is
  * exercisable without the builtin.
  * @param {any} db - A Bun `Database`-shaped database
- * @param {{ queueTimeout?: number, backup?: any }} [options]
+ * @param {{ queueTimeout?: number, busyWait?: number, beforeBusyRetry?: () => void, backup?: any }} [options] -
+ *   `busyWait` (ms) hands the busy wait to the binding ({@link busyWaiter}):
+ *   given only for a handle the binding opened, never for one a caller
+ *   lends, whose engine wait stays the caller's; `beforeBusyRetry` runs
+ *   before each of its retries
  * @returns {any} a Connection, or a promise of one
  */
 export function adaptBunDatabase(db, options) {
+  const waiter = typeof options?.busyWait === 'number' && typeof db.inTransaction === 'boolean'
+    ? busyWaiter({ exec: (sql) => db.run(sql), inTransaction: () => db.inTransaction }, options.busyWait, options.beforeBusyRetry) : null;
+  /** @type {<T>(fn: () => T) => T} */
+  const guarded = waiter === null ? (fn) => fn() : waiter.run;
+  /**
+   * The native cursor of a statement, waiting as the binding does: Bun's
+   * iterator is done once a step throws, so a first step a busy file refused
+   * is taken again on an iterator of its own.
+   * @param {() => Iterator<any>} start @param {string} sql @returns {Iterable<any>}
+   */
+  const cursor = (start, sql) => {
+    let rows = start();
+    if (waiter === null) return /** @type {any} */ (rows);
+    let stepped = false;
+    return waiter.cursor({
+      next: () => {
+        if (stepped) return rows.next();
+        try {
+          const step = rows.next();
+          stepped = true;
+          return step;
+        }
+        catch (error) { rows = start(); throw error; }
+      },
+      return: (value) => rows.return?.(value) ?? { done: true, value },
+    }, sql);
+  };
   // bun:sqlite hands an integer past ±(2^53 - 1) back as the nearest double
   // without a word: every statement reads integers as bigints, which the
   // shared decoder turns into the numbers they are, or refuses as
@@ -67,12 +99,19 @@ export function adaptBunDatabase(db, options) {
   const collected = new FinalizationRegistry((ref) => statements.delete(ref));
   let changesStatement;
   const raw = {
-    ...(options?.backup ? { backup: options.backup } : {}),
+    // the copy reads the wait off the handle, and may run on it
+    ...(!options?.backup ? {} : { backup: waiter === null ? options.backup
+      : { ...options.backup, copy: (/** @type {any[]} */ ...args) => waiter.during(() => options.backup.copy(...args)) } }),
     /** @param {string} sql */
-    exec: (sql) => db.run(sql),
+    exec: waiter === null ? (sql) => db.run(sql) : waiter.exec,
     /** @param {string} sql */
     prepare: (sql) => {
-      const statement = exactIntegers(db.prepare(sql));
+      const own = waiter?.pragma(sql) ?? null;
+      if (own !== null) return own;
+      // a preparation that reads the schema meets a busy file as a statement does
+      const statement = exactIntegers(guarded(() => db.prepare(sql)));
+      /** @type {<T>(fn: () => T) => T} */
+      const call = waiter === null ? (fn) => fn() : waiter.calls(sql);
       /** @type {WeakRef<any> | null} */
       let ref = null;
       if (typeof statement.finalize === 'function') {
@@ -96,7 +135,7 @@ export function adaptBunDatabase(db, options) {
           statement.finalize?.();
         },
         run: (params = []) => {
-          const result = decodeRunResult(statement.run(...params));
+          const result = decodeRunResult(call(() => statement.run(...params)));
           // Bun's result can include trigger side effects. The driver
           // contract counts the data statement's own affected rows.
           changesStatement ??= db.prepare('SELECT changes() AS changes');
@@ -105,9 +144,9 @@ export function adaptBunDatabase(db, options) {
         // the driver contract says a missing row reads UNDEFINED;
         // bun:sqlite answers null — normalize at the seam, or every
         // create-or-verify and absence check misfires
-        get: (params = []) => decodeIntegers(statement.get(...params) ?? undefined, names),
+        get: (params = []) => decodeIntegers(call(() => statement.get(...params)) ?? undefined, names),
         all: (params = []) => {
-          const rows = statement.all(...params);
+          const rows = call(() => statement.all(...params));
           for (let i = 0; i < rows.length; i++) decodeIntegers(rows[i], names);
           return rows;
         },
@@ -119,8 +158,8 @@ export function adaptBunDatabase(db, options) {
             // Bun's iterator.return() does not reset the native statement.
             // Give each cursor its own statement and finalize on every exit;
             // cached queries and concurrent cursors remain independently usable.
-            const cursorStatement = exactIntegers(db.prepare(sql));
-            try { for (const row of cursorStatement.iterate(...params)) yield decodeIntegers(row, names); }
+            const cursorStatement = exactIntegers(guarded(() => db.prepare(sql)));
+            try { for (const row of cursor(() => cursorStatement.iterate(...params), sql)) yield decodeIntegers(row, names); }
             finally { cursorStatement.finalize?.(); }
           } }
           : undefined),
@@ -178,16 +217,18 @@ export function adaptBunDatabase(db, options) {
  * substitute module.
  * @param {any} mod - The `bun:sqlite` module (or a substitute)
  * @param {string} path
- * @param {{ timeout?: number, readOnly?: boolean, queueTimeout?: number }} [options]
+ * @param {{ timeout?: number, readOnly?: boolean, queueTimeout?: number, beforeBusyRetry?: () => void }} [options]
  * @returns {any}
  */
 export function fromBunModule(mod, path, options) {
   const timeout = options?.timeout === undefined ? undefined
     : PRAGMAS.busyTimeout.normalize(options.timeout, 'timeout');
   const db = options?.readOnly === true ? new mod.Database(path, { readonly: true }) : new mod.Database(path);
-  // Bun has no constructor timeout option. Configure newly owned handles
-  // before probing; adapting a caller-owned handle preserves its settings.
-  if (timeout !== undefined) {
+  // the handle is this binding's own: it owns the busy wait too. Where the
+  // engine keeps it, Bun has no constructor option for it: it is set before
+  // probing; adapting a caller-owned handle preserves its settings
+  const busyWait = options?.readOnly === true || typeof db.inTransaction !== 'boolean' ? undefined : timeout ?? 0;
+  if (busyWait === undefined && timeout !== undefined) {
     try { db.run(sqliteDialect.pragma.set('busy_timeout', timeout)); }
     catch (error) { db.close(); throw error; }
   }
@@ -200,7 +241,7 @@ export function fromBunModule(mod, path, options) {
     rename: (from, to) => publishSqliteFile(from, to, mainFileOf(db)),
     remove: removeSqliteFile,
   };
-  return adaptBunDatabase(db, { ...options, backup });
+  return adaptBunDatabase(db, { ...options, backup, ...(busyWait === undefined ? {} : { busyWait }) });
 }
 
 /**

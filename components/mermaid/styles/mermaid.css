@@ -121,7 +121,9 @@
 .mermaid .mm-edge-line.mm-edge-hidden { stroke: none; }
 .mermaid .mm-arrowhead { fill: var(--mm-line-color); stroke: var(--mm-line-color); }
 .mermaid .mm-arrowhead-line { fill: none; stroke: var(--mm-line-color); }
-.mermaid .mm-edge-label { fill: var(--mm-edge-label-text); }
+.mermaid .mm-end-hollow { fill: var(--mm-edge-label-bg); stroke: var(--mm-line-color); }
+.mermaid .mm-edge-label,
+.mermaid .mm-cardinality { fill: var(--mm-edge-label-text); }
 .mermaid .mm-edge-label-bg { fill: var(--mm-edge-label-bg); }
 /* a pie slice's separator stroke under a host-linked theme only: the
    charts pie renderer stamps it then, so a concrete theme keeps its #fff */
@@ -139,6 +141,31 @@
 .mermaid .mm-activation { fill: var(--mm-activation-fill); stroke: var(--mm-activation-stroke); }
 .mermaid .mm-note rect { fill: var(--mm-note-fill); stroke: var(--mm-note-stroke); }
 .mermaid .mm-note text { fill: var(--mm-note-text); }
+.mermaid .mm-note-line { stroke: var(--mm-note-stroke); }
+
+/* A timeline's and a journey's boxes take three of the theme's colours in
+   turn; what happened in a period stands on the page's own. */
+.mermaid .mm-stem { stroke: var(--mm-lifeline); }
+.mermaid .mm-tone-0 rect,
+.mermaid .mm-tone-0 .mm-node-shape { fill: var(--mm-node-fill); stroke: var(--mm-node-stroke); }
+.mermaid .mm-tone-1 rect,
+.mermaid .mm-tone-1 .mm-node-shape { fill: var(--mm-note-fill); stroke: var(--mm-note-stroke); }
+.mermaid .mm-tone-1 text { fill: var(--mm-note-text); }
+.mermaid .mm-tone-2 rect,
+.mermaid .mm-tone-2 .mm-node-shape { fill: var(--mm-cluster-fill); stroke: var(--mm-cluster-stroke); }
+.mermaid .mm-tone-0 .mm-edge-line,
+.mermaid .mm-tone-0 .mm-node-detail { stroke: var(--mm-node-stroke); }
+.mermaid .mm-tone-1 .mm-edge-line,
+.mermaid .mm-tone-1 .mm-node-detail { stroke: var(--mm-note-stroke); }
+.mermaid .mm-tone-2 .mm-edge-line,
+.mermaid .mm-tone-2 .mm-node-detail { stroke: var(--mm-cluster-stroke); }
+/* a mindmap's node of no brackets draws no outline, a line under it */
+.mermaid .mm-node .mm-node-plain { stroke: none; }
+.mermaid .mm-event rect { fill: var(--mm-edge-label-bg); }
+.mermaid .mm-event text { fill: var(--mm-edge-label-text); }
+.mermaid .mm-face circle { fill: var(--mm-note-fill); stroke: var(--mm-note-stroke); }
+.mermaid .mm-face .mm-face-eye { fill: var(--mm-note-text); stroke: none; }
+.mermaid .mm-face-mouth { stroke: var(--mm-note-text); }
 .mermaid .mm-block,
 .mermaid .mm-block-divider { stroke: var(--mm-actor-stroke); }
 .mermaid .mm-block-tab { fill: var(--mm-cluster-fill); stroke: var(--mm-actor-stroke); }

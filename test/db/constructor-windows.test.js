@@ -1046,7 +1046,8 @@ describe('entities: an operator projection runs per fetched row', () => {
   /** The row documents whose statement fetches a tuple: every binding's row by position, then each hop's value */
   const TUPLES = new Set(['a constructor over a join', 'an operator alone over a join', 'a window over an ordered join',
     'a constructor over a self-join', 'a constructor beside a hop count', 'a constructor beside the members a keyed hop reaches',
-    'a window over a join beside a hop']);
+    'a window over a join beside a hop', 'a window over a flattened join', 'a constructor over a flattened source beside a hop count',
+    'a constructor over a counted group join', 'a window over a counted group join of a flattened source']);
   /** @type {[string, any, 'row' | 'set'][]} the document, and the mode it plans to */
   const CASES = [
     ['an operator alone', { $for: { p: P }, $orderby: ['$p.id'], $return: { $upper: '$p.name' } }, 'row'],
@@ -1081,16 +1082,40 @@ describe('entities: an operator projection runs per fetched row', () => {
     // a hop that may reach several rows is no value a statement row holds
     ['a constructor beside a hop that may reach several rows', { $for: { p: P }, $return: { ...upper,
       k: { $for: { q: '$.Pet[*]' }, $where: { $and: [owned, { $eq: ['$q.kind', 'cat'] }] }, $return: '$q.pid' } } }, 'set'],
-    // a nested source the planner flattens no longer runs as the document writes it
+    // a nested source the planner flattens: the return reads its variable, bound to the shape the source returns
     ['a constructor over a flattened source', { $for: { p: { $for: { x: P }, $return: '$x' } },
-      $return: { n: { $upper: '$p.name' } } }, 'set'],
-    // and neither does a return whose counted group join the planner inlines
+      $return: { n: { $upper: '$p.name' } } }, 'row'],
+    ['an operator alone over a flattened source', { $for: { s: [{ $for: { p: P }, $return: { o: { nm: '$p.nick' } } }] },
+      $return: { $default: ['$s.o.nm', 'none'] } }, 'row'],
+    ['a constructor over a flattened shape, its members absent, null and constant', { $for: {
+      s: { $for: { p: P }, $where: { $gt: ['$p.age', 1] }, $return: { k: '$p.id', v: 7, o: { nick: '$p.nick', bio: '$p.bio' } } } },
+      $orderby: ['$s.k'], $return: { all: '$s', n: { $default: ['$s.o.nick', 'none'] }, b: { $exists: '$s.o.bio' }, w: { $add: ['$s.v', 1] } } },
+    'row'],
+    // each level its own variable, named alike or after what it reads
+    ['a constructor over two flattened sources of one name', { $for: { p: { $for: { p: { $for: { p: P },
+      $return: { a: '$p.name', i: '$p.id' } } }, $return: { b: '$p.a', j: '$p.i' } } }, $orderby: ['$p.j'],
+      $return: { c: { $upper: '$p.b' }, j: '$p.j', b: '$p.b' } }, 'row'],
+    ['a window over a flattened join', { $subsequence: [{ $for: { s: { $for: { p: P, q: '$.Pet[*]' }, $where: owned,
+      $return: { p: '$q.kind', q: '$p.name' } } }, $return: { k: { $upper: '$s.p' }, n: { $concat: ['$s.q', '!'] } } }, 1, 2] }, 'row'],
+    ['a constructor over a flattened source beside a hop count', { $for: { s: { $for: { p: P }, $return: { k: '$p.id', n: '$p.name' } } },
+      $orderby: ['$s.k'], $return: { n: { $upper: '$s.n' }, c: { $count: { $for: { q: '$.Pet[*]' },
+        $where: { $eq: ['$q.ownerId', '$s.k'] }, $return: '$q' } } } }, 'row'],
+    // a counted group join the planner inlines: the return reads the count the statement fetches
     ['a constructor over a counted group join', { $for: { p: P },
       $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' }] }, $orderby: ['$p.id'],
-      $return: { ...upper, c: { $count: '$g[*]' } } }, 'set'],
+      $return: { ...upper, c: { $count: '$g[*]' } } }, 'row'],
+    ['a window over a counted group join of a flattened source', { $subsequence: [{
+      $for: { s: { $for: { p: P }, $return: { k: '$p.id', n: '$p.name' } } },
+      $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: { $eq: ['$q.ownerId', '$s.k'] }, $return: '$q' }] },
+      $where: { $gt: [{ $count: '$g[*]' }, 0] }, $orderby: [{ $key: '$s.k', $dir: 'desc' }],
+      $return: [{ $count: '$g[*]' }, { $upper: '$s.n' }, { again: { $count: '$g[*]' } }] }, 0, 2] }, 'row'],
+    // a group join read otherwise than by its count is the engine's
+    ['a constructor over a group join it reads', { $for: { p: P },
+      $let: { g: [{ $for: { q: '$.Pet[*]' }, $where: owned, $return: '$q' }] }, $orderby: ['$p.id'],
+      $return: { ...upper, g: ['$g[*].kind'] } }, 'set'],
   ];
 
-  it('one binding or a join streams the return over its rows, a hop\'s value fetched beside them, and a FLWOR the planner rewrites is the engine\'s', async () => {
+  it('one binding or a join streams the return over its rows, a hop\'s value fetched beside them, a FLWOR the planner rewrites included', async () => {
     const group = loadRelationGroups().find((entry) => entry.group === 'entity counts over constructors');
     assert.ok(group);
     await onHosts(async (host, driverOf) => {
@@ -1100,7 +1125,7 @@ describe('entities: an operator projection runs per fetched row', () => {
           const label = `${host}: ${name}`;
           const explained = await store.explain(document);
           assert.equal(explained.mode, mode, label);
-          assert.equal(reasonId(explained.residual.reasons[0].reason), 'entity.projection', label);
+          assert.equal(reasonId(explained.residual.reasons[0].reason), name === 'a constructor over a group join it reads' ? 'kind.let' : 'entity.projection', label);
           assert.equal(explained.streaming, mode === 'row' ? 'row' : 'buffered', label);
           assert.equal(explained.sql === null, mode === 'set', label);
           // one binding and no hop is the binding's own selection, its columns under their own names

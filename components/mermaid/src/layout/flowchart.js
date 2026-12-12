@@ -15,6 +15,7 @@ import { coord as round } from '../utils.js';
 import { readLabel, lineText, appendRun, labelWidth } from '../label-text.js';
 
 import { resolveNodeStyles } from '../styles.js';
+import { FRAME_PAD, endAtFrame, frameBoxes, frameGaps, framesAround, linkFrames, placeFrames, readFrames, sharedFrame } from './frames.js';
 
 const FONT_SIZE = 14;
 const PAD_X = 14;
@@ -24,8 +25,6 @@ const MIN_H = 34;
 const RANK_SEP = 54;
 const NODE_SEP = 40;
 const MARGIN = 12;
-const SUBGRAPH_PAD = 18;
-const SUBGRAPH_LABEL_H = 22;
 /** The gap between two waypoint slots in a rank; a slot and a node keep the
  * mean of this and NODE_SEP. */
 const EDGE_SEP = 20;
@@ -66,6 +65,12 @@ const WRAPPING_WIDTH = 200;
  *   `lines` of every node and edge label, and the boxes are sized for them
  * @property {number} [wrappingWidth] the widest an HTML label line grows
  *   before it wraps, in px (default 200, Mermaid's)
+ * @property {ReadonlyMap<string, { w: number, h: number }>} [sizes] the size
+ *   of each node the caller measured itself (a class or entity box), in
+ *   place of one sized for its label
+ * @property {number} [rankSep] the gap between two ranks (default 54)
+ * @property {(label: string) => import('../label-text.js').LabelLine[]} [readLines]
+ *   how an SVG label reads into lines, where not as a flowchart's
  */
 
 /**
@@ -116,6 +121,61 @@ function crowding(scene) {
 }
 
 /**
+ * Each node's rank: one past the last of those that lead to it. An edge that
+ * closes a cycle leads back, and counts for none: the one that returns to a
+ * node the walk is still under, the walk starting at the nodes nothing leads
+ * to and then at the rest, in the source's order, along its edges in theirs.
+ * @param {{ id: string }[]} nodes
+ * @param {{ from: string, to: string }[]} edges
+ * @returns {Map<string, number>}
+ */
+function rankNodes(nodes, edges) {
+  /** @type {Map<string, { to: string[], next: number, seen: 0 | 1 | 2 }>} a node's edges out, and how far the walk is through them */
+  const walk = new Map();
+  for (const node of nodes) walk.set(node.id, { to: [], next: 0, seen: 0 });
+  /** @type {Map<string, number>} */
+  const rank = new Map();
+  const led = new Set();
+  for (const e of edges) {
+    if (e.from === e.to || !walk.has(e.to)) continue;
+    led.add(e.to);
+    const from = walk.get(e.from);
+    if (from !== undefined) from.to.push(e.to);
+    // an edge out of no node stands in the rank above
+    else rank.set(e.to, 1);
+  }
+  /** @type {string[]} every node before those that lead to it */
+  const done = [];
+  const ids = nodes.map((node) => node.id);
+  for (const root of [...ids.filter((/** @type {string} */ id) => !led.has(id)), ...ids]) {
+    const stack = walk.get(root)?.seen === 0 ? [root] : [];
+    while (stack.length > 0) {
+      const id = stack[stack.length - 1];
+      const at = /** @type {{ to: string[], next: number, seen: 0 | 1 | 2 }} */ (walk.get(id));
+      at.seen = 1;
+      if (at.next === at.to.length) {
+        at.seen = 2;
+        done.push(id);
+        stack.pop();
+        continue;
+      }
+      const to = at.to[at.next];
+      const seen = walk.get(to)?.seen;
+      if (seen === 0) stack.push(to);
+      // the walk is still under it: the edge leads back
+      if (seen === 1) at.to.splice(at.next, 1);
+      else at.next++;
+    }
+  }
+  for (const id of done.reverse()) {
+    const r = rank.get(id) ?? 0;
+    rank.set(id, r);
+    for (const to of walk.get(id)?.to ?? []) rank.set(to, Math.max(rank.get(to) ?? 0, r + 1));
+  }
+  return rank;
+}
+
+/**
  * One layout of a flowchart. With `rows`, the labels of the edges between
  * two neighbouring ranks (a bent edge's where it leaves its node, unless its
  * first waypoint keeps it a room) stand in rows across the gap between them,
@@ -123,15 +183,15 @@ function crowding(scene) {
  * as its rows; the ends of the edges meeting one side of a node spread along
  * it; and edges drawn between the same two nodes the same way run side by
  * side.
- * @param {any} ast flowchart AST
+ * @param {any} chart flowchart AST
  * @param {FlowchartLayoutOptions} options
  * @param {boolean} rows
  * @returns {any} PositionedDiagram
  */
-function layoutPass(ast, options, rows) {
+function layoutPass(chart, options, rows) {
   const font = options.font;
-  const nodeStyles = resolveNodeStyles(ast);
-  const dir = ast.direction || 'TB';
+  const nodeStyles = resolveNodeStyles(chart);
+  const dir = chart.direction || 'TB';
   const horizontal = dir === 'LR' || dir === 'RL';
   // The label's lines as they are drawn (label-text.js, the renderers'
   // reading too): SVG text breaks only where the author did; an HTML label
@@ -141,36 +201,47 @@ function layoutPass(ast, options, rows) {
   const wrapAt = options.wrappingWidth ?? WRAPPING_WIDTH;
   const linesOf = html
     ? (/** @type {string} */ label) => readLabel(label).flatMap((line) => wrapLine(line, wrapAt, font))
-    : readLabel;
+    : options.readLines ?? readLabel;
+  const rankSep = options.rankSep ?? RANK_SEP;
+
+  // A link to or from a subgraph is drawn to or from a node in it, and ends
+  // where it meets the frame; the node the tree lists for it is none.
+  const frames = readFrames(chart);
+  const titles = chart.subgraphs.map((/** @type {any} */ group) => {
+    const lines = linesOf(group.label ?? '');
+    return { lines, ...measureLines(lines, font) };
+  });
+  for (const frame of frames?.list ?? []) {
+    const title = titles[frame.index];
+    frame.titleWidth = title.width + 2 * FRAME_PAD;
+    if (title.lines.length > 1) frame.titleBand = title.height + 8;
+  }
+  const joined = frames === null ? null : linkFrames(chart, frames);
+  const ast = frames === null ? chart
+    : { ...chart, nodes: chart.nodes.filter((/** @type {any} */ node) => !frames.named.has(node.id)) };
+  const frameOf = (/** @type {string} */ id) => frames?.home.get(id) ?? null;
 
   // 1. Node boxes from label metrics.
   /** @type {Map<string, any>} */
   const boxes = new Map();
   for (const node of ast.nodes) {
-    boxes.set(node.id, sizeNode(node, linesOf(node.label), dir, font));
+    const size = options.sizes?.get(node.id);
+    boxes.set(node.id, size === undefined ? sizeNode(node, linesOf(node.label), dir, font)
+      : { x: 0, y: 0, w: size.w, h: size.h, lines: [] });
   }
 
-  // 2. Rank assignment (longest path over predecessors).
-  const preds = new Map();
-  for (const node of ast.nodes) preds.set(node.id, []);
-  for (const e of ast.edges) {
-    if (preds.has(e.to)) preds.get(e.to).push(e.from);
+  // 2. Rank assignment (longest path, a cycle's closing edges left out).
+  const rank = rankNodes(ast.nodes, joined === null ? ast.edges : joined.pairs);
+  if (joined !== null) {
+    // of the nodes in a frame, the middle one of its first or its last rank
+    const pick = (/** @type {string[]} */ ids, /** @type {(...ranks: number[]) => number} */ most) => {
+      const at = ids.reduce((r, id) => most(r, rank.get(id) ?? r), rank.get(ids[0]) ?? 0);
+      const there = ids.filter((id) => rank.get(id) === at);
+      return there.length === 0 ? ids[0] : there[(there.length - 1) >> 1];
+    };
+    ast.edges = ast.edges.map((/** @type {any} */ e, /** @type {number} */ i) => ({ ...e,
+      from: pick(joined.ends[i].from, Math.max), to: pick(joined.ends[i].to, Math.min) }));
   }
-  const rank = new Map();
-  const computing = new Set();
-  const rankOf = (id) => {
-    if (rank.has(id)) return rank.get(id);
-    if (computing.has(id)) return 0;
-    computing.add(id);
-    let r = 0;
-    for (const p of preds.get(id) ?? []) {
-      if (p !== id) r = Math.max(r, rankOf(p) + 1);
-    }
-    computing.delete(id);
-    rank.set(id, r);
-    return r;
-  };
-  for (const node of ast.nodes) rankOf(node.id);
 
   // 3. Group by rank in AST order. An edge spanning more than one rank (either
   // way) gets a waypoint in each rank between: a slot of its own in that
@@ -253,8 +324,16 @@ function layoutPass(ast, options, rows) {
       const r = Math.min(rank.get(e.from), rank.get(e.to));
       const m = measureLines(linesOf(e.label), font);
       const along = horizontal ? m.width + LABEL_PAD : m.height + LABEL_PAD / 2;
-      gapAfter[r] = Math.max(gapAfter[r] ?? RANK_SEP, along + 2 * LABEL_PAD);
+      gapAfter[r] = Math.max(gapAfter[r] ?? rankSep, along + 2 * LABEL_PAD);
     });
+  }
+  if (frames !== null) {
+    const labelRoom = (/** @type {any} */ e) => {
+      if (e.label == null) return 0;
+      const m = measureLines(linesOf(e.label), font);
+      return horizontal ? m.width + LABEL_PAD : m.height + LABEL_PAD / 2;
+    };
+    for (const [r, gap] of frameGaps(chart, frames, rank, dir, labelRoom)) gapAfter[r] = Math.max(gapAfter[r] ?? rankSep, gap);
   }
   const bandStart = []; // cumulative main-axis position per rank
   const bandSize = []; // main-axis size (height for TB, width for LR) per rank
@@ -268,9 +347,9 @@ function layoutPass(ast, options, rows) {
     }
     bandStart[r] = mainCursor;
     bandSize[r] = mainMax;
-    mainCursor += mainMax + (r < maxRank ? gapAfter[r] ?? RANK_SEP : RANK_SEP);
+    mainCursor += mainMax + (r < maxRank ? gapAfter[r] ?? rankSep : rankSep);
   }
-  let mainTotal = mainCursor - RANK_SEP + MARGIN;
+  let mainTotal = mainCursor - rankSep + MARGIN;
   const bandEnd = (/** @type {number} */ r) => bandStart[r] + bandSize[r];
 
   // 5. Place nodes and waypoints: center each rank on the cross axis. Each
@@ -309,23 +388,31 @@ function layoutPass(ast, options, rows) {
       }
     }
   };
-  // The sweeps' order is kept only if its frames swallow no more nodes
-  // than the written order's do: each rank keeps a subgraph's members side
-  // by side, but a frame spans its members' ranks and may still reach over
-  // a node another rank centred under it.
-  const written = new Map([...ranks].map(([r, ids]) => [r, ids.slice()]));
-  const reordered = ast.edges.length > 1
-    && reduceCrossings(ranks, maxRank, chains, rankOfItem, clusterPaths(ast, chains, slots));
+  const clusterOf = (/** @type {string} */ key) => {
+    const slot = slots.get(key);
+    if (slot === undefined) return frameOf(key);
+    const chain = chains[slot.edge];
+    return sharedFrame(frameOf(chain[0]), frameOf(chain[chain.length - 1]));
+  };
+  if (ast.edges.length > 1) reduceCrossings(ranks, maxRank, chains, rankOfItem, (key) => framesAround(clusterOf(key)));
   place();
-  if (reordered && ast.subgraphs.length > 0) {
-    const swallowed = () => frameOverlaps(ast, boxes, horizontal);
-    const after = swallowed();
-    const sorted = new Map(ranks);
-    for (const [r, ids] of written) ranks.set(r, ids);
-    place();
-    if (after <= swallowed()) {
-      for (const [r, ids] of sorted) ranks.set(r, ids);
-      place();
+  if (frames !== null) {
+    /** @type {[string, string][]} */
+    const links = [];
+    for (const chain of chains) {
+      if (chain === null) continue;
+      for (let k = 1; k < chain.length; k++) {
+        links.push(rankOfItem(chain[k - 1]) < rankOfItem(chain[k]) ? [chain[k - 1], chain[k]] : [chain[k], chain[k - 1]]);
+      }
+    }
+    const { cross, total } = placeFrames(frames, { ranks, links, horizontal, gapOf, frameOf: clusterOf, margin: MARGIN,
+      crossOf: (key) => itemBox(key).cross, extentOf: (key) => crossExtentOf(itemBox(key)) });
+    maxCross = total;
+    for (const [key, at] of cross) {
+      const b = itemBox(key);
+      b.cross = at;
+      if (horizontal) b.y = at - b.h / 2;
+      else b.x = at - b.w / 2;
     }
   }
 
@@ -335,12 +422,9 @@ function layoutPass(ast, options, rows) {
   // line; the nodes of a rank
   // keep their order and gaps, with room left for the waypoints between
   // them, which then take the places nearest their own feeders that the
-  // nodes leave. The whole drawing then moves back to the margin. As with
-  // the order, frames may not come to reach over more nodes than before.
-  const centred = slots.size > 0 && ast.subgraphs.length > 0
-    ? { swallowed: frameOverlaps(ast, boxes, horizontal), maxCross, at: [...boxes.values(), ...slots.values()].map((b) => [b, b.x, b.y, b.cross]) }
-    : null;
-  if (slots.size > 0) {
+  // nodes leave. The whole drawing then moves back to the margin. A chart
+  // with frames is placed by them, above.
+  if (slots.size > 0 && frames === null) {
     /** @type {Map<string, string[]>} */
     const up = new Map();
     for (const chain of chains) {
@@ -408,14 +492,6 @@ function layoutPass(ast, options, rows) {
         b.cross += MARGIN - low;
         if (horizontal) b.y = b.cross - b.h / 2;
         else b.x = b.cross - b.w / 2;
-      }
-    }
-    if (centred !== null && frameOverlaps(ast, boxes, horizontal) > centred.swallowed) {
-      maxCross = centred.maxCross;
-      for (const [b, x, y, cross] of centred.at) {
-        b.x = x;
-        b.y = y;
-        b.cross = cross;
       }
     }
   }
@@ -570,7 +646,7 @@ function layoutPass(ast, options, rows) {
         return [stretch, horizontal ? [w, h] : [h, w]];
       }));
       const row = Math.max(...labelled.map((stretch) => size.get(stretch)[0]));
-      const before = gapAfter[r] ?? RANK_SEP;
+      const before = gapAfter[r] ?? rankSep;
       // The labels in `count` rows (each as deep as the deepest label, or as
       // its own `deep`), each in the free row (or the one `given`) whose box
       // runs across the fewest other lines; null where one finds no free row.
@@ -648,9 +724,9 @@ function layoutPass(ast, options, rows) {
       mainCursor = MARGIN;
       for (let r = 0; r <= maxRank; r++) {
         bandStart[r] = mainCursor;
-        mainCursor += bandSize[r] + (r < maxRank ? gapAfter[r] ?? RANK_SEP : RANK_SEP);
+        mainCursor += bandSize[r] + (r < maxRank ? gapAfter[r] ?? rankSep : rankSep);
       }
-      mainTotal = mainCursor - RANK_SEP + MARGIN;
+      mainTotal = mainCursor - rankSep + MARGIN;
       for (const ids of ranks.values()) {
         for (const key of ids) {
           const b = itemBox(key);
@@ -686,6 +762,10 @@ function layoutPass(ast, options, rows) {
     box.lines = b.lines;
     return box;
   });
+
+  // The subgraphs' frames, which a link to one ends at.
+  const framed = frames === null ? new Map() : frameBoxes(frames, boxes, horizontal);
+  const frameAt = (/** @type {string} */ id) => (frames?.named.has(id) ? framed.get(frames.byId.get(id)) : undefined);
 
   // 8. Edges, clipped to node borders: one straight segment between
   // neighbouring ranks, and a polyline through the waypoints for one spanning
@@ -784,6 +864,7 @@ function layoutPass(ast, options, rows) {
       }
       else points = [clipToBox(bc, ac, a), clipToBox(ac, bc, b)];
     }
+    points = endAtFrame(endAtFrame(points, frameAt(chart.edges[i].to)).reverse(), frameAt(chart.edges[i].from)).reverse();
     const edge = {
       from: e.from, to: e.to, points, label: e.label,
       labelPos: null, stroke: e.stroke, head: e.head, tail: e.tail,
@@ -842,54 +923,26 @@ function layoutPass(ast, options, rows) {
   const routed = rows || slots.size > 0 || twoWay.size > 0 || edges.some((e) => e.from === e.to);
   placeEdgeLabels(edges, nodes, labelHomes, routed, rowed);
 
-  // 9. Subgraph bounding boxes around their members, and around the
-  // waypoints of an edge between two of them.
-  const groups = new Map(ast.subgraphs.map((sg) => [sg.id, sg]));
-  const frames = new Map();
-  const sizing = new Set();
-  const frameOf = (sg) => {
-    if (frames.has(sg.id)) return frames.get(sg.id);
-    if (sizing.has(sg.id)) return undefined;
-    sizing.add(sg.id);
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const id of sg.nodes) {
-      const b = boxes.get(id) ?? (groups.has(id) ? frameOf(groups.get(id)) : undefined);
-      if (b === undefined) continue;
-      minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
-      maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
-    }
-    if (slots.size > 0) {
-      for (const e of edges) {
-        if (e.points.length <= 2 || !sg.nodes.includes(e.from) || !sg.nodes.includes(e.to)) continue;
-        for (let k = 1; k < e.points.length - 1; k++) {
-          const p = e.points[k];
-          minX = Math.min(minX, p.x); minY = Math.min(minY, p.y);
-          maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y);
-        }
-      }
-    }
-    sizing.delete(sg.id);
-    if (!isFinite(minX)) return { id: sg.id, label: sg.label, x: 0, y: 0, w: 0, h: 0 };
-    const titleLines = linesOf(sg.label ?? '');
-    const title = measureLines(titleLines, font);
-    const band = titleLines.length > 1 ? title.height + 8 : SUBGRAPH_LABEL_H;
-    const w = Math.max(maxX - minX, title.width) + 2 * SUBGRAPH_PAD;
-    const frame = {
-      id: sg.id,
-      label: sg.label,
-      x: (minX + maxX - w) / 2,
-      y: minY - SUBGRAPH_PAD - band,
-      w,
-      h: maxY - minY + 2 * SUBGRAPH_PAD + band,
-      ...(titleLines.length > 1 ? { lines: titleLines, titleHeight: title.height,
-        titleY: minY - SUBGRAPH_PAD - band / 2 } : {}),
-    };
-    frames.set(sg.id, frame);
-    return frame;
-  };
-  const subgraphs = ast.subgraphs.map(frameOf);
+  edges.forEach((edge, i) => {
+    edge.from = chart.edges[i].from;
+    edge.to = chart.edges[i].to;
+  });
 
-  // A frame reaches SUBGRAPH_PAD past its members and its title band above
+  // 9. The subgraphs in the tree's order, one that holds no node as nothing.
+  const frameIn = new Map((frames?.list ?? []).map((frame) => [frame.index, frame]));
+  const subgraphs = chart.subgraphs.map((sg, k) => {
+    const frame = frameIn.get(k);
+    const at = frame === undefined ? { x: 0, y: 0, w: 0, h: 0 } : framed.get(frame);
+    const title = titles[k];
+    // how many frames are around it, which are drawn before it
+    return { id: sg.id, label: sg.label, ...at, ...(frame !== undefined && frame.depth > 0 ? { depth: frame.depth } : {}),
+      ...(frame !== undefined && title.lines.length > 1 ? { lines: title.lines,
+        titleHeight: title.height, titleY: at.y + frame.titleBand / 2 } : {}),
+      // the tree lists it as a node too, which its frame stands for
+      ...(frame !== undefined && frames?.byId.get(sg.id) === frame && frames.named.has(sg.id) ? { node: true } : {}) };
+  });
+
+  // A frame reaches past its members and its title band above
   // them, so a subgraph holding a node of the first rank (or of the first
   // column) starts above (left of) the canvas: move everything until every
   // drawn frame keeps the canvas margin, as the right and bottom edges do.
@@ -960,6 +1013,7 @@ function layoutPass(ast, options, rows) {
  * The advance width of one drawn line: a markdown line's bold runs measure
  * bold.
  * @param {import('../label-text.js').LabelLine} line
+ * @param {import('../label-text.js').DiagramFont} [font]
  * @returns {number}
  */
 function lineWidth(line, font) {
@@ -972,6 +1026,7 @@ function lineWidth(line, font) {
 /**
  * The size of a label's drawn lines: the widest line, and a line height each.
  * @param {import('../label-text.js').LabelLine[]} lines
+ * @param {import('../label-text.js').DiagramFont} [font]
  * @returns {{ width: number, height: number }}
  */
 function measureLines(lines, font) {
@@ -986,9 +1041,10 @@ function measureLines(lines, font) {
  * markdown line keeps each word's style.
  * @param {import('../label-text.js').LabelLine} line
  * @param {number} width
+ * @param {import('../label-text.js').DiagramFont} [font]
  * @returns {import('../label-text.js').LabelLine[]}
  */
-function wrapLine(line, width, font) {
+export function wrapLine(line, width, font) {
   if (lineWidth(line, font) <= width) return [line];
   if (typeof line === 'string') {
     const out = [];
@@ -1065,9 +1121,10 @@ const MARKER_SIZES = {
  * @param {any} node
  * @param {import('../label-text.js').LabelLine[]} lines the label as it is drawn
  * @param {string} dir the chart's direction
+ * @param {import('../label-text.js').DiagramFont} [font]
  * @returns {any}
  */
-function sizeNode(node, lines, dir, font) {
+export function sizeNode(node, lines, dir, font) {
   const shape = node.shape;
   // The state-diagram pseudo-states are fixed-size markers, never
   // label-sized boxes. An empty-labeled doublecircle cannot come from
@@ -1270,56 +1327,6 @@ function simplify(route) {
 }
 
 /**
- * The subgraphs each node and waypoint sits in, outermost first: a node in
- * the innermost subgraph that lists it and every subgraph around that one, a
- * waypoint in those its edge's two ends share.
- * @param {any} ast
- * @param {(string[] | null)[]} chains
- * @param {Map<string, any>} slots
- * @returns {(key: string) => string[]}
- */
-function clusterPaths(ast, chains, slots) {
-  if (ast.subgraphs.length === 0) return () => [];
-  const ids = new Set(ast.subgraphs.map((/** @type {any} */ sg) => sg.id));
-  /** @type {Map<string, string>} */
-  const parent = new Map();
-  /** @type {Map<string, string>} the innermost subgraph listing a node */
-  const home = new Map();
-  // an inner subgraph comes before the one around it
-  for (const sg of ast.subgraphs) {
-    for (const id of sg.nodes) {
-      if (ids.has(id) && id !== sg.id && !parent.has(id)) parent.set(id, sg.id);
-      else if (!home.has(id)) home.set(id, sg.id);
-    }
-  }
-  /** @type {Map<string, string[]>} */
-  const paths = new Map();
-  const pathOf = (/** @type {string | undefined} */ sg) => {
-    if (sg === undefined) return [];
-    const known = paths.get(sg);
-    if (known !== undefined) return known;
-    const path = [sg];
-    const seen = new Set(path);
-    for (let up = parent.get(sg); up !== undefined && !seen.has(up); up = parent.get(up)) {
-      path.unshift(up);
-      seen.add(up);
-    }
-    paths.set(sg, path);
-    return path;
-  };
-  return (key) => {
-    const slot = slots.get(key);
-    if (slot === undefined) return pathOf(home.get(key));
-    const chain = /** @type {string[]} */ (chains[slot.edge]);
-    const a = pathOf(home.get(chain[0]));
-    const b = pathOf(home.get(chain[chain.length - 1]));
-    let n = 0;
-    while (n < a.length && n < b.length && a[n] === b[n]) n++;
-    return a.slice(0, n);
-  };
-}
-
-/**
  * Reorder the ranks, in place, to lower the number of edge crossings between
  * neighbouring ranks: barycenter sweeps, alternately down and up, each item
  * moving to the mean position of its neighbours in the rank before, the
@@ -1332,7 +1339,7 @@ function clusterPaths(ast, chains, slots) {
  * @param {number} maxRank
  * @param {(string[] | null)[]} chains the items each edge passes, rank by rank
  * @param {(key: string) => number} rankOf
- * @param {(key: string) => string[]} clusterOf the subgraphs an item sits in, outermost first
+ * @param {(key: string) => unknown[]} clusterOf the subgraphs an item sits in, outermost first
  * @returns {boolean} whether the ranks were reordered
  */
 function reduceCrossings(ranks, maxRank, chains, rankOf, clusterOf) {
@@ -1434,14 +1441,14 @@ function reduceCrossings(ranks, maxRank, chains, rankOf, clusterOf) {
  * @param {string[]} items in their current order
  * @param {number} depth how many subgraphs deep this block is
  * @param {(key: string) => number | null} bary
- * @param {(key: string) => string[]} clusterOf
+ * @param {(key: string) => unknown[]} clusterOf
  * @param {Map<string, number>} written each item's place in the written order
  * @returns {string[]}
  */
 function arrangeRank(items, depth, bary, clusterOf, written) {
-  /** @type {{ items: string[], cluster: string | null, key: number | null, tie: number }[]} */
+  /** @type {{ items: string[], cluster: unknown, key: number | null, tie: number }[]} */
   const entries = [];
-  /** @type {Map<string, any>} */
+  /** @type {Map<unknown, any>} */
   const blocks = new Map();
   for (const key of items) {
     const cluster = clusterOf(key)[depth];
@@ -1475,55 +1482,6 @@ function arrangeRank(items, depth, bary, clusterOf, written) {
     .sort((p, q) => /** @type {number} */ (p.key) - /** @type {number} */ (q.key) || p.tie - q.tie);
   let m = 0;
   return entries.flatMap((entry) => (entry.key === null ? entry : moving[m++]).items);
-}
-
-/**
- * How many times a subgraph frame, drawn around its members, reaches over a
- * node that is not one of them.
- * @param {any} ast
- * @param {Map<string, any>} boxes the placed nodes
- * @param {boolean} horizontal
- * @returns {number}
- */
-function frameOverlaps(ast, boxes, horizontal) {
-  const ids = new Set(ast.subgraphs.map((/** @type {any} */ sg) => sg.id));
-  /** @type {Map<string, Set<string>>} */
-  const members = new Map();
-  const membersOf = (/** @type {string} */ id, /** @type {Set<string>} */ seen) => {
-    const known = members.get(id);
-    if (known !== undefined) return known;
-    const out = new Set();
-    seen.add(id);
-    const sg = ast.subgraphs.find((/** @type {any} */ s) => s.id === id);
-    for (const m of sg?.nodes ?? []) {
-      if (ids.has(m)) {
-        if (!seen.has(m)) for (const n of membersOf(m, seen)) out.add(n);
-      }
-      else out.add(m);
-    }
-    members.set(id, out);
-    return out;
-  };
-  // the title band stands on one side, which the flip decides: count it on both
-  const padX = SUBGRAPH_PAD + (horizontal ? SUBGRAPH_LABEL_H : 0);
-  const padY = SUBGRAPH_PAD + (horizontal ? 0 : SUBGRAPH_LABEL_H);
-  let count = 0;
-  for (const sg of ast.subgraphs) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const id of sg.nodes) {
-      const b = boxes.get(id);
-      if (b === undefined) continue;
-      minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
-      maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
-    }
-    if (!isFinite(minX)) continue;
-    const inside = membersOf(sg.id, new Set());
-    for (const [id, b] of boxes) {
-      if (inside.has(id)) continue;
-      if (b.x < maxX + padX && minX - padX < b.x + b.w && b.y < maxY + padY && minY - padY < b.y + b.h) count++;
-    }
-  }
-  return count;
 }
 
 const roundBox = (b) => ({ ...b, x: round(b.x), y: round(b.y), w: round(b.w), h: round(b.h) });

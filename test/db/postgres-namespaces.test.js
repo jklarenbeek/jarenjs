@@ -7,7 +7,7 @@
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { migrate, migrationStatus, openStore, planModelMigration, planPhysicalMigration, planTableMigration, applyTableMigration, readSchema } from '@jarenjs/db';
+import { migrate, migrationStatus, openStore, planInvariants, planModelMigration, planPhysicalMigration, planTableMigration, applyTableMigration, readSchema } from '@jarenjs/db';
 import { tablePlanDifference } from '../../packages/db/src/table-migration.js';
 import { postgresDriver } from '@jarenjs/db/postgres';
 import { preservationSchemaOf, physicalObjectKey } from '../../packages/db/src/migration-target.js';
@@ -562,4 +562,66 @@ describe('PostgreSQL: store namespaces in one schema', { skip: !url && 'JAREN_PG
     // the default namespace holds no item of theirs, and a plan made in a namespace names no physical table
     assert.equal((await admin.query(`SELECT to_regclass($1) AS t`, [`"${schema}"."item"`])).rows[0].t, null);
   }));
+  // A named rule, a name only its suffix pushes past PostgreSQL's bound, and one
+  // hashed even on the logical table. The namespace may change which spelling fits.
+  for (const table of ['items', 'historical_accounting_adjustments', 'historical_accounting_adjustments_grouped']) {
+    it(`installs the store's rule names in native table plans for ${table}, on creation and upgrade`, () => onSchema(async (target, schema) => {
+      const model = { $model: '0.1', entities: { Item: {
+        schema: { type: 'object', properties: { id: { type: 'integer', 'x-entity': { key: true } } } },
+        physical: { table, columns: { id: { name: 'id', codec: 'integer', null: 'reject' } } },
+        invariants: [{ name: 'keep', on: ['delete'], enforcement: 'database', assert: false }],
+      } } };
+      const create = `CREATE TABLE "${table}" ("id" bigint PRIMARY KEY)`;
+      const connection = await target().driver.open(undefined, {});
+      try {
+        const programs = planInvariants(model, { dialect: connection.dialect }).map((/** @type {any} */ item) => item.sql);
+        for (const text of [create, ...programs]) await connection.exec(text);
+        const catalog = (await readSchema(connection)).catalog.filter((/** @type {any} */ o) => o.type !== 'schema');
+        for (const namespace of ['archive', 'existing']) {
+          const qualified = `"${schema}"."${namespace}__${table}"`;
+          const upgrade = namespace === 'existing';
+          if (upgrade) await admin.query(`CREATE TABLE ${qualified} ("id" bigint PRIMARY KEY); INSERT INTO ${qualified} VALUES (1)`);
+          const before = /** @type {any[]} */ ((await readSchema(connection, undefined, namespace)).catalog);
+          const plan = await planTableMigration(connection, { dialect: 'postgres', schema, catalog }, {
+            id: 'keep', table, namespace, statements: upgrade ? programs : [create, ...programs],
+            dispositions: Object.fromEntries(before.map((o) => [physicalObjectKey(o), 'preserve'])),
+          });
+          if (upgrade) {
+            const { schema: shape, physical } = model.entities.Item;
+            const original = { $model: model.$model, entities: { Item: { schema: shape, physical } } };
+            const baseline = await planPhysicalMigration(connection, original, original, { id: 'existing', namespace, steps: [],
+              dispositions: plan.physical.dispositions, physicalTarget: { dialect: 'postgres', schema, catalog: before } });
+            const link = await planPhysicalMigration(connection, original, model, { id: 'guard', namespace, steps: [{ kind: 'table', plan }],
+              dispositions: plan.physical.dispositions, physicalTarget: { dialect: 'postgres', schema, catalog } });
+            const options = { baseline: original, model, shadow: false };
+            const preview = await migrate(target(namespace), [baseline, link], { ...options, dryRun: true });
+            const installed = connection.dialect.ruleProgramName(`${namespace}__${table}`, 'delete');
+            assert.ok(preview.statements.some((/** @type {string} */ sql) => sql.startsWith(`CREATE TRIGGER "${installed}"`)));
+            assert.deepEqual((await migrate(target(namespace), [baseline, link], options)).applied, ['existing', 'guard']);
+            assert.equal((await migrationStatus(target(namespace), [baseline, link], { model })).drift, null);
+          }
+          else assert.ok((await applyTableMigration(connection, plan, { namespace })).changed > 0);
+          assert.deepEqual(await applyTableMigration(connection, plan, { namespace }), { changed: 0 });
+          const store = await openStore(model, target(namespace));
+          await store.close();
+          if (!upgrade) await admin.query(`INSERT INTO ${qualified} VALUES (1)`);
+          await assert.rejects(admin.query(`DELETE FROM ${qualified}`), /jaren invariant:keep/);
+          if (!upgrade && table === 'items') {
+            // A legacy pair can read back under the right logical name while
+            // the physical store cannot open it. Only an explicit repair counts.
+            const correct = connection.dialect.ruleProgramName(`${namespace}__${table}`, 'delete');
+            const legacy = `${namespace}__${connection.dialect.ruleProgramName(table, 'delete')}`;
+            const rename = (/** @type {string} */ from, /** @type {string} */ to) =>
+              admin.query(`ALTER FUNCTION "${schema}"."${from}"() RENAME TO "${to}"; ALTER TRIGGER "${from}" ON ${qualified} RENAME TO "${to}"`);
+            await rename(correct, legacy);
+            await assert.rejects(applyTableMigration(connection, plan, { namespace }), { code: 'JD0021', message: /explicit migration/ });
+            await rename(legacy, correct);
+            assert.deepEqual(await applyTableMigration(connection, plan, { namespace }), { changed: 0 });
+          }
+          assert.deepEqual((await admin.query(`SELECT id::int FROM ${qualified}`)).rows, [{ id: 1 }]);
+        }
+      }
+      finally { await connection.close(); }
+    }));
+  }
 });

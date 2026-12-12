@@ -15,10 +15,17 @@ import { namedFlowchart } from '../flowchart-names.js';
 import { layoutState } from '../layout/state.js';
 import { layoutSequence } from '../layout/sequence.js';
 import { layoutGantt } from '../layout/gantt.js';
+import { layoutStructure } from '../layout/structure.js';
 import { renderFlowchart } from './flowchart.js';
 import { renderSequence } from './sequence.js';
 import { renderGantt } from './gantt.js';
-import { renderStructured, renderPlaceholder, structuredSections } from './misc.js';
+import { renderStructure } from './structure.js';
+import { layoutGitGraph } from '../layout/gitgraph.js';
+import { renderGitGraph } from './gitgraph.js';
+import { renderTimeline } from './timeline.js';
+import { layoutTimeline, layoutJourney } from '../layout/timeline.js';
+import { layoutMindmap } from '../layout/mindmap.js';
+import { renderPlaceholder } from './misc.js';
 import { errorVnode } from './error.js';
 import { mermaidErrorText } from '../messages.js';
 import { clickTooltips } from './marks.js';
@@ -27,7 +34,7 @@ import { decodeEntityCodes, legacyLabelBreaks } from '../label-text.js';
 /**
  * Compute the pure `PositionedDiagram` scene for a document (no vnode):
  * the geometry {@link diagramToVnode} draws with the same options.
- * Returns `null` for types without a geometric layout (structured/raw).
+ * Returns `null` for types without a geometric layout.
  * @param {import('../ast.js').DiagramDocument} doc
  * @param {{ htmlLabels?: boolean, safe?: boolean, [k: string]: any }} [options] the render
  *   options: `htmlLabels` and `safe` decide the label layout as they do the
@@ -42,6 +49,12 @@ export function layoutDiagram(doc, options = {}) {
     case 'state': return layoutState(doc.ast, labelLayout(doc.config, options));
     case 'sequence': return layoutSequence(doc.ast, options);
     case 'gantt': return layoutGantt(doc.ast, { ...options, config: doc.config });
+    case 'class':
+    case 'er': return layoutStructure(doc.diagram, doc.ast);
+    case 'timeline': return layoutTimeline(doc.ast, doc.meta?.title);
+    case 'journey': return layoutJourney(doc.ast, doc.meta?.title);
+    case 'gitGraph': return layoutGitGraph(doc.ast, doc.config?.gitGraph, doc.meta?.title);
+    case 'mindmap': return layoutMindmap(doc.ast, labelLayout(doc.config, options));
     default: return null;
   }
 }
@@ -94,9 +107,8 @@ function labelLayout(config, options) {
  * passes `htmlLabels: true` (MERMAID-FORMAT §7) and neither the diagram's
  * config turns them off nor `safe` is set.
  * `tooltips: true` (the plugin's opt-in passes it) adds the whole text the
- * drawing cuts or merges, for the tooltips to read: a gantt row's cut name,
- * a class or ER relation row's label (`marks.js`). Without it the SVG
- * carries none of it.
+ * drawing cuts, for the tooltips to read: a gantt row's cut name
+ * (`marks.js`). Without it the SVG carries none of it.
  * The words the render adds — the error card's, a placeholder's, the class
  * and ER titles and relations headings, a Gantt's accessible title and
  * description — and a parse diagnostic on the card render through
@@ -122,7 +134,7 @@ export function diagramToVnode(docOrSource, options = {}) {
     if (options.legacyLineBreaks === true) doc = { ...doc, ast: legacyLabelBreaks(doc.ast) };
     const theme = createTheme(options.theme ?? authoredTheme(doc.config));
     const hash = doc.meta?.hash ?? '0';
-    // only a render for tooltips marks the text the drawing cuts or merges
+    // only a render for tooltips marks the text the drawing cuts
     const tooltips = options.tooltips === true;
     switch (doc.diagram) {
       case 'block':
@@ -148,10 +160,15 @@ export function diagramToVnode(docOrSource, options = {}) {
       case 'gantt':
         return renderGantt(layoutGantt(doc.ast, { ...options, config: doc.config }), theme, hash, options.messages, tooltips);
       case 'class':
-      case 'er': {
-        const { title, sections } = structuredSections(doc.diagram, doc.ast, options.messages);
-        return renderStructured(title, sections, theme, hash, tooltips);
-      }
+      case 'er':
+        return renderStructure(doc.diagram, doc.ast, theme, hash, options.messages);
+      case 'timeline':
+      case 'journey':
+        return renderTimeline(doc.diagram, doc.ast, theme, hash, doc.meta?.title);
+      case 'gitGraph': return renderGitGraph(layoutGitGraph(doc.ast, doc.config?.gitGraph, doc.meta?.title), theme, hash);
+      case 'mindmap':
+        // a mindmap is drawn as a flowchart of its nodes, a line from each to its parent
+        return renderFlowchart(layoutMindmap(doc.ast, labelLayout(doc.config, options)), theme, hash, 'mermaid mm-svg mm-mindmap');
       default:
         return renderPlaceholder(doc.diagram, theme, hash, undefined, options.messages);
     }

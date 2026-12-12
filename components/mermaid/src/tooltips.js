@@ -3,15 +3,14 @@
  * @file Optional tooltips for the nodes and edges of a rendered diagram:
  * flowchart, state and jaren-dag nodes and links, sequence actors, messages,
  * notes, block frames and their labelled sections, class and ER boxes and
- * their relation rows, gantt rows and their dependency connectors.
+ * their relations, gantt rows and their dependency connectors.
  *
  * Like pan/zoom, this is an enhancement of a finished SVG: the render never
  * imports it, it runs only in a browser, and only when a consumer opts in
  * with `mermaidPlugin({ tooltips: true })`. A page that never enables it
  * tree-shakes the file away, and its server output is the bytes it was; the
- * opt-in adds to the SVG only the text the drawing cuts or merges (a gantt
- * row's cut name, a relation row's label), each in a `<desc>` that draws
- * nothing.
+ * opt-in adds to the SVG only the text the drawing cuts (a gantt row's cut
+ * name), in a `<desc>` that draws nothing.
  *
  * The render already names its targets, with one marker contract for every
  * type (`render/marks.js`): every node group carries `mm-node` and
@@ -20,7 +19,7 @@
  * that is no node), and a sequence note, block frame and labelled section
  * keeps the class it is drawn with. The
  * tooltip is built from those and the label text in the DOM (or a target's
- * `desc.mm-full-label`, the whole text where the drawing cuts or merges it), so
+ * `desc.mm-full-label`, the whole text where the drawing cuts it), so
  * nothing is re-parsed and nothing is re-rendered, and this file reads no
  * diagram type's code. What it tells a reader is what the picture cannot
  * while the diagram is zoomed in or large: a node's id and what flows into
@@ -61,7 +60,7 @@ let serial = 0;
 
 /** A node group, whatever the diagram type draws it as (`render/marks.js`). */
 const NODE = '.mm-node[data-id]';
-/** An edge element: a flowchart link, a sequence message, a relation row, a gantt dependency. */
+/** An edge element: a flowchart link, a sequence message, a class or ER relation, a gantt dependency. */
 const EDGE = '.mm-edge[data-from]';
 
 /**
@@ -72,7 +71,7 @@ const EDGE = '.mm-edge[data-from]';
  * focused at its heading so no image role hides the sections inside it.
  * @type {[string, string | null, boolean][]}
  */
-const PARTS = [['.mm-block-divider-label', null, false], ['.mm-note', 'text', false], ['.mm-block-group', '.mm-block-label', true]];
+const PARTS = [['.mm-block-divider-label', null, false], ['.mm-note', 'text', false], ['.mm-note', '.mm-note-text', false], ['.mm-block-group', '.mm-block-label', true]];
 
 /** Every target's selector, innermost first. */
 const SELECTORS = [NODE, EDGE, ...PARTS.map(([selector]) => selector)];
@@ -103,7 +102,8 @@ function describeTargets(svg) {
   for (const node of svg.querySelectorAll(NODE)) {
     const id = node.getAttribute('data-id');
     nodes.push([node, id]);
-    const label = fullLabel(node) ?? labelOf(node, '.mm-label');
+    // a subgraph's or a composite state's frame is named by its title
+    const label = fullLabel(node) ?? (labelOf(node, '.mm-label') || labelOf(node, '.mm-cluster-label'));
     labels.set(id, label);
     names.set(id, label || displayId(id));
   }
@@ -168,7 +168,7 @@ const RE_LINE_TAG = /^(?:tspan|div)$/i;
 
 /**
  * The whole label the render keeps for a node or an edge whose drawing cuts
- * or merges it (`marks.js`), or null when it draws its label whole.
+ * it (`marks.js`), or null when it draws its label whole.
  * @param {any} target
  * @returns {string | null}
  */
@@ -177,9 +177,9 @@ function fullLabel(target) {
   return desc === null || desc === undefined ? null : String(desc.textContent ?? '');
 }
 
-/** A synthetic id such as `__start` reads as a word, not as plumbing. */
+/** A synthetic id such as `__start`, or `__start:X` in a composite, reads as a word, not as plumbing. */
 function displayId(id) {
-  return id.startsWith('__') ? id.slice(2) : id;
+  return id.startsWith('__') ? id.slice(2).split(':')[0] : id;
 }
 
 /**

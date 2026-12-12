@@ -237,4 +237,22 @@ function usableOverrides(arg) {
   return out;
 }
 
+/** How many colours of a theme a drawing takes in turn (`mm-tone-0` to `mm-tone-2`). */
+export const TONES = 3;
+
+/**
+ * A tone's fill, stroke and text: the node's colours, the note's, then the
+ * frame's, in turn.
+ * @param {number} tone
+ * @param {Record<string, string>} t a theme's tokens
+ * @returns {{ fill: string, stroke: string, text: string }}
+ */
+export function toneTokens(tone, t) {
+  return [
+    { fill: t.nodeFill, stroke: t.nodeStroke, text: t.nodeText },
+    { fill: t.noteFill, stroke: t.noteStroke, text: t.noteText },
+    { fill: t.clusterFill, stroke: t.clusterStroke, text: t.nodeText },
+  ][tone % TONES];
+}
+
 export { THEMES };

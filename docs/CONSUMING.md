@@ -173,7 +173,7 @@ the table and stale in the paragraph that cites it:
 | `./jtlt` | <!--fact:bundle.jtlt.kb-->26<!--/fact--> kB | text template capture; no renderer |
 | `./project` | <!--fact:bundle.project.kb-->5<!--/fact--> kB | project files; no Studio engine |
 | `./charts` | <!--fact:bundle.charts.kb-->7<!--/fact--> kB | chart definitions; no chart engine |
-| `./db` | <!--fact:bundle.db.kb-->1293<!--/fact--> kB | the store, the validator and the formats, by construction |
+| `./db` | <!--fact:bundle.db.kb-->1294<!--/fact--> kB | the store, the validator and the formats, by construction |
 
 Read the last row as the honest one: the front door costs what the store
 costs, because it *is* the store. The tree-shaking gate holds both
@@ -209,7 +209,7 @@ and the live heap they hold — the V8 heap after two forced full
 collections, run on the main thread so each has finished when the heap
 is read, less the same process's heap before the import. Each heap is
 the median of <!--fact:closure.runs-->5<!--/fact--> fresh processes, whose runs differed by at
-most <!--fact:closure.spread-->10 KiB<!--/fact--> for any one subpath; native memory a built-in
+most <!--fact:closure.spread-->491 KiB<!--/fact--> for any one subpath; native memory a built-in
 allocates for itself (`node:crypto`'s, say) is not in it. A heap depends
 on the runtime and the host — these were measured on one machine,
 with <!--fact:closure.host-->Node v24.20.0 on linux x64<!--/fact--> — while a module count is
@@ -241,7 +241,7 @@ included.
 | `./node` | 13 | core 9, contract 4 | 0.8 |
 | `./port` | 27 | contract 15, core 12 | 1.4 |
 | `./project` | 177 | core 84, json 42, validate 32, contract 14, emit 5 | 9.7 |
-| `./provider` | 115 | core 75, json 32, contract 8 | 4.6 |
+| `./provider` | 115 | core 75, json 32, contract 8 | 4.7 |
 | `./stream` | 16 | core 11, contract 5 | 1.1 |
 | `./webmcp` | 1 | contract 1 | 0.1 |
 <!--/fact-->
@@ -254,23 +254,23 @@ included.
 | `.` | 231 | db 102, core 88, json 35, validate 6 | 14.2 |
 | `./app` | 1 | db 1 | 0.1 |
 | `./async-live` | 144 | core 64, db 51, json 23, validate 6 | 8.6 |
-| `./bun` | 137 | core 63, db 45, json 23, validate 6 | 7.0 |
+| `./bun` | 138 | core 63, db 46, json 23, validate 6 | 7.1 |
 | `./entity` | 139 | core 63, db 45, json 25, validate 6 | 8.0 |
 | `./model` | 127 | core 63, db 35, json 23, validate 6 | 6.7 |
-| `./node` | 138 | core 63, db 46, json 23, validate 6 | 7.5 |
-| `./node-pool` | 137 | core 63, db 45, json 23, validate 6 | 6.9 |
+| `./node` | 139 | core 63, db 47, json 23, validate 6 | 7.5 |
+| `./node-pool` | 137 | core 63, db 45, json 23, validate 6 | 7.0 |
 | `./node-process` | 133 | core 63, db 41, json 23, validate 6 | 6.9 |
 | `./node-worker` | 133 | core 63, db 41, json 23, validate 6 | 6.9 |
 | `./postgres` | 132 | core 63, db 46, json 23 | 6.1 |
 | `./query` | 140 | core 63, db 48, json 23, validate 6 | 8.5 |
-| `./relational` | 131 | core 63, db 39, json 23, validate 6 | 6.8 |
+| `./relational` | 131 | core 63, db 39, json 23, validate 6 | 6.9 |
 | `./schedules` | 46 | core 29, db 11, json 6 | 2.2 |
 | `./search` | 96 | core 67, json 23, db 6 | 4.4 |
 | `./temporals` | 218 | db 89, core 88, json 35, validate 6 | 13.5 |
 | `./trigger-rules` | 129 | core 63, db 37, json 23, validate 6 | 6.9 |
 | `./typed` | 1 | db 1 | 0.1 |
-| `./wasm` | 109 | core 62, db 24, json 23 | 5.2 |
-| `./worker-endpoint` | 142 | core 63, db 50, json 23, validate 6 | 7.7 |
+| `./wasm` | 109 | core 62, db 24, json 23 | 5.3 |
+| `./worker-endpoint` | 143 | core 63, db 51, json 23, validate 6 | 7.7 |
 <!--/fact-->
 
 **`@jarenjs/linq`**
@@ -327,7 +327,7 @@ included.
 |---|---:|---|---:|
 | `.` | 126 | core 73, validate 29, json 24 | 5.7 |
 | `./core` | 68 | core 35, validate 26, json 7 | 3.0 |
-| `./load` | 41 | core 24, validate 11, json 6 | 1.8 |
+| `./load` | 41 | core 24, validate 11, json 6 | 1.9 |
 | `./normalize` | 129 | core 73, validate 32, json 24 | 6.0 |
 | `./normalize/core` | 70 | core 35, validate 28, json 7 | 3.3 |
 | `./output` | 42 | core 25, validate 11, json 6 | 2.0 |
@@ -354,7 +354,7 @@ included.
 | `./chunk` | 1 | core 1 | 0.1 |
 | `./color` | 1 | core 1 | 0.1 |
 | `./convert` | 5 | core 5 | 0.2 |
-| `./dates` | 13 | core 13 | 0.6 |
+| `./dates` | 13 | core 13 | 0.7 |
 | `./errors` | 1 | core 1 | 0.1 |
 | `./finance` | 10 | core 10 | 0.3 |
 | `./float` | 6 | core 6 | 0.3 |

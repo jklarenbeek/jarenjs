@@ -44,7 +44,7 @@ Every parse returns a fresh, never-mutated object:
 | Field | Meaning |
 |-------|---------|
 | `$mermaid` | format version (`"0.1"`) |
-| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, `block`, or a secondary type name |
+| `diagram` | canonical type: `flowchart`, `sequence`, `class`, `er`, `state`, `gantt`, `pie`, `block`, `timeline`, `journey`, `mindmap`, `gitGraph`, or a secondary type name |
 | `config` | plain-JSON config from front-matter + `%%{init}%%` (§3) |
 | `ast` | the type-specific AST (§4) |
 | `meta.hash` | `hashContent(source)` — FNV-1a 32-bit, base-36; the identity key across the suite |
@@ -344,7 +344,7 @@ decides how it is drawn, and a state diagram's labels are read the same way
 
 The other types' drawn text reads the same way, without markdown strings: a
 sequence actor, message, note, block heading and section label, and a class
-or ER panel's heading and rows, break at `<br>` and decode their entity codes
+or ER box's heading and rows, break at `<br>` and decode their entity codes
 (`A->>B: I #9829; you #59; ok` draws `I ♥ you ; ok`), and the layout sizes
 each for its lines — a message's extra lines stack above its arrow and push
 what follows down, a block heading's (`loop one<br>two` draws `loop [one` over
@@ -432,7 +432,8 @@ A->>B: x` is a title), and an `accDescr {` block every line up to its `}`.
 
 ### 4.3 class / er / state / pie
 
-Class: `{ classes:[{ name, label, members[], generic?, annotations? }], relations[], clicks[] }`, a
+Class: `{ classes:[{ name, label, members[], generic?, annotations?, namespace? }], relations[], clicks[],
+namespaces?:[{ id, label }], notes?:[{ text, for?, namespace? }] }`, a
 relation being `{ from, to, type, label }` plus `fromCardinality` and
 `toCardinality` when the line quotes one (`Customer "1" --> "*" Ticket`). A
 `;` outside a quoted string, a backtick name, an entity code or a class body
@@ -470,12 +471,23 @@ its generic is refused too (`class A#59;`, `mermaid/class/semicolon`);
 backticks spell either (`` class `A#59;` ``). A class's body and a
 namespace's block each end at a `}`, and one the source ends before is
 refused on the line it opens (`class A {`, `namespace N {`,
-`mermaid/class/body-unclosed`), as Mermaid refuses it. A
+`mermaid/class/body-unclosed`), as Mermaid refuses it. A class statement in
+`namespace N { … }` gives its class `N` as its `namespace`, the last block
+that writes it, and a note there its own; a namespace is named by its whole
+path, whether a block says it (`namespace N.M {`) or stands in another
+(`namespace N {` then `namespace M {`), and `namespaces` lists each once, one
+around others before them, with the `label` of `namespace N["The n"]` or the
+last name of its path. A block reads on one line (`namespace N { class A }`),
+one that holds no class and no note is not kept, and the tree has the list
+only where it lists any. `toMermaid` writes each run of classes of one
+namespace in a block. A note is `note "text"` or `note for A "text"`, its
+text up to the closing `"` on that line or a later one; `notes` keeps them in
+the source's order, `for` naming the class, which a note does not declare. A
 relation reads with or without blanks around its operator (`A<|--B`), a name
 in backticks (`` `Animal Class!` ``) or as words Mermaid joins (`A --> B C`
 names `BC`), and the lollipop operators (`bar ()-- foo`), whose lollipop end
 names an interface that is no class: the relation keeps the written name as
-that end, and the relations box marks the end (`data-lollipop`, §7), so a
+that end, and the drawing marks the end (`data-lollipop`, §7), so a
 class of the same name is not taken as it. A class is named without its generic
 wherever the generic is written (`class Square~Shape~`, `class Square~Shape~ {`,
 `Square~Shape~ <|-- Rect`, `Square~Shape~ : x` all name `Square`), as Mermaid
@@ -483,7 +495,7 @@ names it, and keeps the generic it is first written with as `generic`
 (`Shape`; `class A` then `class A~T~` keeps none, as in Mermaid), its blanks
 as written while a name's words join (`class A B~T note~` is `AB` of
 `T note`), which `toMermaid` prints after the name (in backticks where it
-holds a blank) and the panel draws as Mermaid does
+holds a blank) and the box draws as Mermaid does
 (`Square<Shape>`, `Map<K,V>`). A bare name reads its `~`s as Mermaid's lexer
 does: each `~` opens a generic the next `~` closes, an empty `~~` is dropped
 (`A~~B~~` is the class `AB`, `A~~B~T~` is `AB` of `T`), and the generic ends
@@ -504,9 +516,9 @@ any name and is refused (`` class `~A` ``, `` `~~` ``,
 `mermaid/class/backtick-lead`). `toMermaid` writes each `~` of a name and such
 a first character as its entity code (`` class `#126;A` ``,
 `` class `#110;ote A` ``), which both readers read as the name with its code
-and the panel draws as the character, and a bare name Mermaid reads as a
+and the box draws as the character, and a bare name Mermaid reads as a
 keyword (`link`, `note`, `click`, `_self`, …) or holding a `#` in backticks so coded. `toMermaid` writes a generic's nesting with the codes `#lt;` and `#gt;`,
-each `~` as the `<` or `>` the panel draws it as (`class Grid~List#lt;int#gt;~`;
+each `~` as the `<` or `>` the box draws it as (`class Grid~List#lt;int#gt;~`;
 a name that is not all words takes its generic inside its backticks,
 `` class `A B~T~` ``), which both readers read as one generic, kept with its
 codes, and both draw as the tree with `List~int~` draws (`Grid<List<int>>`).
@@ -521,7 +533,7 @@ but the class it names (`<<x y>> A`, `class A <<x>> <<y>>`,
 `:::style` (`class A:::c <<x>>` is refused, as Mermaid refuses it; `class A
 <<x>>` and `class A:::c` read), and a statement naming a class no line before it
 writes, on which Mermaid fails, is refused (`<<interface>> A` before `class A`,
-`mermaid/class/annotation-unwritten`): write the class first. The panel draws the first annotation as
+`mermaid/class/annotation-unwritten`): write the class first. The box draws the first annotation as
 `«interface»` above the name, as Mermaid draws it (the box's name, and its
 tooltip's, is still the class name), and `toMermaid` prints every annotation
 as a body line, a `}` in it as `#125;`. `class Name["label"]` sets the label, and
@@ -668,9 +680,13 @@ written (`Dogs [40]`), as Mermaid's does, and without it each share
 (`Dogs (53.3%)`).
 
 Every line of these types reads as a statement, or is skipped as a
-directive this tree does not model (`direction`, `classDef`, `class`,
+directive this tree does not model (`classDef`, `class`,
 `style`, `click` in a state diagram, `accTitle`, `accDescr`, a note), or is
-refused. A `;` ends no statement of a state diagram, as in Mermaid, whose
+refused. A `direction TB`, `BT`, `LR` or `RL` line is the `direction` member of a class,
+ER or state tree, the last one's where there are several, which the drawing
+runs by and `toMermaid` prints after the header; a tree that says none has
+none and runs `TB`, and a composite state's own is skipped: its frame runs as the
+rest does. A `;` ends no statement of a state diagram, as in Mermaid, whose
 state lexer reads a `;` as a character of a name wherever a name stands:
 `A --> B; C` is a transition to the state `B;` and a state `C`, `a;b --> c`
 names `a;b`, and `B;`, `;a` and a lone `;` are each a state's name
@@ -715,7 +731,12 @@ which also reads a `"` past a name's first character (`a"b`). A `:::style` after
 (`note` in any case) is `note left of X : text` or `note right of X : text` on one line, a block from
 `note left of X` / `note right of X` up to a line that starts with
 `end note` (in any case; a statement may follow it there), or a floating
-`note "text" as N`; its text is never read as states or transitions.
+`note "text" as N`; its text is never read as states or transitions. Beside
+a state, it declares that state, and `notes` keeps it (`{ text, for, side }`,
+in the source's order, the lines of a block trimmed and a comment line
+among them left out), the field there only where there is one; a floating
+one, as in Mermaid, one of no text and one that names no state a line can
+write (`[*]`, two words) are not kept. `toMermaid` prints the notes last.
 `state X` (and `state X:::style`) with no `{` or `<<kind>>` after it declares
 no state, as Mermaid reads it; a state it names is declared where another
 statement names it. `toMermaid` declares a state no transition names by its
@@ -1086,7 +1107,7 @@ height grows to hold the row.
 
 ### 4.5 Secondary types, and the pie renderer
 
-mindmap, gitGraph, journey, timeline, quadrantChart, requirement
+quadrantChart, requirement
 parse-accept into `{ diagram, lines[] }` and render an honest "not yet
 laid out" placeholder — counted in the coverage scorecard.
 
@@ -1100,13 +1121,82 @@ so this engine imports no other component. Without a renderer a pie
 renders the same placeholder, its second line reading "parsed — no pie
 renderer was injected".
 
+### 4.6 timeline / journey
+
+Timeline: `{ title, direction: "LR" | "TD", sections:[{ name, periods:[{ text,
+events[] }] }] }`. Journey: `{ title, sections:[{ name, tasks:[{ text, score,
+actors[] }] }] }`. `title` is null where no line writes one, and what stands
+before the first `section` line is in a section whose `name` is null.
+
+Both are read as Mermaid 11 reads them, and a line of no form is refused with
+its line (`mermaid/parse/line`):
+
+- A **period** is a line, and a `:` before a blank opens an event of it
+  (`2004 : Facebook : Google`), on its line or on lines of their own below it
+  (`: Google`); a `:` that ends a line takes the next line as its event. A `:`
+  before no blank is text in an event (`at 12:30`) and refused after a
+  period's text (`a:b`). `timeline TD` runs downward.
+- A **task** is `text: score`, then `: ` and who takes part, joined by commas
+  (`Make tea: 5: Me, Cat`). A score that is no number is null, and its task
+  draws no face.
+- A `#` that opens no entity code ends a title, a section's name, a period's or
+  a task's line as a comment, save in a timeline's title and its events, which
+  hold it. A keyword alone on its line (`title`, `section`) takes the next line
+  as its text, as it does in Mermaid.
+
+`toMermaid` prints a character that would end a text as its code: the `:`, `#`
+or `;` of a section's name or a task, a comma in the name of who takes part, a
+`:` before a blank in an event, and the first letter of a period or a task
+whose line a keyword would open.
+
+### 4.7 mindmap
+
+`{ nodes:[{ label, shape, parent, name?, icon?, class? }] }`, each node after
+its parent, `parent` the parent's position in `nodes` (null for the root).
+`shape` is `default` (a text with no brackets), `rect` (`[…]`), `round`
+(`(…)`), `circle` (`((…))`), `cloud` (`)…(`), `bang` (`))…((`) or `hexagon`
+(`{{…}}`); `name` is what stands before the brackets (`id1[text]`).
+
+It is read as Mermaid 11 reads it: a node's parent is the last node before it
+indented less, the first node is the root, and a later node indented no
+further than the root is refused (`mermaid/mindmap/root`). A text in brackets
+runs to the first closing bracket, or is quoted (`["a (b)"]`), and a quoted
+one in backticks is a markdown string (`` ["`**a**`"] ``); a text with no
+brackets runs to the end of its line, a `%%` in it included. A `::icon(…)` line
+gives the node before it its `icon`, a `:::` line its `class`; a line Mermaid
+reads no way (`a[x] b`, `a{x}`, an empty `[]`) is refused with its line
+(`mermaid/parse/line`). Mermaid's opening and closing brackets need not match
+(`(text]` is a cloud), and the shape is the one Mermaid gives the pair.
+
+`toMermaid` indents a node two blanks past its parent, writes a bracket in a
+text with no brackets as its code (`#40;`), and quotes a text in brackets
+where it holds a closing bracket or starts with a quote, a backtick or a `-`,
+its own `"` as `#34;`; a `default` node with a name prints as `name(-"text"-)`,
+which Mermaid reads as one of no brackets.
+
+### 4.8 gitGraph
+
+`gitGraph` accepts an optional colon, or `LR:`, `TB:` or `BT:` for the
+direction of time. Its tree has a nullable title, direction and an ordered
+list of statements, described by `$defs/gitGraphAst`. Write one per line.
+`commit` takes an ID, message, type and tags. A `branch` starts at the
+current head and can specify an order. `checkout` and `switch` select
+an existing branch. A `merge` names the second branch. A `cherry-pick`
+of a merge names a parent too. Names and text can be quoted.
+
+The layout uses the configured main branch name, branch order and label
+visibility. It places each commit in the lane of its branch and connects
+the two parents of a merge. A dashed line identifies a cherry-pick's
+source. Anonymous commits receive a display number. They cannot be named
+by that number in a subsequent statement.
+
 ## 5. The bidirectional round trip
 
 `toMermaid(doc)` is a **canonical** printer (one closure per diagram
 type) and the reverse of `parseMermaid`. The normative contract:
 
 > **`parseMermaid(toMermaid(doc))` deep-equals `doc.ast`** for the
-> fully-modeled types (flowchart, sequence).
+> fully-modeled types (flowchart, sequence, timeline, journey, mindmap, gitGraph).
 
 The flowchart printer emits in a fixed order — node declarations (AST
 order) → subgraph membership → edges → classDef/class/style → click — and it is
@@ -1229,6 +1319,12 @@ draws as a mark without one (§4.1), which take a mark's fixed size (a
 `fork`'s turned in an `LR` chart).
 Geometry is deterministic, so golden-JSON tests catch drift.
 
+**A cycle runs on from where it is entered.** A node's rank is one past the
+last of those that lead to it, an edge that closes a cycle counting for
+none: the one back to a node the walk came through, the walk starting at the
+nodes nothing leads to and then at the rest, in the source's order.
+`A --> B --> A` puts `A` above `B`.
+
 **A flowchart edge never runs through a node between its ranks.** An edge
 between neighbouring ranks is one straight segment from border to border.
 An edge spanning more ranks (either way: a back edge of a cycle too) gets
@@ -1247,10 +1343,22 @@ beside it, and an end off the middle of a round node or a diamond meets
 its outline. Past 5000 waypoints in one chart (diagram text
 is untrusted) every edge is drawn straight.
 
+**A subgraph is a frame, a column of its own over the ranks of its members.**
+No node outside it stands in it, the frame of a subgraph in another stands
+inside that one's, and no other two overlap; the gap between two ranks grows
+to hold the frames that end and begin there, and a frame is as wide as its
+title. A link to a subgraph, or from one, ends at its frame, as Mermaid
+draws it: it is drawn to a node the frame's ranks begin with (or from one
+they end with) and cut where it meets the frame, and every such node ranks
+after (or before) the link's other end. The tree lists such a subgraph's id
+among its nodes, where a link names it, and no node is drawn for it; a
+subgraph that holds no node is drawn as that node.
+
 The written order of each rank is kept unless a few barycenter sweeps
 find an order that crosses strictly fewer edges; such an order keeps the
-members of a subgraph side by side in their rank, and one that would let
-a frame reach over more nodes is dropped. In a chart with waypoints each
+members of a subgraph side by side in their rank. In a chart with subgraphs
+the frames keep theirs over all their ranks, and the nodes and frames then
+move toward what they are linked to. In any other chart with waypoints each
 node then moves onto the mean of the nodes right above that feed it (a
 node fed only by long edges, onto their waypoints), keeping its rank's
 order and gaps, and the waypoints take the places nearest their own
@@ -1269,6 +1377,24 @@ the flow (the right in `TB`/`BT`, the bottom in `LR`/`RL`), from border
 to border, its label beside it; the canvas grows to hold both. Not routed
 around anything yet: an edge between neighbouring ranks that cuts the
 corner of a node beside its own (a wide fan-out).
+
+**A class or ER diagram is laid out as a flowchart of boxes**, from the top
+down or as its `direction` says, a wider gap between its ranks. A class is a box of compartments: its
+first annotation and its name, then its attributes, then its methods, a
+compartment with nothing in it left out; an entity is its alias or name over
+its attributes, their types, names, keys and comments lined up in columns.
+Each relation is an edge with the mark its operator names at each end — a
+hollow triangle (`<|`), a filled or a hollow diamond (`*`, `o`), an arrowhead
+(`<`), a ring at an interface's name (`()`) — or the crow's foot of its
+cardinality (`||` two bars, `|o` a bar and a ring, `}|` a foot and a bar, `}o`
+a foot and a ring, in words the same); dashed for `..`, its label in the
+middle and a class relation's cardinalities beside its ends, on the side
+with nothing under them. The interface of `foo --() bar` is a name of its
+own at the lollipop's end, whatever class is called `bar`. A namespace is a
+frame around its classes, its notes and the namespaces in it, as a subgraph is
+around its nodes. A note is a box of its text, broken at a `<br>` or a `\n`,
+in the rank above the class it is for, a dashed line between the two; one for
+no class, or for a class the tree has none of, stands alone.
 
 **Labels that would overlap stand in rows.** A flowchart (or state chart)
 keeps the layout above unless two of its edge labels overlap there or two
@@ -1297,7 +1423,13 @@ transition `label`s become edge labels verbatim, and the `[*]`
 pseudo-states become synthetic `__start`/`__end` nodes (a fixed-size
 filled `statedot` and an empty-labeled `doublecircle`, a ring around a
 filled dot — shapes only the adapter produces; flowchart source cannot
-spell them).
+spell them). A composite state is a frame around the states whose `parent` it
+is, as a subgraph is around its nodes, and the `[*]` of the transitions in it
+is a start and an end of its own there (`__start:<id>`, `__end:<id>`). A
+note is a box of its text (a `statenote`), broken at a line's end, a `<br>` or
+a `\n`, where its state stands: before the state in the flow where it is
+written `left of` it and after it where `right of`, a dashed line between
+the two, which is no transition.
 
 **HTML labels are measured, not asked for.** With HTML labels (§3), every
 node and edge label line wider than `flowchart.wrappingWidth` wraps at its
@@ -1322,8 +1454,25 @@ by its padding, and above them by its title band, so a subgraph holding a
 node of the first rank or the first column would start above or left of the
 canvas; the layout then moves the whole diagram until every drawn frame keeps
 the canvas margin, as the right and bottom edges always did.
-Composite states stay flattened in v1, their recorded `parent` not yet
-drawn as a cluster. `compileMermaid(source).toLayout()` exposes the
+**A mindmap stands its root in the middle**, its branches to its right in
+their order until half their height is placed and the rest to its left, each
+node in a column past its parent, its children centered on it. Every node
+keeps a band as tall as it, or as its children's bands, whichever is taller,
+so no node reaches into another's band and none overlaps another. A text wraps
+at 200px, Mermaid's `maxNodeWidth`, and the line from a parent to a child
+curves from the parent's side to the child's, thicker from the root. Mermaid
+lays a mindmap out by a force-directed layout, so the two drawings differ in
+where the nodes stand; an `icon` is kept in the tree and printed, not drawn.
+
+**A timeline stands its periods in columns over an axis**, what happened in
+each in boxes below it, each box as tall as the text it wraps; a `TD` one runs
+downward, its events beside their periods. A section is a box over its
+periods. **A journey stands its tasks in columns**, who takes part under each,
+over a face as high as its score (0 to 5, a higher score drawn at 5) and glad
+above 3, sad below it. A section, or a period or a task where no section has a
+name, takes one of three colours of the theme in turn.
+
+`compileMermaid(source).toLayout()` exposes the
 scene as a cached projection — reference-equal on repeated calls, null
 for types without a geometric layout, laid out with the options the
 document is drawn with (`layoutDiagram(doc, options)`) — so an editor
@@ -1418,7 +1567,10 @@ the index is the edge's AST position — which is also its docPath tail,
 so a click maps to a document member without translation. These are
 plain data props on the vnodes: SSR emits them, event delegation reads
 them, and the state renderer's root additionally carries the
-`mm-state` class for theming.
+`mm-state` class for theming. A frame is a group with the class `mm-cluster`.
+That of a composite state, and of a subgraph a link names, stands for the
+node the tree lists: it carries `mm-node` and `data-id` too, the id its links
+carry as their `data-from` or `data-to`.
 
 Every other type that draws something a reader can point at writes the same
 markers (`src/render/marks.js`): a node is a group with the class `mm-node`
@@ -1426,27 +1578,36 @@ and `data-id`, its name in an `mm-label` text, and an edge an element with the
 class `mm-edge`, `data-edge`, `data-from` and `data-to`, its label in an
 `mm-edge-label` text. A sequence actor's head and foot boxes are both nodes of
 the participant id and a message an edge (`data-edge` its position among the
-messages); a class's or an entity's box is a node of its name and each row of
-the relations box an edge (its position among the relations); a gantt row is a
+messages); a class's or an entity's box is a node of its name and each
+relation an edge (its position among the relations); a gantt row is a
 node of its task id and a dependency connector an edge from the prerequisite
-to the dependent task (its position among the connectors). A relations row
-whose class relation has a lollipop at one end also carries
+to the dependent task (its position among the connectors). A class relation
+with a lollipop at one end also carries
 `data-lollipop="from"` or `"to"`: that end's `data-from` or `data-to` is the
 interface's written name, which is no node even where a class has the name,
-so a reader keys no node on it. A pie, a
-placeholder and an error draw none. A node a `click` gave tooltip text carries
+so a reader keys no node on it. A class or ER drawing's `<title>` says which
+it is, and its `<desc>` lists its relations as the source words them. A
+mindmap's node is a node of its position in `nodes` (`data-id="0"` for the
+root) and the line to it from its parent an edge (its position among the
+lines, the parent's position its `data-from`), both of the class of their
+branch's tone (`mm-tone-0` to `mm-tone-2`; the root takes none). A
+timeline and a journey draw every text whole, so neither draws a node: each is
+groups of the classes `mm-section`, `mm-item` (a period or a task) and
+`mm-event`, a colour of three on each (`mm-tone-0` to `mm-tone-2`, its
+section's, or its own where no section has a name), a task's face an `mm-face`,
+with what they hold listed in the drawing's `<desc>`. A pie, a placeholder and
+an error draw no node either. A node a `click` gave tooltip text carries
 it as the text of its first child `<desc>`, which draws nothing and is escaped
 like any label, so the author's text never becomes markup and the standalone
-SVG stays well-formed whatever it holds. A sequence note is a group with the
-class `mm-note`, its text the `text` in it; a block frame a group with
+SVG stays well-formed whatever it holds. A sequence, class or state diagram's note is a group with the
+class `mm-note`, its text the `text` in it (an HTML label's the `mm-note-text` element); a block frame a group with
 `mm-block-group`, its heading the `mm-block-label` text; and a section after a
 frame's first, when it has a label, the `mm-block-divider-label` text in the
 frame. A render asked for tooltips (`tooltips: true` in the render options,
 which `mermaidPlugin({ tooltips: true })` passes) also writes, where the
 drawing does not show a name or label whole, a first child
 `<desc class="mm-full-label">` holding it: in a gantt row whose name the
-layout cut, the whole name; in a class or ER relations row, which draws the
-label inside the row's text, the label alone. A `<desc>` is invisible: it
+layout cut, the whole name. A `<desc>` is invisible: it
 draws nothing and only gives the element an accessible description. A render
 without the option writes none, so its SVG is byte-for-byte what it would be
 if the option did not exist. The opt-in tooltips read exactly these markers.

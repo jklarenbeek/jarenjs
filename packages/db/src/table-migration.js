@@ -8,13 +8,13 @@ import { relationalEmitter, relationalIdentifier as q, sql } from './relational.
 import { sqliteDialect as dialect, sqliteTableMigration } from './dialects/sqlite.js';
 import { sqlTokens } from './dialects/check-read.js';
 import { isKeyword } from './sql.js';
-import { isEngineTable, namespaceOfName, physicalName, logicalName, ownsName, checkNamespace } from './engine-metadata.js';
+import { isEngineTable, namespaceOfName, physicalName, logicalName, ownsName, checkNamespace, ruleProgramSuffix } from './engine-metadata.js';
 import { logicalSql, physicalSql, unspelledName, qualifiedOwnName } from './namespace-sql.js';
 import { withForeignKeySettings } from './foreign-key-scope.js';
 import { chain } from './driver.js';
 import { isThenable } from '@jarenjs/core/function';
 import { withMigrationConnection, physicalTargetOf, preservationSchemaOf, checkPhysicalPreservation,
-  verifyPreservation, lockMigration } from './migration-target.js';
+  verifyPreservation, lockMigration, nativeCatalogDifference } from './migration-target.js';
 import { isJsonObject } from '@jarenjs/core/object';
 
 const refuse = (message) => { throw new DbCompileError('JD0021', message); };
@@ -124,6 +124,25 @@ export function applySchemaChange(connection, plan) {
   }, undefined, 'immediate');
 }
 
+/**
+ * A PostgreSQL store names its rule programs after the physical table. Only
+ * rename the trigger and matching function the reviewed source or target
+ * actually pairs. Other schema objects keep the usual namespace prefix.
+ * @param {any} dialect @param {string | undefined} namespace @param {any} physical
+ * @returns {(sql: string) => string}
+ */
+export function tableStatementSql(dialect, namespace, physical) {
+  if (namespace === undefined || typeof dialect.ruleProgramName !== 'function') return (text) => physicalSql(namespace, text);
+  /** @type {Map<string, string>} */
+  const programs = new Map();
+  for (const { type, name, owner, metadata } of [...physical.source, ...physical.target.catalog]) {
+    if (type !== 'trigger' || metadata?.function !== name) continue;
+    const suffix = ruleProgramSuffix(dialect, owner, name);
+    if (suffix !== undefined) programs.set(name, dialect.ruleProgramName(physicalName(namespace, owner), suffix));
+  }
+  return (text) => physicalSql(namespace, text, (name) => programs.get(name));
+}
+
 /** Inspect a live schema and generate a table plan without changing it.
  * Rebuilds require explicit opt-in. Unlisted indexes and triggers are preserved.
  * A table whose every object stays as it is, and which only gains indexes or
@@ -148,15 +167,17 @@ export function planTableMigration(connection, definition, options, rebuildAddit
     const namespace = checkNamespace(options.namespace, "planTableMigration() option 'namespace'");
     if (namespace !== undefined && namespaceOfName(options.table) !== undefined)
       refuse(`a plan in namespace '${namespace}' names its table by its logical name, not '${options.table}'`);
-    for (const text of options.statements) scope.dialect.migration.checkSql(physicalSql(namespace, text));
     return chain(preservationSchemaOf(scope, namespace), (source) => {
       if (![...source, ...target.catalog].some((object) => object.type === 'table' && object.name === options.table))
         refuse('native table planning requires an inventoried source or target table');
-      if (options.statements.length && fingerprint(source) === fingerprint(target.catalog))
+      if (options.statements.length && (namespace === undefined ? fingerprint(source) === fingerprint(target.catalog)
+        : nativeCatalogDifference(source, target.catalog) === null))
         refuse('a table plan needs a catalog change; use a receipt-bearing migration for data-only steps');
       const physical = { dialect: target.dialect, schema: target.schema, source,
         target, dispositions: options.dispositions, assertions: options.assertions ?? [] };
       checkPhysicalPreservation(physical, scope.dialect);
+      const render = tableStatementSql(scope.dialect, namespace, physical);
+      for (const text of options.statements) scope.dialect.migration.checkSql(render(text));
       const body = { version: 1, id: options.id, table: options.table, source, after: target.catalog,
         backend: target.dialect, physical, rebuild: false,
         temporary: physicalName(namespaceOfName(options.table), `_jaren_native_${hashContent(options.id)}`),
@@ -353,15 +374,16 @@ export function applyTableMigration(connection, plan, options = undefined) {
       || plan.finish.length || plan.unchanged.length || fingerprint(plan.source) !== fingerprint(plan.physical.source)
       || fingerprint(plan.after) !== fingerprint(plan.physical.target?.catalog)) refuse('native table plan ownership differs');
     checkPhysicalPreservation(plan.physical, connection.dialect);
-    for (const text of plan.statements) connection.dialect.migration.checkSql(physicalSql(namespace, text));
   }
   else if (plan.backend !== undefined) refuse('table plan belongs to another backend');
+  const render = tableStatementSql(connection.dialect, namespace, plan.physical);
+  if (native) for (const text of plan.statements) connection.dialect.migration.checkSql(render(text));
   const read = (scope) => native ? preservationSchemaOf(scope, namespace) : namespace === undefined ? schema(scope) : namespaceSchema(scope, namespace).rows;
   // a table and a statement as the namespace holds and runs them
   const named = (/** @type {string} */ name) => physicalName(namespace, name);
-  const same = (objects) => fingerprint(native ? objects : owned(objects, plan.table))
-    === fingerprint(native ? plan.after : owned(plan.after, plan.table));
-  const execute = (scope, statements) => statements.reduce((work, text) => chain(work, () => scope.exec(physicalSql(namespace, text))), null);
+  const same = (objects) => native && namespace !== undefined ? nativeCatalogDifference(objects, plan.after) === null
+    : fingerprint(native ? objects : owned(objects, plan.table)) === fingerprint(native ? plan.after : owned(plan.after, plan.table));
+  const execute = (scope, statements) => statements.reduce((work, text) => chain(work, () => scope.exec(render(text))), null);
   const run = () => connection.transaction((transaction) => {
     // Synchronous SQLite retains the caller's instrumented connection. Native
     // async work must use the admitted scope rather than queue behind itself.

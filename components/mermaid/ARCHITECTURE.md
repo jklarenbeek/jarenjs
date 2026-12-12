@@ -67,7 +67,7 @@ so each computes at most once.
 | Path | Role |
 |------|------|
 | `src/parser/config.js` | `---` front-matter + `%%{init}%%` → `config` (built-in YAML subset; md parser injectable); a top-level front-matter `displayMode` becomes `config.gantt.displayMode`; `readMermaidSource` keeps every source line in its place (a stripped one as `null`), so every parser's line number is the source's |
-| `src/parser/{flowchart,sequence,class,er,state,gantt,pie}.js` | char-code recursive descent; module-const sticky regexes; `failWith(msgid, params, line)` (the English `message` plus its catalog id) |
+| `src/parser/{flowchart,sequence,class,er,state,gantt,pie,timeline,mindmap}.js` | char-code recursive descent; module-const sticky regexes; `failWith(msgid, params, line)` (the English `message` plus its catalog id) |
 | `src/parser/gantt-grammar.js` | the three Gantt token grammars (dayjs `dateFormat`, strftime `axisFormat`, `tickInterval`/duration) adapted onto the core LDML vocabulary — never a string replace; a `dateFormat` that is one epoch token (`X`, `x`) adapts to an instant reader instead; the axis labeller compiles each strftime specifier on its own and computes the four LDML has no token for (`%G`, `%g`, `%Q`, `%s`) from the tick's instant |
 | `src/parser/click.js` | the `click` statement as a single linear scan, and its canonical printing: the Gantt grammar (`href "url"`, `call name(args)`) and the flowchart and class one (one link or call, the author's tooltip text, a link target); a call is recorded as data and never bound, a link is vetted by the layout, a tooltip is text |
 | `src/gantt-calendar.js` | the `excludes`/`includes` working calendar over `@jarenjs/core/series` intervals, beside the day-by-day oracle it is differential-tested against |
@@ -75,9 +75,9 @@ so each computes at most once.
 | `src/ast.js` | monomorphic node constructors + `walkSequence` |
 | `src/to-mermaid.js` | canonical AST → text printer (round-trip fixed point) |
 | `src/label-text.js` | the one reading of a diagram's text — line breaks (`\n`, `<br>`), markdown strings (`` `…` ``: bold and italic runs, flowchart and state labels only), Mermaid's entity codes, decimal and named (the table from `@jarenjs/core/text/entities`), decoded last so a code is always text — that every layout measures and every renderer draws, and `textBlock`, which draws plain lines |
-| `src/layout/{flowchart,sequence,state,gantt}.js` | pure, deterministic `PositionedDiagram` scene graphs; the Gantt one takes its tick boundaries from `@jarenjs/core/dates`, so a timeline needs no dependency on the chart component, and gives a row the `click` link that passes `sanitizeHref`; it also reads the config's `gantt.topAxis` (or a `topAxis` header line) and `gantt.displayMode: compact` (the latter packs a section's rows first-fit) |
+| `src/layout/{flowchart,sequence,state,structure,gantt,timeline,mindmap}.js` | pure, deterministic `PositionedDiagram` scene graphs; the Gantt one takes its tick boundaries from `@jarenjs/core/dates`, so a timeline needs no dependency on the chart component, and gives a row the `click` link that passes `sanitizeHref`; it also reads the config's `gantt.topAxis` (or a `topAxis` header line) and `gantt.displayMode: compact` (the latter packs a section's rows first-fit) |
 | `@jarenjs/view/helpers` | shared tagged-array SVG vnode builders over `h()`; `measureText`/`textWidth` from a precomputed advance-width table (no `getBBox`); the `sanitizeHref`/`sanitizeUrl` URL policies (the engine imports them, no local copy) |
-| `src/render/{flowchart,sequence,gantt,misc,error}.js` | specialized `PositionedDiagram → vnode` closures + the error box |
+| `src/render/{flowchart,sequence,structure,gantt,timeline,misc,error}.js` | specialized `PositionedDiagram → vnode` closures + the error box |
 | `src/render/marks.js` | the one node and edge marker contract every renderer writes (`mm-node` + `data-id`, `mm-edge` + `data-edge`/`data-from`/`data-to`, a class relation's lollipop end as `data-lollipop`, a click tooltip as the node's `<desc>`); it imports nothing, so no renderer reaches another through it |
 | `src/theme.js` | `--mm-*` token tables resolved through the shared `@jarenjs/view/helpers` `resolveTheme` (concrete colors **and** CSS variables) |
 | `src/plugin.js` | the self-frozen Markdown plugin + `refreshMermaidFence` |
@@ -151,8 +151,9 @@ cuts or merges), so it imports no renderer.
   ROADMAP.
 - Pixel parity with browser-Mermaid is a non-goal; layout is a
   deterministic approximation.
-- Class and ER render as structured panels (not full domain-specific
-  layouts); secondary types render a labeled placeholder.
+- A class or ER diagram is laid out by the flowchart engine over boxes of
+  its own (`src/layout/structure.js`). Secondary types render a labeled
+  placeholder.
 - A Gantt has no `todayMarker` and no undated first task: nothing in
   this suite reads a clock, so both are refused rather than answered
   from the machine's date (MERMAID-FORMAT §4.4).

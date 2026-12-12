@@ -3,7 +3,7 @@
  * @file The Mermaid engine speaks the reader's language. A pseudo-locale
  * (every mermaid message id rendered as `⟦id⟧`, followed by the words it
  * was handed) renders a source for every parse diagnostic onto the error
- * card, every placeholder, the class and ER panels, a Gantt's accessible
+ * card, every placeholder, the class and ER titles, a Gantt's accessible
  * title and description, and the interactive viewer's controls: none of it
  * may show the English catalog's text, every diagnostic id must reach the
  * card, and every id must be reached. Without a catalog the card, the
@@ -98,6 +98,18 @@ const CASES = {
   'mermaid/er/relationship': 'erDiagram\n||--o{',
   'mermaid/pie/header': 'pie foo\n"a" : 1',
   'mermaid/pie/line': 'pie\na : 1',
+  'mermaid/parse/line': 'journey\nmake tea',
+  'mermaid/gitgraph/branch-exists': 'gitGraph\nbranch main',
+  'mermaid/gitgraph/no-branch': 'gitGraph\ncheckout missing',
+  'mermaid/gitgraph/merge-self': 'gitGraph\ncommit\nmerge main',
+  'mermaid/gitgraph/no-commit': 'gitGraph\nbranch other\nmerge main',
+  'mermaid/gitgraph/same-head': 'gitGraph\ncommit\nbranch new\ncheckout main\nmerge new',
+  'mermaid/gitgraph/duplicate-id': 'gitGraph\ncommit id: "c"\ncommit id: "c"',
+  'mermaid/gitgraph/pick-unknown': 'gitGraph\ncherry-pick id: "gone"',
+  'mermaid/gitgraph/pick-parent': 'gitGraph\ncommit id: "c"\nbranch b\ncherry-pick id: "c" parent: "wrong"',
+  'mermaid/gitgraph/pick-merge': 'gitGraph\ncommit\nbranch b\ncommit\ncheckout main\nmerge b id: "m"\ncheckout b\ncherry-pick id: "m"',
+  'mermaid/gitgraph/pick-here': 'gitGraph\ncommit id: "c"\ncherry-pick id: "c"',
+  'mermaid/mindmap/root': 'mindmap\n  root\n  beside',
   'mermaid/click/no-id': G('a : a1, 2024-01-01, 1d\nclick'),
   'mermaid/click/href-unquoted': G('a : a1, 2024-01-01, 1d\nclick a1 href x'),
   'mermaid/click/href-unclosed': G('a : a1, 2024-01-01, 1d\nclick a1 href "x'),
@@ -153,7 +165,7 @@ const CHROME = {
   'mermaid/gantt/title-named': 'gantt\ntitle Plan\ndateFormat YYYY-MM-DD\nsection S\na : t1, 2024-01-01, 1d',
   'mermaid/gantt/empty': 'gantt\ndateFormat YYYY-MM-DD',
   'mermaid/placeholder/pie': 'pie\n"a" : 1',
-  'mermaid/placeholder/secondary': 'journey\ntitle A day',
+  'mermaid/placeholder/secondary': 'quadrantChart\n  title Q',
 };
 
 describe('mermaid messages', () => {
@@ -221,7 +233,7 @@ describe('mermaid messages', () => {
       [CHROME['mermaid/gantt/title-named'], ['<title>Gantt chart: Plan</title>', '<desc>1 task from 2024-01-01 to 2024-01-02.</desc>']],
       [CHROME['mermaid/gantt/empty'], ['An empty schedule.']],
       [CHROME['mermaid/placeholder/pie'], ['pie diagram', 'parsed — no pie renderer was injected']],
-      [CHROME['mermaid/placeholder/secondary'], ['journey diagram', 'parsed — not yet laid out in v1']]]) {
+      [CHROME['mermaid/placeholder/secondary'], ['quadrantChart diagram', 'parsed — not yet laid out in v1']]]) {
       const svg = renderToString(renderMermaid(source));
       for (const word of words) assert.ok(svg.includes(word), `${word} in ${svg.slice(0, 200)}`);
     }

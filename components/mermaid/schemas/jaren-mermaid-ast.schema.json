@@ -684,6 +684,363 @@
           }
         }
       }
+    },
+    "timelineAst": {
+      "description": "timeline — periods with what happened in each. A section whose `name` is null holds what stands before the first `section` line.",
+      "type": "object",
+      "required": [
+        "title",
+        "direction",
+        "sections"
+      ],
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "LR",
+            "TD"
+          ]
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "periods"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "periods": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "events"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "journeyAst": {
+      "description": "journey — tasks with a score, null where the source gives no number, and who takes part. A section whose `name` is null holds what stands before the first `section` line.",
+      "type": "object",
+      "required": [
+        "title",
+        "sections"
+      ],
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "tasks"
+            ],
+            "properties": {
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "score",
+                    "actors"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "score": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "actors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "mindmapAst": {
+      "description": "mindmap — its nodes, each after its parent. `parent` is the parent's position, null for the root; `name` is the name written before a node's brackets, `icon` and `class` what a `::icon(…)` and a `:::class` line give it.",
+      "type": "object",
+      "required": [
+        "nodes"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "label",
+              "shape",
+              "parent"
+            ],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "shape": {
+                "enum": [
+                  "default",
+                  "rect",
+                  "round",
+                  "circle",
+                  "cloud",
+                  "bang",
+                  "hexagon"
+                ]
+              },
+              "parent": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "name": {
+                "type": "string"
+              },
+              "icon": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "gitGraphAst": {
+      "type": "object",
+      "required": [
+        "direction",
+        "title",
+        "statements"
+      ],
+      "properties": {
+        "direction": {
+          "enum": [
+            "LR",
+            "TB",
+            "BT"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "statements": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "order"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "branch"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "order": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "checkout"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id",
+                  "tags",
+                  "message",
+                  "type"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "commit"
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "message": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "NORMAL",
+                      "REVERSE",
+                      "HIGHLIGHT",
+                      null
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "name",
+                  "id",
+                  "tags",
+                  "type"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "merge"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "type": {
+                    "enum": [
+                      "NORMAL",
+                      "REVERSE",
+                      "HIGHLIGHT",
+                      null
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "id",
+                  "tags",
+                  "parent"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "cherry-pick"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "parent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
     }
   }
 }

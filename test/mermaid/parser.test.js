@@ -122,8 +122,8 @@ describe('parseMermaid: other types', function () {
   });
 
   it('parse-accepts secondary types as raw', function () {
-    const doc = parseMermaid('mindmap\n  root\n    child');
-    assert.equal(doc.diagram, 'mindmap');
+    const doc = parseMermaid('quadrantChart\n  title Test');
+    assert.equal(doc.diagram, 'quadrantChart');
     assert.ok(Array.isArray(doc.ast.lines));
   });
 });

@@ -1066,7 +1066,8 @@ function indexEntryReason(entry, details) {
  * @param {any} error @returns {boolean}
  */
 export function isSqliteBusy(error) {
-  return typeof error?.errcode === 'number' && (error.errcode & 0xff) === 5;
+  const code = resultCodeOf(error);
+  return code !== null && (code & 0xff) === RESULT.BUSY;
 }
 
 /**

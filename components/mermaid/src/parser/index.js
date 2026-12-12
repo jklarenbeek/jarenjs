@@ -5,9 +5,9 @@
  * `DiagramDocument` envelope.
  *
  * Flowchart and sequence are fully modeled. The remaining
- * first-class types (class, ER, state, gantt, pie) plug in through
- * `TYPE_PARSERS`; secondary types (mindmap, gitGraph, journey, timeline,
- * quadrantChart) parse-accept into a geometry-free `rawAst` and are
+ * first-class types (class, ER, state, gantt, pie, journey, timeline,
+ * mindmap, gitGraph) plug in through `TYPE_PARSERS`; secondary types
+ * (quadrantChart, requirement) parse-accept into a geometry-free `rawAst` and are
  * counted honestly in the coverage scorecard.
  */
 
@@ -23,6 +23,9 @@ import { parseGantt } from './gantt.js';
 import { parsePie } from './pie.js';
 import { parseBlock } from './block.js';
 import { legacyLabelBreaks } from '../label-text.js';
+import { parseJourney, parseTimeline } from './timeline.js';
+import { parseMindmap } from './mindmap.js';
+import { parseGitGraph } from './gitgraph.js';
 import { failWith } from '../errors.js';
 
 /** Keyword → canonical diagram type. */
@@ -54,6 +57,10 @@ const TYPE_PARSERS = {
   gantt: parseGantt,
   pie: parsePie,
   block: parseBlock,
+  journey: parseJourney,
+  timeline: parseTimeline,
+  mindmap: parseMindmap,
+  gitGraph: parseGitGraph,
 };
 
 /**
@@ -77,7 +84,8 @@ export function parseMermaid(source, options = {}) {
   if (start >= lines.length) failWith('mermaid/parse/empty', {}, 1);
 
   const header = lines[start].trim();
-  const keyword = firstToken(header);
+  // `gitGraph:` is the keyword and its colon
+  const keyword = /^gitGraph:/.test(header) ? 'gitGraph' : firstToken(header);
   const type = KEYWORDS[keyword];
   if (type === undefined) {
     failWith('mermaid/parse/unknown-type', { keyword }, start + 1);
@@ -101,7 +109,7 @@ export function parseMermaid(source, options = {}) {
     ast = parseState(bodyLines, bodyOffset, kept.slice(bodyOffset).map((line) => line === null));
   }
   else if (TYPE_PARSERS[type] !== undefined) {
-    ast = TYPE_PARSERS[type](bodyLines, bodyOffset, header, options);
+    ast = TYPE_PARSERS[type](bodyLines, bodyOffset, header, options, config);
   }
   else {
     // Secondary: preserve the raw body so `toMermaid` round-trips and

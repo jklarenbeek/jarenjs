@@ -34,7 +34,7 @@
 import { useStatementOnce } from './driver.js';
 import { DbCompileError, wrapDriverError } from './errors.js';
 import {
-  engineNames, isEngineTable, namespaceOfName, ownsName, physicalName,
+  engineNames, isEngineTable, namespaceOfName, ownsName, physicalName, ruleProgramSuffix,
   FENCE_TABLE, HISTORY_TABLE, MIGRATION_IDENTITY_TABLE, OWNER_TABLE,
 } from './engine-metadata.js';
 import { sqlTokens, quotedSqlToken } from './dialects/check-read.js';
@@ -426,11 +426,8 @@ function planMove(dialect, rows, source, target, namespace) {
  * @param {any} dialect @param {string} table @param {string} name @param {string} namespace
  */
 function programName(dialect, table, name, namespace) {
-  if (typeof dialect.ruleProgramName !== 'function' || !name.startsWith('_jaren_rule_')) return null;
-  const counted = `_jaren_rule_${table.length}_${table}_`;
-  const suffix = name.startsWith(counted) ? name.slice(counted.length) : name.slice(dialect.ruleProgramName(table, '').length);
-  if (suffix === '' || dialect.ruleProgramName(table, suffix) !== name) return null;
-  return dialect.ruleProgramName(physicalName(namespace, table), suffix);
+  const suffix = ruleProgramSuffix(dialect, table, name);
+  return suffix === undefined ? null : dialect.ruleProgramName(physicalName(namespace, table), suffix);
 }
 
 /** `sql` without the schema `schema` qualifying a name. @param {string} sql @param {string} schema */

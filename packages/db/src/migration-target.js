@@ -245,6 +245,37 @@ const holdsObject = (namespace, saved, held, normalize = undefined) => saved.typ
   && saved.owner === held.owner && (saved.sql === null || held.held === null ? saved.sql === held.held
   : sameCatalogSql(namespace, saved.sql, held.held, normalize));
 
+/** Index only an unambiguous inventory. A repeated key must never hide an
+ * earlier row, even when both definitions agree.
+ * @param {any[]} objects @returns {Map<string, any>} */
+function physicalObjectsByKey(objects) {
+  const byKey = new Map();
+  for (const object of objects) {
+    const key = physicalObjectKey(object);
+    if (byKey.has(key)) throw new DbCompileError('JD0021', `duplicate physical object ${key}`);
+    byKey.set(key, object);
+  }
+  return byKey;
+}
+
+/**
+ * Compare every native object under its reviewed key. PostgreSQL orders the
+ * catalog by physical names, so a namespace's hashed rule names can reverse
+ * two rows without changing either object under its logical name.
+ * @param {any[]} catalog @param {any[]} wanted
+ * @returns {string | null}
+ */
+export function nativeCatalogDifference(catalog, wanted) {
+  const actual = physicalObjectsByKey(catalog);
+  for (const object of wanted) {
+    const key = physicalObjectKey(object), have = actual.get(key);
+    if (!have) return `missing ${key}`;
+    if (canonicalizeJson(object) !== canonicalizeJson(have)) return `different ${key}`;
+    actual.delete(key);
+  }
+  return actual.size ? `unexpected ${actual.keys().next().value}` : null;
+}
+
 /** One acceptance owner for apply, repeated startup and status. Exact quoted
  * programs and physical column order remain significant; unrelated tables stay
  * outside the reviewed ownership set. In a store `namespace` the target's
@@ -259,16 +290,7 @@ export function comparePhysicalTarget(connection, target, namespace = undefined)
       throw new DbCompileError('JD0021', 'native physical target must match the driver-owned dialect and schema');
     // a namespace's target is its inventory under its logical names
     const read = namespace === undefined ? chain(readSchema(connection), (schema) => schema.catalog) : preservationSchemaOf(connection, namespace);
-    return chain(read, (/** @type {any[]} */ catalog) => {
-      const actual = new Map(catalog.map((object) => [physicalObjectKey(object), object]));
-      for (const object of wanted.catalog) {
-        const key = physicalObjectKey(object), have = actual.get(key);
-        if (!have) return `missing ${key}`;
-        if (canonicalizeJson(object) !== canonicalizeJson(have)) return `different ${key}`;
-        actual.delete(key);
-      }
-      return actual.size ? `unexpected ${actual.keys().next().value}` : null;
-    });
+    return chain(read, (/** @type {any[]} */ catalog) => nativeCatalogDifference(catalog, wanted.catalog));
   }
   if (connection.dialect.name !== 'sqlite') throw new DbCompileError('JD0021', 'native physical targets require their complete catalog');
   const selection = [...new Set([...wanted.tables, ...wanted.objects.map((o) => o.name)])];
@@ -446,9 +468,11 @@ export function verifyPreservation(connection, physical, after, allocations = []
         throw new DbCompileError('JD0020', `the physical source schema changed after the plan was prepared: ${difference}`);
     }
     if (after) {
+      // Index the complete live inventory once per step.
+      const byKey = physicalObjectsByKey(actual);
       for (const object of physical.source) {
         const key = physicalObjectKey(object);
-        const current = actual.find((o) => physicalObjectKey(o) === key);
+        const current = byKey.get(key);
         const kept = exact ? canonicalizeJson(current ?? null) === canonicalizeJson(object)
           : current !== undefined && holdsObject(namespace, object, current);
         if (physical.dispositions[key] === 'preserve' && !kept)
@@ -521,7 +545,8 @@ export function checkPhysicalPreservation(physical, dialect) {
     if (!object || typeof object.name !== 'string' || physical.dialect === undefined && !['table', 'view', 'index', 'trigger'].includes(object.type)) fail();
     return physicalObjectKey(object);
   });
-  if (new Set(keys).size !== keys.length || Object.keys(physical.dispositions).some((key) => !keys.includes(key))
+  const sourceKeys = new Set(keys);
+  if (sourceKeys.size !== keys.length || Object.keys(physical.dispositions).some((key) => !sourceKeys.has(key))
     || keys.some((key) => !['preserve', 'replace', 'drop'].includes(physical.dispositions[key]))) fail();
   for (const assertion of physical.assertions)
     if (!assertion || typeof assertion.sql !== 'string' || !/^SELECT\b/i.test(assertion.sql.trim())

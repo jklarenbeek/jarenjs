@@ -17,8 +17,9 @@ import {
 } from '@jarenjs/view/helpers';
 
 import { shapeAttributes, shapeStyle, textColor } from '../styles.js';
+import { TONES, toneTokens } from '../theme.js';
 import { readLabel, appendRun } from '../label-text.js';
-import { nodeMark, edgeMark, withTooltip } from './marks.js';
+import { nodeMark, edgeMark, noteMark, withTooltip } from './marks.js';
 
 /**
  * @param {any} scene PositionedDiagram (flowchart or state, via its adapter)
@@ -36,10 +37,10 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
 
   // Outer frames paint first so their fill never hides a child's title.
   // Multiline titles use the band's geometry computed by the layout.
-  for (const sg of [...scene.subgraphs].sort((a, b) => b.w * b.h - a.w * a.h)) {
+  for (const sg of scene.subgraphs.slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (a.depth ?? 0) - (b.depth ?? 0))) {
     if (sg.w === 0) continue;
     const title = sg.label ? titleLine(readLabel(sg.label)) : null;
-    children.push(group({ class: 'mm-cluster', key: 'sg-' + sg.id }, [
+    children.push(group(sg.node === true ? { ...nodeMark(sg.id, 'sg-' + sg.id), class: 'mm-cluster mm-node' } : { class: 'mm-cluster', key: 'sg-' + sg.id }, withTooltip([
       rect(sg.x, sg.y, sg.w, sg.h, {
         rx: 6, class: 'mm-cluster-rect',
         fill: t.clusterFill, stroke: t.clusterStroke, 'stroke-width': 1,
@@ -57,18 +58,29 @@ export function renderFlowchart(scene, theme, hash, rootClass = 'mermaid mm-svg'
           : withRuns(textAt(sg.x + sg.w / 2, sg.y + 18, typeof title === 'string' ? title : '', scene.fontSize, {
             'text-anchor': 'middle', class: 'mm-cluster-label', fill: t.nodeText,
           }), title),
-    ]));
+    ], sg.node === true ? tooltips.get(sg.id) : undefined)));
   }
 
   // Edges (behind nodes so the node fill covers endpoints).
+  // A state's note is joined to it by a line that is no transition.
+  const notes = new Set(scene.nodes.filter((/** @type {any} */ node) => node.shape === 'statenote').map((/** @type {any} */ node) => node.id));
   for (let i = 0; i < scene.edges.length; i++) {
     const e = scene.edges[i];
     if (e.points.length < 2) continue;
+    if (notes.has(e.from) || notes.has(e.to)) {
+      children.push(path(e.points.map((/** @type {any} */ p, /** @type {number} */ k) => `${k === 0 ? 'M' : 'L'}${num(p.x)},${num(p.y)}`).join(' '),
+        { class: 'mm-note-line', fill: 'none', stroke: t.noteStroke, 'stroke-width': 1, 'stroke-dasharray': '4 3' }));
+      continue;
+    }
     children.push(renderEdge(e, t, scene.fontSize, i, html));
   }
 
   // Nodes.
   for (const node of scene.nodes) {
+    if (notes.has(node.id)) {
+      children.push(renderNote(node, t, scene.fontSize, html));
+      continue;
+    }
     children.push(renderNode(node, t, scene.fontSize, tooltips.get(node.id), html));
   }
 
@@ -84,6 +96,7 @@ const XHTML_NS = 'http://www.w3.org/1999/xhtml';
  * what the stylesheet's `fill` rules give SVG text, given to HTML as `color`. */
 const NODE_TEXT = 'var(--mm-node-text)';
 const EDGE_LABEL_TEXT = 'var(--mm-edge-label-text)';
+const NOTE_TEXT = 'var(--mm-note-text)';
 
 /** The band at the top of a subgraph frame its HTML title is centered in:
  * SVG titles leave extra ascent room for Unicode fallback glyphs. */
@@ -195,32 +208,60 @@ function htmlRuns(line) {
 }
 
 /**
+ * A state's note.
+ * @param {any} node @param {Record<string,string>} t @param {number} fontSize
+ * @param {boolean} html the text is HTML, in the lines the layout measured
+ * @returns {any}
+ */
+function renderNote(node, t, fontSize, html) {
+  const { x, y, w, h } = node;
+  return group(noteMark('n-' + node.id), [
+    rect(x, y, w, h, { fill: t.noteFill, stroke: t.noteStroke, 'stroke-width': 1 }),
+    html ? htmlLabel(x, y, w, h, node.lines, fontSize, 'mm-note-text', NOTE_TEXT)
+      : svgLabel(x + w / 2, y + h / 2, readLabel(node.label), fontSize, { fill: t.noteText }),
+  ]);
+}
+
+/**
  * @param {any} node @param {Record<string,string>} t @param {number} fontSize
  * @param {string | undefined} tooltip
  * @param {boolean} html the label is HTML, in the lines the layout measured
  * @returns {any}
  */
 function renderNode(node, t, fontSize, tooltip, html) {
+  // a mindmap's node takes its branch's colours
+  if (node.tone !== undefined) return renderNode({ ...node, tone: undefined, toned: node.tone % TONES }, toned(node.tone, t), fontSize, tooltip, html);
   const shapeEl = shapeVnode(node, t);
   // Mermaid draws a marker shape (a junction, a fork, …) without its label
-  if (MARKER_SHAPES.has(node.shape)) return group(nodeMark(node.id, 'n-' + node.id), withTooltip([shapeEl], tooltip));
+  const mark = nodeMark(node.id, 'n-' + node.id, node.toned === undefined ? null : `mm-tone-${node.toned}`);
+  if (MARKER_SHAPES.has(node.shape)) return group(mark, withTooltip([shapeEl], tooltip));
   const color = textColor(node.styles, t);
   if (html) {
     // a pseudo-state draws no label at all
     const label = node.lines.length === 0 || node.label === '' ? null
       : htmlLabel(node.x, node.y, node.w, node.h, node.lines, fontSize, 'mm-label', color ?? NODE_TEXT);
-    return group(nodeMark(node.id, 'n-' + node.id),
-      withTooltip(label === null ? [shapeEl] : [shapeEl, label], tooltip));
+    return group(mark, withTooltip(label === null ? [shapeEl] : [shapeEl, label], tooltip));
   }
   const cx = node.x + node.w / 2;
   const cy = node.y + node.h / 2;
-  const label = svgLabel(cx, cy, node.lines, fontSize,
+  // a mindmap's node is wrapped, and draws the lines it was measured for
+  const label = svgLabel(cx, cy, node.lines ?? readLabel(node.label), fontSize,
     color === null
       ? { class: 'mm-label', fill: t.nodeText }
       : { class: 'mm-label', fill: color, style: `fill:${color}` });
   // `data-id` is the stable identity an editor's event delegation and
   // hit-testing key on (MERMAID-FORMAT §7): the AST node id, verbatim.
-  return group(nodeMark(node.id, 'n-' + node.id), withTooltip([shapeEl, label], tooltip));
+  return group(mark, withTooltip([shapeEl, label], tooltip));
+}
+
+/**
+ * A theme's tokens with a tone's colours as the node's and the line's.
+ * @param {number} tone @param {Record<string,string>} t
+ * @returns {Record<string,string>}
+ */
+function toned(tone, t) {
+  const { fill, stroke, text } = toneTokens(tone, t);
+  return { ...t, nodeFill: fill, nodeStroke: stroke, nodeText: text, lineColor: stroke };
 }
 
 /**
@@ -246,6 +287,12 @@ function shapeVnode(node, t) {
   switch (node.shape) {
     case 'round':
       return rect(x, y, w, h, { rx: 8, ...common });
+    case 'mindmap':
+      // a mindmap's node of no brackets: filled, a line under it and no outline
+      return group({}, [
+        rect(x, y, w, h, { rx: 6, ...common, class: 'mm-node-shape mm-node-plain', stroke: 'none' }),
+        path(`M${x},${y + h} L${x + w},${y + h}`, { ...detailProps(common, attributes.stroke ?? null), 'stroke-width': 2 }),
+      ]);
     case 'stadium':
       return rect(x, y, w, h, { rx: h / 2, ...common });
     case 'subroutine':
@@ -510,6 +557,11 @@ function namedShape(shape, x, y, w, h, common, authoredStroke) {
  * @returns {any}
  */
 function renderEdge(e, t, fontSize, i, html) {
+  // a mindmap's line takes its branch's colour
+  if (e.tone !== undefined) {
+    const [, , ...parts] = renderEdge({ ...e, tone: undefined }, toned(e.tone, t), fontSize, i, html);
+    return group(edgeMark(i, e.from, e.to, 'e-' + i, `mm-tone-${e.tone % TONES}`), parts);
+  }
   // the line runs through every point the layout routed it by; each
   // marker aims along the segment it ends
   const points = e.points;

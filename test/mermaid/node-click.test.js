@@ -146,7 +146,7 @@ describe('click — the tooltip reaches the render as text', () => {
     }
   });
 
-  it('carries a class click tooltip on its panel', () => {
+  it('carries a class click tooltip on its box', () => {
     const svg = renderToString(diagramToVnode('classDiagram\n  class Foo\n  click Foo href "https://x.test" "Foo <docs>"'));
     assert.match(svg, /<g class="mm-node" data-id="Foo"><desc>Foo &lt;docs&gt;<\/desc><rect /);
   });

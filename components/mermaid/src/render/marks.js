@@ -5,7 +5,7 @@
  * §7). A node is a group with the `mm-node` class and `data-id`, its visible
  * name in the `mm-label` text inside it; an edge is an element with the
  * `mm-edge` class, `data-edge` (its position), `data-from` and `data-to`,
- * its label in an `mm-edge-label` text. A class relation's row whose end is a
+ * its label in an `mm-edge-label` text. A class relation whose end is a
  * lollipop (`foo --() bar`) also carries `data-lollipop` (`from` or `to`): that
  * end names an interface, which is no node, even where a class has its name.
  * An editor's event delegation and the opt-in tooltips key on exactly these,
@@ -18,7 +18,8 @@
  * as text and the standalone SVG stays well-formed whatever it holds.
  *
  * A sequence diagram draws three more things that say something and are no
- * node or edge, and they keep the classes they are drawn with: a note is a
+ * node or edge, and they keep the classes they are drawn with: a note, which
+ * a class and a state diagram have too, is a
  * group with the `mm-note` class, its text the `text` inside it; a block
  * frame (`loop`, `alt`, `opt`, `par`, `critical`, `break`) a group with
  * `mm-block-group`, its heading the `mm-block-label` text in it; and each
@@ -29,9 +30,7 @@
  * A render asked for tooltips (`tooltips: true` in its options), and only
  * that render, writes the whole label where the drawing does not show a name
  * or a label whole, as the text of a first child `<desc class="mm-full-label">`:
- * in a gantt row whose name the layout cut, the whole name; in a class or ER
- * relation row, which draws its label inside the row's text, the label
- * alone. The tooltip reads it in place of the drawn label (a `click`'s
+ * in a gantt row whose name the layout cut, the whole name. The tooltip reads it in place of the drawn label (a `click`'s
  * `<desc>`, which has no class, replaces the whole text instead), a text
  * child escaped as that one is, and a render without the option writes none.
  *
@@ -75,7 +74,7 @@ export function withLabel(children, label) {
 }
 
 /**
- * The props of a sequence note's group.
+ * The props of a note's group.
  * @param {string} key the reconciliation key
  * @returns {Record<string, string>}
  */

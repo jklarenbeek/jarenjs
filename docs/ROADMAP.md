@@ -274,9 +274,8 @@ delete it or fix it.
     function and a custom property; a node name holding `<br/>`
     prints by an alias whose label reads back as a line break, so
     `flowchart-to-dag` keeps the alias for it;
-  - state: a note declares no state here, where Mermaid declares the state
-    it names (`note right of A : n` alone gives Mermaid the state `A`), and
-    so does a `class A k` or `style A …` line; `state "x" as y z` declares
+  - state: a `class A k` or `style A …` line declares no state here, where
+    Mermaid declares the state it names; `state "x" as y z` declares
     nothing here, where Mermaid's id runs to the end of the line (the state
     `y z`, and `state "x" as y;A --> B` the state `y;A --> B`); a label
     holding `::` reads here (`A --> B : x::y`), which Mermaid refuses; a name that
@@ -289,7 +288,7 @@ delete it or fix it.
     its alias through `state-to-workflow`, `state-to-statechart` and the
     drawing; `toMermaid` prints an id holding `<br/>` as it stands, which
     Mermaid reads as the id `a<br>b`.
-- [ ] **Full layout for the secondary types** — class and ER render as structured panels, not domain-specific layouts; mindmap/gitGraph/journey/timeline parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
+- [ ] **Full layout for the secondary types** — gitGraph/quadrantChart/requirement parse-accept with a placeholder. Real layouts are the next coverage push (tracked honestly in the benchmark scorecard).
 - [ ] **Layout/perf workstream** — flowchart and state routing and placement
   (MERMAID-FORMAT §6 says what the layout does today):
   - an edge between neighbouring ranks is still one straight segment from
@@ -298,12 +297,8 @@ delete it or fix it.
     side, would fix it);
   - a self-loop's arc and label, and the second line of a two-way pair, do
     not make room for themselves among the nodes of their rank;
-  - a subgraph frame is the box around its members across their ranks, so
-    it can reach over a node another rank places under it, and the frame of
-    a subgraph holding another does not enclose the inner one's members
-    (subgraph clustering);
-  - a cycle ranks its first node after the rest (`A --> B --> A` puts `A`
-    below `B` and leaves the first rank empty);
+  - a subgraph's own `direction` is kept in its tree and not drawn (a composite
+    state's is not kept), and a link between two nodes may cross a frame's corner or its title on its way;
   - a node follows only the ranks above it (no bottom-up pass), and a long
     edge's waypoints yield to the nodes: a bundle of long edges into one node
     wraps around the outside of the chart (real coordinate assignment,
@@ -317,8 +312,8 @@ delete it or fix it.
     their ends along its side but their arrowheads still touch;
   - past 5000 waypoints a chart falls back to straight edges throughout.
 - [ ] **More domain projections** — the geometry-free-AST-as-model idea now ships executable arrows for flat FSMs, compound statecharts and DAGs (`stateDiagram ⇄ jaren-fsm` and `flowchart ⇄ jaren-dag`, run by `@jarenjs/flow`; MERMAID-FORMAT §5.1); the remaining follow-ups on the same idea are sequence⇄orchestration/saga and ER⇄JSON-Schema+`@jarenjs/forms`.
-- [ ] **Diagram tooltips on the secondary types** — mindmap, gitGraph, journey
-  and timeline render a placeholder and draw nothing to point at, so
+- [ ] **Diagram tooltips on the secondary types** — gitGraph,
+  quadrantChart and requirement render a placeholder and draw nothing to point at, so
   `mermaidPlugin({ tooltips: true })` has no target there; their tooltips wait
   on their layouts ("Full layout for the secondary types"). The tooltips' own
   words (`from:`, `to:`, the arrow) are English-only, and a class diagram's
@@ -381,39 +376,6 @@ delete it or fix it.
 
 ## @jarenjs/linq & @jarenjs/db — the data pair
 
-- [ ] **A backlog read from the tick backwards is not counted for a zoned
-  series with an RDATE or EXDATE in another zone, or a zoned UNTIL beside a
-  moved range.** A tick whose backlog is longer than one search reads counts
-  the occurrences before the span it reads backwards by the instants they
-  bind to (packages/db/docs/JOBS-FORMAT.md §11, A backlog of any length).
-  A zoned series with an RDATE or EXDATE given in another zone or utc (an
-  RDATE placed at its instant, an EXDATE removing every slot that starts at
-  its instant), and a zoned rule ending at UNTIL beside a moved
-  THISANDFUTURE range (UNTIL read at a slot's own instant, the range moving
-  it to another), still pass them uncounted (`counts.uncounted`). Wanted:
-  those counted too, each such RDATE and EXDATE placed at its instant
-  through the zone's offset pieces, and the UNTIL read at each run's
-  unshifted wall clock.
-- [ ] **An entity operator projection over a FLWOR the planner rewrites has no
-  row residual.** A return built of the operators [MODEL-FORMAT §10.6](../packages/db/docs/MODEL-FORMAT.md)
-  proves runs per fetched row (`row`) over one entity binding or an INNER
-  equijoin of several, windows included, a hop's count or the member a keyed
-  hop reaches fetched beside the rows. Where the planner rewrites the FLWOR
-  before it plans it — a nested `$for` source it flattens into its bindings, a
-  group join's `$let` read only by its count, which it inlines into the
-  return — the return no longer
-  runs as the document writes it, and the document is the set residual
-  (`entity.projection`). Wanted: the return the document writes run over the
-  rows the rewritten FLWOR fetches, each name it binds read from the row or the
-  value that stands for it, so those operator projections and their windows
-  stream as `row` too. Every other shape of
-  the former umbrella (a distinct over an object, an array, an operator or the
-  document — structural equality, not a missing plan —, a distinct with its
-  own ordering, `entity.distinct`; hops chained, ordered inside, correlated
-  across families or by inequalities alone, `entity.hopShape`; a hop that may
-  reach several rows read as a value; operators outside the proven list)
-  answers right in the engine and is the documented
-  boundary (§10.6), where `explain()` names each reason.
 - [ ] **SQLite row estimates.** Wait on a per-statement estimate API in
   `node:sqlite` or `bun:sqlite`; neither exposes one, so `rowEstimates` stays
   absent on SQLite, which also lacks a statement timeout (a server timeout is
@@ -537,48 +499,6 @@ delete it or fix it.
   first 128 characters, which no write outgrows. Wanted: an index that keys a
   bounded image of a number too (the double it reads as, with the comparison
   spelled to read it) so no write is refused, read back by `introspect()`.
-- [ ] **On PostgreSQL a load's scalar `after` over a `numeric` key without the
-  store's key CHECK, and such a key at or past 2^53, still compare bare.** A
-  table an earlier release created holds a writer's digits until
-  `planColumnUpgrade` adds the CHECK: its literals, lists, joins, hops, pairs
-  in one row, a query's, a load's and an include's ordering compare the key as
-  the doubles the engine holds, and a page's keyset continuation carries the
-  digits of a row another writer re-keyed (`"key": "5.99999999999999999999"`),
-  so every row is paged once; but a load's scalar `after` (`load({ orderBy,
-  take, after: 6 })`) positions no row among the keys that round to its
-  number, so a walk by it can step past a row another writer re-keyed, and
-  such a table's load ordered by the key is sorted, not read in the key's
-  index order. At or past 2^53 the CHECK leaves a writer's digits their own,
-  so a pair and an ordering compare such a key exactly where another writer
-  may have spelled it otherwise. Wanted: a scalar `after` that resumes exactly
-  over such a key, and the order of a key past 2^53 read as the double.
-- [ ] **On PostgreSQL, on a store that validates nothing, a list holding both
-  kinds over a member of one type reads every document without the member.**
-  The branch of the other kind reads the member from the document, since a store that validates nothing may
-  hold that kind there, and stands beside the member's column read NULL, which
-  is what the column holds for such a document, so the member's index finds
-  those rows (one run: 20,000 documents, a number member, a mixed list 39 ms
-  before, 2.2 ms now, where a list of numbers takes 2.0 ms). A document without
-  the member, or with a `null` there, is such a row too, so the branch reads
-  each of them (half the documents without the member: 4.8 ms). A store that
-  validates its writes has no such branch (the schema keeps the member's
-  kind). Wanted: an index that keys the member's other kind, so a store that
-  validates nothing seeks it without the documents that lack the member.
-- [ ] **Several processes sharing one store namespace: the notice's reach.**
-  A migration that gives notice (`migrate(..., { notice })`)
-  fences every store opened with `notice` once it raised the epoch, without a
-  read per call where nothing migrates (MODEL-FORMAT §5.4). Three processes each
-  writing back to back on one namespace (8 s, three runs per driver) lose
-  nothing, see no busy error and, with the Node driver's own busy wait
-  (MODEL-FORMAT §4), wait at most 45-98 ms for a write, their shares within
-  1.2x, and the Node worker, pool and process drivers give a busy statement
-  back to the store to read the notice (MODEL-FORMAT §5.4). One gap remains.
-  Where the busy wait still runs out of the store's reach — Bun's and the
-  WASM driver, whose engine waits itself, a preparation and a cursor's first
-  step on the worker, pool and process drivers, and on the Node driver a
-  script or a cursor that may write — a call outside a transaction that
-  waits busy longer than a period can run after a link committed. Wanted:
-  the notice's check at every driver's busy retry.
 - [ ] **A native grouping in the engine's order of first appearance cannot
   know its group count.** A native `$distinct` or `$groupby` whose order does
   not name every key groups every row it reads and then sorts the groups by

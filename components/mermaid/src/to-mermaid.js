@@ -25,6 +25,7 @@ import { printClick, printNodeClick } from './parser/click.js';
 import { RE_BACKTICK_KEYWORD, RE_GENERIC_KEYWORD, RE_INNER_KEYWORD, RE_KEYWORD_NAME, RE_STATEMENT_WORD } from './parser/class.js';
 import { RE_ER_KEYWORD } from './parser/er.js';
 import { RE_ID_BRACKET } from './parser/flowchart.js';
+import { classNamespaces } from './class-namespaces.js';
 import { stateAliases } from './state-names.js';
 import { flowchartAliases } from './flowchart-names.js';
 import { isMarkdownString, genericText } from './label-text.js';
@@ -42,6 +43,10 @@ const PRINTERS = {
   gantt: printGantt,
   pie: printPie,
   block: printBlock,
+  journey: printJourney,
+  timeline: printTimeline,
+  mindmap: printMindmap,
+  gitGraph: printGitGraph,
 };
 
 /** @param {any} ast @returns {string} */
@@ -480,18 +485,54 @@ function backtickClassName(name) {
 const RE_ENTITY_CODE = /#\w+;/g;
 
 /**
+ * The lines that open and close a namespace's block: one block of its whole
+ * path, or one in another where a name above it has a label of its own.
+ * @param {string} id
+ * @param {Map<string, string>} spaces each namespace's label
+ * @param {(name: string) => string} spelled a name as a class statement writes it
+ * @returns {{ open: string[], close: string[] }}
+ */
+function namespaceLines(id, spaces, spelled) {
+  const names = id.split('.');
+  /** @type {string[]} */
+  const open = [];
+  let from = 0;
+  names.forEach((last, i) => {
+    const label = spaces.get(names.slice(0, i + 1).join('.')) ?? last;
+    if (label === last && i < names.length - 1) return;
+    const path = names.slice(from, i + 1).join('.');
+    open.push(`namespace ${spelled(path)}${label === last ? '' : `[${inQuotes(label)}]`} {`);
+    from = i + 1;
+  });
+  return { open, close: open.map(() => '}') };
+}
+
+/**
  * @param {any} ast
  * @returns {string}
  */
 function printClass(ast) {
-  const out = ['classDiagram'];
+  const out = ['classDiagram', ...directionLine(ast)];
   // a name only words may spell is written bare; any other in backticks
   const bare = (/** @type {string} */ n) => RE_BARE_CLASS.test(n) && !RE_KEYWORD_NAME.test(n) && !RE_INNER_KEYWORD.test(n);
   const name = (/** @type {string} */ n) => (bare(n) ? n : `\`${backtickClassName(n)}\``);
   // a relation or a member line reads a statement's word as that statement,
   // where a class statement reads it as a name (`class style`, `` `style` --> B ``)
   const named = (/** @type {string} */ n) => (RE_STATEMENT_WORD.test(n) && bare(n) ? `\`${n}\`` : name(n));
+  // a class stands in its namespace's block, its lines alone there: one
+  // after another of the same namespace share a block, so each keeps its place
+  const spaces = classNamespaces(ast);
+  /** @type {string | null} */
+  let space = null;
+  const enter = (/** @type {string | null | undefined} */ wanted) => {
+    const next = wanted == null || wanted === '' ? null : wanted;
+    if (next === space) return;
+    if (space !== null) out.push(...namespaceLines(space, spaces, name).close);
+    if (next !== null) out.push(...namespaceLines(next, spaces, name).open);
+    space = next;
+  };
   for (const cls of ast.classes) {
+    enter(cls.namespace);
     // a generic follows its name, both inside the backticks of a quoted
     // one; a generic it nests is written with `#lt;`/`#gt;`, which no reader
     // splits the name at and both draw nested (Mermaid reads
@@ -513,6 +554,7 @@ function printClass(ast) {
       // a body ends at its first `}` and drops comment-looking lines, so
       // such a member can only be written as a `Name : member` line
       out.push(...(annotations.length === 0 ? [head] : [`${head} {`, ...annotations, '}']));
+      enter(null);
       // and a `;` or `:` there is refused, so each prints as its code
       for (const m of cls.members) out.push(`${named(cls.name)} : ${semicolonsCoded(`${m.visibility ?? ''}${m.text}`).replaceAll(':', '#58;')}`);
     }
@@ -522,6 +564,12 @@ function printClass(ast) {
       out.push('}');
     }
   }
+  for (const note of ast.notes ?? []) {
+    if (note.text === '') continue;
+    enter(note.namespace);
+    out.push(`note ${note.for == null ? '' : `for ${named(note.for)} `}${inQuotes(note.text)}`);
+  }
+  enter(null);
   for (const r of ast.relations) {
     const fromCard = r.fromCardinality === undefined ? '' : ` ${inQuotes(r.fromCardinality)}`;
     const toCard = r.toCardinality === undefined ? '' : `${inQuotes(r.toCardinality)} `;
@@ -569,6 +617,7 @@ function aliasedStates(ast, aliases) {
       return out;
     }),
     transitions: ast.transitions.map((/** @type {any} */ t) => ({ ...t, from: as(t.from), to: as(t.to), parent: as(t.parent) })),
+    ...(ast.notes === undefined ? {} : { notes: ast.notes.map((/** @type {any} */ note) => ({ ...note, for: as(note.for) })) }),
   };
 }
 
@@ -607,6 +656,18 @@ function stateLabelLine(s) {
 }
 
 /**
+ * A note's lines: one, its every `;` as `#59;`, or a block where its text has
+ * lines, a line of them that ends the block or reads as a comment coded.
+ * @param {{ text: string, for: string, side: string }} note
+ * @returns {string[]}
+ */
+function noteLines(note) {
+  const head = `note ${note.side} of ${note.for}`;
+  if (!note.text.includes('\n')) return [`${head} : ${semicolonsCoded(note.text)}`];
+  return [head, ...note.text.split('\n').map((line) => line.replace(/^e(?=nd note\b)/i, (e) => `#${e.charCodeAt(0)};`).replace(/^%(?=%)/, '#37;')), 'end note'];
+}
+
+/**
  * One transition's line: its label's every `;` as `#59;`, since Mermaid
  * ends a label at a `;` and reads what follows as states.
  * @param {any} t
@@ -616,6 +677,9 @@ function transitionLine(t) {
   return t.label ? `${t.from} --> ${t.to} : ${semicolonsCoded(t.label)}` : `${t.from} --> ${t.to}`;
 }
 
+/** The line that says which way a class, ER or state drawing runs, if its tree says. @param {any} ast */
+const directionLine = (ast) => (ast.direction == null ? [] : [`direction ${ast.direction}`]);
+
 /**
  * @param {any} ast
  * @param {boolean} declareAll declare every state at the top level first
@@ -623,9 +687,12 @@ function transitionLine(t) {
  * @returns {string}
  */
 function printStateLines(ast, declareAll, aliases) {
-  const out = ['stateDiagram-v2'];
+  const out = ['stateDiagram-v2', ...directionLine(ast)];
   const nested = ast.states.some((s) => s.parent != null) || ast.transitions.some((t) => t.parent != null);
   const aliased = new Set(aliases.values());
+  // the notes come last: one naming no state before it would declare it
+  const ids = new Set(ast.states.map((/** @type {any} */ s) => s.id));
+  const notes = (ast.notes ?? []).filter((/** @type {any} */ note) => note.text !== '' && ids.has(note.for)).flatMap(noteLines);
   // an aliased state is declared by its alias line before its first use
   const labelLine = (/** @type {any} */ s) => (aliased.has(s.id) ? stateAliasLine(s) : stateLabelLine(s));
   if (declareAll) {
@@ -661,6 +728,7 @@ function printStateLines(ast, declareAll, aliases) {
       out.push('  '.repeat(opened.length) + transitionLine(t));
     }
     scope(null);
+    out.push(...notes);
     return out.join('\n') + '\n';
   }
   if (!declareAll) {
@@ -681,6 +749,7 @@ function printStateLines(ast, declareAll, aliases) {
   for (const t of ast.transitions) {
     out.push(transitionLine(t));
   }
+  out.push(...notes);
   return out.join('\n') + '\n';
 }
 
@@ -716,7 +785,7 @@ function erLabel(label) {
  * @returns {string}
  */
 function printEr(ast) {
-  const out = ['erDiagram'];
+  const out = ['erDiagram', ...directionLine(ast)];
   // a name with a space must be quoted to read back as one name, and one
   // with a quote is quoted with the quote as its code (a `;` quoted too, so
   // a coded name prints as it did when it held the quote); so is one Mermaid
@@ -752,6 +821,106 @@ function printGantt(ast) {
   }
   // a tree written before `click` existed has no `clicks`
   for (const click of ast.clicks ?? []) out.push(printClick(click));
+  return out.join('\n') + '\n';
+}
+
+/** What opens a line as a comment or a keyword. */
+const RE_LINE_LEAD = /^(?:%|(?:title|section)(?=\s)|accTitle(?=\s*:)|accDescr(?=\s*[:{]))/i;
+
+/**
+ * A text as one line of a timeline or a journey holds it: a line break as
+ * `<br>`, each character that would end it as its code.
+ * @param {string} text
+ * @param {RegExp} ends what ends it there, an entity code aside
+ * @returns {string}
+ */
+function lineTextCoded(text, ends) {
+  return text.replaceAll('\n', '<br>').replace(ends, (c) => (c.length > 1 ? c : `#${c.charCodeAt(0)};`));
+}
+
+/** What opens a section or a period, a keyword or a comment there coded. @param {string} text */
+const leadCoded = (text) => (RE_LINE_LEAD.test(text) ? `#${text.charCodeAt(0)};${text.slice(1)}` : text);
+
+/**
+ * @param {any} ast
+ * @returns {string}
+ */
+function printJourney(ast) {
+  const out = ['journey'];
+  const text = (/** @type {string} */ words) => lineTextCoded(words, /#\w+;|[#:;]/g);
+  if (ast.title != null) out.push(`title ${lineTextCoded(ast.title, /#\w+;|[#;]/g)}`);
+  for (const section of ast.sections) {
+    if (section.name !== null) out.push(`section ${text(section.name)}`);
+    for (const task of section.tasks) {
+      // who takes part is read up to a `,`, and a score that is none as `?`
+      const actors = task.actors.map((/** @type {string} */ actor) => lineTextCoded(actor, /#\w+;|[#:;,]/g)).join(', ');
+      out.push(`${leadCoded(text(task.text))}: ${task.score ?? '?'}${actors === '' ? '' : `: ${actors}`}`);
+    }
+  }
+  return out.join('\n') + '\n';
+}
+
+/** A mindmap node's brackets, by its shape. @type {Record<string, [string, string]>} */
+const MINDMAP_BRACKETS = {
+  __proto__: /** @type {any} */ (null),
+  rect: ['[', ']'], round: ['(', ')'], circle: ['((', '))'], cloud: [')', '('], bang: ['))', '(('], hexagon: ['{{', '}}'], default: ['(-', '-)'],
+};
+
+/** What opens a mindmap line as another statement than a node. */
+const RE_MINDMAP_LEAD = /^(?:mindmap\b|::|%%|-\)|\(-)/i;
+
+/**
+ * A mindmap's nodes, one a line, each indented two blanks past its parent.
+ * @param {any} ast
+ * @returns {string}
+ */
+function printMindmap(ast) {
+  const out = ['mindmap'];
+  /** @type {number[]} */
+  const depths = [];
+  ast.nodes.forEach((/** @type {any} */ node, /** @type {number} */ i) => {
+    depths[i] = node.parent === null ? 1 : depths[node.parent] + 1;
+    const indent = '  '.repeat(depths[i]);
+    // a name or a text with no brackets ends at a bracket, and a line break is `<br>`
+    const bare = (/** @type {string} */ text) => {
+      const coded = text.replaceAll('\n', '<br>').replace(/[()[\]{}]/g, (c) => `#${c.charCodeAt(0)};`);
+      return coded === '' ? '#32;' : RE_MINDMAP_LEAD.test(coded) ? `#${coded.charCodeAt(0)};${coded.slice(1)}` : coded;
+    };
+    let line;
+    if (node.shape === 'default' && node.name === undefined) line = bare(node.label);
+    else {
+      const [open, close] = MINDMAP_BRACKETS[node.shape] ?? MINDMAP_BRACKETS.rect;
+      const { label } = node;
+      // a text in brackets is quoted where it holds one, opens with a quote
+      // or with a mark its bracket would take, or is none
+      const plain = label !== '' && !/[()\]}]|^["`-]/.test(label) && node.shape !== 'default';
+      const text = plain ? label : isMarkdownString(label)
+        ? `"\`${label.slice(1, -1).replaceAll('"', '#34;').replaceAll('`', '#96;')}\`"`
+        : `"${(label === '' ? ' ' : label).replaceAll('"', '#34;').replace(/^`/, '#96;')}"`;
+      line = `${node.name === undefined ? '' : bare(node.name)}${open}${text}${close}`;
+    }
+    out.push(indent + line);
+    if (node.icon !== undefined) out.push(`${indent}::icon(${node.icon})`);
+    if (node.class !== undefined) out.push(`${indent}:::${node.class}`);
+  });
+  return out.join('\n') + '\n';
+}
+
+/**
+ * @param {any} ast
+ * @returns {string}
+ */
+function printTimeline(ast) {
+  const out = [ast.direction === 'TD' ? 'timeline TD' : 'timeline'];
+  if (ast.title != null) out.push(`title ${ast.title.replaceAll('\n', '<br>')}`);
+  for (const section of ast.sections) {
+    if (section.name !== null) out.push(`section ${lineTextCoded(section.name, /#\w+;|:/g)}`);
+    for (const period of section.periods) {
+      // an event's `:` ends it before a blank, or at its end
+      out.push([leadCoded(lineTextCoded(period.text, /#\w+;|[#:]/g)),
+        ...period.events.map((/** @type {string} */ event) => lineTextCoded(event, /#\w+;|:(?=\s|$)/g))].join(' : '));
+    }
+  }
   return out.join('\n') + '\n';
 }
 
@@ -798,3 +967,25 @@ function plainDecimal(value) {
 }
 
 //#endregion
+
+/** One statement a line. Quoting also preserves a branch named like a keyword.
+ * @param {any} ast @returns {string} */
+function printGitGraph(ast) {
+  const out = ['gitGraph ' + ast.direction + ':'];
+  if (ast.title !== null) out.push('  title ' + ast.title);
+  /** @param {string} text */
+  const quote = (text) => '"' + text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')
+    .replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t') + '"';
+  for (const statement of ast.statements) {
+    const words = [statement.kind];
+    if (statement.name != null) words.push(quote(statement.name));
+    if (statement.order != null) words.push('order: ' + statement.order);
+    if (statement.id != null) words.push('id: ' + quote(statement.id));
+    if (statement.parent != null) words.push('parent: ' + quote(statement.parent));
+    if (statement.message != null) words.push('msg: ' + quote(statement.message));
+    if (statement.type != null) words.push('type: ' + statement.type);
+    for (const tag of statement.tags ?? []) words.push('tag: ' + quote(tag));
+    out.push('  ' + words.join(' '));
+  }
+  return out.join('\n') + '\n';
+}

@@ -7,6 +7,10 @@ import { model as v1 } from '../db/fixtures/models/v1.js';
 import { model as v2 } from '../db/fixtures/models/v2.js';
 
 declare const connection: unknown;
+void readSchema(connection, undefined, 'product');
+void readSchema(connection, { tables: ['User'] }, 'product');
+// @ts-expect-error a namespace is a string
+void readSchema(connection, undefined, 7);
 declare const driver: Driver;
 declare const planned: ExactMigrationDocument;
 

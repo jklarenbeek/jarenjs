@@ -19,7 +19,7 @@
  */
 import { useStatementOnce } from './driver.js';
 import { DbCompileError, wrapDriverError } from './errors.js';
-import { ownsName } from './engine-metadata.js';
+import { ownsName, ruleProgramSuffix } from './engine-metadata.js';
 import { withMigrationConnection, lockMigration } from './migration-target.js';
 import { ownedNamespace, readNamespaceLeases } from './owner.js';
 
@@ -56,14 +56,6 @@ async function dropAll(scope, what, rows) {
 /** Every row `sql` answers on `scope`. @param {any} scope @param {string} sql @returns {Promise<any[]>} */
 const rowsOf = async (scope, sql) => /** @type {any[]} */ (await useStatementOnce(scope, sql, (statement) => statement.all([])));
 
-/** Whether `name` is a rule program the store names after `table` (its suffix any). @param {any} dialect @param {string} table @param {string} name */
-function programOf(dialect, table, name) {
-  if (!name.startsWith('_jaren_rule_') || typeof dialect.ruleProgramName !== 'function') return false;
-  const counted = `_jaren_rule_${table.length}_${table}_`;
-  const suffix = name.startsWith(counted) ? name.slice(counted.length) : name.slice(dialect.ruleProgramName(table, '').length);
-  return suffix !== '' && dialect.ruleProgramName(table, suffix) === name;
-}
-
 /**
  * Drop the namespace's objects on an open PostgreSQL connection, inside one
  * transaction under the migration lock.
@@ -84,7 +76,7 @@ function dropOn(connection, namespace) {
     // a program a trigger of the namespace calls, and one named after a table the namespace holds
     const programs = new Set(triggers.filter((t) => (t.local === true || t.local === 1) && String(t.function).includes('_jaren_rule_')).map((t) => String(t.function)));
     const functions = (await rowsOf(scope, FUNCTIONS)).filter((f) => owned(String(f.name)) || programs.has(String(f.signature))
-      || [...tableNames].some((table) => programOf(connection.dialect, table, String(f.name))));
+      || [...tableNames].some((table) => ruleProgramSuffix(connection.dialect, table, String(f.name)) !== undefined));
     const types = (await rowsOf(scope, TYPES)).filter((t) => owned(String(t.name)));
     const views = relations.filter((r) => (r.kind === 'v' || r.kind === 'm') && owned(r.name));
     const indexes = relations.filter((r) => (r.kind === 'i' || r.kind === 'I') && (owned(r.name) || tableNames.has(String(r.table))));

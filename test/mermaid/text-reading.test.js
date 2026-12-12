@@ -3,7 +3,7 @@
  * Every diagram type's drawn text reads as a flowchart label reads: broken
  * into lines at `<br>`, its entity codes decoded last, decimal and named. A
  * sequence actor, message, note, block heading and section label, a class or
- * ER panel's rows and a gantt row printed `#9829;` and `#59;` (Mermaid's
+ * ER box's rows and a gantt row printed `#9829;` and `#59;` (Mermaid's
  * documented way to write `;` in a message) as written and a message's
  * `<br/>` as text; and a named code
  * (`#quot;`) printed as written in every type. The layout measures the lines
@@ -103,27 +103,29 @@ describe('sequence — actors, messages and notes read their entity codes and li
   });
 });
 
-describe('class and ER panels read their rows', () => {
+describe('class and ER boxes and relations read their text', () => {
   it('decodes a row\'s codes and draws a broken row in its lines, the box grown to hold them', () => {
-    const svg = svgOf('classDiagram\nclass A {\n  +items #lt;T#gt;\n}\nA --> B : one<br>two');
-    assert.ok(svg.includes('>+items &lt;T&gt;</text>'));
-    assert.ok(svg.includes('<text font-size="13" class="mm-text" fill="#1f2020"><tspan x="26" y="204">A --&gt; B : one</tspan><tspan x="26" y="226">two</tspan></text>'));
-    const flat = svgOf('classDiagram\nclass A {\n  +items #lt;T#gt;\n}\nA --> B : one');
-    // one row's height (22px) more
-    assert.deepEqual([flat, svg].map((s) => s.match(/height="(\d+)"/)?.[1]), ['234', '256']);
+    const source = (/** @type {string} */ row) => `classDiagram\nclass A {\n  +items ${row}\n}\nA --> B : one<br>two`;
+    const svg = svgOf(source('#lt;T#gt;'));
+    assert.ok(svg.includes('>+items &lt;T&gt;</text>'), svg);
+    assert.ok(/mm-edge-label"[^>]*><tspan[^>]*>one<\/tspan><tspan[^>]*>two<\/tspan>/.test(svg), svg);
+    const box = (/** @type {string} */ row) => layoutOf(source(row)).boxes[0];
+    assert.deepEqual(box('x<br>y').texts.at(-1).lines, ['+items x', 'y']);
+    assert.equal(box('x<br>y').h - box('x').h, 20, 'one line more');
   });
 
   it('draws an empty ER relationship label as nothing, as a class relation without a label', () => {
-    const svg = svgOf('erDiagram\nA ||--o{ B : ""');
-    assert.ok(svg.includes('>A ||--o{ B</text>'), svg);
-    assert.ok(svgOf('classDiagram\nA --> B').includes('>A --&gt; B</text>'));
-    assert.ok(svgOf('erDiagram\nA ||--o{ B : has').includes('>A ||--o{ B : has</text>'));
+    for (const source of ['erDiagram\nA ||--o{ B : ""', 'classDiagram\nA --> B']) assert.ok(!svgOf(source).includes('class="mm-edge-label'), source);
+    assert.ok(svgOf('erDiagram\nA ||--o{ B : ""').includes('<desc>relationships: A ||--o{ B</desc>'));
+    assert.ok(svgOf('classDiagram\nA --> B').includes('<desc>relations: A --&gt; B</desc>'));
+    const labelled = svgOf('erDiagram\nA ||--o{ B : has');
+    assert.ok(/mm-edge-label"[^>]*><tspan[^>]*>has<\/tspan>/.test(labelled) && labelled.includes('<desc>relationships: A ||--o{ B : has</desc>'), labelled);
   });
 
   it('decodes an ER relationship\'s label', () => {
     // quoted: a bare label is one word, and Mermaid reads `has #9829;` as the
     // label `has` and an entity `#9829;`
-    assert.ok(svgOf('erDiagram\nA ||--o{ B : "has #9829;"').includes('>A ||--o{ B : has ♥</text>'));
+    assert.ok(svgOf('erDiagram\nA ||--o{ B : "has #9829;"').includes('>has ♥</tspan>'));
   });
 });
 

@@ -59,6 +59,18 @@ export const mermaidMessagesEn = /*#__PURE__*/ Object.freeze({
   // ——— parse diagnostics: any diagram ———
   'mermaid/parse/empty': 'empty diagram',
   'mermaid/parse/unknown-type': 'unknown diagram type \'{keyword}\'',
+  'mermaid/parse/line': '\'{line}\' is no line of a {type} diagram',
+  'mermaid/gitgraph/branch-exists': 'Branch “{name}” already exists. Use checkout to resume it.',
+  'mermaid/gitgraph/no-branch': 'Create branch “{name}” before using it.',
+  'mermaid/gitgraph/merge-self': 'Branch “{name}” cannot merge into itself.',
+  'mermaid/gitgraph/no-commit': 'The {word} command needs a commit on “{name}”.',
+  'mermaid/gitgraph/same-head': 'Branch “{name}” already points to this commit.',
+  'mermaid/gitgraph/duplicate-id': 'Commit ID “{id}” is already in use.',
+  'mermaid/gitgraph/pick-unknown': 'No earlier commit has ID “{id}”.',
+  'mermaid/gitgraph/pick-parent': '“{parent}” is not a parent of “{id}”.',
+  'mermaid/gitgraph/pick-merge': 'Choose a parent of merge “{id}” with the parent option.',
+  'mermaid/gitgraph/pick-here': 'Commit “{id}” belongs to the current branch.',
+  'mermaid/mindmap/root': '\'{label}\' is indented no further than the root \'{root}\': a mindmap has one root, and every other node is indented past it',
 
   // ——— parse diagnostics: flowchart, sequence, state, class, ER ———
   'mermaid/flowchart/stray-end': 'unexpected \'end\' with no open subgraph',

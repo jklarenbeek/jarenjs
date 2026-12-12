@@ -293,11 +293,11 @@ describe('the order within a rank removes crossings', function () {
     assert.equal(inside, false, 'the frame does not swallow R');
   });
 
-  it('drops an order whose frame would reach over another node', () => {
-    // swapping n2 and n6 uncrosses the two edges, but S's frame, from n1 in
-    // the first rank to n2 in the second, would then reach over n6 too
+  it('keeps a frame off another node in the order that uncrosses its edges', () => {
+    // swapping n2 and n6 uncrosses the two edges, with S's frame, from n1 in
+    // the first rank to n2 in the second, beside n6
     const scene = sceneOf('flowchart TD\n  subgraph S\n    n2\n    n1\n  end\n  n5 --> n6\n  n0 --> n2');
-    assert.ok(nodeOf(scene, 'n2').x < nodeOf(scene, 'n6').x, 'the written order stays');
+    assert.ok((nodeOf(scene, 'n2').x < nodeOf(scene, 'n6').x) === (nodeOf(scene, 'n0').x < nodeOf(scene, 'n5').x), 'the two edges do not cross');
     const frame = scene.subgraphs[0];
     const n = nodeOf(scene, 'n6');
     const inside = n.x < frame.x + frame.w && frame.x < n.x + n.w && n.y < frame.y + frame.h && frame.y < n.y + n.h;
@@ -559,7 +559,7 @@ describe('labels that would overlap stand in rows, each on its own edge', functi
     const charts = {
       // an invisible link beside a drawn one between the same nodes draws no second line
       '5dc4db8a106fca60': 'flowchart LR\n  A[[sub]] --> B[(db)]\n  B --o C(((two)))\n  C --x D{d}\n  D ~~~ E\n  D <--> E\n  E -.-> F([s])\n  F ==> G>a]',
-      '02b88bb2b657a039': 'stateDiagram-v2\n  [*] --> idle\n  idle --> busy : start\n  busy --> idle : done\n  busy --> [*]',
+      '8f6da79cba18ed84': 'stateDiagram-v2\n  [*] --> idle\n  idle --> busy : start\n  busy --> idle : done\n  busy --> [*]',
       'bd06e0fb5a5102e8': 'flowchart TD\n  A -->|yes| B\n  A -->|no| C\n  A -->|maybe| D\n  B --> E\n  C --> E\n  D --> E',
       'd9ed970b3a13a4b4': 'flowchart TD\nobservations([observations])\nembed[[embed]]\nnovelty[[novelty]]\n'
         + 'contradiction[[contradiction]]\ncrystallize[[crystallize]]\nreport(((report)))\n'

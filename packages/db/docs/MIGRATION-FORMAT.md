@@ -1681,6 +1681,22 @@ file may hold tables by the same logical names. A plan made outside a
 namespace and applied in one is refused where the namespace's source
 differs, the message naming the cause.
 
+For a native table step that installs a PostgreSQL rule, include both
+statements from `planInvariants` and review the complete catalog. The dry run
+and the application name each function and trigger after its physical table,
+including the event suffix when checking PostgreSQL's identifier limit.
+The namespace can change the order of the catalog rows when a name becomes
+a hash. Target acceptance compares each object under its logical key.
+
+Adding a rule to an existing table requires a new migration. Preserve the
+objects already in the source and verify existing rows before relying on
+the rule. A pair installed by an earlier native table step may have the
+namespace prefix on the logical program name. The catalog refuses that
+pair (`JD0021`) and reports the expected name. Review the function body and
+trigger binding before explicitly renaming both in one transaction. Reopen
+the store to verify the result. Replaying a completed plan does not repair
+an existing pair.
+
 ### 6.3 Moving a file into a namespace
 
 `moveIntoNamespace(source, target, { namespace, migration, baseline,

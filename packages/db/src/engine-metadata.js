@@ -170,6 +170,22 @@ export function physicalName(namespace, name) {
 }
 
 /**
+ * The event suffix of a PostgreSQL rule program belonging to `table`, if any.
+ * Its full name is counted or hashed. The event itself can take the name past
+ * the byte limit, so asking for the spelling of an empty suffix cannot tell
+ * the two apart. Check the complete name against the dialect before adopting it.
+ * @param {any} dialect @param {string} table @param {string} name
+ * @returns {string | undefined}
+ */
+export function ruleProgramSuffix(dialect, table, name) {
+  if (typeof dialect?.ruleProgramName !== 'function' || !name.startsWith('_jaren_rule_')) return undefined;
+  const counted = `_jaren_rule_${table.length}_${table}_`;
+  const prefix = name.startsWith(counted) ? counted : `_jaren_rule_${hashContent(table)}_`;
+  const suffix = name.slice(prefix.length);
+  return suffix !== '' && dialect.ruleProgramName(table, suffix) === name ? suffix : undefined;
+}
+
+/**
  * The longest prefix of `text` that is whole characters and at most `bytes`
  * bytes of UTF-8 — how an engine that bounds an identifier in bytes clips a
  * name it derives, so no character is split.

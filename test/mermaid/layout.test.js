@@ -111,3 +111,42 @@ describe('edge labels are measured and do not cover each other', function () {
     `expected the measured width ${scene.edges[0].labelW} in the output`);
   });
 });
+
+describe('a cycle runs on from where it is entered', function () {
+  /** Each node's rank, as the rows its scene's nodes stand in. @param {string} source */
+  const rowsOf = (source) => {
+    const scene = layoutDiagram(parseMermaid(source));
+    const rows = [...new Set(scene.nodes.map((/** @type {any} */ n) => n.y + n.h / 2))].sort((a, b) => a - b);
+    return rows.map((y) => scene.nodes.filter((/** @type {any} */ n) => n.y + n.h / 2 === y).map((/** @type {any} */ n) => n.id));
+  };
+
+  it('puts the first node of a cycle nothing enters first', () => {
+    assert.deepEqual(rowsOf('flowchart TB\n  A --> B --> A'), [['A'], ['B']]);
+    assert.deepEqual(rowsOf('flowchart TB\n  A --> B --> C --> A\n  C --> D'), [['A'], ['B'], ['C'], ['D']]);
+  });
+
+  it('puts the node a cycle is entered at first, wherever the source names it', () => {
+    assert.deepEqual(rowsOf('flowchart TB\n  B --> C --> D --> B\n  S --> D'), [['S'], ['D'], ['B'], ['C']]);
+    assert.deepEqual(rowsOf('stateDiagram-v2\n  [*] --> Idle\n  Idle --> Run\n  Run --> Idle\n  Run --> Done\n  Done --> Idle\n  Done --> [*]'),
+      [['__start'], ['Idle'], ['Run'], ['Done'], ['__end']]);
+  });
+
+  it('counts an edge on and no edge back, however many lead one way or round', () => {
+    assert.deepEqual(rowsOf('flowchart TB\n  A --> B\n  A --> B\n  B --> A\n  B --> A\n  B --> B\n  B --> C\n  A --> C'), [['A'], ['B'], ['C']]);
+    // two cycles that share a node
+    assert.deepEqual(rowsOf('flowchart TB\n  A --> B --> A\n  B --> C --> B'), [['A'], ['B'], ['C']]);
+  });
+
+  it('leaves the first rank empty for no chart', () => {
+    for (const source of ['flowchart TB\n  A --> B --> A', 'flowchart TB\n  A --> B --> C --> A\n  X --> Y']) {
+      assert.equal(Math.min(...layoutDiagram(parseMermaid(source)).nodes.map((/** @type {any} */ n) => n.y)), 12, source);
+    }
+  });
+
+  it('ranks a chain of nine thousand nodes', () => {
+    const source = 'flowchart TB\n' + Array.from({ length: 9000 }, (_, i) => `  n${i} --> n${i + 1}`).join('\n');
+    const { nodes } = layoutDiagram(parseMermaid(source));
+    assert.equal(nodes.length, 9001);
+    assert.ok(nodes.every((/** @type {any} */ n, /** @type {number} */ i) => i === 0 || n.y > nodes[i - 1].y));
+  });
+});

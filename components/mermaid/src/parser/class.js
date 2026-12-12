@@ -19,7 +19,7 @@
  * and relations preserve declaration order.
  */
 
-import { collectBraceBody, commentStart } from '../utils.js';
+import { collectBraceBody, commentStart, directionOf } from '../utils.js';
 import { readNodeClick } from './click.js';
 import { failWith } from '../errors.js';
 
@@ -86,10 +86,13 @@ function refuseColon(text, colons, holders, line, lineNo) {
 /** A class statement's word, a word of its own. */
 const RE_CLASS_STATEMENT = /^class\s/;
 
-/** A namespace's head, `namespace N {`, and its name. */
-const RE_NAMESPACE_OPEN = /^namespace\s+(\S+)\s*\{$/;
+/** A namespace's head, `namespace N {` or `namespace N["label"] {`, with what follows its `{`. */
+const RE_NAMESPACE_OPEN = /^namespace\s+(`[^`]+`|[^\s[{`][^[{`]*?)\s*(?:\["([^"]*)"\])?\s*\{(.*)$/;
 
-/** Lines Mermaid reads as notes, styling, links or grouping, which this tree does not keep. */
+/** A note, `note "text"` or `note for A "text"`, up to its closing `"` or the end of its first line. */
+const RE_NOTE = /^note\b\s*(?:for\s+(`[^`]+`|[^\s"`][^"`]*?)\s*)?"([^"]*)("?)$/;
+
+/** Lines Mermaid reads as styling, links or grouping, which this tree does not keep. */
 const RE_DIRECTIVE = /^(?:note|classDef|cssClass|style|link|callback|direction|namespace|accTitle|accDescr)(?=[\s:{<]|$)|^\}$/;
 
 /**
@@ -350,10 +353,26 @@ export function parseClass(lines, lineOffset = 0) {
   const classMap = new Map();
   const order = [];
   const relations = [];
+  /** @type {string | null} the way the drawing runs, where a line says: the last one's, as in Mermaid */
+  let direction = null;
   /** @type {import('./click.js').NodeClick[]} */
   const clicks = [];
-  /** @type {{ name: string, lineNo: number }[]} the namespaces still open, where each opened */
-  const namespaces = [];
+  /** @type {{ id: string, label: string | null, lineNo: number }[]} the namespaces still open, where each opened */
+  const open = [];
+  /** @type {Map<string, { id: string, label: string }>} the namespaces that hold something, by their paths */
+  const namespaces = new Map();
+  /** @type {{ text: string, for?: string, namespace?: string }[]} */
+  const notes = [];
+  // a class or a note stands in the innermost namespace open, which Mermaid
+  // refuses with nothing in it: one is kept once it holds something
+  const settle = (/** @type {{ namespace?: string }} */ held) => {
+    const inner = open.at(-1);
+    if (inner === undefined || inner.id === '') return;
+    held.namespace = inner.id;
+    const paths = inner.id.split('.').map((_, i, names) => names.slice(0, i + 1).join('.'));
+    for (const id of paths) if (!namespaces.has(id)) namespaces.set(id, { id, label: id.slice(id.lastIndexOf('.') + 1) });
+    for (const { id, label } of open) if (label !== null && id !== '') namespaces.get(id).label = label;
+  };
 
   // a class is named without its generic (`Square~Shape~` is `Square`),
   // wherever the generic is written, and keeps the generic it is first
@@ -370,6 +389,14 @@ export function parseClass(lines, lineOffset = 0) {
     return cls;
   };
 
+  // a line's number, and what is left of a line once a statement on it is read
+  lines = lines.slice();
+  const numbers = lines.map((_, i) => lineOffset + i + 1);
+  const readOn = (/** @type {number} */ at, /** @type {string} */ rest) => {
+    lines.splice(at + 1, 0, rest);
+    numbers.splice(at + 1, 0, numbers[at]);
+  };
+
   for (let li = 0; li < lines.length; li++) {
     let line = lines[li].trim();
     if (line === '' || line.startsWith('%%')) continue;
@@ -377,15 +404,22 @@ export function parseClass(lines, lineOffset = 0) {
     const comment = commentStart(line);
     if (comment !== -1 && !line.slice(0, comment).includes('{')) line = line.slice(0, comment).trim();
 
+    // the `}` after a namespace's last statement closes it (`namespace N { class A }`)
+    while (open.length > 0 && line !== '}' && line.endsWith('}') && !/["{]/.test(line.replace(RE_NOT_SEPARATOR, ''))) {
+      readOn(li, '}');
+      line = line.slice(0, -1).trim();
+    }
+
     // class Foo { ... } (single or multi-line body)
     if (line.startsWith('class ')) {
       const rest = line.slice('class '.length).trim();
       const brace = rest.indexOf('{');
       const written = classStatementHead(rest);
-      refuseSemicolon(written, line, lineOffset + li + 1);
-      refuseColon(written, 0, RE_HEAD_COLON_HOLDER, line, lineOffset + li + 1);
-      const head = classHead(written, lineOffset + li + 1, line);
+      refuseSemicolon(written, line, numbers[li]);
+      refuseColon(written, 0, RE_HEAD_COLON_HOLDER, line, numbers[li]);
+      const head = classHead(written, numbers[li], line);
       const cls = ensure(head.name);
+      settle(cls);
       if (head.label !== null) cls.label = head.label;
       // `class A <<interface>>`: the one annotation the head may end with,
       // which may not follow a `:::style` (`class A:::c <<x>>`), as Mermaid
@@ -394,14 +428,14 @@ export function parseClass(lines, lineOffset = 0) {
       if (tail !== '') {
         const annotation = RE_ANNOTATION_WORD.exec(tail);
         if (annotation === null || annotation[2] !== '' || written.replace(RE_NOT_SEPARATOR, '').includes(':::')) {
-          failWith('mermaid/class/annotation', { line }, lineOffset + li + 1);
+          failWith('mermaid/class/annotation', { line }, numbers[li]);
         }
         annotate(cls, annotation[1]);
       }
       if (brace === -1) continue;
       // Consume until closing brace across lines; a body no `}` closes is
       // refused, as Mermaid refuses it
-      const opened = lineOffset + li + 1;
+      const opened = numbers[li];
       const block = collectBraceBody(lines, li, rest.slice(brace + 1));
       if (!block.closed) failWith('mermaid/class/body-unclosed', { name: cls.name }, opened);
       const body = block.body;
@@ -413,6 +447,9 @@ export function parseClass(lines, lineOffset = 0) {
         if (RE_ANNOTATION.test(mem)) annotate(cls, mem.slice(2, -2));
         else if (mem !== '') cls.members.push(member(mem));
       }
+      // a `}` after the body's closes the namespace around it
+      const after = lines[li].slice(lines[li].indexOf('}') + 1).trim();
+      if (open.length > 0 && after.startsWith('}')) readOn(li, after);
       continue;
     }
 
@@ -428,10 +465,10 @@ export function parseClass(lines, lineOffset = 0) {
     // no such class is refused, as Mermaid fails on it
     if (line.startsWith('<<')) {
       const annotation = RE_ANNOTATION_WORD.exec(line);
-      if (annotation === null || annotation[2] === '') failWith('mermaid/class/annotation', { line }, lineOffset + li + 1);
-      const { name } = genericOf(className(annotation[2], lineOffset + li + 1, line));
+      if (annotation === null || annotation[2] === '') failWith('mermaid/class/annotation', { line }, numbers[li]);
+      const { name } = genericOf(className(annotation[2], numbers[li], line));
       const annotated = classMap.get(name);
-      if (annotated === undefined) failWith('mermaid/class/annotation-unwritten', { line, name }, lineOffset + li + 1);
+      if (annotated === undefined) failWith('mermaid/class/annotation-unwritten', { line, name }, numbers[li]);
       annotate(annotated, annotation[1]);
       continue;
     }
@@ -439,14 +476,42 @@ export function parseClass(lines, lineOffset = 0) {
     // a statement's word before a relation or a member's `:` reads as a
     // name there, which the name's own reading takes or refuses
     // a namespace's `{` and the `}` that closes it, which Mermaid refuses unclosed
-    const space = RE_NAMESPACE_OPEN.exec(line);
-    if (space !== null) { namespaces.push({ name: space[1], lineNo: lineOffset + li + 1 }); continue; }
-    if (line === '}') { namespaces.pop(); continue; }
-    if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) continue;
+    const space = RE_WORD_AS_NAME.test(line) ? null : RE_NAMESPACE_OPEN.exec(line);
+    if (space !== null) {
+      const path = genericOf(className(space[1], numbers[li], line, true)).name.split('.').filter((name) => name !== '').join('.');
+      // one inside another is named in it
+      open.push({ id: [open.at(-1)?.id ?? '', path].filter((id) => id !== '').join('.'), label: space[2] || null, lineNo: numbers[li] });
+      if (space[3].trim() !== '') readOn(li, space[3]);
+      continue;
+    }
+    if (line === '}') { open.pop(); continue; }
+    const noted = RE_NOTE.exec(line);
+    if (noted !== null) {
+      const of = noted[1] === undefined ? null : genericOf(className(noted[1], numbers[li], line)).name;
+      let text = noted[2];
+      // a text its line does not close runs on to the line that does
+      const close = noted[3] === '"' ? -1 : lines.findIndex((other, i) => i > li && other.includes('"'));
+      if (close !== -1) {
+        const last = lines[close];
+        text = [text, ...lines.slice(li + 1, close).map((other) => other.trim()), last.slice(0, last.indexOf('"')).trim()].join('\n').trim();
+        li = close;
+        readOn(li, last.slice(last.indexOf('"') + 1));
+      }
+      if (text !== '' && (close !== -1 || noted[3] === '"')) {
+        const note = { text, ...(of === null ? {} : { for: of }) };
+        settle(note);
+        notes.push(note);
+      }
+      continue;
+    }
+    if (RE_DIRECTIVE.test(line) && !RE_WORD_AS_NAME.test(line)) {
+      direction = directionOf(line) ?? direction;
+      continue;
+    }
 
-    const rel = relationOf(line, lineOffset + li + 1);
+    const rel = relationOf(line, numbers[li]);
     if (rel !== null) {
-      refuseSemicolon(line, line, lineOffset + li + 1);
+      refuseSemicolon(line, line, numbers[li]);
       // the end at a lollipop (`bar ()-- foo`) names an interface, not a class
       const lollipop = rel.type.startsWith('()') !== rel.type.endsWith('()');
       if (!lollipop || !rel.type.startsWith('()')) rel.from = ensure(rel.from).name;
@@ -458,22 +523,23 @@ export function parseClass(lines, lineOffset = 0) {
     const ml = RE_MEMBER_LINE.exec(line);
     // a class statement is no member line, but a name that opens with `class` is (`classA : x`)
     if (ml !== null && !RE_CLASS_STATEMENT.test(line)) {
-      refuseSemicolon(line, line, lineOffset + li + 1);
-      refuseColon(line, 1, RE_MEMBER_COLON_HOLDER, line, lineOffset + li + 1);
-      ensure(className(ml[1], lineOffset + li + 1, line)).members.push(member(ml[2].trim()));
+      refuseSemicolon(line, line, numbers[li]);
+      refuseColon(line, 1, RE_MEMBER_COLON_HOLDER, line, numbers[li]);
+      ensure(className(ml[1], numbers[li], line)).members.push(member(ml[2].trim()));
       continue;
     }
 
     // a relation no form reads is refused, as Mermaid refuses it, where it
     // was dropped without a word
     if (operatorIn(line) !== null) {
-      failWith('mermaid/class/relation', { line }, lineOffset + li + 1);
+      failWith('mermaid/class/relation', { line }, numbers[li]);
     }
   }
 
-  const open = namespaces.at(-1);
-  if (open !== undefined) failWith('mermaid/class/body-unclosed', { name: open.name }, open.lineNo);
-  return { classes: order.map((n) => classMap.get(n)), relations, clicks };
+  const unclosed = open.at(-1);
+  if (unclosed !== undefined) failWith('mermaid/class/body-unclosed', { name: unclosed.id }, unclosed.lineNo);
+  return { ...(direction === null ? {} : { direction }), classes: order.map((n) => classMap.get(n)), relations, clicks,
+    ...(namespaces.size === 0 ? {} : { namespaces: [...namespaces.values()] }), ...(notes.length === 0 ? {} : { notes }) };
 }
 
 /** What may hold a `;` Mermaid reads: a quoted string, a backtick name, an entity code (`#59;`). */

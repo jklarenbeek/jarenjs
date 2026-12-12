@@ -166,11 +166,16 @@ flowchart LR
 Fully laid out: **flowchart**, **sequence**, **state** (through the
 flowchart engine via an adapter — states as rounded nodes, `[*]` as a
 filled start dot and an end ring around a dot, verbatim transition labels on the
-edges; composite states stay flattened in v1) and **gantt** (a real time
-axis — see below). Structured panels / chart: **class**, **ER**,
-**pie**. Parse-accepted with an
-honest "not yet laid out" placeholder: mindmap, gitGraph, journey,
-timeline, quadrantChart, requirement. The benchmark's coverage scorecard reports this
+edges; a composite state as a frame around its own, a note beside its state), **class** and **ER** (boxes of
+compartments joined by their relations, with each end's triangle, diamond,
+arrowhead, lollipop or crow's foot, a class diagram's namespaces as frames and
+its notes beside them) **gantt** (a real time
+axis — see below), **timeline** (its periods over an axis, what happened in
+each below it, under the boxes of its sections) and **journey** (its tasks,
+each over a face as high and as glad as its score) and **mindmap** (its root
+in the middle, its branches on both sides, each of its colour). **gitGraph** draws one lane per branch, connecting commits to their parents in source order. Chart:
+**pie**. Parse-accepted with an honest "not yet laid out" placeholder:
+quadrantChart, requirement. The benchmark's coverage scorecard reports this
 without hiding gaps.
 
 
@@ -392,7 +397,7 @@ panned off its own canvas.
 draws with a tooltip: flowchart, state and jaren-dag nodes and links, sequence
 actors (both boxes), messages, notes, block frames (`loop`, `alt`, `opt`,
 `par`, `critical`, `break`) and their labelled sections, class and ER boxes
-and the rows of their relations box, gantt rows and their dependency
+and relations, gantt rows and their dependency
 connectors. A node's tooltip
 reads its label and id, what flows into it and what it leads to, named by the
 neighbours' labels and the edges' own; an edge's reads its two ends and its
@@ -402,13 +407,11 @@ the same markers — a node group
 with `mm-node` and `data-id`, its name in an `mm-label` text; an edge with
 `mm-edge`, `data-edge`, `data-from` and `data-to`, its label in an
 `mm-edge-label` text — and the tooltip is built from those and the text in the
-DOM, so it needs no type's code. Where the drawing cuts or merges a name, the
+DOM, so it needs no type's code. Where the drawing cuts a name, the
 plugin's render (and `diagramToVnode(source, { tooltips: true })`) also keeps
 it whole in a `<desc class="mm-full-label">` that draws nothing: a gantt name
-cut to its column is shown whole, and a class or ER relation's label, drawn
-inside its row, is part of both ends' tooltips (`Dog` reads `from: Animal
-(extends)`). That `<desc>` is the only difference the opt-in makes to the SVG,
-and it is invisible: it draws nothing and only gives the row an accessible
+cut to its column is shown whole. That `<desc>` is the only difference the
+opt-in makes to the SVG, and it is invisible: it draws nothing and only gives the row an accessible
 description. With tooltips off the SVG is byte-for-byte what it would be if
 the option did not exist. A flowchart or class `click` line's own tooltip text
 (`click A "https://example.test" "Opens the docs"`) is shown instead of the
@@ -493,7 +496,7 @@ detection + Jison + validation — so it is heavy and noisy; these are
 representative, not a bare-grammar microbenchmark.)
 
 Rendering through `diagramToVnode` costs a consumer
-**<!--fact:bundle.mermaid-->203,189<!--/fact--> bytes** minified and
+**<!--fact:bundle.mermaid-->240,484<!--/fact--> bytes** minified and
 tree-shaken, and the import graph holds no chart or Markdown module: a pie
 renderer, when a host wants one, is charts' and is handed in.
 `npm run test:tree-shaking` measures both.
@@ -933,6 +936,39 @@ what follows now read on as states (`A --> B : x;` declares a state `;`,
 it was refused, and `A --> B :;` is refused, where it read. `toMermaid`
 prints every `;` of a transition label as `#59;`, where it printed one only
 where the line would have split.
+
+A class or an ER diagram is drawn as a diagram, its relations edges between
+its boxes (MERMAID-FORMAT §6), where it was a grid of boxes over a list of
+its relations: that list is the drawing's `<desc>` now. The markers are the
+ones it had — a box's `data-id`, a relation's `data-edge`, `data-from`,
+`data-to` and `data-lollipop` — and a relation's label is its
+`mm-edge-label`; the crow's feet, hollow ends, cardinalities and interfaces
+carry the classes `mm-arrowhead-line`, `mm-end-hollow`, `mm-cardinality` and
+`mm-interface`, which `styles/mermaid.css` themes. `toLayout()` of such a
+diagram is its scene, where it was none. A `direction LR` line (`TB`, `BT`,
+`RL`) in a class, ER or state diagram turns its drawing, and its tree carries
+it as `direction`; it was read and dropped. A chart with a cycle starts at
+its first node (`A --> B --> A` draws `A` above `B`), where the cycle's
+first node stood below the rest and the first rank was empty. A link to a
+subgraph, or from one, ends at its frame, as in Mermaid, where it joined a
+second box named after the subgraph; a subgraph in another is drawn inside its
+frame; and no frame reaches over another or over a node outside it
+(MERMAID-FORMAT §6). A composite state is drawn as such a frame, its own
+`[*]` a start and an end in it, where it was a box beside its members and
+every `[*]` one dot. The frame of a composite state, and of a subgraph a link
+names, is a node of that id (`mm-cluster mm-node`, `data-id`). A class
+diagram's namespaces are read, drawn as frames, and its notes as boxes
+(`mm-note`, the line to a note's class `mm-note-line`): its tree carries
+`namespaces`, `notes` and a class's `namespace` where it has any, and
+`toMermaid` prints them, where they were read and dropped; a class on the
+line of its namespace's `{` or `}` is read (`namespace N { class A }` read
+none, and `class A }` a class `A}`). A state diagram's note beside a state is
+drawn too, its tree carries `notes` where it has any, and it declares the
+state it names, as in Mermaid; it was read and dropped. A timeline and a
+journey are read into sections of periods or tasks, and a mindmap into its
+nodes, and drawn, their trees no longer the `lines` of their source; a line
+of no form is refused, as Mermaid refuses it, where a placeholder took any. And a namespace's name is refused as a
+class statement's is (`namespace note {`), as Mermaid refuses it.
 
 ## Exports
 

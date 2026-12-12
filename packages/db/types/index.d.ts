@@ -1877,10 +1877,11 @@ export declare function introspectModel(connection: unknown, options?: {
 
 /** The neutral IR one read produces: tables with their columns,
  * generated expressions, indexes and foreign keys, plus the views a
- * model cannot declare. */
+ * model cannot declare. Supply the namespace to inventory one store under
+ * its logical names. */
 export declare function readSchema(connection: unknown, options?: {
   tables?: readonly string[];
-}): SchemaInventory | Promise<SchemaInventory>;
+}, namespace?: string): SchemaInventory | Promise<SchemaInventory>;
 
 export interface AssertionBounds {
   maxRows?: number | null;
