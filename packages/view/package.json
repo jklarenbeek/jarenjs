@@ -24,6 +24,7 @@
     "./schemas/*": "./schemas/*",
     "./styles/tokens.css": "./styles/tokens.css",
     "./styles/tokens-system.css": "./styles/tokens-system.css",
+    "./styles/ui.css": "./styles/ui.css",
     "./package.json": "./package.json"
   },
   "files": [

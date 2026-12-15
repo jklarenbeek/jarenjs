@@ -389,6 +389,36 @@ The options:
 
 The output is plain JSON, every binding a payload, with no inline style and no left or right: style the prefixed classes. Error lines carry `dir="auto"`.
 
+## The forms stylesheet — `@jarenjs/app/styles/forms.css`
+
+Both renderers emit classes and no style, so a host either writes rules for the classes or imports the sheet this package ships for the default `jaren-form` prefix. It lives here, beside the renderers, because the classes are their output: `@jarenjs/view` sits below this package and knows nothing about forms. It reads the [host tokens](../view/README.md#host-tokens--jarenjsviewstylestokenscss) only, so it follows light and dark with them, and keeps the rules of the view package's [class vocabulary](../view/README.md#class-built-apps--jarenjsviewstylesuicss): a literal colour only as a `var()` fallback (error and required marks read `var(--fail-ink, var(--fail, …))`), logical edges for right-to-left forms, a visible `:focus-visible` outline on every control, no movement, and no `@import` or `url()`, so its text can be injected as it is. A host that renders with another `classPrefix` writes its own rules. A test reads every class from both renderers' source, renders a form holding every control and a write-only field, and holds the sheet to a rule for each.
+
+```javascript
+import '@jarenjs/view/styles/tokens.css';
+import '@jarenjs/app/styles/forms.css';
+```
+
+| Class | What it is | Example |
+|---|---|---|
+| `.jaren-form` | the form root, a section without a frame of its own | `<section class="jaren-form">…</section>` |
+| `.jaren-form-title` | the form's title, from the root schema's `title` | `<h3 class="jaren-form-title">Settings</h3>` |
+| `.jaren-form-description` | a schema `description` under a label, legend or title, muted and small | `<p class="jaren-form-description">Shown on invoices</p>` |
+| `.jaren-form-field` | one field: its label holding the control, then description, errors and remove button | `<div class="jaren-form-field"><label>Name<input type="text"></label></div>` |
+| `.jaren-form-required` | the decorative required mark after a label, in the failure ink | `<span class="jaren-form-required" aria-hidden="true"> *</span>` |
+| `.jaren-form-error` | one error line under a field or group, in the failure ink | `<p class="jaren-form-error" role="alert" dir="auto">Too short</p>` |
+| `.jaren-form-group` | a nested object as a framed fieldset with a muted legend | `<fieldset class="jaren-form-group"><legend>Address</legend>…</fieldset>` |
+| `.jaren-form-array` | an array as a framed fieldset holding its items and the add button | `<fieldset class="jaren-form-array"><legend>Tags</legend>…</fieldset>` |
+| `.jaren-form-add` | the add-item button of an array | `<button type="button" class="jaren-form-add" aria-label="Add item">+</button>` |
+| `.jaren-form-remove` | the remove button of an array item | `<button type="button" class="jaren-form-remove" aria-label="Remove item">×</button>` |
+| `.jaren-form-const` | a fixed value, shown as text | `<span class="jaren-form-const">v1</span>` |
+| `.jaren-form-json` | the JSON editor of a structured value, in the code face | `<textarea class="jaren-form-json" rows="4">{}</textarea>` |
+| `.jaren-form-secret` | a write-only field (`renderFormView` with `secret`): its placeholder says whether a value is stored | `<div class="jaren-form-field jaren-form-secret">…</div>` |
+| `.jaren-form-configured` | the badge of a stored write-only value, in the success tint | `<span class="jaren-form-configured">configured</span>` |
+| `.jaren-form-missing` | the badge of an empty write-only value, neutral | `<span class="jaren-form-missing">not configured</span>` |
+| `.jaren-form-clear` | the label around a write-only field's clear checkbox | `<label class="jaren-form-clear"><input type="checkbox">Clear API key</label>` |
+
+The sheet shows the form's title, which the website and Studio hide inside their own cards: their copies of these rules stay theirs, scoped to their shells.
+
 ## Headless and server-side
 
 Without a `node`, the app runs headless: `getVnode()` returns the current view output for any renderer, and SSR is one composition:
@@ -424,6 +454,7 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/app/schemas/jaren-app.authoring.schema.json` | schema | — |
 | `@jarenjs/app/schemas/jaren-app.draft-07.schema.json` | schema | — |
 | `@jarenjs/app/schemas/jaren-app.schema.json` | schema | — |
+| `@jarenjs/app/styles/forms.css` | asset | — |
 | `@jarenjs/app/package.json` | metadata | — |
 | `@jarenjs/app/formula` | JavaScript | declared |
 <!--/fact-->

@@ -16,10 +16,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
-/** The site's, the exported host tokens' and every component's stylesheets. */
+/** The site's, the view and app packages' and every component's stylesheets. */
 const SHEETS = [
   'packages/website/src/styles.css',
-  ...readdirSync(join(ROOT, 'packages/view/styles')).filter((f) => f.endsWith('.css')).map((f) => `packages/view/styles/${f}`),
+  ...['view', 'app'].flatMap((name) => readdirSync(join(ROOT, 'packages', name, 'styles')).filter((f) => f.endsWith('.css')).map((f) => `packages/${name}/styles/${f}`)),
   ...readdirSync(join(ROOT, 'components')).flatMap((name) => {
     const dir = join(ROOT, 'components', name, 'styles');
     return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.css')).map((f) => `components/${name}/styles/${f}`) : [];

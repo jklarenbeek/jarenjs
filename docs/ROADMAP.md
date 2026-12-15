@@ -242,6 +242,14 @@ delete it or fix it.
   corpus in Chromium, Firefox and WebKit, with synthetic composition events,
   Firefox's automation input sequence, and synthetic composition during
   collection scroll and focused-row removal.
+- [ ] **The site and Studio keep their own form rules.** The website's
+  `styles.css` and Studio's `editor.css` each carry a copy of the
+  `jaren-form-*` rules that `@jarenjs/app/styles/forms.css` now ships (the
+  site's unscoped, Studio's scoped to its shells), and both hide the form's
+  title, which the shipped sheet shows. Adopting the shipped sheet moves
+  their cascade position and adds the rules they lack (the color, time and
+  date-time inputs, the write-only field, focus), so it is a visual change
+  that lands on the full browser matrix, not a relocation.
 
 ## @jarenjs/md
 

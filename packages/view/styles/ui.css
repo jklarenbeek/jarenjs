@@ -1,0 +1,129 @@
+/* The class vocabulary for class-built apps: a card, a toolbar, a table, a
+   badge, stack and cluster layouts, an empty state, a status line and
+   button variants, every one a `jaren-` class on host tokens only
+   (docs/DESIGN.md §2). It defines no token and no colour of its own: a
+   literal colour appears only as the fallback of a `var()`, so light and
+   dark follow whatever selects the tokens (tokens.css, tokens-system.css
+   or a host that defines the names itself). Every inline edge is a
+   logical property, so a right-to-left document mirrors without a rule of
+   its own. Focus is a visible outline on every interactive part; the one
+   movement (a pressed button) sits behind
+   `prefers-reduced-motion: no-preference`. Self-contained: no `@import`
+   and no `url()`, so a host may inject it as text. */
+
+/* layout: a vertical flow and a wrapping row */
+.jaren-stack { display: flex; flex-direction: column; gap: var(--space-3, 0.75rem); min-width: 0; }
+.jaren-stack > * { margin-block: 0; }
+.jaren-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 0.5rem); }
+.jaren-spacer { flex: 1 1 auto; }
+
+/* card */
+.jaren-card {
+  background: var(--surface, hsl(220 20% 98%)); border: 1px solid var(--border, hsl(220 14% 88%));
+  border-radius: var(--radius, 10px); padding: var(--space-4, 1rem) var(--space-5, 1.25rem);
+  color: var(--fg, hsl(224 20% 14%));
+}
+.jaren-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-4, 1rem);
+  flex-wrap: wrap; margin-block-end: var(--space-3, 0.75rem);
+}
+/* the title takes the slack, so a long one wraps inside its line rather
+   than pushing the head's action onto a second row */
+.jaren-card-head :is(h1, h2, h3, h4, h5, h6) { margin: 0; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.jaren-card-head > :last-child { margin-inline-start: auto; }
+.jaren-card p { overflow-wrap: anywhere; }
+
+/* toolbar: one row of actions over a region */
+.jaren-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2, 0.5rem);
+  padding-block: var(--space-2, 0.5rem); border-block-end: 1px solid var(--border, hsl(220 14% 88%));
+}
+
+/* table: the wrapper scrolls, so a wide table scrolls instead of cramming */
+.jaren-table-scroll {
+  overflow-x: auto; min-width: 0;
+  border: 1px solid var(--border, hsl(220 14% 88%)); border-radius: var(--radius, 10px);
+}
+.jaren-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; color: var(--fg, hsl(224 20% 14%)); }
+.jaren-table th, .jaren-table td {
+  text-align: start; padding: var(--space-2, 0.5rem) var(--space-4, 1rem);
+  border-block-end: 1px solid var(--border, hsl(220 14% 88%));
+}
+.jaren-table th {
+  background: var(--surface, hsl(220 20% 98%)); font-size: 0.78rem; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--muted, hsl(220 12% 45%));
+}
+.jaren-table tbody tr:last-child td { border-block-end: none; }
+/* a cell inside the scrolling wrapper keeps whole words: there the page is
+   already protected, and breaking anywhere would let every column shrink
+   to one character so the scroll never engages */
+.jaren-table-scroll .jaren-table :is(th, td) { overflow-wrap: normal; word-break: normal; }
+
+/* badge: a capsule label; a status badge is its tint with its ink */
+.jaren-badge {
+  display: inline-block; border-radius: 999px; padding: var(--space-1, 0.25rem) var(--space-3, 0.75rem);
+  font-size: 0.82rem; font-weight: 600;
+  background: var(--surface, hsl(220 20% 98%)); color: var(--muted, hsl(220 12% 45%));
+  border: 1px solid var(--border, hsl(220 14% 88%));
+}
+.jaren-badge-accent { background: var(--accent-soft, hsl(214 95% 93%)); color: var(--fg, hsl(224 20% 14%)); border-color: var(--accent, hsl(221 83% 53%)); }
+.jaren-badge-ok { background: var(--ok-soft, hsl(150 60% 94%)); color: var(--ok-ink, var(--ok, hsl(150 65% 28%))); border-color: var(--ok, hsl(150 65% 34%)); }
+.jaren-badge-warn { background: var(--warn-soft, hsl(48 96% 89%)); color: var(--warn-ink, var(--warn, hsl(32 90% 32%))); border-color: var(--warn, hsl(38 92% 44%)); }
+.jaren-badge-fail { background: var(--fail-soft, hsl(0 80% 96%)); color: var(--fail-ink, var(--fail, hsl(0 68% 46%))); border-color: var(--fail, hsl(0 68% 46%)); }
+
+/* status: a line of text led by a mark; the mark is the status colour, the
+   text its ink step (a light status colour is a fill, not text) */
+.jaren-status {
+  display: inline-flex; align-items: center; gap: var(--space-2, 0.5rem);
+  font-size: 0.9rem; color: var(--muted, hsl(220 12% 45%));
+}
+.jaren-status::before {
+  content: ''; flex: none; inline-size: 0.6rem; block-size: 0.6rem; border-radius: 50%;
+  background: var(--muted, hsl(220 12% 45%));
+}
+.jaren-status-ok { color: var(--ok-ink, var(--ok, hsl(150 65% 28%))); }
+.jaren-status-ok::before { background: var(--ok, hsl(150 65% 34%)); }
+.jaren-status-warn { color: var(--warn-ink, var(--warn, hsl(32 90% 32%))); }
+.jaren-status-warn::before { background: var(--warn, hsl(38 92% 44%)); }
+.jaren-status-fail { color: var(--fail-ink, var(--fail, hsl(0 68% 46%))); }
+.jaren-status-fail::before { background: var(--fail, hsl(0 68% 46%)); }
+
+/* empty state: what a region shows when it holds nothing yet */
+.jaren-empty {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2, 0.5rem);
+  padding: var(--space-8, 2rem) var(--space-5, 1.25rem); text-align: center;
+  color: var(--muted, hsl(220 12% 45%)); border: 1px dashed var(--border, hsl(220 14% 88%));
+  border-radius: var(--radius, 10px);
+}
+.jaren-empty > * { margin: 0; }
+
+/* buttons: the plain one, and the primary, danger, ghost and small variants */
+.jaren-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2, 0.5rem);
+  border: 1px solid var(--border, hsl(220 14% 88%)); border-radius: var(--radius-sm, 8px);
+  padding: var(--space-2, 0.5rem) var(--space-4, 1rem); font: inherit; font-size: 0.92rem; line-height: 1.2;
+  color: var(--fg, hsl(224 20% 14%)); background: var(--surface, hsl(220 20% 98%));
+  cursor: pointer; text-decoration: none;
+}
+.jaren-button:hover { text-decoration: none; border-color: var(--accent, hsl(221 83% 53%)); }
+.jaren-button-primary { background: var(--accent, hsl(221 83% 53%)); border-color: var(--accent, hsl(221 83% 53%)); color: var(--accent-fg, hsl(0 0% 100%)); }
+.jaren-button-primary:hover { background: var(--accent-hover, hsl(221 83% 47%)); border-color: var(--accent-hover, hsl(221 83% 47%)); }
+.jaren-button-danger { background: var(--fail-soft, hsl(0 80% 96%)); border-color: var(--fail, hsl(0 68% 46%)); color: var(--fail-ink, var(--fail, hsl(0 68% 46%))); }
+.jaren-button-danger:hover { border-color: var(--fail-ink, var(--fail, hsl(0 68% 46%))); }
+.jaren-button-ghost { background: transparent; border-color: transparent; color: var(--fg, hsl(224 20% 14%)); }
+.jaren-button-ghost:hover { background: var(--accent-soft, hsl(214 95% 93%)); border-color: transparent; }
+.jaren-button-small { padding: var(--space-1, 0.25rem) var(--space-3, 0.75rem); font-size: 0.82rem; }
+.jaren-button:disabled, .jaren-button[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+
+/* focus: a visible outline on every interactive part of the vocabulary */
+.jaren-button:focus-visible,
+.jaren-table-scroll:focus-visible,
+:where(.jaren-card, .jaren-toolbar, .jaren-empty, .jaren-stack, .jaren-cluster, .jaren-table) :focus-visible {
+  outline: 2px solid var(--accent, hsl(221 83% 53%)); outline-offset: 2px;
+}
+
+/* the one movement: a pressed button settles a pixel; reduce means none */
+@media (prefers-reduced-motion: no-preference) {
+  .jaren-button { transition: transform 80ms ease-out; }
+  .jaren-button:active:not(:disabled) { transform: translateY(1px); }
+}

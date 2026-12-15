@@ -85,6 +85,15 @@ theme and are defined once; new hues enter as tokens or not at all.
 prefix, or a listed host seam with a fallback (`--kb-inset`, `--motion-ease-loop`);
 `test/website/tokens.test.js` holds the site to importing it.
 
+Two shipped class sheets read these names and nothing else, for a host that builds its
+screens from classes: `@jarenjs/view/styles/ui.css` (card, toolbar, table, badge, stack and
+cluster, empty state, status, buttons) and `@jarenjs/app/styles/forms.css` (every
+`jaren-form-*` class the form renderers emit). They have no dark rule of their own, a
+literal colour only as a `var()` fallback, logical inline edges, a visible focus outline
+and movement only under `prefers-reduced-motion: no-preference`; `test/view/ui-stylesheet.test.js`
+and `test/app/forms-stylesheet.test.js` hold them to it, and `test/website/css-logical.test.js`
+to their logical edges.
+
 ## 3. Spacing, radii, layout
 
 - **4 px-base spacing scale**: `--space-1` 0.25rem, `-2` 0.5, `-3` 0.75, `-4` 1,

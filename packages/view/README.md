@@ -328,6 +328,50 @@ How dark is selected:
 
 The family stacks name Inter and JetBrains Mono first; the file loads no fonts, so a host that wants those faces serves them itself. The component stylesheets' own chrome follows the same three selections: their dark rules key on `.dark` or `[data-theme="dark"]`, and `tokens-system.css` reaches them through the `--jaren-scheme` property it sets on the root (read with a container style query; an engine without those keeps that chrome light and the tokens dark).
 
+### Class-built apps — `@jarenjs/view/styles/ui.css`
+
+A view that names classes instead of carrying a stylesheet of its own gets a small vocabulary here: layout, a card, a toolbar, a table, a badge, a status line, an empty state and buttons. The sheet sits beside the token file because it reads nothing else: every colour, radius, font and step is a [host token](#host-tokens--jarenjsviewstylestokenscss), so light and dark follow whatever selects the tokens and the sheet itself has no dark rule. Its rules:
+
+- a literal colour appears only as the fallback of a `var()`, the token file's light value, so the sheet renders in a host that defines some of the names and not others (a status text reads `var(--ok-ink, var(--ok, …))`, falling back to the base colour where a host has no `-ink` step);
+- every inline edge is a logical property (`margin-inline-start`, `border-block-end`, `text-align: start`), so a right-to-left document mirrors without a rule of its own;
+- every interactive part shows a 2px accent outline on `:focus-visible`;
+- the one movement, a pressed button settling a pixel, sits behind `prefers-reduced-motion: no-preference`;
+- every class carries the `jaren-` prefix, so the sheet cannot restyle a host's own `.card` or `.badge`;
+- it has no `@import` and no `url()`, so a host may inject its text into a document as it is.
+
+```javascript
+import '@jarenjs/view/styles/tokens.css';
+import '@jarenjs/view/styles/ui.css';
+```
+
+| Class | What it is | Example |
+|---|---|---|
+| `.jaren-stack` | a vertical flow with a gap between its children | `<div class="jaren-stack">…</div>` |
+| `.jaren-cluster` | a wrapping row of items, centred on one line | `<div class="jaren-cluster">…</div>` |
+| `.jaren-spacer` | takes the free space in a row, pushing what follows to the end | `<span class="jaren-spacer"></span>` |
+| `.jaren-card` | a bordered surface with the card radius and padding | `<section class="jaren-card">…</section>` |
+| `.jaren-card-head` | a card's title row: the heading takes the slack, the last child sits at the end | `<header class="jaren-card-head"><h3>Orders</h3><button class="jaren-button">New</button></header>` |
+| `.jaren-toolbar` | one wrapping row of actions with a rule beneath | `<div class="jaren-toolbar" role="toolbar">…</div>` |
+| `.jaren-table-scroll` | a bordered wrapper that scrolls a wide table sideways | `<div class="jaren-table-scroll" tabindex="0"><table class="jaren-table">…</table></div>` |
+| `.jaren-table` | a full-width table with ruled rows and a muted header | `<table class="jaren-table">…</table>` |
+| `.jaren-badge` | a capsule label, neutral | `<span class="jaren-badge">draft</span>` |
+| `.jaren-badge-accent` | the badge in the accent tint | `<span class="jaren-badge jaren-badge-accent">new</span>` |
+| `.jaren-badge-ok` | the badge in the success tint and ink | `<span class="jaren-badge jaren-badge-ok">paid</span>` |
+| `.jaren-badge-warn` | the badge in the warning tint and ink | `<span class="jaren-badge jaren-badge-warn">due</span>` |
+| `.jaren-badge-fail` | the badge in the failure tint and ink | `<span class="jaren-badge jaren-badge-fail">refused</span>` |
+| `.jaren-status` | a line of text led by a round mark, neutral | `<span class="jaren-status">idle</span>` |
+| `.jaren-status-ok` | the status in the success colour | `<span class="jaren-status jaren-status-ok">synced</span>` |
+| `.jaren-status-warn` | the status in the warning colour | `<span class="jaren-status jaren-status-warn">behind</span>` |
+| `.jaren-status-fail` | the status in the failure colour | `<span class="jaren-status jaren-status-fail">offline</span>` |
+| `.jaren-empty` | what a region shows while it holds nothing: centred, muted, a dashed edge | `<div class="jaren-empty"><p>No orders yet</p></div>` |
+| `.jaren-button` | a button (or a link drawn as one) on the surface | `<button class="jaren-button">Cancel</button>` |
+| `.jaren-button-primary` | the button in the solid accent, with its text colour | `<button class="jaren-button jaren-button-primary">Save</button>` |
+| `.jaren-button-danger` | the button in the failure tint and ink | `<button class="jaren-button jaren-button-danger">Delete</button>` |
+| `.jaren-button-ghost` | the button without a surface or an edge until hovered | `<button class="jaren-button jaren-button-ghost">More</button>` |
+| `.jaren-button-small` | the button one step smaller | `<button class="jaren-button jaren-button-small">Edit</button>` |
+
+A disabled button (`disabled`, or `aria-disabled="true"` on a link) is dimmed. The form chrome that `@jarenjs/app` renders has its own sheet beside the renderer, [`@jarenjs/app/styles/forms.css`](../app/README.md#the-forms-stylesheet--jarenjsappstylesformscss), because the `jaren-form-*` classes are the app renderer's output and this package knows nothing about forms.
+
 ## Performance contract
 
 The patcher's first check is `oldVnode === newVnode` — a reference-equal subtree is skipped in O(1), unexamined. This is designed to meet the JSLT engine's structural sharing and its `memo` option (an unchanged input subtree flows to the output by reference; `@jarenjs/app` compiles every view with `memo: true`), so views re-render in time proportional to what changed, not to the size of the page. Vnodes are never mutated or annotated by the renderer: frozen documents, cached documents and shared subtrees are always safe.
@@ -364,6 +408,7 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/view/schemas/jaren-vnode.schema.json` | schema | — |
 | `@jarenjs/view/styles/tokens.css` | asset | — |
 | `@jarenjs/view/styles/tokens-system.css` | asset | — |
+| `@jarenjs/view/styles/ui.css` | asset | — |
 | `@jarenjs/view/package.json` | metadata | — |
 <!--/fact-->
 
