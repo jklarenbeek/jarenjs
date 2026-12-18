@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { parseIcal, createIcalReader, IcalError, JoslLimitError } from '@jarenjs/josl/ical';
 import { IcalMachine } from '../../packages/josl/src/ical-machine.js';
 import { physicalLines, unfold } from './ical-reader.js';
+import { growthRatio } from '../lib/growth.js';
 
 const DIR = fileURLToPath(new URL('./fixtures/ical/', import.meta.url));
 const enc = new TextEncoder();
@@ -287,19 +288,10 @@ describe('ical reader: hostile input, refused within its limit', () => {
     const calendarOf = (/** @type {number} */ n) => cal(Array.from({ length: n }, (_, i) =>
       ['BEGIN:VEVENT', `UID:e${i}`, 'DTSTAMP:20260101T000000Z', `DTSTART:202603${String(1 + (i % 28)).padStart(2, '0')}T090000Z`, 'DURATION:PT1H',
         `SUMMARY:Event ${i}\\, with text`, 'X-A:1', 'END:VEVENT']).flat());
-    const small = calendarOf(500);
-    const large = calendarOf(4000);
-    const time = (/** @type {string} */ text) => {
-      const runs = [];
-      for (let i = 0; i < 7; i++) {
-        const start = performance.now();
-        parseIcal(text);
-        runs.push(performance.now() - start);
-      }
-      return runs.sort((a, b) => a - b)[3];
-    };
-    time(small);
-    const ratio = time(large) / time(small);
+    // linear is about 8x, a rescan per line about 64x; a loaded host only
+    // slows a run down, so the fastest of alternating runs stays near 8x
+    // and the limit can stay at 16, far under the quadratic side
+    const ratio = growthRatio(parseIcal, calendarOf(500), calendarOf(4000), { limit: 16 });
     assert.ok(ratio < 16, `8x the input took ${ratio.toFixed(1)}x the time`);
   });
 });
