@@ -567,6 +567,8 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/core/schemas/assign/problem.schema.json` | schema | — |
 | `@jarenjs/core/schemas/calendar/rrule.schema.json` | schema | — |
 | `@jarenjs/core/schemas/calendar/temporal.schema.json` | schema | — |
+| `@jarenjs/core/schemas/recorder/signals-1.schema.json` | schema | — |
+| `@jarenjs/core/schemas/recorder/steps-1.schema.json` | schema | — |
 | `@jarenjs/core/stats` | JavaScript | declared |
 | `@jarenjs/core/string` | JavaScript | declared |
 | `@jarenjs/core/text` | JavaScript | declared |
@@ -616,6 +618,7 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/core/virtual` | JavaScript | declared |
 | `@jarenjs/core/range` | JavaScript | declared |
 | `@jarenjs/core/route` | JavaScript | declared |
+| `@jarenjs/core/recorder` | JavaScript | declared |
 | `@jarenjs/core/retry` | JavaScript | declared |
 | `@jarenjs/core/schedule` | JavaScript | declared |
 | `@jarenjs/core/check` | JavaScript | declared |
@@ -634,6 +637,10 @@ See [lexical search](docs/SEARCH.md) for the opt-in resident ranker and bounded 
 [Bounded scheduling and retry](docs/SCHEDULING.md) describes `core/schedule` and
 `core/retry`: fair per-scope admission, drained shutdown, shared attempt budgets
 and explicit strict/AI/contract compatibility policies.
+
+[Recording steps and daily counts](docs/RECORDER.md) describes `core/recorder`:
+names from a fixed list, kept and sent only after permission, as the latest
+steps in order and as counts per day, with no place for free text.
 
 ## Checks and guarded editing
 

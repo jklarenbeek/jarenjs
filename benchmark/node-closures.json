@@ -113,6 +113,7 @@
     "@jarenjs/core/process-node": {"modules":1,"byPackage":{"core":1},"heapBytes":765848,"heapSpreadBytes":72},
     "@jarenjs/core/random": {"modules":1,"byPackage":{"core":1},"heapBytes":89840,"heapSpreadBytes":0},
     "@jarenjs/core/range": {"modules":10,"byPackage":{"core":10},"heapBytes":687656,"heapSpreadBytes":0},
+    "@jarenjs/core/recorder": {"modules":1,"byPackage":{"core":1},"heapBytes":90752,"heapSpreadBytes":0},
     "@jarenjs/core/retry": {"modules":9,"byPackage":{"core":9},"heapBytes":650824,"heapSpreadBytes":0},
     "@jarenjs/core/route": {"modules":10,"byPackage":{"core":10},"heapBytes":701912,"heapSpreadBytes":0},
     "@jarenjs/core/runtime": {"modules":1,"byPackage":{"core":1},"heapBytes":102432,"heapSpreadBytes":0},

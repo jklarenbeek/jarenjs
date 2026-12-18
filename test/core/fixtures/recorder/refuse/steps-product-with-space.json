@@ -1,0 +1,22 @@
+{
+  "format": "steps/1",
+  "product": "my kiosk",
+  "version": "1.4.0",
+  "steps": [
+    [
+      "order.open",
+      "finished",
+      0
+    ],
+    [
+      "order.pay",
+      "started",
+      12
+    ],
+    [
+      "order.pay",
+      "failed",
+      3
+    ]
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "name": "@jarenjs/core",
   "private": false,
-  "version": "0.276.0",
+  "version": "0.277.0",
   "type": "module",
   "main": "./src/index.js",
   "types": "./dist/types/index.d.ts",
@@ -210,6 +210,10 @@
     "./route": {
       "types": "./dist/types/route.d.ts",
       "default": "./src/route.js"
+    },
+    "./recorder": {
+      "types": "./dist/types/recorder.d.ts",
+      "default": "./src/recorder.js"
     },
     "./retry": {
       "types": "./dist/types/retry.d.ts",

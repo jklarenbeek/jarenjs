@@ -1,0 +1,14 @@
+{
+  "format": "signals/1",
+  "product": "kiosk",
+  "version": "1.4.0",
+  "day": "2027-01-14",
+  "counts": [
+    [
+      "order.pay",
+      "started",
+      9,
+      "It does not work"
+    ]
+  ]
+}

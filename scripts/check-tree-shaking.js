@@ -1464,6 +1464,17 @@ if (Object.keys(hostPrimitives.metafile.inputs).some(file => file.endsWith('/pro
   throw new Error('Pure core browser imports resolved the optional Node process executor.');
 console.log('Browser host primitives exclude the Node process executor.');
 
+// The recorder belongs in an app's first download: one module that imports
+// nothing, held to the size its reference page promises.
+const recorder = await build({ stdin: { contents: "export { createRecorder } from '@jarenjs/core/recorder';", resolveDir: process.cwd() },
+  bundle: true, write: false, minify: true, metafile: true, platform: 'browser', format: 'esm' });
+const recorderModules = Object.keys(recorder.metafile.inputs).filter((file) => file !== '<stdin>');
+if (recorderModules.length !== 1 || !recorderModules[0].endsWith('packages/core/src/recorder.js'))
+  throw new Error(`The recorder bundles more than itself: ${recorderModules.join(', ')}`);
+const recorderGzip = gzipSync(recorder.outputFiles[0].contents, { level: 9 }).length;
+if (recorderGzip > 1500) throw new Error(`The recorder grew to ${recorderGzip} gzipped bytes; its page promises 1,500.`);
+console.log(`Recorder bundles alone (${recorder.outputFiles[0].contents.length} bytes, ${recorderGzip} gzipped).`);
+
 // Node does not tree-shake. A server that imports a subpath loads every
 // module the subpath's static import graph names and holds them for the
 // life of the process, so the bundles above are a bundler's price and not

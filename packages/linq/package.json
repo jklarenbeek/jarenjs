@@ -1,7 +1,7 @@
 {
   "name": "@jarenjs/linq",
   "private": false,
-  "version": "0.276.0",
+  "version": "0.277.0",
   "type": "module",
   "main": "./src/index.js",
   "types": "./types/index.d.ts",
@@ -108,13 +108,13 @@
     "prepack": "npm run build:types"
   },
   "dependencies": {
-    "@jarenjs/core": "0.276.0",
-    "@jarenjs/json": "0.276.0"
+    "@jarenjs/core": "0.277.0",
+    "@jarenjs/json": "0.277.0"
   },
   "peerDependencies": {
-    "@jarenjs/db": "0.276.0",
-    "@jarenjs/formats": "0.276.0",
-    "@jarenjs/validate": "0.276.0"
+    "@jarenjs/db": "0.277.0",
+    "@jarenjs/formats": "0.277.0",
+    "@jarenjs/validate": "0.277.0"
   },
   "peerDependenciesMeta": {
     "@jarenjs/db": {

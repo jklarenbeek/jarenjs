@@ -1,0 +1,23 @@
+{
+  "format": "signals/1",
+  "product": "kiosk",
+  "version": "1.4.0",
+  "day": "2027-01-14T09:30:00Z",
+  "counts": [
+    [
+      "order.pay",
+      "started",
+      9
+    ],
+    [
+      "order.pay",
+      "finished",
+      6
+    ],
+    [
+      "order.pay",
+      "helped",
+      2
+    ]
+  ]
+}

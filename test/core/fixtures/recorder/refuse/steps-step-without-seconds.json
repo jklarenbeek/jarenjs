@@ -1,0 +1,11 @@
+{
+  "format": "steps/1",
+  "product": "kiosk",
+  "version": "1.4.0",
+  "steps": [
+    [
+      "order.open",
+      "finished"
+    ]
+  ]
+}
