@@ -95,6 +95,7 @@
     "@jarenjs/core/integer": {"modules":6,"byPackage":{"core":6},"heapBytes":285672,"heapSpreadBytes":0},
     "@jarenjs/core/math": {"modules":13,"byPackage":{"core":13},"heapBytes":577136,"heapSpreadBytes":0},
     "@jarenjs/core/math/decimal": {"modules":1,"byPackage":{"core":1},"heapBytes":156232,"heapSpreadBytes":0,"wildcard":"./math/*"},
+    "@jarenjs/core/math/divisor": {"modules":1,"byPackage":{"core":1},"heapBytes":126896,"heapSpreadBytes":0,"wildcard":"./math/*"},
     "@jarenjs/core/math/float64": {"modules":1,"byPackage":{"core":1},"heapBytes":189408,"heapSpreadBytes":0,"wildcard":"./math/*"},
     "@jarenjs/core/math/format": {"modules":2,"byPackage":{"core":2},"heapBytes":200432,"heapSpreadBytes":0,"wildcard":"./math/*"},
     "@jarenjs/core/math/index": {"modules":13,"byPackage":{"core":13},"heapBytes":622304,"heapSpreadBytes":0,"wildcard":"./math/*"},
