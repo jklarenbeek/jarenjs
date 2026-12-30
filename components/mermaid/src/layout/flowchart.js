@@ -11,7 +11,7 @@
  */
 
 import { measureText } from '@jarenjs/view/helpers';
-import { coord as round } from '../utils.js';
+import { appendTo, coord as round } from '../utils.js';
 import { readLabel, lineText, appendRun, labelWidth } from '../label-text.js';
 
 import { resolveNodeStyles } from '../styles.js';
@@ -1352,18 +1352,13 @@ function reduceCrossings(ranks, maxRank, chains, rankOf, clusterOf) {
   const above = new Map();
   /** @type {Map<string, string[]>} */
   const below = new Map();
-  const link = (/** @type {Map<string, string[]>} */ map, /** @type {string} */ key, /** @type {string} */ other) => {
-    const list = map.get(key);
-    if (list === undefined) map.set(key, [other]);
-    else list.push(other);
-  };
   for (const chain of chains) {
     if (chain === null) continue;
     for (let k = 1; k < chain.length; k++) {
       const [u, v] = rankOf(chain[k - 1]) < rankOf(chain[k]) ? [chain[k - 1], chain[k]] : [chain[k], chain[k - 1]];
       segments[rankOf(u)].push([u, v]);
-      link(below, u, v);
-      link(above, v, u);
+      appendTo(below, u, v);
+      appendTo(above, v, u);
     }
   }
   const count = (/** @type {string[][]} */ layers) => {

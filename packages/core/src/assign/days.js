@@ -12,11 +12,12 @@
  * @module
  */
 
+import { isPlainOptions } from '../object.js';
 import { bindFloating, splitByCivilDay } from '../calendar/bind.js';
 import { dateValue } from '../calendar/model.js';
 import { admitPolicy, admitProvider, identityOf, providerOf } from '../calendar/resolve.js';
 import { AssignError } from './errors.js';
-import { isRecord, pointer } from './model.js';
+import { pointer } from './model.js';
 import { DAY_SEAMS } from './seam.js';
 
 /** @typedef {'rfc5545' | 'later' | 'reject'} DayPolicy */
@@ -71,7 +72,7 @@ function optionOf(admit, path) {
  * scoreAssignment(problem, ruleSet, assignments, { days });
  */
 export function civilDays(options) {
-  if (!isRecord(options)) throw new AssignError('JN0015', 'civilDays takes { zoneProvider or runtime, policy }', '/options');
+  if (!isPlainOptions(options)) throw new AssignError('JN0015', 'civilDays takes { zoneProvider or runtime, policy }', '/options');
   for (const key of Object.keys(options))
     if (!MEMBERS.includes(key)) throw new AssignError('JN0015', `${key} is not a civilDays option`, `/options/${pointer(key)}`);
   const policy = /** @type {DayPolicy} */ (optionOf(() => admitPolicy(options.policy), '/options/policy'));

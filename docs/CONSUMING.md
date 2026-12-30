@@ -226,22 +226,22 @@ included.
 <!--fact:closure.contract-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 142 | core 74, validate 31, json 24, contract 13 | 6.5 |
+| `.` | 143 | core 75, validate 31, json 24, contract 13 | 6.5 |
 | `./app` | 30 | core 12, contract 9, json 9 | 1.5 |
 | `./auth-node` | 11 | core 8, contract 3 | 1.3 |
-| `./client` | 85 | core 38, validate 26, contract 13, json 8 | 3.7 |
+| `./client` | 86 | core 39, validate 26, contract 13, json 8 | 3.7 |
 | `./command` | 24 | core 12, json 7, contract 5 | 1.3 |
 | `./continuation-node` | 20 | core 10, json 7, contract 3 | 1.6 |
-| `./core` | 82 | core 36, validate 27, contract 11, json 8 | 3.6 |
-| `./diff` | 143 | core 74, validate 31, json 24, contract 14 | 7.1 |
+| `./core` | 83 | core 37, validate 27, contract 11, json 8 | 3.6 |
+| `./diff` | 144 | core 75, validate 31, json 24, contract 14 | 7.1 |
 | `./fetch` | 11 | core 8, contract 3 | 0.7 |
 | `./http` | 46 | contract 17, core 16, json 7, validate 6 | 2.1 |
 | `./ledger` | 12 | core 9, contract 3 | 0.8 |
 | `./local` | 19 | core 10, contract 9 | 1.2 |
 | `./node` | 13 | core 9, contract 4 | 0.8 |
 | `./port` | 27 | contract 15, core 12 | 1.4 |
-| `./project` | 177 | core 84, json 42, validate 32, contract 14, emit 5 | 9.7 |
-| `./provider` | 115 | core 75, json 32, contract 8 | 4.7 |
+| `./project` | 178 | core 85, json 42, validate 32, contract 14, emit 5 | 9.7 |
+| `./provider` | 116 | core 76, json 32, contract 8 | 4.7 |
 | `./stream` | 16 | core 11, contract 5 | 1.1 |
 | `./webmcp` | 1 | contract 1 | 0.1 |
 <!--/fact-->
@@ -251,26 +251,26 @@ included.
 <!--fact:closure.db-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 231 | db 102, core 88, json 35, validate 6 | 14.2 |
+| `.` | 232 | db 102, core 89, json 35, validate 6 | 14.2 |
 | `./app` | 1 | db 1 | 0.1 |
-| `./async-live` | 144 | core 64, db 51, json 23, validate 6 | 8.6 |
-| `./bun` | 138 | core 63, db 46, json 23, validate 6 | 7.1 |
-| `./entity` | 139 | core 63, db 45, json 25, validate 6 | 8.0 |
-| `./model` | 127 | core 63, db 35, json 23, validate 6 | 6.7 |
-| `./node` | 139 | core 63, db 47, json 23, validate 6 | 7.5 |
-| `./node-pool` | 137 | core 63, db 45, json 23, validate 6 | 7.0 |
-| `./node-process` | 133 | core 63, db 41, json 23, validate 6 | 6.9 |
-| `./node-worker` | 133 | core 63, db 41, json 23, validate 6 | 6.9 |
-| `./postgres` | 132 | core 63, db 46, json 23 | 6.1 |
-| `./query` | 140 | core 63, db 48, json 23, validate 6 | 8.5 |
-| `./relational` | 131 | core 63, db 39, json 23, validate 6 | 6.9 |
-| `./schedules` | 46 | core 29, db 11, json 6 | 2.2 |
-| `./search` | 96 | core 67, json 23, db 6 | 4.4 |
-| `./temporals` | 218 | db 89, core 88, json 35, validate 6 | 13.5 |
-| `./trigger-rules` | 129 | core 63, db 37, json 23, validate 6 | 6.9 |
+| `./async-live` | 145 | core 65, db 51, json 23, validate 6 | 8.6 |
+| `./bun` | 139 | core 64, db 46, json 23, validate 6 | 7.1 |
+| `./entity` | 140 | core 64, db 45, json 25, validate 6 | 8.0 |
+| `./model` | 128 | core 64, db 35, json 23, validate 6 | 6.7 |
+| `./node` | 140 | core 64, db 47, json 23, validate 6 | 7.5 |
+| `./node-pool` | 138 | core 64, db 45, json 23, validate 6 | 6.9 |
+| `./node-process` | 134 | core 64, db 41, json 23, validate 6 | 6.9 |
+| `./node-worker` | 134 | core 64, db 41, json 23, validate 6 | 6.9 |
+| `./postgres` | 133 | core 64, db 46, json 23 | 6.1 |
+| `./query` | 141 | core 64, db 48, json 23, validate 6 | 8.5 |
+| `./relational` | 132 | core 64, db 39, json 23, validate 6 | 6.8 |
+| `./schedules` | 59 | core 42, db 11, json 6 | 2.6 |
+| `./search` | 97 | core 68, json 23, db 6 | 4.4 |
+| `./temporals` | 219 | core 89, db 89, json 35, validate 6 | 13.5 |
+| `./trigger-rules` | 130 | core 64, db 37, json 23, validate 6 | 6.9 |
 | `./typed` | 1 | db 1 | 0.1 |
-| `./wasm` | 109 | core 62, db 24, json 23 | 5.3 |
-| `./worker-endpoint` | 143 | core 63, db 51, json 23, validate 6 | 7.7 |
+| `./wasm` | 110 | core 63, db 24, json 23 | 5.3 |
+| `./worker-endpoint` | 144 | core 64, db 51, json 23, validate 6 | 7.7 |
 <!--/fact-->
 
 **`@jarenjs/linq`**
@@ -278,15 +278,15 @@ included.
 <!--fact:closure.linq-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 96 | core 62, json 23, linq 11 | 4.6 |
+| `.` | 97 | core 63, json 23, linq 11 | 4.6 |
 | `./app` | 24 | linq 16, core 8 | 1.2 |
 | `./authoring` | 15 | core 8, linq 7 | 1.0 |
 | `./charts` | 15 | core 8, linq 7 | 1.0 |
 | `./contract` | 20 | core 10, linq 10 | 1.2 |
-| `./db` | 305 | db 102, core 101, json 38, validate 30, linq 27, formats 7 | 16.9 |
+| `./db` | 306 | core 102, db 102, json 38, validate 30, linq 27, formats 7 | 16.9 |
 | `./flow` | 19 | linq 11, core 8 | 1.1 |
 | `./forms` | 21 | linq 13, core 8 | 1.3 |
-| `./formula` | 93 | core 62, json 26, linq 5 | 4.3 |
+| `./formula` | 94 | core 63, json 26, linq 5 | 4.3 |
 | `./jslt` | 17 | linq 9, core 8 | 1.1 |
 | `./jtlt` | 15 | core 8, linq 7 | 1.0 |
 | `./messages` | 16 | core 9, linq 7 | 1.1 |
@@ -301,23 +301,23 @@ included.
 <!--fact:closure.json-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 90 | core 62, json 28 | 4.1 |
+| `.` | 91 | core 63, json 28 | 4.1 |
 | `./basic` | 3 | json 2, core 1 | 0.2 |
 | `./canonical` | 17 | core 10, json 7 | 0.9 |
-| `./formula` | 88 | core 62, json 26 | 4.0 |
-| `./formula/batch` | 89 | core 62, json 27 | 4.0 |
-| `./formula/migrate` | 91 | core 62, json 29 | 4.4 |
-| `./jslt` | 105 | core 73, json 32 | 4.4 |
-| `./jtlt` | 110 | core 73, json 37 | 4.5 |
+| `./formula` | 89 | core 63, json 26 | 4.0 |
+| `./formula/batch` | 90 | core 63, json 27 | 4.0 |
+| `./formula/migrate` | 92 | core 63, json 29 | 4.4 |
+| `./jslt` | 106 | core 74, json 32 | 4.4 |
+| `./jtlt` | 111 | core 74, json 37 | 4.5 |
 | `./node` | 18 | core 10, json 8 | 1.3 |
 | `./patch` | 18 | core 10, json 8 | 1.0 |
 | `./path` | 18 | core 11, json 7 | 1.0 |
 | `./pointer` | 16 | core 10, json 6 | 0.9 |
-| `./query` | 85 | core 62, json 23 | 3.9 |
+| `./query` | 86 | core 63, json 23 | 3.9 |
 | `./query/calendar` | 36 | core 28, json 8 | 2.0 |
-| `./rules` | 90 | core 62, json 28 | 4.1 |
+| `./rules` | 91 | core 63, json 28 | 4.1 |
 | `./write` | 20 | core 11, json 9 | 1.1 |
-| `./xquery` | 87 | core 62, json 25 | 4.3 |
+| `./xquery` | 88 | core 63, json 25 | 4.3 |
 <!--/fact-->
 
 **`@jarenjs/validate`**
@@ -325,15 +325,15 @@ included.
 <!--fact:closure.validate-->
 | Subpath | Modules | By package | Live heap MiB |
 |---|---:|---|---:|
-| `.` | 126 | core 73, validate 29, json 24 | 5.7 |
-| `./core` | 68 | core 35, validate 26, json 7 | 3.0 |
-| `./load` | 41 | core 24, validate 11, json 6 | 1.9 |
-| `./normalize` | 129 | core 73, validate 32, json 24 | 6.0 |
-| `./normalize/core` | 70 | core 35, validate 28, json 7 | 3.3 |
-| `./output` | 42 | core 25, validate 11, json 6 | 2.0 |
-| `./query` | 126 | core 73, validate 29, json 24 | 5.7 |
+| `.` | 127 | core 74, validate 29, json 24 | 5.7 |
+| `./core` | 69 | core 36, validate 26, json 7 | 3.0 |
+| `./load` | 42 | core 25, validate 11, json 6 | 1.9 |
+| `./normalize` | 130 | core 74, validate 32, json 24 | 6.0 |
+| `./normalize/core` | 71 | core 36, validate 28, json 7 | 3.3 |
+| `./output` | 43 | core 26, validate 11, json 6 | 2.0 |
+| `./query` | 127 | core 74, validate 29, json 24 | 5.7 |
 | `./references` | 24 | core 12, json 6, validate 6 | 1.1 |
-| `./strict-profile` | 129 | core 73, validate 32, json 24 | 6.2 |
+| `./strict-profile` | 130 | core 74, validate 32, json 24 | 6.2 |
 <!--/fact-->
 
 **`@jarenjs/core`**
@@ -353,8 +353,8 @@ included.
 | `./checksum` | 1 | core 1 | 0.1 |
 | `./chunk` | 1 | core 1 | 0.1 |
 | `./color` | 1 | core 1 | 0.1 |
-| `./convert` | 5 | core 5 | 0.2 |
-| `./dates` | 13 | core 13 | 0.7 |
+| `./convert` | 6 | core 6 | 0.2 |
+| `./dates` | 13 | core 13 | 0.6 |
 | `./errors` | 1 | core 1 | 0.1 |
 | `./finance` | 10 | core 10 | 0.3 |
 | `./float` | 6 | core 6 | 0.3 |
@@ -362,7 +362,7 @@ included.
 | `./geo` | 22 | core 22 | 0.9 |
 | `./guarded` | 5 | core 5 | 0.3 |
 | `./integer` | 6 | core 6 | 0.3 |
-| `./math` | 12 | core 12 | 0.5 |
+| `./math` | 13 | core 13 | 0.6 |
 | `./message` | 9 | core 9 | 0.6 |
 | `./model` | 9 | core 9 | 0.6 |
 | `./number` | 1 | core 1 | 0.1 |

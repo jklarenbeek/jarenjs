@@ -5,13 +5,8 @@
  * clear error.
  */
 
+import { gcd } from '../math/divisor.js';
 import { DIMENSIONS, UNIT_INDEX, EXACT_FACTORS, ratioToNumber } from './registry.js';
-
-/** @param {bigint} a @param {bigint} b @returns {bigint} */
-function gcd(a, b) {
-  while (b !== 0n) [a, b] = [b, a % b];
-  return a < 0n ? -a : a;
-}
 
 /**
  * The exact ratio of one unit to another, by `from` then `to`: a reduced

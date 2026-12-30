@@ -56,7 +56,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 
@@ -584,6 +584,18 @@ try {
       .trim().split('\n').pop();
     tarballs.set(name, join(tarballDir, /** @type {string} */ (out)));
   }
+
+  // the MIT notice goes with every copy, so each archive carries the repository's own text
+  const licence = readFileSync(join(root, 'LICENSE'), 'utf8');
+  const without = packages.filter(({ dir, name }) => {
+    const listed = execFileSync('tar', ['-tzf', `tarballs/${basename(/** @type {string} */ (tarballs.get(name)))}`], { cwd: work, encoding: 'utf8' });
+    return !listed.split(/\r?\n/).includes('package/LICENSE') || readFileSync(join(root, dir, 'LICENSE'), 'utf8') !== licence;
+  });
+  if (without.length > 0) {
+    failures++;
+    console.error(`✗ archives without the repository's LICENSE: ${without.map((entry) => entry.name).join(', ')}`);
+  }
+  else console.log(`✓ the LICENSE is in all ${packages.length} archives`);
 
   for (const { name, pkg, dir } of packages) {
     const consumerDir = join(work, name.replace('/', '__'));

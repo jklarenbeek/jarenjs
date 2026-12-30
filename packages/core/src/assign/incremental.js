@@ -7,12 +7,12 @@
  */
 
 import { AssignError } from './errors.js';
-import { admitAssignmentList, compareAssignments, idOf, indexOfProblem, isRecord, pointer } from './model.js';
+import { admitAssignmentList, compareAssignments, idOf, indexOfProblem, pointer } from './model.js';
 import { ruleSetOf } from './rules.js';
 import { AssignView, EvaluationContext, groupRows, timeOrder } from './view.js';
 import { daysOfList, zonelessOf } from './day-table.js';
 import { evaluateUnit, limitsOf, noZoneOf, provenanceOf, scoreAssignment, scoreOf, seamOf, unitsOf, unknownOf } from './score.js';
-import { stableStringify } from '../object.js';
+import { isPlainOptions, stableStringify } from '../object.js';
 import { fnv1a } from '../string.js';
 
 /** @typedef {import('./model.js').ProblemIndex} ProblemIndex */
@@ -218,7 +218,7 @@ function targetOf(index, record, member, path) {
  * @returns {Record<string, unknown> & { op: keyof typeof EDIT_MEMBERS }}
  */
 function editOf(edit) {
-  if (!isRecord(edit)) throw new AssignError('JN0023', 'an edit is { op, ... }', '/edit');
+  if (!isPlainOptions(edit)) throw new AssignError('JN0023', 'an edit is { op, ... }', '/edit');
   const op = edit.op;
   if (typeof op !== 'string' || !Object.hasOwn(EDIT_MEMBERS, op))
     throw new AssignError('JN0023', `${JSON.stringify(op)} is not assign, unassign, move, swap or revise`, '/edit/op');
@@ -771,7 +771,7 @@ function changeOf(state, edit) {
     const targets = [];
     for (const name of ['a', 'b']) {
       const value = edit[name];
-      if (!isRecord(value)) throw new AssignError('JN0023', `${name} is { task, slot, resource }`, `/edit/${name}`);
+      if (!isPlainOptions(value)) throw new AssignError('JN0023', `${name} is { task, slot, resource }`, `/edit/${name}`);
       for (const key of Object.keys(value))
         if (key !== 'task' && key !== 'slot' && key !== 'resource') throw new AssignError('JN0023', `${key} is not a member of a swapped assignment`, `/edit/${name}/${pointer(key)}`);
       targets.push(targetOf(index, value, 'resource', `/edit/${name}`));

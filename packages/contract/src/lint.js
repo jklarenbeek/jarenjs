@@ -30,6 +30,7 @@
  */
 
 import { isJsonObject } from '@jarenjs/core/object';
+import { escapePointerToken } from '@jarenjs/core/string';
 
 import { followRef } from './compile.js';
 import { compileContract } from './compile-query.js';
@@ -58,9 +59,6 @@ export const LINT_RULES = Object.freeze(['read-query-on-body-method', 'body-limi
 /** Methods that carry a request body. */
 const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
-/** @param {string} s */
-const token = (s) => s.replaceAll('~', '~0').replaceAll('/', '~1');
-
 /**
  * Check a compiled contract (or a document, compiled first).
  * @param {Contract | Record<string, unknown>} contract
@@ -82,7 +80,7 @@ export function lintContract(contract) {
   for (let i = 0; i < contract.ids.length; i++) {
     const op = contract.operations[contract.ids[i]];
     const declared = contract.doc.operations[op.id];
-    const base = `/operations/${token(op.id)}`;
+    const base = `/operations/${escapePointerToken(op.id)}`;
     readQueryOnBodyMethod(op, declared, base, findings);
     bodyLimitUnsatisfiable(op, contract, base, findings);
     bodyLimitExceedable(op, contract, base, findings);
@@ -168,7 +166,7 @@ function bodyLimitExceedable(op, contract, base, findings) {
   /** @type {{ path: string, length: number } | null} */
   let widest = null;
   for (const m of members) {
-    const found = widestString(properties[m], `/${token(m)}`, scope, 0);
+    const found = widestString(properties[m], `/${escapePointerToken(m)}`, scope, 0);
     if (found !== null && (widest === null || found.length > widest.length)) widest = found;
   }
   const limit = op.policy.limits.maxBodyBytes;
@@ -256,7 +254,7 @@ function widestString(schema, path, scope, depth) {
     consider({ path, length: schema.maxLength });
   }
   if (isJsonObject(schema.properties)) {
-    for (const [name, member] of Object.entries(schema.properties)) consider(widestString(member, `${path}/${token(name)}`, scope, depth + 1));
+    for (const [name, member] of Object.entries(schema.properties)) consider(widestString(member, `${path}/${escapePointerToken(name)}`, scope, depth + 1));
   }
   if (isJsonObject(schema.items)) consider(widestString(schema.items, `${path}/0`, scope, depth + 1));
   for (const key of ['anyOf', 'oneOf']) {

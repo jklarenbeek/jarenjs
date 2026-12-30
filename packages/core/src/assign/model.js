@@ -1,5 +1,7 @@
 //@ts-check
 
+import { isPlainOptions } from '../object.js';
+import { escapePointerToken } from '../string.js';
 import { AssignError } from './errors.js';
 
 /**
@@ -110,17 +112,7 @@ export function compareIds(a, b) {
  * @returns {string}
  */
 export function pointer(token) {
-  return String(token).replaceAll('~', '~0').replaceAll('/', '~1');
-}
-
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-export function isRecord(value) {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+  return escapePointerToken(String(token));
 }
 
 /**
@@ -150,7 +142,7 @@ export function jsonCopy(value, path, depth = 0) {
     for (let i = 0; i < value.length; i++) out.push(jsonCopy(value[i], `${path}/${i}`, depth + 1));
     return Object.freeze(out);
   }
-  if (isRecord(value)) {
+  if (isPlainOptions(value)) {
     /** @type {Record<string, unknown>} */
     const out = {};
     for (const key of Object.keys(value).sort(compareIds)) put(out, key, jsonCopy(value[key], `${path}/${pointer(key)}`, depth + 1));
@@ -166,7 +158,7 @@ export function jsonCopy(value, path, depth = 0) {
  * @returns {Record<string, unknown>}
  */
 function shape(value, path, what, required, optional) {
-  if (!isRecord(value)) throw new AssignError('JN0001', `${what} is an object`, path);
+  if (!isPlainOptions(value)) throw new AssignError('JN0001', `${what} is an object`, path);
   for (const key of required)
     if (!Object.hasOwn(value, key)) throw new AssignError('JN0001', `${what} has no ${key}`, `${path}/${key}`);
   for (const key of Object.keys(value))
@@ -211,7 +203,7 @@ export function intervalOf(value, path) {
  * @returns {Record<string, unknown>}
  */
 function attributesOf(value, path) {
-  if (!isRecord(value)) throw new AssignError('JN0001', 'attributes is an object', path);
+  if (!isPlainOptions(value)) throw new AssignError('JN0001', 'attributes is an object', path);
   return /** @type {Record<string, unknown>} */ (jsonCopy(value, path));
 }
 
@@ -393,7 +385,7 @@ export function admitProblem(problem) {
   /** @type {Record<string, AssignFact>} */
   const facts = {};
   if (record.facts !== undefined) {
-    if (!isRecord(record.facts)) throw new AssignError('JN0001', 'facts is an object of named tables', '/facts');
+    if (!isPlainOptions(record.facts)) throw new AssignError('JN0001', 'facts is an object of named tables', '/facts');
     for (const name of Object.keys(record.facts).sort(compareIds)) {
       if (name.length === 0) throw new AssignError('JN0002', 'a fact name is a non-empty string', '/facts/');
       put(facts, name, factOf(record.facts[name], `/facts/${pointer(name)}`));

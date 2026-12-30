@@ -22,6 +22,14 @@ import { chain, useStatementOnce } from './driver.js';
 /** The preparation metadata of a catalog read. */
 export const CATALOG_READ = Object.freeze({ buffered: true });
 
+/**
+ * Whether a catalog statement finds a row.
+ * @param {any} connection @param {string} sql @param {any[]} params
+ * @returns {any} value-or-promise of a boolean
+ */
+export const catalogHolds = (connection, sql, params) => useStatementOnce(connection, sql,
+  (statement) => chain(statement.get(params), (row) => row !== undefined && row !== null), CATALOG_READ);
+
 /** Where a connection view carries its pass's reader. */
 const CATALOG = Symbol('namespace catalog');
 

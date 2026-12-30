@@ -1,12 +1,12 @@
 //@ts-check
 
 import { AssignError } from './errors.js';
-import { admitAssignmentList, compareIds, idOf, indexOfProblem, intervalOf, isRecord, jsonCopy, pointer } from './model.js';
+import { admitAssignmentList, compareIds, idOf, indexOfProblem, intervalOf, jsonCopy, pointer } from './model.js';
 import { ruleSetOf, RULE_LEVELS } from './rules.js';
 import { AssignView, EvaluationContext } from './view.js';
 import { buildDays, dayPath } from './day-table.js';
 import { DAY_SEAMS } from './seam.js';
-import { contentKey, stableStringify } from '../object.js';
+import { isPlainOptions, contentKey, stableStringify } from '../object.js';
 
 /** @typedef {import('./rules.js').RegisteredRule} RegisteredRule */
 /** @typedef {import('./rules.js').RuleUnit} RuleUnit */
@@ -146,7 +146,7 @@ const NO_INTERVALS = /* @__PURE__ */ Object.freeze([]);
  * @returns {import('./seam.js').DayOperations | null}
  */
 export function seamOf(options) {
-  const days = isRecord(options) ? options.days : undefined;
+  const days = isPlainOptions(options) ? options.days : undefined;
   if (days === undefined) return null;
   const seam = days !== null && typeof days === 'object' ? DAY_SEAMS.get(days) : undefined;
   if (seam === undefined) throw new AssignError('JN0021', 'days is the value civilDays from @jarenjs/core/assign/days answered', '/options/days');
@@ -161,12 +161,12 @@ export function seamOf(options) {
 export function limitsOf(options) {
   const out = { ...ASSIGN_LIMITS };
   if (options === undefined) return out;
-  if (!isRecord(options)) throw new AssignError('JN0015', 'scoring options are { limits?, days? }', '/options');
+  if (!isPlainOptions(options)) throw new AssignError('JN0015', 'scoring options are { limits?, days? }', '/options');
   for (const key of Object.keys(options))
     if (key !== 'limits' && key !== 'days') throw new AssignError('JN0015', `${key} is not a scoring option`, `/options/${pointer(key)}`);
   const limits = options.limits;
   if (limits === undefined) return out;
-  if (!isRecord(limits)) throw new AssignError('JN0015', 'limits is { maxUnits?, maxMatches?, maxWork? }', '/options/limits');
+  if (!isPlainOptions(limits)) throw new AssignError('JN0015', 'limits is { maxUnits?, maxMatches?, maxWork? }', '/options/limits');
   for (const [name, value] of Object.entries(limits)) {
     if (!Object.hasOwn(ASSIGN_LIMITS, name)) throw new AssignError('JN0015', `${name} is not a scoring limit`, `/options/limits/${pointer(name)}`);
     if (!Number.isSafeInteger(value) || /** @type {number} */ (value) < 0)
@@ -208,7 +208,7 @@ function unitPath(rule, unit) {
  */
 function subjectsOf(index, value, path) {
   if (value === undefined) return NO_SUBJECTS;
-  if (!isRecord(value)) throw new AssignError('JN0017', 'subjects is { resources?, tasks? }', path);
+  if (!isPlainOptions(value)) throw new AssignError('JN0017', 'subjects is { resources?, tasks? }', path);
   /** @type {Record<string, readonly string[]>} */
   const out = { resources: NO_SUBJECTS.resources, tasks: NO_SUBJECTS.tasks };
   for (const key of Object.keys(value)) {
@@ -257,7 +257,7 @@ function readAnswer(index, rule, unit, answer, sums) {
   const path = unitPath(rule, unit);
   if (answer !== null && typeof answer === 'object' && typeof (/** @type {any} */ (answer)).then === 'function')
     throw new AssignError('JN0017', 'evaluate answered a promise; it is synchronous', path);
-  if (!isRecord(answer)) throw new AssignError('JN0017', 'evaluate answers { matches?, unknowns? }', path);
+  if (!isPlainOptions(answer)) throw new AssignError('JN0017', 'evaluate answers { matches?, unknowns? }', path);
   for (const key of Object.keys(answer))
     if (!ANSWER_MEMBERS.includes(key)) throw new AssignError('JN0017', `${key} is not a member of a rule's answer`, `${path}/${pointer(key)}`);
   const matchList = answer.matches ?? [];
@@ -267,7 +267,7 @@ function readAnswer(index, rule, unit, answer, sums) {
   const weight = BigInt(rule.weight);
   const keyed = matchList.map((match, i) => {
     const at = `${path}/matches/${i}`;
-    if (!isRecord(match)) throw new AssignError('JN0017', 'a match is { magnitude, messageId, subjects?, intervals?, params? }', at);
+    if (!isPlainOptions(match)) throw new AssignError('JN0017', 'a match is { magnitude, messageId, subjects?, intervals?, params? }', at);
     for (const key of Object.keys(match))
       if (!MATCH_MEMBERS.includes(key)) throw new AssignError('JN0017', `${key} is not a member of a match`, `${at}/${pointer(key)}`);
     const magnitude = magnitudeOf(match.magnitude, `${at}/magnitude`);
@@ -281,7 +281,7 @@ function readAnswer(index, rule, unit, answer, sums) {
     }
     let params = NO_PARAMS;
     if (match.params !== undefined) {
-      if (!isRecord(match.params)) throw new AssignError('JN0017', 'params is an object', `${at}/params`);
+      if (!isPlainOptions(match.params)) throw new AssignError('JN0017', 'params is an object', `${at}/params`);
       params = /** @type {Readonly<Record<string, unknown>>} */ (jsonCopy(match.params, `${at}/params`));
     }
     const score = -(magnitude * weight);
@@ -305,7 +305,7 @@ function readAnswer(index, rule, unit, answer, sums) {
   });
   const unknowns = unknownList.map((unknown, i) => {
     const at = `${path}/unknowns/${i}`;
-    if (!isRecord(unknown)) throw new AssignError('JN0017', 'an unknown is { reason, fact?, subjects? }', at);
+    if (!isPlainOptions(unknown)) throw new AssignError('JN0017', 'an unknown is { reason, fact?, subjects? }', at);
     for (const key of Object.keys(unknown))
       if (!UNKNOWN_MEMBERS.includes(key)) throw new AssignError('JN0017', `${key} is not a member of an unknown`, `${at}/${pointer(key)}`);
     if (typeof unknown.reason !== 'string' || unknown.reason.length === 0)
@@ -619,7 +619,7 @@ function levelOf(score, level, path) {
  */
 export function compareScores(a, b) {
   for (const [score, path] of /** @type {[unknown, string][]} */ ([[a, '/a'], [b, '/b']]))
-    if (!isRecord(score) || !isRecord(score.encoding)) throw new AssignError('JN0019', 'a score is { hard, service, soft, encoding }', path);
+    if (!isPlainOptions(score) || !isPlainOptions(score.encoding)) throw new AssignError('JN0019', 'a score is { hard, service, soft, encoding }', path);
   for (const level of RULE_LEVELS) {
     const x = levelOf(a, level, '/a');
     const y = levelOf(b, level, '/b');

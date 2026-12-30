@@ -117,3 +117,14 @@ export function commentStart(line) {
 export function directionOf(line) {
   return /^direction\s+(TB|BT|LR|RL)/.exec(line)?.[1] ?? null;
 }
+
+/**
+ * File `item` in the list `map` keeps under `key`.
+ * @template K, V
+ * @param {Map<K, V[]>} map @param {K} key @param {V} item
+ */
+export function appendTo(map, key, item) {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [item]);
+  else list.push(item);
+}

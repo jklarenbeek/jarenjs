@@ -7,11 +7,11 @@
  */
 
 import { AssignError } from '../errors.js';
-import { indexOfProblem, isRecord, pointer } from '../model.js';
+import { indexOfProblem, pointer } from '../model.js';
 import { ruleSetOf } from '../rules.js';
 import { limitsOf, provenanceOf, scoreAssignment, seamOf } from '../score.js';
 import { createEvaluator } from '../incremental.js';
-import { stableStringify } from '../../object.js';
+import { isPlainOptions, stableStringify } from '../../object.js';
 import { classOf, FEASIBLE } from './order.js';
 import { exhaustive, spaceOf } from './exhaustive.js';
 import { construct } from './construct.js';
@@ -153,7 +153,7 @@ const STRATEGIES = /* @__PURE__ */ Object.freeze(['exhaustive', 'construct', 'lo
  *   rank: RankHook | undefined, signal: { readonly aborted: boolean } | undefined, scoring: { limits?: AssignLimits, days?: CivilDays } }}
  */
 function optionsOf(options) {
-  if (!isRecord(options)) throw new AssignError('JN0015', 'solve options are { strategy, seed?, budgets?, rank?, signal?, limits?, days? }', '/options');
+  if (!isPlainOptions(options)) throw new AssignError('JN0015', 'solve options are { strategy, seed?, budgets?, rank?, signal?, limits?, days? }', '/options');
   for (const key of Object.keys(options))
     if (!OPTIONS.includes(key)) throw new AssignError('JN0015', `${key} is not a solve option`, `/options/${pointer(key)}`);
   const strategy = /** @type {'exhaustive' | 'construct' | 'local' | 'auto'} */ (options.strategy);
@@ -176,7 +176,7 @@ function optionsOf(options) {
   /** @type {Record<string, number | null>} */
   const budgets = { maxNodes: null, maxMoves: null, maxRestarts: null, maxEditWork: null };
   if (options.budgets !== undefined) {
-    if (!isRecord(options.budgets)) throw new AssignError('JN0015', 'budgets is { maxNodes?, maxMoves?, maxRestarts?, maxEditWork? }', '/options/budgets');
+    if (!isPlainOptions(options.budgets)) throw new AssignError('JN0015', 'budgets is { maxNodes?, maxMoves?, maxRestarts?, maxEditWork? }', '/options/budgets');
     for (const [name, value] of Object.entries(options.budgets)) {
       if (!BUDGETS.includes(name)) throw new AssignError('JN0015', `${name} is not a solve budget`, `/options/budgets/${pointer(name)}`);
       if (!searches && (name === 'maxRestarts' || name === 'maxEditWork'))

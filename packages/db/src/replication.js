@@ -7,7 +7,7 @@ import { utf8ByteLength } from '@jarenjs/core/string';
 import { assertItemBytes, createCursor, drainPage } from './cursor.js';
 import { attempt, chain, useStatementOnce } from './driver.js';
 import { DbRuntimeError, wrapDriverError } from './errors.js';
-import { CATALOG_READ } from './namespace-catalog.js';
+import { catalogHolds } from './namespace-catalog.js';
 import { refuseCancelled } from './cancellation.js';
 import { normalizeReplication, normalizeReplicationSnapshot, normalizeFrontier, replicationIdentity, REPLICATION_DEFAULTS } from './replication-format.js';
 import { DEFAULT_ENGINE_NAMES } from './engine-metadata.js';
@@ -385,11 +385,9 @@ export function createReplicationEngine(options) {
   // writer takes the bracket only where it has a table to create or the
   // identity to seed.
   const provisioned = () => {
-    const held = (text, params) => useStatementOnce(connection, text,
-      (statement) => chain(statement.get(params), (row) => row !== undefined && row !== null), CATALOG_READ);
     const tables = (i) => (i === schema.tables.length
-      ? held(`SELECT 1 AS present FROM ${replicaTables.state} WHERE id = 1`, [])
-      : chain(held(dialect.introspect.tableExists(), [schema.tables[i].name]), (present) => present && tables(i + 1)));
+      ? catalogHolds(connection, `SELECT 1 AS present FROM ${replicaTables.state} WHERE id = 1`, [])
+      : chain(catalogHolds(connection, dialect.introspect.tableExists(), [schema.tables[i].name]), (present) => present && tables(i + 1)));
     return tables(0);
   };
   // a provisioned store verifies and checks its identity holding no lock;

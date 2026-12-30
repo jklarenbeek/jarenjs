@@ -29,6 +29,7 @@
 
 import { backoffDelay as sharedBackoff, sleep as defaultSleep } from '@jarenjs/core/retry';
 import { isJsonObject, setObjectMember } from '@jarenjs/core/object';
+import { escapePointerToken } from '@jarenjs/core/string';
 import { compileMessageCatalog } from '@jarenjs/core/message';
 import { canonicalSha256 } from '@jarenjs/json/canonical';
 import { JarenValidator } from '@jarenjs/validate/core';
@@ -287,7 +288,7 @@ class Unencodable extends Error {
  */
 function encodingDetails(err) {
   const member = err instanceof Unencodable ? err.member : null;
-  return [{ path: member === null ? '' : `/${member.replaceAll('~', '~0').replaceAll('/', '~1')}`, keyword: 'encoding' }];
+  return [{ path: member === null ? '' : `/${escapePointerToken(member)}`, keyword: 'encoding' }];
 }
 
 /**

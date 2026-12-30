@@ -55,6 +55,7 @@
 
 import { equalsJson, isJsonObject, setObjectMember } from '@jarenjs/core/object';
 import { SCHEMA_VALUE_KEYWORDS, SCHEMA_MAP_KEYWORDS, SCHEMA_LIST_KEYWORDS, ANNOTATION_KEYWORDS } from '@jarenjs/core/schema';
+import { escapePointerToken } from '@jarenjs/core/string';
 import { withoutUnreadVocabularies } from './normalize.js';
 import { indexSchemaResources, readsRefAlone, resolveSchemaReference } from './references.js';
 import { encodeJsonPointerPath, withoutFragment } from './origin.js';
@@ -1157,7 +1158,7 @@ function createMaps(profile, { placeholders, nullables, texts, maps, boxes, orig
   };
 
   /** @param {string} path @param {string} key */
-  const below = (path, key) => `${path}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`;
+  const below = (path, key) => `${path}/${escapePointerToken(key)}`;
 
   /** @param {unknown} value @param {any} node @param {string} path @returns {unknown} */
   const restore = (value, node, path) => {

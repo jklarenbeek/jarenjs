@@ -79,7 +79,7 @@ import { canonicalizeJson } from '@jarenjs/json/canonical';
 import {
   canonicalNullable, splitNullable, SCHEMA_VALUE_KEYWORDS, SCHEMA_MAP_KEYWORDS, SCHEMA_LIST_KEYWORDS, TYPE_SCOPED_KEYWORDS,
 } from '@jarenjs/core/schema';
-import { shortestDecimal } from '@jarenjs/core/math';
+import { lcm, shortestDecimal } from '@jarenjs/core/math';
 import { JarenValidator } from '@jarenjs/validate';
 import { collectSameDocumentAnchors, createSchemaPatternTester, detectSchemaDraft, resolveSameDocumentRef } from '@jarenjs/validate/references';
 
@@ -1278,10 +1278,6 @@ function onOneScale(values) {
 const floorDivide = (n, d) => (n >= 0n ? n / d : -((-n + d - 1n) / d));
 /** @param {bigint} n @param {bigint} d - positive */
 const ceilDivide = (n, d) => -floorDivide(-n, d);
-/** @param {bigint} x @param {bigint} y - both positive */
-const gcd = (x, y) => (y === 0n ? x : gcd(y, x % y));
-/** @param {bigint} x @param {bigint} y - both positive */
-const lcm = (x, y) => (x / gcd(x, y)) * y;
 
 /**
  * Whether every multiple of `to` is one of `from` — `to` is `from` times

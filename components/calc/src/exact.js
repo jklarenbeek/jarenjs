@@ -13,7 +13,7 @@
  * how big a `BigInt` or a `Ratio` here can grow.
  */
 
-import { mathf64_pow } from '@jarenjs/core/math';
+import { gcd, mathf64_pow } from '@jarenjs/core/math';
 
 /** A whole number written as decimal text: the exact form of a word a `Number` cannot hold. */
 export const DECIMAL_INTEGER = /^-?\d+$/;
@@ -60,15 +60,6 @@ export function fit(b) {
   if (b >= MIN_SAFE && b <= MAX_SAFE) return Number(b);
   const n = Number(b);
   return n === Infinity || n === -Infinity ? n : b;
-}
-
-/**
- * @param {bigint} a @param {bigint} b non-negative
- * @returns {bigint}
- */
-function gcd(a, b) {
-  while (b !== 0n) [a, b] = [b, a % b];
-  return a;
 }
 
 /**

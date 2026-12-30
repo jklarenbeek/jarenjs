@@ -16,6 +16,7 @@
  */
 
 import { isJsonValue, setObjectMember } from '@jarenjs/core/object';
+import { escapePointerToken } from '@jarenjs/core/string';
 
 import { contractCatalogEn } from '../messages.js';
 
@@ -438,7 +439,7 @@ export function closedQueryViolations(query, declared) {
     }
     if (named.has(name)) continue;
     named.add(name);
-    out.push({ instancePath: '/' + name.replaceAll('~', '~0').replaceAll('/', '~1'), keyword: undeclared ? 'undeclared' : 'repeated' });
+    out.push({ instancePath: '/' + escapePointerToken(name), keyword: undeclared ? 'undeclared' : 'repeated' });
   }
   return out;
 }

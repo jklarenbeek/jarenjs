@@ -40,7 +40,7 @@ import { DbCompileError, DbRuntimeError, wrapDriverError, storedIntegerNumber } 
 import { chain, attempt, useStatementOnce } from './driver.js';
 import { createCursor, drainPage, PAGE_LIMIT_DEFAULT } from './cursor.js';
 import { readOptionsOrNull } from './options.js';
-import { CATALOG_READ } from './namespace-catalog.js';
+import { catalogHolds } from './namespace-catalog.js';
 
 /** The persisted change log (LIVE-FORMAT §5). */
 
@@ -520,11 +520,9 @@ export function createCaptureEngine(options) {
    * @returns {any} value-or-promise of a boolean
    */
   const provisioned = () => {
-    const held = (/** @type {string} */ sql, /** @type {any[]} */ params) =>
-      useStatementOnce(connection, sql, (statement) => chain(statement.get(params), (row) => row !== undefined && row !== null), CATALOG_READ);
-    const exists = (/** @type {string} */ table) => held(dialect.introspect.tableExists(), [table]);
+    const exists = (/** @type {string} */ table) => catalogHolds(connection, dialect.introspect.tableExists(), [table]);
     return chain(exists(changesTable), (log) => log && chain(exists(stateTable), (state) =>
-      state && held(logStatements.hasState, [])));
+      state && catalogHolds(connection, logStatements.hasState, [])));
   };
   const ready = logStatements === null
     ? null

@@ -56,7 +56,7 @@
  * The answer is a report: a stable, versioned JSON record naming tables
  * only, never a path or an address.
  */
-import { sha256Hex } from '@jarenjs/core/string';
+import { escapePointerToken, sha256Hex } from '@jarenjs/core/string';
 import { resolveRuntime } from '@jarenjs/core/runtime';
 import { useStatementOnce } from './driver.js';
 import { DbCompileError, ROUNDED_INTEGERS, wrapDriverError } from './errors.js';
@@ -537,7 +537,7 @@ function refusalsOf(spec, row, logical, checks, out) {
     if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return;
     if (Array.isArray(value)) { value.forEach((item, i) => walk(item, column, `${path}/${i}`)); return; }
     for (const name of Object.keys(value)) {
-      const pointer = `${path}/${name.replaceAll('~', '~0').replaceAll('/', '~1')}`;
+      const pointer = `${path}/${escapePointerToken(name)}`;
       if (name.includes('\u0000')) out.push({ table: spec.name, key, column, path: pointer, reason: 'nul-character' });
       else if (!name.isWellFormed()) out.push({ table: spec.name, key, column, path: pointer, reason: 'lone-surrogate' });
       walk(value[name], column, pointer);

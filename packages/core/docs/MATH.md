@@ -91,6 +91,13 @@ of 2 and 5 need and never to the value's exponent: `1e308` against
 `$data` one, and `@jarenjs/forms` checks a field with it, so the two
 answer alike.
 
+## Common divisors — `divisor.js`
+
+`gcd(a, b)` and `lcm(a, b)` over whole numbers, for two doubles or two
+bigints: `gcd(12, 18)` is `6` and `gcd(-12n, 18n)` is `6n`. `gcd` is never
+negative, and `gcd(0, 0)` is `0`; `lcm` takes operands other than `0` and
+divides before it multiplies. A size past 2^53 takes bigints.
+
 ## Number formatting — `format.js`
 
 `formatNumber(value, { notation:'auto'|'fixed'|'sci'|'eng', precision,

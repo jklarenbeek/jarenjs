@@ -1,7 +1,8 @@
 //@ts-check
 
+import { isPlainOptions } from '../object.js';
 import { AssignError } from './errors.js';
-import { compareIds, isRecord, pointer } from './model.js';
+import { compareIds, pointer } from './model.js';
 import { scoreOf, sumMatches } from './score.js';
 
 /** @typedef {import('./score.js').AssignResult} AssignResult */
@@ -55,11 +56,11 @@ function keysOf(entry, group) {
  * @throws {AssignError} JN0020 for an incomplete result or one that is not a result, JN0015 for an option
  */
 export function explain(result, options = undefined) {
-  if (!isRecord(result) || result.complete !== true || !Array.isArray(result.matches) || !Array.isArray(result.unknowns))
+  if (!isPlainOptions(result) || result.complete !== true || !Array.isArray(result.matches) || !Array.isArray(result.unknowns))
     throw new AssignError('JN0020', 'only a complete result of scoreAssignment has a total to explain', '/result');
   let group = 'rule';
   if (options !== undefined) {
-    if (!isRecord(options)) throw new AssignError('JN0015', 'explain options are { group? }', '/options');
+    if (!isPlainOptions(options)) throw new AssignError('JN0015', 'explain options are { group? }', '/options');
     for (const key of Object.keys(options))
       if (key !== 'group') throw new AssignError('JN0015', `${key} is not an explain option`, `/options/${pointer(key)}`);
     if (options.group !== undefined) {

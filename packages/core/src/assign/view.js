@@ -1,7 +1,8 @@
 //@ts-check
 
+import { isPlainOptions } from '../object.js';
 import { AssignError } from './errors.js';
-import { compareIds, isRecord, pointer } from './model.js';
+import { compareIds, pointer } from './model.js';
 
 /** @typedef {import('./model.js').ProblemIndex} ProblemIndex */
 /** @typedef {import('./model.js').Assignment} Assignment */
@@ -377,7 +378,7 @@ export function groupRows(table, member) {
   /** @type {Map<unknown, unknown[]>} */
   const groups = new Map();
   for (const row of table.rows) {
-    if (!isRecord(row) || !Object.hasOwn(row, member)) continue;
+    if (!isPlainOptions(row) || !Object.hasOwn(row, member)) continue;
     const group = groups.get(row[member]);
     if (group === undefined) groups.set(row[member], [row]);
     else group.push(row);

@@ -8,7 +8,7 @@
  * The flowchart engine (`flowchart.js`) ranks, orders and routes.
  */
 
-import { coord } from '../utils.js';
+import { appendTo, coord } from '../utils.js';
 
 /** A frame's room around what it holds, and the band its title stands in. */
 export const FRAME_PAD = 18;
@@ -347,14 +347,9 @@ export function placeFrames(frames, { ranks, crossOf, extentOf, gapOf, frameOf, 
   const up = new Map();
   /** @type {Map<string, string[]>} */
   const down = new Map();
-  const link = (/** @type {Map<string, string[]>} */ map, /** @type {string} */ key, /** @type {string} */ other) => {
-    const list = map.get(key);
-    if (list === undefined) map.set(key, [other]);
-    else list.push(other);
-  };
   for (const [a, b] of links) {
-    link(up, b, a);
-    link(down, a, b);
+    appendTo(up, b, a);
+    appendTo(down, a, b);
   }
   const shift = (/** @type {Piece} */ piece, /** @type {number} */ by) => {
     piece.start += by;

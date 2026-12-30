@@ -587,6 +587,7 @@ Every subpath a consumer can import, derived from the manifest by
 | `@jarenjs/core/text/sse` | JavaScript | declared |
 | `@jarenjs/core/math` | JavaScript | declared |
 | `@jarenjs/core/math/decimal` | JavaScript | declared |
+| `@jarenjs/core/math/divisor` | JavaScript | declared |
 | `@jarenjs/core/math/float64` | JavaScript | declared |
 | `@jarenjs/core/math/format` | JavaScript | declared |
 | `@jarenjs/core/math/index` | JavaScript | declared |

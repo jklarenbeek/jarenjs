@@ -20,6 +20,7 @@
 // refused when no horizon is given. A series without a rule is written
 // as the occurrences it makes, in any kind.
 
+import { gcd } from '@jarenjs/core/math';
 import {
   CalendarError, compileRecurrence, defineSeries, expandRecurrence, expandSeries, formatRRule, nextOccurrences, parseTemporal, shiftCivil, toUtc,
 } from '@jarenjs/core/calendar';
@@ -970,14 +971,6 @@ function monthsBefore(at, months) {
       return to.getTime();
   }
 }
-
-/**
- * The greatest common divisor of two whole numbers.
- * @param {number} a
- * @param {number} b
- * @returns {number}
- */
-const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
 
 /**
  * Where to start the open rule, and the place to ask it about, so that it

@@ -37,6 +37,7 @@
  */
 
 import { createWeakCache } from '@jarenjs/core/cache';
+import { escapePointerToken } from '@jarenjs/core/string';
 import { JarenValidator } from '@jarenjs/validate';
 import { createTypeTestCompiler } from '@jarenjs/validate/query';
 import { compileJsonQuery } from '@jarenjs/json';
@@ -173,7 +174,7 @@ function unknownOperators(kind, doc, registryOptions) {
     if (doc.view !== undefined) probe('/view', () => compileJsltStylesheet(doc.view, { ...options, memo: false }));
     if (isPlainNodes(doc.actions)) {
       for (const [name, action] of Object.entries(doc.actions)) {
-        const at = `/actions/${escapeToken(name)}`;
+        const at = `/actions/${escapePointerToken(name)}`;
         // an awaiting action is read as the app reads one (a member named
         // `$await`), never as a query: a malformed `$await` is the grammar's
         if (isPlainNodes(action) && Object.hasOwn(action, '$await')) {
@@ -209,9 +210,6 @@ function unknownOperators(kind, doc, registryOptions) {
  * @returns {nodes is Record<string, any>}
  */
 const isPlainNodes = (nodes) => nodes !== null && typeof nodes === 'object' && !Array.isArray(nodes);
-
-/** @param {string} token - one JSON Pointer token, escaped */
-const escapeToken = (token) => token.replaceAll('~', '~0').replaceAll('/', '~1');
 
 /** Run a compile and surface its throw as one coded error, or pass. */
 function compileResult(kind, run) {

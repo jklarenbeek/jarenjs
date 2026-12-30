@@ -13,6 +13,7 @@
  * list, each placed on its own.
  * @module
  */
+import { lcm } from '@jarenjs/core/math';
 import {
   compileRecurrence, expandRecurrence, bindFloating, dateValue, floatingValue, RECURRENCE_LIMITS,
 } from '@jarenjs/core/calendar';
@@ -56,11 +57,6 @@ function floatingAt(wall) {
   const text = new Date(wall).toISOString();
   return floatingValue(text.slice(0, 10), text.slice(11, 19));
 }
-
-/** @param {number} a @param {number} b @returns {number} */
-const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
-/** @param {number} a @param {number} b */
-const lcm = (a, b) => (a / gcd(a, b)) * b;
 
 /**
  * The wall clock a rule's slots repeat over past its DTSTART: shifted by

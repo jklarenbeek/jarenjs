@@ -1,8 +1,8 @@
 //@ts-check
 
 import { AssignError } from './errors.js';
-import { compareIds, idOf, isRecord, pointer, revisionOf } from './model.js';
-import { contentKey } from '../object.js';
+import { compareIds, idOf, pointer, revisionOf } from './model.js';
+import { isPlainOptions, contentKey } from '../object.js';
 
 /** @typedef {'hard' | 'service' | 'soft'} RuleLevel */
 /** @typedef {'resource' | 'resource-day' | 'task' | 'global'} RuleScope */
@@ -95,7 +95,7 @@ const REGISTERED = new WeakSet();
  * @returns {RegisteredRule}
  */
 function ruleOf(rule, path) {
-  if (!isRecord(rule)) throw new AssignError('JN0010', 'a rule is a plain object', path);
+  if (!isPlainOptions(rule)) throw new AssignError('JN0010', 'a rule is a plain object', path);
   const record = rule;
   for (const key of ['id', 'version', 'level', 'scope', 'evaluate'])
     if (record[key] === undefined) throw new AssignError('JN0010', `a rule has no ${key}`, `${path}/${key}`);
@@ -116,7 +116,7 @@ function ruleOf(rule, path) {
   /** @type {string[]} */
   let facts = [];
   if (record.reads !== undefined) {
-    if (!isRecord(record.reads)) throw new AssignError('JN0010', 'reads is { facts? }', `${path}/reads`);
+    if (!isPlainOptions(record.reads)) throw new AssignError('JN0010', 'reads is { facts? }', `${path}/reads`);
     for (const key of Object.keys(record.reads))
       if (key !== 'facts') throw new AssignError('JN0010', `${key} is not a member of reads`, `${path}/reads/${pointer(key)}`);
     if (record.reads.facts !== undefined) {
